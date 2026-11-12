@@ -18,6 +18,9 @@ ffmpeg-sys-next = { version = "9.1.1", default-features = false, features = ["st
 # The screen's planes, the pointer's place and the screen's refresh, read without privileges.
 drm = "0.15"
 libc.workspace = true
+# The PC's sound (the default output's monitor), read as mp-shell's sound box and mp-player read
+# the sound server: the plain wire format, no libpulse.
+pulseaudio.workspace = true
 
 [lints]
 workspace = true

@@ -1800,6 +1800,7 @@ dependencies = [
  "drm",
  "ffmpeg-sys-next",
  "libc",
+ "pulseaudio",
 ]
 
 [[package]]

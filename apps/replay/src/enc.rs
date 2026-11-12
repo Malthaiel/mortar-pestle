@@ -24,6 +24,31 @@ pub fn av_err(code: i32) -> String {
     }
 }
 
+/// A copy of an encoder's stream settings (size, codec, headers), for a file's header; unlike
+/// the encoder it may go to another thread.
+pub struct Params(pub *mut ff::AVCodecParameters);
+
+// SAFETY: an owned copy no one else points at, freed once in Drop.
+unsafe impl Send for Params {}
+
+impl Params {
+    pub fn of(codec: *const ff::AVCodecContext) -> Params {
+        // SAFETY: a live, opened encoder context; the copy is ours.
+        unsafe {
+            let p = ff::avcodec_parameters_alloc();
+            ff::avcodec_parameters_from_context(p, codec);
+            Params(p)
+        }
+    }
+}
+
+impl Drop for Params {
+    fn drop(&mut self) {
+        // SAFETY: our own copy, freed once.
+        unsafe { ff::avcodec_parameters_free(&mut self.0) };
+    }
+}
+
 pub struct Encoder {
     pub codec: *mut ff::AVCodecContext,
     frames: *mut ff::AVBufferRef,
