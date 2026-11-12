@@ -639,6 +639,8 @@ struct Library {
     addresses: HashMap<String, String>,
     looks: VecDeque<Look>,
     looking: HashSet<String>,
+    /// A run of `find_rows` is out (a playlist's name-only rows, for their pictures).
+    finding: bool,
     unfound: HashMap<String, Instant>,
     /// A play waiting for its first song's address (songs, start).
     pending: Option<(Vec<String>, usize)>,
@@ -774,6 +776,9 @@ enum Message {
     /// A song's look-up: the link found for it (none when `sources` had one), and its
     /// address.
     Address(String, (Option<String>, Option<String>)),
+    /// A run of `find_rows` is back: each name-only row's stand-in and the link found
+    /// for it; empty when the run failed.
+    Found(Vec<(String, Option<String>)>),
     /// A YouTube song's row, and its download arrow; the arrow's download done.
     Tube(Video),
     Single(Video),
@@ -920,6 +925,7 @@ impl Library {
             addresses: HashMap::new(),
             looks: VecDeque::new(),
             looking: HashSet::new(),
+            finding: false,
             unfound: HashMap::new(),
             pending: None,
             singles: HashSet::new(),
@@ -1082,6 +1088,7 @@ impl Library {
                     return self.play(songs, i);
                 }
             }
+            Message::Found(found) => return self.found_rows(found),
             Message::Address(key, (link, address)) => {
                 self.looking.remove(&key);
                 let mut key = key;
@@ -1980,6 +1987,11 @@ impl Library {
             return task;
         }
         self.pending = None;
+        // A name-only song no upload was found for: the player skips it, so a notice
+        // says so (his pick 2026-11-12).
+        if let Some((artist, title)) = songs[start].strip_prefix('\t').and_then(|s| s.split_once('\t')) {
+            crate::notices::post("Music", "Song not found", &format!("{title} by {artist}"));
+        }
         let found = self.addresses_of(&songs);
         library::play(songs, start as u32, found);
         Task::none()

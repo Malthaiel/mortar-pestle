@@ -411,16 +411,34 @@ pub fn yt_dlp_within(seconds: &str, args: &[&str]) -> Option<String> {
 /// was a song row that could not play, its look-up failing on every look-ahead; found
 /// 2026-11-05). A full read (a pasted link) has no `ie_key`.
 pub fn videos(args: &[&str]) -> Option<Vec<Video>> {
+    Some(listed(args)?.iter().map(video).collect())
+}
+
+/// `videos` for several searches (`ytsearchN:words` each) in one run of yt-dlp: each
+/// search's uploads under its words (yt-dlp's `playlist_id`, the words as given). A
+/// start of yt-dlp is 0.36 s of processor, a search 0.05 (measured 2026-11-12).
+pub fn searched(args: &[&str]) -> Option<HashMap<String, Vec<Video>>> {
+    let mut by: HashMap<String, Vec<Video>> = HashMap::new();
+    for v in listed(args)? {
+        by.entry(text(&v["playlist_id"])).or_default().push(video(&v));
+    }
+    Some(by)
+}
+
+fn listed(args: &[&str]) -> Option<Vec<Value>> {
     let out = yt_dlp(&[&["--dump-json"], args].concat())?;
     let only_videos = |v: &Value| v["ie_key"].as_str().is_none_or(|k| k == "Youtube");
-    let found = out.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).filter(only_videos).map(|v| Video {
+    Some(out.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).filter(only_videos).collect())
+}
+
+fn video(v: &Value) -> Video {
+    Video {
         id: text(&v["id"]),
         title: text(&v["title"]),
         channel: Some(text(&v["channel"])).filter(|c| !c.is_empty()).unwrap_or_else(|| text(&v["uploader"])),
         length: v["duration"].as_f64().map(|d| d.round() as u32),
         views: v["view_count"].as_u64().unwrap_or(0),
-    });
-    Some(found.collect())
+    }
 }
 
 /// YouTube's first 15 songs for `q`, or the one a pasted YouTube link names.

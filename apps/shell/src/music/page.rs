@@ -297,7 +297,9 @@ impl Library {
                 .collect()
         };
         let plain: Element<'a, Message> = if drag { Reorder::new(rows(false)).spacing(GAP_1).on_drag(|i| Message::Lift(Held::Row(i)), Message::MoveRow).into() } else { column(rows(false)).spacing(GAP_1).into() };
-        Highlight::new(plain, column(rows(true)).spacing(GAP_1), rest, None, &c).corner(CORNER).off(held.is_some()).into()
+        // The lit copy placed as the plain one: a `Reorder` draws on whole pixels.
+        let lit: Element<'a, Message> = if drag { Reorder::new(rows(true)).spacing(GAP_1).into() } else { column(rows(true)).spacing(GAP_1).into() };
+        Highlight::new(plain, lit, rest, None, &c).corner(CORNER).off(held.is_some()).into()
     }
 
     /// One row (Windows' `TrackRow`): a number if it has one, a playlist song's cover

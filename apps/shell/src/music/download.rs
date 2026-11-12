@@ -220,14 +220,7 @@ pub fn find(artist: &str, t: &Track) -> Option<String> {
     let title = plain(&t.title);
     let who = if t.lead.is_empty() { artist } else { &t.lead };
     let found = web::videos(&["--flat-playlist", "--", &format!("ytsearch10:{who} {title}")])?;
-    // Not one upload names the album's artist: the search is junk (Windows'
-    // plausibility gate; where it went next is cut, his pick).
-    let named = words(artist);
-    let names = |v: &Video| {
-        let hay = format!("{} {}", v.title, v.channel).to_lowercase();
-        named.iter().any(|w| hay.contains(w.as_str()))
-    };
-    if !found.is_empty() && !named.is_empty() && !found.iter().any(names) {
+    if junk(artist, &found) {
         eprintln!("mp-shell: music: no upload names {artist} for {title}");
         return None;
     }
@@ -236,6 +229,34 @@ pub fn find(artist: &str, t: &Track) -> Option<String> {
         None => pick(&web::videos(&["--flat-playlist", "--", &format!("ytsearch10:\"{title}\" {who}")])?, t.length, &title)?.id.clone(),
     };
     Some(web::watch(&best))
+}
+
+/// Not one upload names the album's artist: the search is junk (Windows'
+/// plausibility gate; where it went next is cut, his pick).
+fn junk(artist: &str, found: &[Video]) -> bool {
+    let named = words(artist);
+    let names = |v: &Video| {
+        let hay = format!("{} {}", v.title, v.channel).to_lowercase();
+        named.iter().any(|w| hay.contains(w.as_str()))
+    };
+    !found.is_empty() && !named.is_empty() && !found.iter().any(names)
+}
+
+/// `find`'s first search for many songs in one run of yt-dlp (`web::searched`), an
+/// upload for each in their order, `None` for one with none that fits: a playlist's
+/// name-only rows, found for their pictures (his ask 2026-11-12: three runs side by
+/// side kept 14% of the processor busy, one run of eight about 1.4%). No second
+/// search: a song with no pick here gets `find`'s when it plays.
+pub fn find_many(songs: &[(String, Track)]) -> Option<Vec<Option<String>>> {
+    let words: Vec<String> = songs.iter().map(|(artist, t)| format!("{} {}", if t.lead.is_empty() { artist } else { &t.lead }, plain(&t.title))).collect();
+    let searches: Vec<String> = words.iter().map(|w| format!("ytsearch10:{w}")).collect();
+    let args: Vec<&str> = ["--flat-playlist", "--"].into_iter().chain(searches.iter().map(String::as_str)).collect();
+    let found = web::searched(&args)?;
+    let best = |((artist, t), w): (&(String, Track), &String)| {
+        let found = found.get(w).filter(|found| !junk(artist, found))?;
+        pick(found, t.length, &plain(&t.title)).map(|v| web::watch(&v.id))
+    };
+    Some(songs.iter().zip(&words).map(best).collect())
 }
 
 /// Windows' `score_candidates`: no other version's words, every word of the title,

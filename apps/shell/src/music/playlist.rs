@@ -42,6 +42,9 @@ pub fn is_saved(p: &Playlist) -> bool {
 const AHEAD: usize = 30;
 /// Name-only rows after the playing song whose links are found while it plays.
 const NEXT: usize = 3;
+/// Name-only rows a run of `find_rows` (his pick 2026-11-12: a group of pictures
+/// about every 7 s).
+const LOT: usize = 8;
 /// Rows a page builds at a time, and how near the bottom of the view the end of
 /// those built comes before the next are (Windows' `useColumnPages` and its
 /// `useInView` margin, 250 px).
@@ -569,7 +572,58 @@ impl Library {
     pub fn look_playlist(&mut self) -> Task<Message> {
         let Some(p) = self.open_playlist() else { return Task::none() };
         let looks = p.rows.iter().filter(|r| r.here.is_none()).take(AHEAD).map(|r| self.look_of(r)).collect();
-        self.look_ahead(looks)
+        let ahead = self.look_ahead(looks);
+        Task::batch([ahead, self.find_rows()])
+    }
+
+    /// The open playlist's name-only rows get their links, so their pictures (his ask
+    /// 2026-11-12: most rows of an imported playlist never had one): `LOT` a run of
+    /// yt-dlp (`download::find_many`), one run at a time, from the top of the list down
+    /// (his pick: rows 1-8, then 9-16, wherever the list is scrolled to). Each link is
+    /// kept in its row, so a playlist is looked up once; it goes on with the box shut,
+    /// till the page changes.
+    pub fn find_rows(&mut self) -> Task<Message> {
+        let Some(p) = self.open_playlist().filter(|_| !self.finding) else { return Task::none() };
+        let mut lot: Vec<Look> = Vec::new();
+        for r in p.rows.iter().filter(|r| r.key.is_none() && r.link.is_none()) {
+            let key = named(r);
+            if lot.len() < LOT && !self.looking.contains(&key) && !self.gone(&key) && !self.looks.iter().chain(&lot).any(|l| l.key == key) {
+                lot.push(self.look_of(r));
+            }
+        }
+        if lot.is_empty() {
+            return Task::none();
+        }
+        self.finding = true;
+        let work = move || {
+            let songs: Vec<(String, Track)> = lot.iter().filter_map(|l| l.find.clone()).collect();
+            let links = download::find_many(&songs)?;
+            Some(lot.into_iter().map(|l| l.key).zip(links).collect())
+        };
+        off(work, |found: Option<Option<Vec<(String, Option<String>)>>>| Message::Found(found.flatten().unwrap_or_default()))
+    }
+
+    /// A run of `find_rows` is back, each row's stand-in with its link: kept as
+    /// `found_named` keeps one, a row with none left for an hour (`gone`); then the
+    /// next run. Nothing back (yt-dlp failed, the internet is down): no next run till
+    /// the page is shown again.
+    pub fn found_rows(&mut self, found: Vec<(String, Option<String>)>) -> Task<Message> {
+        self.finding = false;
+        if found.is_empty() {
+            return Task::none();
+        }
+        for (key, link) in found {
+            match link {
+                Some(link) => {
+                    self.found_named(&key, &link);
+                    // The player may hold it in the list playing.
+                    library::named(key, link, String::new());
+                }
+                None => _ = self.unfound.insert(key, std::time::Instant::now()),
+            }
+        }
+        self.flush_send();
+        Task::batch([self.faces(), self.want_row_pics(), self.find_rows()])
     }
 
     /// A row's look-up: its link (its own, or `sources`' for its key), else its names
@@ -952,6 +1006,9 @@ impl Library {
             .line_height(LINE_TIGHT)
             .padding(0)
             .width(Length::Fill)
+            // In the middle, as the title it stands in for (his item 6, 2026-11-12: the
+            // typed name sat at the left); one too long for the box starts at its left.
+            .align_x(iced::alignment::Horizontal::Center)
             .style(move |_, _| text_input::Style { background: Color::TRANSPARENT.into(), border: border::rounded(0), icon: Color::TRANSPARENT, placeholder: c.text_faint, value: c.text, selection: c.accent.scale_alpha(0.3) })
             .into()
     }

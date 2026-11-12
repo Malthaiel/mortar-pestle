@@ -333,12 +333,16 @@ impl<Message> iced::advanced::Widget<Message, Theme, Renderer> for Reorder<'_, M
         let draw = |i: usize, renderer: &mut Renderer| {
             let (Some(item), Some(t), Some(l)) = (self.items.get(i), tree.children.get(i), places.get(i).copied()) else { return };
             let b = l.bounds();
-            // Gliding, on whole pixels (the CPU renderer repaints a shape's exact bounds,
-            // so a part-covered edge pixel would stay behind as a line); at rest, its own.
-            let shift = match s.spots.get(i) {
-                Some((x, y)) if moving || x.moving(now) || y.moving(now) => Vector::new((corner.x + x.value(now)).round() - b.x, (corner.y + y.value(now)).round() - b.y),
-                _ => Vector::ZERO,
+            // On whole pixels, at rest as gliding (the CPU renderer repaints a shape's exact
+            // bounds, so a part-covered edge pixel would stay behind as a line). Words are
+            // drawn from the whole pixel above them: rows rounded only while one was held
+            // moved their words a pixel at the lift (his film 2026-11-12), so a pill's lit
+            // copy of these items is a `Reorder` too.
+            let at = match s.spots.get(i) {
+                Some((x, y)) if moving || x.moving(now) || y.moving(now) => Point::new(corner.x + x.value(now), corner.y + y.value(now)),
+                _ => b.position(),
             };
+            let shift = Vector::new(at.x.round() - b.x, at.y.round() - b.y);
             if !(b + shift).intersects(viewport) {
                 return;
             }

@@ -75,7 +75,7 @@ impl Files {
         };
         let plain = Reorder::new(draw(false)).pinned(fixed).on_drag(move |i| Message::Lift(id, i), move |from, to| Message::MovePin(id, from.saturating_sub(fixed), to.saturating_sub(fixed)));
         let title = container(text("File Explorer").size(BODY).color(c.text)).height(bar::THICK).padding([0.0, GAP_3]).align_y(Alignment::Center);
-        column![title, Highlight::new(plain, column(draw(true)), here, None, &c).corner(CORNER).off(w.lifted.is_some())].spacing(GAP_2).into()
+        column![title, Highlight::new(plain, Reorder::new(draw(true)), here, None, &c).corner(CORNER).off(w.lifted.is_some())].spacing(GAP_2).into()
     }
 
     /// The dragged things under the pointer (GNOME Files' pile): up to four pictures,
