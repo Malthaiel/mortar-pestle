@@ -14,6 +14,7 @@ use iced::widget::{column, container, image, mouse_area, rich_text, row, space, 
 use iced::{Alignment, Color, Element, Length, Padding, border, mouse};
 use mp_ui::bar::SLOT;
 use mp_ui::drag::Reorder;
+use mp_ui::pic;
 use mp_ui::pill::Highlight;
 use mp_ui::style::{BODY, CORNER, GAP_1, GAP_2, GAP_3, ICON, LINE_TIGHT, SMALL, TITLE};
 
@@ -106,17 +107,17 @@ impl Pictures {
     pub fn new(c: &mp_ui::colours::Colours) -> Self {
         let pair = |svg: &[u8]| Pair::new(svg, ICON, c.text, c.on_accent);
         Self {
-            year: pair(include_bytes!("../../assets/bx-calendar.svg")),
-            save: pair(include_bytes!("../../assets/bx-bookmark-alt.svg")),
-            queue: pair(include_bytes!("../../assets/bx-paper-plane.svg")),
-            download: pair(include_bytes!("../../assets/bx-arrow-big-down.svg")),
-            globe: pair(include_bytes!("../../assets/bx-globe.svg")),
-            tabs: [pair(include_bytes!("../../assets/bx-music.svg")), pair(include_bytes!("../../assets/bx-microphone-alt.svg")), pair(include_bytes!("../../assets/bx-group.svg")), pair(include_bytes!("../../assets/bx-radio.svg"))],
-            star: pair(include_bytes!("../../assets/bx-star.svg")),
-            tag: pair(include_bytes!("../../assets/bx-tag.svg")),
-            status: [pair(include_bytes!("../../assets/bx-clock.svg")), pair(include_bytes!("../../assets/bx-rocket.svg")), pair(include_bytes!("../../assets/bx-check.svg")), pair(include_bytes!("../../assets/bx-x.svg"))],
-            ear: pair(include_bytes!("../../assets/bx-ear-alt.svg")),
-            clock: pair(include_bytes!("../../assets/bx-clock.svg")),
+            year: pair(pic!("bx-calendar", "tb-calendar")),
+            save: pair(pic!("bx-bookmark-alt", "tb-bookmark")),
+            queue: pair(pic!("bx-paper-plane", "tb-send")),
+            download: pair(pic!("bx-arrow-big-down", "tb-arrow-big-down")),
+            globe: pair(pic!("bx-globe", "tb-world")),
+            tabs: [pair(pic!("bx-music", "tb-music")), pair(pic!("bx-microphone-alt", "tb-microphone-2")), pair(pic!("bx-group", "tb-users")), pair(pic!("bx-radio", "tb-radio"))],
+            star: pair(pic!("bx-star", "tb-star")),
+            tag: pair(pic!("bx-tag", "tb-tag")),
+            status: [pair(pic!("bx-clock", "tb-clock")), pair(pic!("bx-rocket", "tb-rocket")), pair(pic!("bx-check", "tb-check")), pair(pic!("bx-x", "tb-x"))],
+            ear: pair(pic!("bx-ear-alt", "tb-ear")),
+            clock: pair(pic!("bx-clock", "tb-clock")),
         }
     }
 }

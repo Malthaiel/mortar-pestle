@@ -220,8 +220,8 @@ fn recolour_open_foot_windows(c: &Colours, procs: &HashMap<String, (String, Stri
     }
 }
 
-/// Tells every M&P program that listens to read colours.toml again (SIGUSR2): its
-/// name starts with `mp-` and it holds the signal (blocked or caught), so programs
+/// Tells every M&P program that listens to read colours.toml and its other settings
+/// (the icon set, `mp-ui/icons`) again (SIGUSR2): its name starts with `mp-` and it holds the signal (blocked or caught), so programs
 /// that don't listen (mp-player) aren't ended by it.
 fn recolour_m_and_p_apps(procs: &HashMap<String, (String, String)>) {
     for (pid, (name, _)) in procs {
@@ -244,6 +244,12 @@ fn holds_usr2(pid: &str) -> bool {
 }
 
 fn main() {
+    // `tap`: only the tap, the colours left as they are (`mp-settings` after it saves a
+    // pick, Settings Window plan).
+    if env::args().nth(1).as_deref() == Some("tap") {
+        recolour_m_and_p_apps(&processes());
+        return;
+    }
     let home = env::var("HOME").unwrap_or_default();
     let dir = env::var("XDG_CONFIG_HOME").unwrap_or(format!("{home}/.config")) + "/mp-theme";
     let list = format!("{dir}/colours.toml");
@@ -256,7 +262,7 @@ fn main() {
             "dark" | "light" => mode = arg,
             "toggle" => mode = if current == "dark" { "light".into() } else { "dark".into() },
             _ => {
-                eprintln!("usage: mp-theme [dark|light|toggle]");
+                eprintln!("usage: mp-theme [dark|light|toggle|tap]");
                 exit(2);
             }
         }

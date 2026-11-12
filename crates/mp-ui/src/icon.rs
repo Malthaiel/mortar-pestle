@@ -1,8 +1,64 @@
 //! Icons are drawn once into a small picture; the drawing itself is thrown away.
+//!
+//! Two picture sets, Boxicons and Tabler (Settings Window plan, his ask 2026-11-10): every
+//! picture is a pair (`pic!`), the pick read from `<config>/mp-ui/icons` (the word
+//! `tabler`; no file or any other word = Boxicons). Apps re-read it on the colour tap,
+//! which already redraws every picture.
+
+use std::sync::atomic::{AtomicU8, Ordering};
 
 use iced::Color;
 use iced::widget::image;
 use resvg::{tiny_skia, usvg};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Set {
+    Boxicons,
+    Tabler,
+}
+
+impl Set {
+    /// The pick file's word: `tabler` in any case, spaces and line ends ignored.
+    fn from_word(word: &str) -> Self {
+        if word.trim().eq_ignore_ascii_case("tabler") { Self::Tabler } else { Self::Boxicons }
+    }
+}
+
+/// 0 = not read yet, else `Set as u8 + 1`.
+static SET: AtomicU8 = AtomicU8::new(0);
+
+/// The picked set, read from the file the first time.
+pub fn set() -> Set {
+    match SET.load(Ordering::Relaxed) {
+        0 => reload(),
+        1 => Set::Boxicons,
+        _ => Set::Tabler,
+    }
+}
+
+/// Reads the pick file again (the colour tap's first step).
+pub fn reload() -> Set {
+    let set = Set::from_word(&std::fs::read_to_string(crate::colours::config_dir().join("mp-ui/icons")).unwrap_or_default());
+    SET.store(set as u8 + 1, Ordering::Relaxed);
+    set
+}
+
+/// The picked set's one of a pair: a picture or a whole table of them.
+pub fn pick<T>(boxicons: T, tabler: T) -> T {
+    match set() {
+        Set::Boxicons => boxicons,
+        Set::Tabler => tabler,
+    }
+}
+
+/// A picture in both sets, by file name in the calling app's `assets/` (no `.svg`): the
+/// picked one's bytes. A missing file is a compile error, so every picture has both.
+#[macro_export]
+macro_rules! pic {
+    ($bx:literal, $tb:literal) => {
+        $crate::icon::pick::<&'static [u8]>(include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/", $bx, ".svg")), include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/", $tb, ".svg")))
+    };
+}
 
 /// A one-colour icon (Boxicons, our logo): its shape, filled with `colour`.
 pub fn svg(data: &[u8], size: u32, colour: Color) -> image::Handle {
@@ -43,5 +99,19 @@ impl Pair {
 
     pub fn get(&self, lit: bool) -> image::Handle {
         if lit { self.lit.clone() } else { self.plain.clone() }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Set;
+
+    #[test]
+    fn pick_file_words() {
+        assert_eq!(Set::from_word(""), Set::Boxicons, "no file");
+        assert_eq!(Set::from_word("tabler"), Set::Tabler);
+        assert_eq!(Set::from_word("Tabler\n"), Set::Tabler);
+        assert_eq!(Set::from_word("boxicons"), Set::Boxicons);
+        assert_eq!(Set::from_word("tablerx"), Set::Boxicons, "junk");
     }
 }

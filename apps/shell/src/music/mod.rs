@@ -39,6 +39,7 @@ use mp_ui::colours::{self, Colours};
 use mp_ui::drag::Reorder;
 use mp_ui::drawer::{self, MUSIC};
 use mp_ui::measured::measured;
+use mp_ui::pic;
 use mp_ui::scroll::styled;
 use mp_ui::style::{BODY, CONTROL, CORNER, GAP_1, GAP_2, GAP_3, ICON, ICON_LG, ICON_SM, LINE_TIGHT, MENU_PAD};
 use mp_ui::{MEDIUM, cover, turned};
@@ -463,33 +464,33 @@ impl Pictures {
     fn new(c: &Colours) -> Self {
         let mark = |svg: &[u8]| Pair::new(svg, ICON, c.text, c.on_accent);
         Self {
-            search: Pair::new(include_bytes!("../../assets/bx-search.svg"), ICON, c.text, c.on_accent),
-            view: [mark(include_bytes!("../../assets/bx-music.svg")), mark(include_bytes!("../../assets/bx-file-detail.svg")), mark(include_bytes!("../../assets/bx-grid.svg"))],
-            new: mark(include_bytes!("../../assets/bx-plus-big.svg")),
-            import: mark(include_bytes!("../../assets/bx-list-plus.svg")),
+            search: Pair::new(pic!("bx-search", "tb-search"), ICON, c.text, c.on_accent),
+            view: [mark(pic!("bx-music", "tb-music")), mark(pic!("bx-file-detail", "tb-file-description")), mark(pic!("bx-grid", "tb-layout-grid"))],
+            new: mark(pic!("bx-plus-big", "tb-plus")),
+            import: mark(pic!("bx-list-plus", "tb-playlist-add")),
             sort: [
-                mark(include_bytes!("../../assets/bx-calendar.svg")),
-                mark(include_bytes!("../../assets/bx-star.svg")),
-                mark(include_bytes!("../../assets/bx-microphone.svg")),
-                mark(include_bytes!("../../assets/bx-tag.svg")),
-                mark(include_bytes!("../../assets/bx-font-family.svg")),
-                mark(include_bytes!("../../assets/bx-arrow-down-a-z.svg")),
+                mark(pic!("bx-calendar", "tb-calendar")),
+                mark(pic!("bx-star", "tb-star")),
+                mark(pic!("bx-microphone", "tb-microphone")),
+                mark(pic!("bx-tag", "tb-tag")),
+                mark(pic!("bx-font-family", "tb-typography")),
+                mark(pic!("bx-arrow-down-a-z", "tb-sort-ascending-letters")),
             ],
-            down: Pair::new(include_bytes!("../../assets/bx-arrow-down.svg"), ICON_SM, c.text, c.on_accent),
-            up: Pair::new(include_bytes!("../../assets/bx-arrow-up.svg"), ICON_SM, c.text, c.on_accent),
-            all: mark(include_bytes!("../../assets/bx-layers.svg")),
-            status: [mark(include_bytes!("../../assets/bx-clock.svg")), mark(include_bytes!("../../assets/bx-rocket.svg")), mark(include_bytes!("../../assets/bx-check.svg")), mark(include_bytes!("../../assets/bx-x.svg"))],
-            files: [mark(include_bytes!("../../assets/bx-arrow-to-bottom.svg")), mark(include_bytes!("../../assets/bx-globe.svg"))],
-            check: Pair::new(include_bytes!("../../assets/bx-check.svg"), ICON, c.text, c.on_accent),
-            queue: Pair::new(include_bytes!("../../assets/bx-paper-plane.svg"), ICON, c.text, c.on_accent),
-            unlist: Pair::new(include_bytes!("../../assets/bx-minus.svg"), ICON, c.text, c.on_accent),
-            heart_row: Pair::new(include_bytes!("../../assets/bx-heart.svg"), ICON, c.text, c.on_accent),
-            play: mp_ui::icon::svg(include_bytes!("../../assets/bx-play.svg"), ICON, c.on_accent),
-            youtube: mp_ui::icon::svg(include_bytes!("../../assets/bx-youtube.svg"), ICON_LG, c.text),
-            heart: mp_ui::icon::svg(include_bytes!("../../assets/bx-heart.svg"), ICON_LG, c.text),
-            download_row: Pair::new(include_bytes!("../../assets/bx-arrow-big-down.svg"), ICON, c.text, c.on_accent),
-            trash_row: Pair::new(include_bytes!("../../assets/bx-trash.svg"), ICON, c.text, c.on_accent),
-            image_row: Pair::new(include_bytes!("../../assets/bx-image.svg"), ICON, c.text, c.on_accent),
+            down: Pair::new(pic!("bx-arrow-down", "tb-arrow-down"), ICON_SM, c.text, c.on_accent),
+            up: Pair::new(pic!("bx-arrow-up", "tb-arrow-up"), ICON_SM, c.text, c.on_accent),
+            all: mark(pic!("bx-layers", "tb-stack-2")),
+            status: [mark(pic!("bx-clock", "tb-clock")), mark(pic!("bx-rocket", "tb-rocket")), mark(pic!("bx-check", "tb-check")), mark(pic!("bx-x", "tb-x"))],
+            files: [mark(pic!("bx-arrow-to-bottom", "tb-arrow-bar-to-down")), mark(pic!("bx-globe", "tb-world"))],
+            check: Pair::new(pic!("bx-check", "tb-check"), ICON, c.text, c.on_accent),
+            queue: Pair::new(pic!("bx-paper-plane", "tb-send"), ICON, c.text, c.on_accent),
+            unlist: Pair::new(pic!("bx-minus", "tb-minus"), ICON, c.text, c.on_accent),
+            heart_row: Pair::new(pic!("bx-heart", "tb-heart"), ICON, c.text, c.on_accent),
+            play: mp_ui::icon::svg(pic!("bx-play", "tb-player-play-filled"), ICON, c.on_accent),
+            youtube: mp_ui::icon::svg(pic!("bx-youtube", "tb-brand-youtube"), ICON_LG, c.text),
+            heart: mp_ui::icon::svg(pic!("bx-heart", "tb-heart"), ICON_LG, c.text),
+            download_row: Pair::new(pic!("bx-arrow-big-down", "tb-arrow-big-down"), ICON, c.text, c.on_accent),
+            trash_row: Pair::new(pic!("bx-trash", "tb-trash"), ICON, c.text, c.on_accent),
+            image_row: Pair::new(pic!("bx-image", "tb-photo"), ICON, c.text, c.on_accent),
             player: main_page::Player::new(c),
         }
     }

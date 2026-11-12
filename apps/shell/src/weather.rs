@@ -28,7 +28,7 @@ const RETRY: Duration = Duration::from_secs(30);
 const RETRY_MAX: Duration = Duration::from_secs(5 * 60);
 
 /// The sky, as Noctalia's buckets (`WeatherService::glyphForCode`); in `main.rs`'s
-/// `WEATHER` order.
+/// `weather_pictures` order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sky {
     Sun,

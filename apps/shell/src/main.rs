@@ -59,6 +59,7 @@ use iced_wayland_subscriber::{ExWlOutputInfo, OutputId};
 use colours::Colours;
 use menu::{Menu, MenuEvent};
 use mp_ui::measured::measured;
+use mp_ui::pic;
 use mp_ui::{BOLD, BOLD_TTF, FONT_TTF, MEDIUM, colours, icon, motion, style};
 use serde_json::json;
 use workspaces::{Kind, Workspaces};
@@ -67,9 +68,12 @@ use workspaces::{Kind, Workspaces};
 /// 3), by name (saved for the one picked last). Their tab row went 2026-11-08 (his ask:
 /// the top bar switches them: its page buttons, 2026-11-09; the shortcut opens Music).
 const PANELS: [&str; 3] = ["Dashboard", "Music", "Performance"];
-/// The bar's page buttons' pictures, `PANELS`' order, the Caelestia copy's (his pick
-/// 2026-11-09), Boxicons Filled (his ask 2026-11-10: every picture Filled again).
-const PAGES: [&[u8]; 3] = [include_bytes!("../assets/bx-dashboard.svg"), include_bytes!("../assets/bx-music.svg"), include_bytes!("../assets/bx-rocket.svg")];
+/// The bar's page buttons' pictures, `PANELS`' order: the Caelestia copy's Boxicons (his
+/// pick 2026-11-09), or Tabler, the glyphs of Noctalia's control-center Home, Media and
+/// System tabs (`control_center_panel.h` `kTabs`; the top drawer's tab row, 2026-11-08).
+fn page_pictures() -> [&'static [u8]; 3] {
+    [pic!("bx-dashboard", "tb-home"), pic!("bx-music", "tb-disc"), pic!("bx-rocket", "tb-activity-heartbeat")]
+}
 /// The panel the music box fills; the others are blank, its size, for now.
 const MUSIC_PANEL: usize = 1;
 
@@ -84,30 +88,29 @@ fn saved_panel() -> usize {
 const POWER: [(&str, &[u8]); 4] =
     [("Lock", include_bytes!("../assets/bx-lock-keyhole.svg")), ("Sleep", include_bytes!("../assets/bx-moon-stars.svg")), ("Restart", include_bytes!("../assets/bx-refresh-cw.svg")), ("Shut down", include_bytes!("../assets/bx-power.svg"))];
 
-/// The bar's pictures are Boxicons Filled (his ask 2026-11-10; Tabler, Noctalia's, from
-/// 2026-11-08 till then). The network, as Noctalia's `network_display.cpp` picks it: a
-/// cable in, no network, then the wifi by its signal band.
-const NETWORK: [&[u8]; 6] = [
-    include_bytes!("../assets/bx-ethernet.svg"),
-    include_bytes!("../assets/bx-wifi-slash.svg"),
-    include_bytes!("../assets/bx-wifi-0.svg"),
-    include_bytes!("../assets/bx-wifi-1.svg"),
-    include_bytes!("../assets/bx-wifi-2.svg"),
-    include_bytes!("../assets/bx-wifi.svg"),
-];
+/// The bar's pictures, Boxicons Filled or Tabler (`icon::Set`; Tabler = the glyphs
+/// Noctalia's bar picks). The network, as Noctalia's `network_display.cpp` picks it: a
+/// cable in, no network, then the wifi by its signal band. Tabler's ethernet and wifi
+/// fans are Noctalia's own drawings; Boxicons has a dot and three arcs, so its full fan
+/// stands for both top bands.
+fn network_pictures() -> [&'static [u8]; 7] {
+    [pic!("bx-ethernet", "tb-ethernet"), pic!("bx-wifi-slash", "tb-wifi-off"), pic!("bx-wifi-0", "tb-wifi-0"), pic!("bx-wifi-1", "tb-wifi-1"), pic!("bx-wifi-2", "tb-wifi-2"), pic!("bx-wifi", "tb-wifi-3"), pic!("bx-wifi", "tb-wifi")]
+}
 
 fn network(n: net::Net) -> usize {
     match n {
         net::Net::Cable => 0,
         net::Net::Off => 1,
-        // Noctalia's `wifiSignalBand` less its 80: Boxicons has a dot and three arcs.
-        net::Net::Wifi(s) => 2 + [15, 35, 60].iter().filter(|&&at| s >= at).count(),
+        // Noctalia's `wifiSignalBand`: 80, 60, 35, 15.
+        net::Net::Wifi(s) => 2 + [15, 35, 60, 80].iter().filter(|&&at| s >= at).count(),
     }
 }
 
 /// Bluetooth, as Noctalia's bluetooth widget picks it: off (no controller, or it is
 /// off), on, a device connected.
-const BLUETOOTH: [&[u8]; 3] = [include_bytes!("../assets/bx-bluetooth-slash.svg"), include_bytes!("../assets/bx-bluetooth.svg"), include_bytes!("../assets/bx-bluetooth-connected.svg")];
+fn bluetooth_pictures() -> [&'static [u8]; 3] {
+    [pic!("bx-bluetooth-slash", "tb-bluetooth-off"), pic!("bx-bluetooth", "tb-bluetooth"), pic!("bx-bluetooth-connected", "tb-bluetooth-connected")]
+}
 
 fn bluetooth(b: &bluetooth::Bluetooth) -> usize {
     match b.adapter() {
@@ -119,23 +122,27 @@ fn bluetooth(b: &bluetooth::Bluetooth) -> usize {
 
 /// The speaker, by volume as Noctalia's `audioVolumeGlyph`: muted or at 0%, under
 /// 40%, the rest. The music box's playing bar shows the player's volume by them too.
-const SPEAKER: [&[u8]; 3] = [include_bytes!("../assets/bx-volume-mute.svg"), include_bytes!("../assets/bx-volume-low.svg"), include_bytes!("../assets/bx-volume-full.svg")];
+fn speaker_pictures() -> [&'static [u8]; 3] {
+    [pic!("bx-volume-mute", "tb-volume-off"), pic!("bx-volume-low", "tb-volume-2"), pic!("bx-volume-full", "tb-volume")]
+}
 
-/// The weather's sky, in `weather::Sky`'s order: the Boxicon nearest each of Noctalia's
-/// weather glyphs.
-const WEATHER: [&[u8]; 9] = [
-    include_bytes!("../assets/bx-sun.svg"),
-    include_bytes!("../assets/bx-moon.svg"),
-    include_bytes!("../assets/bx-cloud-sun.svg"),
-    include_bytes!("../assets/bx-moon-stars.svg"),
-    include_bytes!("../assets/bx-cloud.svg"),
-    include_bytes!("../assets/bx-cloud-fog.svg"),
-    include_bytes!("../assets/bx-cloud-rain.svg"),
-    include_bytes!("../assets/bx-cloud-snow.svg"),
-    include_bytes!("../assets/bx-cloud-lightning.svg"),
-];
+/// The weather's sky, in `weather::Sky`'s order: Noctalia's weather glyphs (Tabler; its
+/// cloud with a sun lifted from Noctalia's icon font) or the Boxicon nearest each.
+fn weather_pictures() -> [&'static [u8]; 9] {
+    [
+        pic!("bx-sun", "tb-sun"),
+        pic!("bx-moon", "tb-moon"),
+        pic!("bx-cloud-sun", "tb-cloud-sun"),
+        pic!("bx-moon-stars", "tb-moon-stars"),
+        pic!("bx-cloud", "tb-cloud"),
+        pic!("bx-cloud-fog", "tb-cloud-fog"),
+        pic!("bx-cloud-rain", "tb-cloud-rain"),
+        pic!("bx-cloud-snow", "tb-cloud-snow"),
+        pic!("bx-cloud-lightning", "tb-cloud-bolt"),
+    ]
+}
 
-/// Which `SPEAKER` picture a volume (1.0 = 100%) shows.
+/// Which `speaker_pictures` picture a volume (1.0 = 100%) shows.
 fn speaker(volume: f64, muted: bool) -> usize {
     match volume {
         v if muted || (v * 100.0).round() == 0.0 => 0,
@@ -222,7 +229,7 @@ impl Panel {
 /// mp-theme changes them.
 struct Pictures {
     /// The bar's, in Text at the bar's 16: search, power, the shortcuts' keyboard, the
-    /// bell, hooxoo's grip, then `NETWORK`'s, `BLUETOOTH`'s, `SPEAKER`'s, `WEATHER`'s.
+    /// bell, hooxoo's grip, then the network's, Bluetooth's, speaker's and weather's.
     search: image::Handle,
     power: image::Handle,
     keys: image::Handle,
@@ -232,7 +239,7 @@ struct Pictures {
     bluetooth: Vec<image::Handle>,
     speaker: Vec<image::Handle>,
     weather: Vec<image::Handle>,
-    /// The page buttons' (`PAGES`): in Text, and in On Accent for the open page.
+    /// The page buttons' (`page_pictures`): in Text, and in On Accent for the open page.
     pages: [[image::Handle; 2]; 3],
     /// A connected device's picture after the Bluetooth one (`bluetooth_menu::DEVICES`,
     /// the Bluetooth box's Boxicons, not yet redone).
@@ -253,25 +260,25 @@ impl Pictures {
         let bare = |svg: &[u8]| icon::svg(svg, style::ICON, colours.text);
         let power_rows = POWER.iter().map(|&(label, svg)| menu::Row { label: label.into(), icon: [icon::svg(svg, style::ICON, colours.text), icon::svg(svg, style::ICON, colours.on_accent)] }).collect();
         let plain = |svgs: &[&[u8]]| svgs.iter().map(|svg| bare(svg)).collect();
-        let (network, bluetooth, speaker, weather, bt_devices) = (plain(&NETWORK), plain(&BLUETOOTH), plain(&SPEAKER), plain(&WEATHER), plain(&bluetooth_menu::DEVICES));
+        let (network, bluetooth, speaker, weather, bt_devices) = (plain(&network_pictures()), plain(&bluetooth_pictures()), plain(&speaker_pictures()), plain(&weather_pictures()), plain(&bluetooth_menu::DEVICES));
         let arrows = [icon::svg(include_bytes!("../assets/bx-chevron-left.svg"), style::ICON, colours.text), icon::svg(include_bytes!("../assets/bx-chevron-right.svg"), style::ICON, colours.text)];
         let bt_menu = bluetooth_menu::Pictures::new(colours);
         Self {
-            search: bare(include_bytes!("../assets/bx-search.svg")),
-            power: bare(include_bytes!("../assets/bx-power.svg")),
-            keys: bare(include_bytes!("../assets/bx-keyboard.svg")),
-            bell: bare(include_bytes!("../assets/bx-bell.svg")),
-            grip: bare(include_bytes!("../assets/bx-dots-vertical-rounded.svg")),
+            search: bare(pic!("bx-search", "tb-search")),
+            power: bare(pic!("bx-power", "tb-power")),
+            keys: bare(pic!("bx-keyboard", "tb-keyboard")),
+            bell: bare(pic!("bx-bell", "tb-bell")),
+            grip: bare(pic!("bx-dots-vertical-rounded", "tb-grip-vertical")),
             network,
             bluetooth,
             speaker,
             weather,
-            pages: PAGES.map(|svg| [bare(svg), icon::svg(svg, style::ICON, colours.on_accent)]),
+            pages: page_pictures().map(|svg| [bare(svg), icon::svg(svg, style::ICON, colours.on_accent)]),
             bt_devices,
             bt_menu,
             power_rows,
             arrows,
-            close: icon::svg(include_bytes!("../assets/bx-x.svg"), style::ICON_SM, colours.text),
+            close: icon::svg(pic!("bx-x", "tb-x"), style::ICON_SM, colours.text),
             notices: popups::Pictures::new(colours),
         }
     }
@@ -669,8 +676,10 @@ impl Shell {
                     self.pop_shut();
                 }
             }
-            // Every picture painted again in the new colours, at once (as foot's).
+            // Every picture painted again in the new colours and the picked set
+            // (`icon::reload`), at once (as foot's).
             Message::Colours => {
+                icon::reload();
                 self.colours = colours::load();
                 self.pictures = Pictures::new(&self.colours);
                 if let Some(start) = &mut self.start {
@@ -1354,7 +1363,7 @@ mod tests {
 
     #[test]
     fn bar_pictures() {
-        assert_eq!([net::Net::Cable, net::Net::Off, net::Net::Wifi(0), net::Net::Wifi(15), net::Net::Wifi(35), net::Net::Wifi(60), net::Net::Wifi(100)].map(network), [0, 1, 2, 3, 4, 5, 5]);
+        assert_eq!([net::Net::Cable, net::Net::Off, net::Net::Wifi(0), net::Net::Wifi(15), net::Net::Wifi(35), net::Net::Wifi(60), net::Net::Wifi(80), net::Net::Wifi(100)].map(network), [0, 1, 2, 3, 4, 5, 6, 6]);
         assert_eq!([(0.0, false), (0.5, true), (0.004, false), (0.39, false), (0.4, false), (1.5, false)].map(|(v, m)| speaker(v, m)), [0, 0, 0, 1, 2, 2]);
     }
 }
