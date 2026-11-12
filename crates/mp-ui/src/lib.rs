@@ -1,7 +1,8 @@
 //! What every native app draws with: the rulebook (`style`), mp-theme's colours,
 //! motion, the one pop-up box, one-colour icons, covers, the sliding accent pill, hold-and-drag order, the default button bar, the in-window menu, the
 //! scrolling list, the edge that sizes a side column, where a widget was laid out, the desktop's Open window, the frame's boxes
-//! and the top box that holds widgets, pages that slide, the tab row, the on / off switch, text turned sideways, and the font (Ioskeley Mono).
+//! and the top box that holds widgets, pages that slide, the tab row, the on / off switch, a pop-up's window wall and title strip, text turned sideways,
+//! and the font (Ioskeley Mono).
 
 pub mod ask;
 pub mod bar;
@@ -21,6 +22,7 @@ pub mod shape;
 pub mod slide;
 pub mod style;
 pub mod switch;
+pub mod title_strip;
 pub mod turned;
 
 use iced::Font;

@@ -70,6 +70,14 @@ pub const MENU_PAD: f32 = GAP_2;
 /// The inset round a floating bar panel's insides: Noctalia's `panelPadding` (Noctalia
 /// Look step 7).
 pub const PANEL_PAD: f32 = 14.0;
+/// A pop-up's title strip (`title_strip`, Pop-up Title Strips 2026-11-12): the windows'
+/// as our niri draws them (`~/Code/niri` `src/layout/title_strip.rs`, Umbriel's sizes):
+/// 28 tall; the close square 14, 7 from the strip's end and top; the name 8 from the
+/// wall and from the square.
+pub const STRIP: f32 = 28.0;
+pub const STRIP_SQUARE: f32 = 14.0;
+pub const STRIP_EDGE: f32 = 7.0;
+pub const STRIP_NAME_PAD: f32 = 8.0;
 /// A drop menu (`drop::menu`, Noctalia's `lib/ui/controls/context_menu.cpp`): the
 /// inset round its rows (`kMenuPadding`) and a section break's height
 /// (`kSeparatorHeight`, the line in it).

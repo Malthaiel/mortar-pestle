@@ -25,11 +25,17 @@ use crate::menu::{Body, Reply};
 use crate::motion::{self, Tween};
 use crate::notices::{self, Notice};
 use crate::{icon, style};
+use mp_ui::title_strip;
 
 /// The box's width: Caelestia's `sizes.notifs.width` (= its sidebar's, and Windows'
 /// `--side-w`); off the rulebook, built to show him.
 pub const WIDTH: f32 = 430.0;
-const CARD: f32 = WIDTH - 2.0 * style::MENU_PAD;
+/// The box's insides (a notice card's width, the side panel's content): `WIDTH` less the
+/// menu's padding and the title strip's walls (Pop-up Title Strips: the box keeps its
+/// outer width, as a window's).
+pub fn inside() -> f32 {
+    WIDTH - 2.0 * (style::MENU_PAD + title_strip::wall())
+}
 /// A card's padding and the room between cards (Caelestia `padding.medium`,
 /// `spacing.medium`), and between a line's parts (`spacing.small`).
 const PAD: f32 = style::GAP_2;
@@ -41,7 +47,9 @@ const BADGE: f32 = style::ICON as f32;
 const ARROW: f32 = style::ICON as f32;
 const TEXT_X: f32 = PAD + PICTURE + style::GAP_2;
 /// Where the text and the buttons end: the arrow's room on the right.
-const TEXT_W: f32 = CARD - TEXT_X - PAD - ARROW - SMALL_GAP;
+fn text_w() -> f32 {
+    inside() - TEXT_X - PAD - ARROW - SMALL_GAP
+}
 /// Caelestia `notifs.clearThreshold` and `expandThreshold`.
 const CLEAR: f32 = 0.3;
 const EXPAND: f32 = 20.0;
@@ -162,11 +170,11 @@ impl Lines {
         let key = (n.summary.clone(), n.body.clone(), n.app.clone(), age.clone());
         let after = 2.0 * SMALL_GAP + width("\u{2022}", style::SMALL) + width(&age, style::SMALL);
         Self {
-            title: cut(&n.summary, style::BODY, TEXT_W - after),
-            preview: cut(&n.body, style::SMALL, TEXT_W),
-            name: cut(&n.app, style::SMALL, TEXT_W - after),
-            title_h: tall(&n.summary, style::BODY, TEXT_W),
-            body_h: tall(&n.body, style::SMALL, TEXT_W),
+            title: cut(&n.summary, style::BODY, text_w() - after),
+            preview: cut(&n.body, style::SMALL, text_w()),
+            name: cut(&n.app, style::SMALL, text_w() - after),
+            title_h: tall(&n.summary, style::BODY, text_w()),
+            body_h: tall(&n.body, style::SMALL, text_w()),
             key,
             age,
         }
@@ -216,22 +224,22 @@ impl Card {
         if !self.leaving {
             self.leaving = true;
             let way = if self.x.value(now) >= 0.0 { 1.0 } else { -1.0 };
-            self.x.go_with(way * 2.0 * CARD, now, motion::SPATIAL_FAST);
+            self.x.go_with(way * 2.0 * inside(), now, motion::SPATIAL_FAST);
         }
     }
 
     fn rect(&self, now: Instant) -> Rectangle {
-        Rectangle { x: self.x.value(now), y: self.y.value(now), width: CARD, height: self.h.value(now) }
+        Rectangle { x: self.x.value(now), y: self.y.value(now), width: inside(), height: self.h.value(now) }
     }
 
     /// The arrow's spot from the card's top left, and the room round it that takes a click.
     fn arrow() -> Rectangle {
-        Rectangle { x: CARD - PAD - ARROW, y: PAD + ((TITLE_LINE - ARROW) / 2.0).round(), width: ARROW, height: ARROW }
+        Rectangle { x: inside() - PAD - ARROW, y: PAD + ((TITLE_LINE - ARROW) / 2.0).round(), width: ARROW, height: ARROW }
     }
 
     /// The buttons when open, from the card's top left.
     fn buttons(&self) -> Vec<Rectangle> {
-        buttons(TEXT_X, self.open_h() - PAD - style::CONTROL, TEXT_W, self.n.actions.len())
+        buttons(TEXT_X, self.open_h() - PAD - style::CONTROL, text_w(), self.n.actions.len())
     }
 }
 
@@ -269,7 +277,7 @@ impl Popups<'_> {
         for n in self.cards {
             let found = kept.iter_mut().find(|c| c.as_ref().is_some_and(|c| c.n.id == n.id && !c.leaving)).and_then(Option::take);
             let mut card = found.unwrap_or_else(|| {
-                let mut x = Tween::new(CARD, motion::SPATIAL);
+                let mut x = Tween::new(inside(), motion::SPATIAL);
                 x.go(0.0, now);
                 Card { lines: Lines::new(n), n: n.clone(), x, y: Tween::new(0.0, motion::SPATIAL), h: Tween::new(0.0, motion::SPATIAL), open: false, leaving: false, fresh: true }
             });
@@ -333,7 +341,7 @@ impl Body for Popups<'_> {
     }
 
     fn size(&self, s: &mut State) -> Size {
-        Size::new(CARD, self.reconcile(s, Instant::now()))
+        Size::new(inside(), self.reconcile(s, Instant::now()))
     }
 
     fn update(&self, s: &mut State, event: &Event, at: Option<Point>, now: Instant) -> Reply {
@@ -413,7 +421,7 @@ impl Body for Popups<'_> {
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
                 let Some(press) = s.press.take() else { return Reply::None };
                 if let Some(c) = s.cards.iter_mut().find(|c| c.n.id == press.id && !c.leaving) {
-                    if c.x.value(now).abs() < CLEAR * CARD {
+                    if c.x.value(now).abs() < CLEAR * inside() {
                         c.x.go(0.0, now);
                     } else {
                         notices::popdown(c.n.id);
@@ -442,7 +450,7 @@ impl Body for Popups<'_> {
         let fade = |colour: Color, by: f32| Color { a: colour.a * alpha * by, ..colour };
         for card in &s.cards {
             let r = card.rect(now);
-            let at = Rectangle { x: (content.x + r.x).round(), y: (content.y + r.y).round(), width: CARD, height: r.height.round() };
+            let at = Rectangle { x: (content.x + r.x).round(), y: (content.y + r.y).round(), width: inside(), height: r.height.round() };
             let Some(cut) = at.intersection(&clip) else { continue };
             let n = &card.n;
             let open = card.opened(now);
@@ -476,10 +484,10 @@ impl Body for Popups<'_> {
                     say(renderer, words(&l.name, style::SMALL, f32::INFINITY, false), Point::new(x, line1), fade(c.text_muted, open));
                     dot_age(renderer, x + width(&l.name, style::SMALL), open);
                     let title = at.y + PAD + TITLE_LINE + SMALL_GAP;
-                    say(renderer, words(&n.summary, style::BODY, TEXT_W, true), Point::new(x, title), fade(c.text, open));
+                    say(renderer, words(&n.summary, style::BODY, text_w(), true), Point::new(x, title), fade(c.text, open));
                     let body = title + l.title_h + SMALL_GAP;
                     if l.body_h > 0.0 {
-                        say(renderer, words(&n.body, style::SMALL, TEXT_W, true), Point::new(x, body), fade(c.text_muted, open));
+                        say(renderer, words(&n.body, style::SMALL, text_w(), true), Point::new(x, body), fade(c.text_muted, open));
                     }
                     for (i, b) in card.buttons().into_iter().enumerate() {
                         let b = Rectangle { x: at.x + b.x, y: at.y + b.y, ..b };
@@ -574,7 +582,8 @@ pub(crate) fn say(renderer: &mut Renderer, words: text::Text<&str>, to: Point, c
 pub fn size(cards: &[Notice]) -> Size {
     let n = cards.len() as f32;
     let h = if n > 0.0 { n * Card::shut_h() + (n - 1.0) * SPACE } else { 0.0 };
-    Size::new(WIDTH, (h + 2.0 * style::MENU_PAD).ceil())
+    let card = crate::menu::card(Size::new(inside(), h));
+    Size::new(card.width, card.height.ceil())
 }
 
 #[cfg(test)]

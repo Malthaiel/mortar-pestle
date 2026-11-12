@@ -32,7 +32,7 @@ use iced::widget::{column, container, image, row, space, text};
 use iced::{Alignment, Element, Length, Subscription, border};
 use mp_ui::drop::{self, Item, Pair};
 use mp_ui::style::{BODY, CONTROL, CORNER, GAP_1, GAP_2, GAP_3, ICON, ICON_LG, LINE_TIGHT};
-use mp_ui::{ask, slide, switch};
+use mp_ui::{ask, slide, switch, title_strip};
 use serde_json::json;
 
 use crate::colours::Colours;
@@ -309,15 +309,21 @@ impl Capture {
         }
     }
 
-    /// The pop-up: card `card` (with its settings page in), centred on the screen faded
-    /// to the frame colour; it glides to the shown page's size.
-    pub fn view<'a>(&'a self, card: Card, settings: bool, p: &'a Pictures, c: &Colours) -> Element<'a, Out> {
+    /// The pop-up: card `card` (with its settings page in) in a window's wall and title
+    /// strip (Pop-up Title Strips, white while it holds the keyboard: `focused`; its close
+    /// square shuts it as Esc does), centred on the screen faded to the frame colour; it
+    /// glides to the shown page's size.
+    pub fn view<'a>(&'a self, card: Card, settings: bool, focused: bool, p: &'a Pictures, c: &Colours) -> Element<'a, Out> {
         let row = row(self.tiles(card, p).into_iter().map(|(picture, on)| tile(picture, on, c))).spacing(GAP_2);
         let inside: Element<'a, Out> = match card {
             Card::Shot => row.into(),
             Card::Record => slide::slide(vec![row.into(), self.settings(p, c)], settings as usize).into(),
         };
-        ask::over(ask::bare(inside, c), Out::Close, c)
+        let name = match card {
+            Card::Shot => "Screenshot",
+            Card::Record => "Record",
+        };
+        ask::over(title_strip::framed(ask::bare(inside, c), name, focused, Out::Close, c), Out::Close, c)
     }
 
     /// The settings page: Back, the switches, the replay's lengths and screens; as wide

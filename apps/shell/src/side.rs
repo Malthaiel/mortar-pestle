@@ -40,23 +40,26 @@ use crate::colours::Colours;
 use crate::menu::{Body, Reply};
 use crate::motion::{self, Tween};
 use crate::notices::{self, Notice};
-use crate::popups::{self, centred, cut, say, tall, width, words};
+use crate::popups::{self, centred, cut, inside, say, tall, width, words};
 use crate::record::Live;
 use crate::recorder::{self, Part, Recorder};
 use crate::{icon, style};
 
-/// The content's width: the box (Caelestia's `sizes.sidebar.width`, the pop-ups') less
-/// the menu's padding.
-const W: f32 = popups::WIDTH - 2.0 * style::MENU_PAD;
 /// Caelestia `padding.medium` / `spacing.medium` (the list box's padding, a card's, the
 /// room between parts) and `spacing.small` / `extraSmall` (between cards and lines).
 const PAD: f32 = style::GAP_2;
 const SMALL: f32 = style::GAP_1;
 const PICTURE: f32 = notices::PICTURE as f32;
-/// A card's width, and its text column's start and width (beside the picture).
-const GW: f32 = W - 2.0 * PAD;
+/// A card's width, and its text column's start and width (beside the picture), in the
+/// content's width (the box's, Caelestia's `sizes.sidebar.width`, less its padding and
+/// walls: `popups::inside`).
+fn gw() -> f32 {
+    inside() - 2.0 * PAD
+}
 const COL_X: f32 = PAD + PICTURE + style::GAP_2;
-const COL_W: f32 = GW - COL_X - PAD;
+fn col_w() -> f32 {
+    gw() - COL_X - PAD
+}
 const TITLE_LINE: f32 = style::BODY * style::LINE_TIGHT;
 const SMALL_LINE: f32 = style::SMALL * style::LINE_TIGHT;
 /// The count pill (Caelestia: its count + `padding.extraSmall`), which sets the header.
@@ -69,7 +72,9 @@ const EXPAND: f32 = 20.0;
 /// A wheel notch (Windows' engine, Chromium's 100 px).
 const NOTCH: f32 = 100.0;
 /// The empty list's picture: 80% of the list's width (Caelestia, Windows' `.c-dock-empty`).
-const DINO: u32 = (GW * 0.8) as u32;
+fn dino() -> u32 {
+    (gw() * 0.8) as u32
+}
 const NO_BODY: &str = "No body here! :/";
 
 /// The two switches pick 0 and 1, then the pin, the replay pill, the camera; the
@@ -252,7 +257,7 @@ impl Pictures {
     pub fn new(c: &Colours) -> Self {
         let pair = |svg: &[u8]| pair(svg, c);
         Self {
-            dino: icon::svg(include_bytes!("../assets/bx-dino.svg"), DINO, c.text_faint),
+            dino: icon::svg(include_bytes!("../assets/bx-dino.svg"), dino(), c.text_faint),
             clear: icon::svg(include_bytes!("../assets/bx-list-x.svg"), style::ICON, c.text),
             pin: pair(include_bytes!("../assets/bx-pin.svg")),
             down: icon::svg(include_bytes!("../assets/bx-chevron-down.svg"), style::ICON_SM, c.text_muted),
@@ -313,11 +318,11 @@ impl Lines {
     fn new(n: &Notice) -> Self {
         let age = notices::age(n.at);
         let age_w = width(&age, style::SMALL);
-        let title = cut(&n.summary, style::BODY, COL_W);
+        let title = cut(&n.summary, style::BODY, col_w());
         let title_w = width(&title, style::BODY);
-        let rest = COL_W - title_w - SMALL;
+        let rest = col_w() - title_w - SMALL;
         let preview = if rest > 2.0 * style::SMALL { cut(&n.body, style::SMALL, rest) } else { String::new() };
-        let inner = COL_W - 2.0 * PAD;
+        let inner = col_w() - 2.0 * PAD;
         Self {
             title_h: tall(&n.summary, style::BODY, inner - age_w - SMALL).max(TITLE_LINE),
             body_h: tall(if n.body.is_empty() { NO_BODY } else { &n.body }, style::SMALL, inner),
@@ -439,7 +444,7 @@ impl Side<'_> {
     /// gliding.
     fn rec_rect(&self, s: &State, now: Instant) -> Rectangle {
         let h = s.rec.h(now);
-        Rectangle { x: 0.0, y: self.switches_y() - style::MENU_PAD - h, width: W, height: h }
+        Rectangle { x: 0.0, y: self.switches_y() - style::MENU_PAD - h, width: inside(), height: h }
     }
 
     /// The list's box, from the content's top left: down to the recorder.
@@ -449,18 +454,18 @@ impl Side<'_> {
 
     fn list_rect(&self, s: &State, now: Instant) -> Rectangle {
         let y = PAD + SMALL + TITLE_LINE + PAD;
-        Rectangle { x: PAD, y, width: GW, height: (self.dock_h(s, now) - y - PAD).max(0.0) }
+        Rectangle { x: PAD, y, width: gw(), height: (self.dock_h(s, now) - y - PAD).max(0.0) }
     }
 
     fn clear_rect(&self, s: &State, now: Instant) -> Rectangle {
         let side = style::CONTROL;
-        Rectangle { x: W - PAD - side, y: self.dock_h(s, now) - PAD - side, width: side, height: side }
+        Rectangle { x: inside() - PAD - side, y: self.dock_h(s, now) - PAD - side, width: side, height: side }
     }
 
     /// The pin: clear-all's button at the box's top right, on the title's line.
     fn pin_rect() -> Rectangle {
         let side = style::CONTROL;
-        Rectangle { x: W - PAD - side, y: (PAD + SMALL + (TITLE_LINE - side) / 2.0).round(), width: side, height: side }
+        Rectangle { x: inside() - PAD - side, y: (PAD + SMALL + (TITLE_LINE - side) / 2.0).round(), width: side, height: side }
     }
 
     /// The switches: at the column's bottom.
@@ -490,7 +495,7 @@ impl Side<'_> {
     fn pills_at(&self) -> [Point; 3] {
         let [rec, shot] = self.capture();
         let ws = [self.switches().w(), rec.w(), shot.w()];
-        let mut x = ((W - ws.iter().sum::<f32>() - 2.0 * style::GAP_2) / 2.0).round();
+        let mut x = ((inside() - ws.iter().sum::<f32>() - 2.0 * style::GAP_2) / 2.0).round();
         let y = self.switches_y() + row_top();
         ws.map(|w| {
             let at = Point::new(x, y);
@@ -508,7 +513,7 @@ impl Side<'_> {
             .iter()
             .map(|n| {
                 let h = if open { s.lines.get(&n.id).map_or(TITLE_LINE, Lines::open_h) } else { TITLE_LINE };
-                let r = Rectangle { x: COL_X, y, width: COL_W, height: h };
+                let r = Rectangle { x: COL_X, y, width: col_w(), height: h };
                 y += h + SMALL;
                 (n.id, r)
             })
@@ -525,13 +530,13 @@ impl Side<'_> {
     fn card_rect(&self, s: &State, app: &str, now: Instant) -> Rectangle {
         let list = self.list_rect(s, now);
         let value = |m: &HashMap<String, Tween>| m.get(app).map_or(0.0, |t| t.value(now));
-        Rectangle { x: list.x + value(&s.gx), y: list.y + value(&s.y) - s.scroll.value(now), width: GW, height: value(&s.h) }
+        Rectangle { x: list.x + value(&s.gx), y: list.y + value(&s.y) - s.scroll.value(now), width: gw(), height: value(&s.h) }
     }
 
     /// An open notice's buttons from its box's top left: X (as wide as it is tall, or the
     /// whole row with no other), then the sender's, sharing the rest (the pop-ups').
     fn buttons(n: &Notice, h: f32) -> Vec<Rectangle> {
-        popups::buttons(PAD, h - PAD - style::CONTROL, COL_W - 2.0 * PAD, n.actions.len())
+        popups::buttons(PAD, h - PAD - style::CONTROL, col_w() - 2.0 * PAD, n.actions.len())
     }
 
     fn over(&self, s: &State, p: Point, now: Instant) -> Over {
@@ -566,7 +571,7 @@ impl Side<'_> {
             let local = Point::new(p.x - card.x, p.y - card.y);
             if let Some(head) = s.heads.get(g.app) {
                 let w = head.pill_w();
-                if (Rectangle { x: GW - PAD - w, y: PAD, width: w, height: PILL_H }).contains(local) {
+                if (Rectangle { x: gw() - PAD - w, y: PAD, width: w, height: PILL_H }).contains(local) {
                     return Over::Pill(g.app.into());
                 }
             }
@@ -591,7 +596,7 @@ impl Side<'_> {
     /// A card flies off the way it was dragged and its notices close after.
     fn leave_group(s: &mut State, app: &str, way: f32, now: Instant) {
         if s.gone_g.insert(app.into()) {
-            s.gx.entry(app.into()).or_insert_with(|| Tween::new(0.0, motion::SPATIAL)).go_with(way * GW, now, motion::SPATIAL_FAST);
+            s.gx.entry(app.into()).or_insert_with(|| Tween::new(0.0, motion::SPATIAL)).go_with(way * gw(), now, motion::SPATIAL_FAST);
         }
     }
 
@@ -603,7 +608,7 @@ impl Side<'_> {
             return Self::leave_group(s, app, way, now);
         }
         if s.gone_n.insert(id) {
-            s.nx.entry(id).or_insert_with(|| Tween::new(0.0, motion::SPATIAL)).go_with(way * COL_W, now, motion::SPATIAL_FAST);
+            s.nx.entry(id).or_insert_with(|| Tween::new(0.0, motion::SPATIAL)).go_with(way * col_w(), now, motion::SPATIAL_FAST);
         }
     }
 
@@ -667,7 +672,7 @@ impl Body for Side<'_> {
                 let count_w = width(&count, style::SMALL);
                 let age_w = width(&age, style::SMALL);
                 let pill_w = count_w + SMALL + style::ICON_SM as f32 + style::GAP_3;
-                let name = cut(g.app, style::SMALL, COL_W - pill_w - age_w - 2.0 * SMALL);
+                let name = cut(g.app, style::SMALL, col_w() - pill_w - age_w - 2.0 * SMALL);
                 s.heads.insert(g.app.into(), Head { key, name, age, age_w, count, count_w });
             }
             let h = self.card_h(s, g, s.open.contains(g.app));
@@ -686,7 +691,7 @@ impl Body for Side<'_> {
             s.scroll_to = most;
             s.scroll.go(most, now);
         }
-        Size::new(W, self.height)
+        Size::new(inside(), self.height)
     }
 
     fn update(&self, s: &mut State, event: &Event, at: Option<Point>, now: Instant) -> Reply {
@@ -847,7 +852,7 @@ impl Side<'_> {
                 match press.held {
                     Held::Group(app) => {
                         let x = s.gx.get(&app).map_or(0.0, |t| t.value(now));
-                        if x.abs() < CLEAR * GW {
+                        if x.abs() < CLEAR * gw() {
                             if let Some(t) = s.gx.get_mut(&app) {
                                 t.go(0.0, now);
                             }
@@ -857,7 +862,7 @@ impl Side<'_> {
                     }
                     Held::Row(id) => {
                         let x = s.nx.get(&id).map_or(0.0, |t| t.value(now));
-                        if x.abs() < CLEAR * COL_W {
+                        if x.abs() < CLEAR * col_w() {
                             if let Some(t) = s.nx.get_mut(&id) {
                                 t.go(0.0, now);
                             }
@@ -902,7 +907,7 @@ impl Side<'_> {
             renderer.draw_image(img::Image { opacity: alpha * by, ..img::Image::new(h.clone()) }, b, clip);
         };
 
-        let dock = at(Rectangle { x: 0.0, y: 0.0, width: W, height: self.dock_h(s, now) });
+        let dock = at(Rectangle { x: 0.0, y: 0.0, width: inside(), height: self.dock_h(s, now) });
         renderer.fill_quad(quad(dock, style::CORNER), fade(col.panel, 1.0));
         // Caelestia's title: the count, then "notifications".
         let title = match self.list.len() {
@@ -917,7 +922,7 @@ impl Side<'_> {
         let list = at(self.list_rect(s, now));
         if self.list.is_empty() {
             // Caelestia's empty list: its picture and "All up to date!".
-            let (side, line) = (DINO as f32, style::TITLE * style::LINE_TIGHT);
+            let (side, line) = (dino() as f32, style::TITLE * style::LINE_TIGHT);
             let top = (list.y + (list.height - side - style::GAP_3 - line) / 2.0).round();
             picture(renderer, &self.pictures.dino, Rectangle { x: (list.x + (list.width - side) / 2.0).round(), y: top, width: side, height: side }, 1.0, clip);
             let words_w = width("All up to date!", style::TITLE);
@@ -956,7 +961,7 @@ impl Side<'_> {
         let quad = |b: Rectangle, radius: f32| renderer::Quad { bounds: b, border: border::rounded(radius), ..Default::default() };
         let at = |r: Rectangle| Rectangle { x: (c.x + r.x).round(), y: (c.y + r.y).round(), width: r.width.round(), height: r.height.round() };
         let fade = |colour: Color| Color { a: colour.a * alpha, ..colour };
-        let card = at(Rectangle { x: 0.0, y: self.switches_y(), width: W, height: switches_h() });
+        let card = at(Rectangle { x: 0.0, y: self.switches_y(), width: inside(), height: switches_h() });
         renderer.fill_quad(quad(card, style::CORNER), fade(col.panel));
         let [p, rec, shot] = self.pills_at();
         let on = |p: Point| Point::new(c.x + p.x, c.y + p.y);
@@ -981,7 +986,7 @@ impl Side<'_> {
         }
         let col = &self.colours;
         // Flying off: it fades as it goes.
-        let by = (1.0 - s.gx.get(g.app).map_or(0.0, |t| t.value(now)).abs() / GW).clamp(0.0, 1.0);
+        let by = (1.0 - s.gx.get(g.app).map_or(0.0, |t| t.value(now)).abs() / gw()).clamp(0.0, 1.0);
         let fade = |colour: Color, f: f32| Color { a: colour.a * alpha * by * f, ..colour };
         let quad = |b: Rectangle, radius: f32| renderer::Quad { bounds: b, border: border::rounded(radius), ..Default::default() };
         renderer.fill_quad(quad(card, style::CORNER), fade(col.raised, 1.0));
@@ -996,7 +1001,7 @@ impl Side<'_> {
             let x = card.x + COL_X;
             say(renderer, words(&head.name, style::SMALL, f32::INFINITY, false), Point::new(x, line), fade(col.text_muted, 1.0), card, shown);
             let w = head.pill_w();
-            let pill = Rectangle { x: card.x + GW - PAD - w, y: card.y + PAD, width: w, height: PILL_H };
+            let pill = Rectangle { x: card.x + gw() - PAD - w, y: card.y + PAD, width: w, height: PILL_H };
             let age = pill.x - SMALL - head.age_w;
             say(renderer, words(&head.age, style::SMALL, f32::INFINITY, false), Point::new(age, line), fade(col.text_faint, 1.0), card, shown);
             let patch = |by: f32| Color { a: style::HOVER * by, ..col.text };
@@ -1014,7 +1019,7 @@ impl Side<'_> {
         for (id, r) in self.rows(s, g, open) {
             let (Some(n), Some(l)) = (g.notices.iter().find(|n| n.id == id), s.lines.get(&id)) else { continue };
             let dx = s.nx.get(&id).map_or(0.0, |t| t.value(now));
-            let row_by = (1.0 - dx.abs() / COL_W).clamp(0.0, 1.0);
+            let row_by = (1.0 - dx.abs() / col_w()).clamp(0.0, 1.0);
             let b = Rectangle { x: (card.x + r.x + dx).round(), y: (card.y + r.y).round(), width: r.width, height: r.height.round() };
             let fade = |colour: Color| Color { a: colour.a * alpha * by * row_by, ..colour };
             if !open {
@@ -1028,7 +1033,7 @@ impl Side<'_> {
             }
             // Opened: its own box, the whole title beside its age, the body, the buttons.
             renderer.fill_quad(quad(b, style::CORNER), fade(col.panel));
-            let inner = COL_W - 2.0 * PAD;
+            let inner = col_w() - 2.0 * PAD;
             say(renderer, words(&n.summary, style::BODY, inner - l.age_w - SMALL, true), Point::new(b.x + PAD, b.y + PAD), fade(col.text), card, shown);
             let age = notices::age(n.at);
             let to = Point::new(b.x + b.width - PAD - l.age_w, b.y + PAD + TITLE_LINE / 2.0);

@@ -6,13 +6,16 @@
 //! "an animation where it slides into position. not a grow out", his picks "All of
 //! them" and "From behind the bar"; "i also want the right side panel and start menu to
 //! not be connected to the edges - but rather disconnected with gaps between"). The card
-//! is `frame` with the popup shadow and no line (his pick "Remove both edges"), its
-//! corners the windows' (niri's `geometry-corner-radius`).
+//! is `frame` with the popup shadow, its corners the windows' (niri's
+//! `geometry-corner-radius`), and round it a window's wall and title strip
+//! (`mp_ui::title_strip`, his ask 2026-11-12, Pop-up Title Strips): its name and close
+//! square, white while the box holds the keyboard (`Strip::focused`), the windows' own
+//! wall the one line round it (his pick over "Remove both edges", pop-ups only).
 //!
 //! The bar's buttons' panels (`Edge::Float`): each its own surface under its button,
 //! Noctalia's detached panel (`src/shell/panel/panel_manager.cpp` at `2f3e3c4f`): centred
-//! on the button and kept `GAP_2` from the screen's edges, a head of its title and an X
-//! (the control center's content header), down from behind the bar. The Start menu
+//! on the button and kept `GAP_2` from the screen's edges, its title the strip's name
+//! (the head row of title and X went for the strip), down from behind the bar. The Start menu
 //! (`Edge::Bottom`): bottom middle, up from behind the screen's bottom edge. The notices
 //! (`Edge::Corner`) and the side panel (`Edge::Side`, one card: the notices list over the
 //! recorder and switches, his ask "make the right panel one"): top right, in from behind
@@ -33,6 +36,7 @@ use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Shadow, Si
 use crate::colours::Colours;
 use crate::motion::{self, Tween};
 use crate::style;
+use mp_ui::title_strip;
 
 /// A row (Windows' `row`): a control's height, padded gap-3, icon, gap-3, name.
 const ROW: f32 = style::CONTROL;
@@ -44,10 +48,6 @@ const PAD: f32 = style::MENU_PAD;
 const REACH_X: f32 = style::SHADOW_BLUR;
 const REACH_UP: f32 = style::SHADOW_BLUR - style::SHADOW_DROP;
 const REACH_DOWN: f32 = style::SHADOW_BLUR + style::SHADOW_DROP;
-/// A floating panel's head (Noctalia's content header): `CONTROL_SM` tall (the X's
-/// square), `GAP_3` over the body (the control center's column gap).
-const HEAD: f32 = style::CONTROL_SM + style::GAP_3;
-
 /// Where a floating panel's surface sits from the screen's top: its card `GAP_2` under
 /// the bar (Noctalia's `floating_offset`), less the shadow's reach above it.
 pub const FLOAT_TOP: f32 = style::BAR + style::GAP_2 - REACH_UP;
@@ -72,32 +72,25 @@ pub fn side_width(card: f32) -> f32 {
 /// The side panel's content height in a room `hole` tall (the screen under the bar): its
 /// card as tall as a window's tile, `BAR_GAP` (niri's `gaps`) from the bar and the
 /// bottom edge (his ask 2026-11-09: "same height as the terminal window"), less the
-/// card's padding.
+/// card's padding, walls and strip.
 pub fn side_inner(hole: f32) -> f32 {
-    hole - 2.0 * (style::BAR_GAP + PAD)
+    hole - 2.0 * style::BAR_GAP - (card(Size::ZERO).height)
 }
 
-/// A floating panel's head: its title, the X's picture (Noctalia's `close`, 14), and
-/// the colours its card, line, title and X take.
-pub struct Head {
-    pub title: &'static str,
-    pub close: image::Handle,
+/// A box's card round content `inside` big (the notices', the Start menu's): its padding,
+/// then the walls and the strip.
+pub fn card(inside: Size) -> Size {
+    title_strip::outer(Size::new(inside.width + 2.0 * PAD, inside.height + 2.0 * PAD))
+}
+
+/// A box's title strip: its name, whether the box holds the keyboard (as niri tells it,
+/// `Message::KeyFocus`), and the colours its card and strip take.
+pub struct Strip<'a> {
+    pub name: &'a str,
+    pub focused: bool,
     pub colours: Colours,
 }
 
-fn title_text<T>(content: T, width: f32) -> text::Text<T> {
-    text::Text {
-        content,
-        bounds: Size::new(width, style::CONTROL_SM),
-        size: style::TITLE.into(),
-        line_height: style::LINE_TIGHT.into(),
-        font: crate::BOLD,
-        align_x: text::Alignment::Left,
-        align_y: Vertical::Center,
-        shaping: text::Shaping::Basic,
-        wrapping: text::Wrapping::None,
-    }
-}
 /// How long the box waits to close once the pointer leaves: one grace for every
 /// box on the frame (`mp_ui::drawer::GRACE`).
 use mp_ui::drawer::GRACE;
@@ -196,7 +189,8 @@ pub enum MenuEvent {
         left: f32,
         size: Size,
     },
-    /// The shown menu's box: the part of the surface that takes the mouse.
+    /// The part of the surface that takes the mouse: the shown menu's box and the gaps
+    /// joined to it (`Menu::zone`).
     Hit(Rectangle),
     Closed,
 }
@@ -230,22 +224,20 @@ pub struct Menu<'a, Message> {
     shown: usize,
     open: bool,
     r: f32,
-    frame: Color,
-    /// A floating panel's head.
-    head: Option<Head>,
+    strip: Strip<'a>,
     on_event: Box<dyn Fn(MenuEvent) -> Message + 'a>,
 }
 
 impl<'a, Message> Menu<'a, Message> {
-    pub fn new(pages: Vec<(f32, Box<dyn Page + 'a>)>, shown: usize, open: bool, r: f32, frame: Color, on_event: impl Fn(MenuEvent) -> Message + 'a) -> Self {
+    pub fn new(pages: Vec<(f32, Box<dyn Page + 'a>)>, shown: usize, open: bool, r: f32, strip: Strip<'a>, on_event: impl Fn(MenuEvent) -> Message + 'a) -> Self {
         // A whole-pixel corner keeps every edge on the pixel grid (see `draw`).
-        Self { edge: Edge::Bottom, pages, shown, open, r: r.round(), frame, head: None, on_event: Box::new(on_event) }
+        Self { edge: Edge::Bottom, pages, shown, open, r: r.round(), strip, on_event: Box::new(on_event) }
     }
 
     /// A floating panel under the bar, centred on its button on a screen `screen`
-    /// wide, with `head` over the body (the bar's buttons' menus).
-    pub fn floating(self, screen: f32, head: Head) -> Self {
-        Self { edge: Edge::Float { screen }, head: Some(head), ..self }
+    /// wide (the bar's buttons' menus).
+    pub fn floating(self, screen: f32) -> Self {
+        Self { edge: Edge::Float { screen }, ..self }
     }
 
     /// Up from behind the screen's bottom edge instead (the Start menu).
@@ -290,6 +282,21 @@ impl<'a, Message> Menu<'a, Message> {
         Rectangle::new(at, size)
     }
 
+    /// The part of a surface `room` big that counts as the card `target` for the pointer
+    /// (its hover, and the surface's input): the card and the gaps his asks 2026-11-12
+    /// joined to it (Pop-up Title Strips): a bar panel's up to the bar, the side panel's
+    /// up to the bar and out to the right and bottom edges.
+    fn zone(&self, target: Rectangle, room: Size) -> Rectangle {
+        match self.edge {
+            Edge::Float { .. } => {
+                let bar = style::BAR - FLOAT_TOP;
+                Rectangle { y: bar, height: target.y + target.height - bar, ..target }
+            }
+            Edge::Side => Rectangle { x: target.x, y: 0.0, width: room.width - target.x, height: room.height },
+            Edge::Bottom | Edge::Corner => target,
+        }
+    }
+
     /// How long the box waits to close: the side panel's hover grace (Windows'
     /// `useHoverIntent`); none for a menu closed on purpose, or for the notices (they
     /// close when the last leaves).
@@ -297,47 +304,25 @@ impl<'a, Message> Menu<'a, Message> {
         if self.edge == Edge::Side { GRACE } else { Duration::ZERO }
     }
 
-    /// The padding round the body (a bar panel's Noctalia's `panelPadding`) and, over
-    /// it, a bar panel's head.
+    /// The inset round the body (the padding, a bar panel's Noctalia's `panelPadding`,
+    /// inside the wall) and, over it, the strip.
     fn insets(&self) -> (f32, f32) {
-        if self.head.is_some() { (style::PANEL_PAD, HEAD) } else { (PAD, 0.0) }
+        let pad = if matches!(self.edge, Edge::Float { .. }) { style::PANEL_PAD } else { PAD };
+        (pad + title_strip::wall(), style::STRIP)
     }
 
-    /// Where the body's content starts in the surface: inside the card's padding, a bar
-    /// panel's under its head too.
+    /// Where the body's content starts in the surface: inside the card's wall and
+    /// padding, under its strip.
     fn content_at(&self, card: Rectangle) -> Point {
-        let (pad, head) = self.insets();
-        Point::new(card.x + pad, card.y + pad + head)
-    }
-
-    /// A floating panel's X, in the surface: `CONTROL_SM` square at its head's right.
-    fn close_at(target: Rectangle) -> Rectangle {
-        let side = style::CONTROL_SM;
-        Rectangle { x: target.x + target.width - style::PANEL_PAD - side, y: target.y + style::PANEL_PAD, width: side, height: side }
-    }
-
-    /// A bar panel's head (Noctalia's `placePanelChrome`): the title in `text` (his pick
-    /// over Noctalia's accent) and the X: `raised` (Noctalia's Default button), the hover
-    /// patch, the picture; no line round it (his pick "Remove both edges").
-    fn draw_head(&self, s: &State, head: &Head, renderer: &mut Renderer, card: Rectangle, o: Vector) {
-        let c = &head.colours;
-        let x = Self::close_at(card);
-        let title = Rectangle { x: card.x + style::PANEL_PAD, y: card.y + style::PANEL_PAD, width: x.x - style::GAP_2 - card.x - style::PANEL_PAD, height: style::CONTROL_SM } + o;
-        renderer.fill_text(title_text(head.title.to_string(), title.width), Point::new(title.x, title.center_y()), c.text, title);
-        renderer.fill_quad(renderer::Quad { bounds: x + o, ..Default::default() }, c.raised);
-        if s.close_over {
-            renderer.fill_quad(renderer::Quad { bounds: x + o, ..Default::default() }, c.text.scale_alpha(style::HOVER));
-        }
-        let side = style::ICON_SM as f32;
-        let spot = Rectangle { x: x.center_x() - side / 2.0, y: x.center_y() - side / 2.0, width: side, height: side } + o;
-        renderer.draw_image(image::Image::new(head.close.clone()), spot, x + o);
+        let (pad, strip) = self.insets();
+        Point::new(card.x + pad, card.y + pad + strip)
     }
 }
 
 struct State {
     now: Instant,
     pages: Vec<Box<dyn Any>>,
-    /// Each menu's whole card, padding included (a bar panel's head too).
+    /// Each menu's whole card, padding, walls and strip included.
     sizes: Vec<Size>,
     /// The menu drawn.
     shown: usize,
@@ -349,8 +334,8 @@ struct State {
     /// When the pointer left: the box closes `GRACE` later.
     left: Option<Instant>,
     over: bool,
-    /// The pointer on a floating panel's X.
-    close_over: bool,
+    /// A press began on the close square: a let-go on it shuts the box.
+    pressed: bool,
     sent: (Option<Size>, Option<Rectangle>),
     /// A floating panel's last `MenuEvent::Span`.
     span: Option<(f32, Size)>,
@@ -374,7 +359,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Menu<'_, Message> {
             open: false,
             left: None,
             over: false,
-            close_over: false,
+            pressed: false,
             sent: (None, None),
             span: None,
             closed: false,
@@ -387,10 +372,10 @@ impl<Message> Widget<Message, Theme, Renderer> for Menu<'_, Message> {
 
     fn layout(&mut self, tree: &mut Tree, _renderer: &Renderer, limits: &layout::Limits) -> layout::Node {
         let s = tree.state.downcast_mut::<State>();
-        // A bar panel: the body under its head, at least as wide as the title, a gap and
-        // the X.
-        let (pad, head) = self.insets();
-        let least = self.head.as_ref().map_or(0.0, |h| crate::popups::width_in(h.title, style::TITLE, crate::BOLD) + style::GAP_2 + style::CONTROL_SM);
+        // The body under the strip, the card at least wide enough for the strip's whole
+        // name and its square.
+        let (pad, strip) = self.insets();
+        let least = title_strip::least(crate::popups::width_in(self.strip.name, style::BAR_TEXT, crate::MEDIUM));
         // Whole pixels (see `draw`).
         s.sizes = self
             .pages
@@ -398,7 +383,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Menu<'_, Message> {
             .zip(&mut s.pages)
             .map(|((_, page), state)| {
                 let inner = page.size(&mut **state);
-                Size::new((inner.width.max(least) + 2.0 * pad).ceil(), (inner.height + head + 2.0 * pad).ceil())
+                Size::new((inner.width + 2.0 * pad).max(least).ceil(), (inner.height + strip + 2.0 * pad).ceil())
             })
             .collect();
         layout::Node::new(limits.max())
@@ -431,9 +416,10 @@ impl<Message> Widget<Message, Theme, Renderer> for Menu<'_, Message> {
             ready = room.width + 0.5 >= span.1.width && room.height + 0.5 >= span.1.height;
         }
         let from = self.content_at(target);
-        if s.sent.1 != Some(target) {
-            s.sent.1 = Some(target);
-            shell.publish((self.on_event)(MenuEvent::Hit(target)));
+        let zone = self.zone(target, room);
+        if s.sent.1 != Some(zone) {
+            s.sent.1 = Some(zone);
+            shell.publish((self.on_event)(MenuEvent::Hit(zone)));
         }
 
         if self.open {
@@ -477,26 +463,31 @@ impl<Message> Widget<Message, Theme, Renderer> for Menu<'_, Message> {
 
         let o = layout.position();
         let on = |r: Rectangle| cursor.is_over(r + Vector::new(o.x, o.y));
-        let over = self.pages[s.shown].1.busy(&*s.pages[s.shown]) || on(target);
+        let busy = self.pages[s.shown].1.busy(&*s.pages[s.shown]);
+        let over = busy || on(zone);
         if over != s.over {
             s.over = over;
             shell.publish((self.on_event)(MenuEvent::Hover(over)));
         }
-        // A floating panel's X: the hover patch at once, a press closes it.
-        let close_over = self.head.is_some() && open && on(Self::close_at(target));
-        if close_over != s.close_over {
-            s.close_over = close_over;
-            shell.request_redraw();
-        }
-        if close_over && matches!(event, Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))) {
-            shell.publish((self.on_event)(MenuEvent::Dismiss));
+        // The close square, a window's: it acts on a let-go on it after a press on it, no
+        // hover (as niri's `squares()`); the body never hears either.
+        let square = open && on(title_strip::close_at(target));
+        let pressed = matches!(event, Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)));
+        let released = matches!(event, Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)));
+        if (pressed && square) || (released && s.pressed) {
+            if released && square {
+                shell.publish((self.on_event)(MenuEvent::Dismiss));
+            }
+            s.pressed = pressed;
             shell.capture_event();
             return;
         }
         // The side panel's content hears the pointer once its card is in: settings resting
         // under the pointer would grow out of a pill not shown yet (his catch 2026-11-04).
+        // The body hears it inside the wall and under the strip (or held, wherever it is).
         let rising = self.edge == Edge::Side && open && s.reveal.moving(now);
-        let at = cursor.position().filter(|_| over && !rising).map(|p| Point::new(p.x - o.x - from.x, p.y - o.y - from.y));
+        let inside = busy || on(title_strip::inner(target));
+        let at = cursor.position().filter(|_| inside && !rising).map(|p| Point::new(p.x - o.x - from.x, p.y - o.y - from.y));
         match self.pages[s.shown].1.update(&mut *s.pages[s.shown], event, at, now) {
             Reply::None => {}
             // A click it handled may change its size (a notice opened), and changes what
@@ -558,25 +549,24 @@ impl<Message> Widget<Message, Theme, Renderer> for Menu<'_, Message> {
         let shown = Rectangle { x: 0.0, y: top, width: room.width, height: (room.height - top).max(0.0) } + o;
         renderer.with_layer(shown, |renderer| {
             let shadow = Shadow { color: Color { a: style::SHADOW_ALPHA, ..Color::BLACK }, offset: Vector::new(0.0, style::SHADOW_DROP), blur_radius: style::SHADOW_BLUR };
-            renderer.fill_quad(renderer::Quad { bounds: card + o, border: border::rounded(self.r), shadow, ..Default::default() }, self.frame);
-            if let Some(head) = &self.head {
-                self.draw_head(s, head, renderer, card, o);
-            }
+            let c = &self.strip.colours;
+            renderer.fill_quad(renderer::Quad { bounds: card + o, border: border::rounded(self.r), shadow, ..Default::default() }, c.frame);
+            title_strip::draw(renderer, card + o, self.strip.name, self.strip.focused, c);
         });
         // The content at its full card's place, moving with the slide (a bottom card's
         // sits on its bottom edge as the card's top glides: Windows' `bottom: 0`), cut to
-        // the card and to what shows: a layer of its own (an inner layer replaces the
-        // outer clip rather than cutting it).
-        let (pad, head) = self.insets();
+        // the card's insides (in its wall, under its strip) and to what shows: a layer of
+        // its own (an inner layer replaces the outer clip rather than cutting it).
+        let (pad, strip) = self.insets();
         let at = self.content_at(full + slide);
-        let content = Rectangle { x: at.x, y: at.y, width: full.width - 2.0 * pad, height: full.height - 2.0 * pad - head } + o;
-        let Some(clip) = shown.intersection(&(card + o)) else { return };
+        let content = Rectangle { x: at.x, y: at.y, width: full.width - 2.0 * pad, height: full.height - 2.0 * pad - strip } + o;
+        let Some(clip) = shown.intersection(&(title_strip::inner(card) + o)) else { return };
         renderer.with_layer(clip, |renderer| self.pages[s.shown].1.draw_in(&*s.pages[s.shown], renderer, content, clip, 1.0, now));
     }
 
     fn mouse_interaction(&self, tree: &Tree, _layout: Layout<'_>, _cursor: mouse::Cursor, _viewport: &Rectangle, _renderer: &Renderer) -> mouse::Interaction {
         let s = tree.state.downcast_ref::<State>();
-        if s.close_over || self.pages[s.shown].1.clickable(&*s.pages[s.shown]) { mouse::Interaction::Pointer } else { mouse::Interaction::default() }
+        if self.pages[s.shown].1.clickable(&*s.pages[s.shown]) { mouse::Interaction::Pointer } else { mouse::Interaction::default() }
     }
 }
 

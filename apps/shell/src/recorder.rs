@@ -44,13 +44,12 @@ use crate::capture::Shot;
 use crate::colours::Colours;
 use crate::menu::Reply;
 use crate::motion::{self, Tween};
-use crate::popups::{self, centred, say, width, words};
+use crate::popups::{centred, inside, say, width, words};
 use crate::record::{self, Live, Saved};
 use crate::side::{Glide, Item, Pill};
 use crate::{icon, side, style};
 use mp_ui::bar::THICK;
 
-const W: f32 = popups::WIDTH - 2.0 * style::MENU_PAD;
 /// Windows' card padding (Caelestia `padding.large`), the room between its parts
 /// (`spacing.medium`), and between a part's pieces (`spacing.small` / `extraSmall`).
 const PAD: f32 = style::GAP_3;
@@ -223,7 +222,7 @@ fn tile(l: usize, o: [f32; 2]) -> Rectangle {
 /// List `l`'s rows under its row, cut to how shown it is.
 fn rows_rect(l: usize, o: [f32; 2]) -> Rectangle {
     let (y, h) = row(l, o);
-    Rectangle { x: PAD, y: y + h + GAP, width: W - 2.0 * PAD, height: (o[l] * LIST - GAP).max(0.0) }
+    Rectangle { x: PAD, y: y + h + GAP, width: inside() - 2.0 * PAD, height: (o[l] * LIST - GAP).max(0.0) }
 }
 
 /// A row's open, folder and delete buttons from the rows' top, Caelestia's order.
@@ -250,7 +249,7 @@ impl Recorder<'_> {
     fn swatch(&self, l: usize, o: [f32; 2]) -> (Pill<'_>, Point) {
         let pill = Pill(vec![Item { picture: &self.pictures.swatch, word: None }]);
         let (y, h) = row(l, o);
-        let at = Point::new(W - PAD - pill.w(), y + (h - THICK) / 2.0);
+        let at = Point::new(inside() - PAD - pill.w(), y + (h - THICK) / 2.0);
         (pill, at)
     }
 
@@ -353,7 +352,7 @@ impl Recorder<'_> {
 
     /// The pointer at `p`, from the box's top left, the box `h` tall now.
     pub fn over(&self, s: &State, p: Point, h: f32, now: Instant) -> Option<Part> {
-        if !(Rectangle { x: 0.0, y: 0.0, width: W, height: h }).contains(p) {
+        if !(Rectangle { x: 0.0, y: 0.0, width: inside(), height: h }).contains(p) {
             return None;
         }
         let o = s.shown(now);
@@ -480,7 +479,7 @@ impl Recorder<'_> {
         };
         let p = &self.pictures;
         let o = s.shown(now);
-        renderer.fill_quad(quad(at(Rectangle { x: 0.0, y: 0.0, width: W, height: card.height }), style::CORNER.into()), fade(col.panel));
+        renderer.fill_quad(quad(at(Rectangle { x: 0.0, y: 0.0, width: inside(), height: card.height }), style::CORNER.into()), fade(col.panel));
 
         // The head: the camcorder, the title over its state, then pause and stop while
         // recording, else the record pill (out of reach while a start is awaited).

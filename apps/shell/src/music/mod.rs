@@ -32,7 +32,7 @@ use std::time::{Duration, Instant, SystemTime};
 use iced::widget::{Id, column, container, image, mouse_area, operation, row, scrollable, space, stack, text, text_input};
 use iced::{Alignment, Color, Element, Event, Length, Padding, Point, Rectangle, Subscription, Task, Vector, border, event, keyboard, mouse, window};
 use iced_exwlshell::actions::RegionActionCB;
-use iced_exwlshell::reexport::{Anchor, KeyboardInteractivity, Layer, LayerSize, Margin, NewLayerShellSettings, OutputOption};
+use iced_exwlshell::reexport::{Anchor, KeyboardInteractivity, Layer, LayerSize, NewLayerShellSettings, OutputOption};
 use iced_exwlshell::to_layer_message;
 use mp_ui::bar::{self, Bar, SLOT};
 use mp_ui::colours::{self, Colours};
@@ -57,6 +57,12 @@ const SIDE: f32 = 100.0;
 /// The wall's covers' box: the box's width less the up-and-down bar and the gap-2
 /// between (Music Tab Redesign step 4).
 const WALL: f32 = MUSIC - bar::THICK - GAP_2;
+
+/// Whether the pointer is on the top bar `bar` of the box's screen `output` (none: niri's
+/// active one, the pointer's, so any bar).
+fn on_bar(bar: &Option<String>, output: &Option<String>) -> bool {
+    bar.as_ref().is_some_and(|b| output.as_ref().is_none_or(|o| o == b))
+}
 
 /// The wall's rows and their covers' side, whole pixels: of the most rows that fit the
 /// page's height at `SIDE` and one more, the count whose side is nearer it, as many
@@ -155,12 +161,13 @@ impl Music {
         self.0.top.as_ref().is_some_and(|t| t.open(self.0.hold()))
     }
 
-    /// The drawer: `pages` lays the panels out round this box's page (the strip's).
-    pub(crate) fn view<'a>(&'a self, id: window::Id, pages: impl FnOnce(Element<'a, crate::Message>) -> Element<'a, crate::Message>) -> Element<'a, crate::Message> {
+    /// The drawer: `pages` lays the panels out round this box's page (the strip's), in a
+    /// window's wall and title strip, white while it holds the keyboard (`focused`).
+    pub(crate) fn view<'a>(&'a self, id: window::Id, focused: bool, pages: impl FnOnce(Element<'a, crate::Message>) -> Element<'a, crate::Message>) -> Element<'a, crate::Message> {
         let l = &self.0;
         let Some(top) = l.top.as_ref().filter(|t| t.id == id) else { return space().into() };
         let over = Element::from(measured(l.over(), Message::Room)).map(lift);
-        drawer::drawer(pages(l.page().map(lift)), top.open(l.hold()), l.corner, l.colours.panel, |e| lift(Message::Drawer(e))).over(over).into()
+        drawer::drawer(pages(l.page().map(lift)), top.open(l.hold()), l.corner, l.colours.panel, |e| lift(Message::Drawer(e))).titled("Music", focused, &l.colours).hung(GAP_2).over(over).into()
     }
 
     pub(crate) fn subscription(&self) -> Subscription<crate::Message> {
@@ -186,6 +193,11 @@ impl Msg {
     /// mp-theme wrote new colours (the strip hears its signal).
     pub(crate) fn colours() -> Self {
         Self(Message::Colours)
+    }
+
+    /// The screen whose top bar the pointer is on now, if any.
+    pub(crate) fn top_bar(screen: Option<String>) -> Self {
+        Self(Message::TopBar(screen))
     }
 }
 
@@ -219,6 +231,10 @@ struct Top {
     key: bool,
     entered: bool,
     over: bool,
+    /// Its screen (none: niri's active one, the pointer's), and the pointer on that
+    /// screen's top bar: held open, holding the keys (his asks 2026-11-12).
+    output: Option<String>,
+    bar: bool,
     /// Closed by the shortcut, Esc or a click outside while you type.
     shut: bool,
     /// The keyboard held; the surface spanning the screen (while you type, so a click
@@ -235,7 +251,7 @@ struct Top {
 impl Top {
     /// `hold`: you are typing in it, or the desktop's Open window is up.
     fn open(&self, hold: bool) -> bool {
-        !self.shut && ((self.key && !self.entered) || self.over || hold)
+        !self.shut && ((self.key && !self.entered) || self.over || self.bar || hold)
     }
 }
 
@@ -544,6 +560,8 @@ struct Library {
     /// The open box, while it shows; the windows' corner (niri's), which its curves take.
     top: Option<Top>,
     corner: f32,
+    /// The screen whose top bar the pointer is on (`Message::TopBar`).
+    top_bar: Option<String>,
     /// The wall's search words, and the internet's; the wall's as drawn in its bar,
     /// turned (`wall_words`).
     query: String,
@@ -706,6 +724,9 @@ enum Message {
     Bus(bus::Call),
     /// The strip slid the drawer to another panel: menus and the keys let go.
     Away,
+    /// The screen whose top bar the pointer is on, if any: the box there holds the keys
+    /// and stays open while it is (his asks 2026-11-12, Pop-up Title Strips).
+    TopBar(Option<String>),
     /// The box: the pointer on it, its part of the surface, shut.
     Drawer(drawer::Event),
     Cell(usize, Rectangle),
@@ -938,6 +959,7 @@ impl Library {
             side: wall().1,
             top: None,
             corner: mp_ui::shape::corner_radius(),
+            top_bar: None,
             query: String::new(),
             web_query: String::new(),
             typing: None,
@@ -983,6 +1005,12 @@ impl Library {
             Message::Bus(call) => return self.call(call),
             // As Esc short of shutting the box: nothing of Music's holds the drawer, nor
             // sits over the panel it slid to.
+            Message::TopBar(screen) => {
+                if let Some(t) = &mut self.top {
+                    t.bar = on_bar(&screen, &t.output);
+                }
+                self.top_bar = screen;
+            }
             Message::Away => {
                 (self.open, self.naming) = (None, None);
                 let unfocus = iced::advanced::widget::operate(iced::advanced::widget::operation::focusable::unfocus());
@@ -1539,21 +1567,24 @@ impl Library {
 
     /// The box, made on each open: one surface the box's size and its two curves, hung
     /// under the frame's top band in the middle of the screen (`output`, else niri's
-    /// active one: the mouse's). By the key it holds the keyboard, for Esc.
+    /// active one: the mouse's). It takes the keyboard only once the pointer is on it
+    /// (`settle`), however it opened.
     fn open_top(&mut self, output: Option<String>, key: bool) -> Task<Message> {
         let id = window::Id::unique();
         *OPEN.lock().unwrap() = Some(id);
         let output_option = output.clone().map_or(OutputOption::Active, OutputOption::OutputName);
-        self.top = Some(Top { id, key, entered: false, over: false, shut: false, exclusive: key, full: false, whole: false, hit: None, fresh: true });
+        // Opened from the top bar (its page button), the pointer still on it: the keys at once.
+        let bar = on_bar(&self.top_bar, &output);
+        self.top = Some(Top { id, key, entered: false, over: false, output, bar, shut: false, exclusive: bar, full: false, whole: false, hit: None, fresh: true });
         let settings = NewLayerShellSettings {
             anchor: Anchor::Top,
             layer: Layer::Top,
             // Kept clear of the strip's reserved edge, so centred on the rest, as the
-            // shell's hover zone.
+            // shell's hover zone. Its top on the bar's edge: the box hangs `GAP_2` under
+            // it (`drawer::hung`), the gap the box's.
             exclusive_zone: Some(0),
             size: self.surface(),
-            margin: Some(Margin { top: GAP_2 as i32, ..Default::default() }),
-            keyboard_interactivity: if key { KeyboardInteractivity::Exclusive } else { KeyboardInteractivity::None },
+            keyboard_interactivity: if bar { KeyboardInteractivity::Exclusive } else { KeyboardInteractivity::None },
             output_option,
             namespace: Some("mp-shell-music".into()),
             ..Default::default()
@@ -1562,9 +1593,13 @@ impl Library {
     }
 
     /// The box's surface: the box and a corner each side for its curves.
+    /// The box's surface: its content, padding, wall and strip (`drawer`'s `titled`: the
+    /// box grows round them, his pick 2026-11-12), a corner each side, and the `GAP_2`
+    /// it hangs under the bar (`drawer::hung`).
     fn surface(&self) -> LayerSize {
         let c = content();
-        LayerSize::px((c.width + 2.0 * (MENU_PAD + self.corner.round())) as u32, (c.height + 2.0 * MENU_PAD) as u32)
+        let boxed = mp_ui::title_strip::outer(iced::Size::new(c.width + 2.0 * MENU_PAD, c.height + 2.0 * MENU_PAD));
+        LayerSize::px((boxed.width + 2.0 * self.corner.round()) as u32, (boxed.height + GAP_2) as u32)
     }
 
     fn drawer_event(&mut self, event: drawer::Event) -> Task<Message> {
@@ -1586,6 +1621,14 @@ impl Library {
             }
             drawer::Event::Closed if !t.open(hold) => return self.drop_top(),
             drawer::Event::Closed => {}
+            // The strip's close square: the box shuts, an open menu and a playlist's name
+            // (it stays as it was) with it, as Esc does in turn.
+            drawer::Event::Close => {
+                t.shut = true;
+                self.open = None;
+                self.naming = None;
+                return self.ask_focus();
+            }
         }
         Task::none()
     }
@@ -1671,7 +1714,9 @@ impl Library {
     /// on-demand layer's keys to whatever the pointer crosses: `handle_focus_follows_
     /// mouse`, niri 26.04) and spans the screen, see-through, so a click outside the box
     /// lands on it and shuts it (with the keys held, niri tells no one of a click on a
-    /// window). By the shortcut it holds the keyboard until the pointer comes in.
+    /// window). Otherwise it holds the keyboard while the pointer is on it, so niri greys
+    /// the windows and its title strip goes white (his ask 2026-11-12, Pop-up Title
+    /// Strips: opened by the shortcut too, Esc then shuts it only while pointed at).
     fn settle(&mut self) -> Task<Message> {
         // A menu holds the keys too (Esc) and the whole surface takes the pointer (its
         // rows, a click round the box shuts it), but only your typing spans
@@ -1682,7 +1727,7 @@ impl Library {
         let (typing, surface, picking) = (self.typing_held(), self.surface(), self.picking);
         let Some(t) = &mut self.top else { return Task::none() };
         let mut tasks = Vec::new();
-        let exclusive = keys || (t.key && !t.entered && !picking);
+        let exclusive = keys || ((t.over || t.bar) && !picking);
         if exclusive != t.exclusive {
             t.exclusive = exclusive;
             let keyboard_interactivity = if exclusive { KeyboardInteractivity::Exclusive } else { KeyboardInteractivity::None };

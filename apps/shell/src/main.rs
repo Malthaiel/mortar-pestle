@@ -178,6 +178,12 @@ struct Shell {
     /// the capture pop-up while it shows.
     capture: capture::Capture,
     capturing: Option<Capturing>,
+    /// The shell's surface that holds the keyboard, as niri says (`wl_keyboard`'s enter
+    /// and leave): a pop-up's title strip is white while it does (Pop-up Title Strips).
+    keys: Option<Id>,
+    /// The top bar (its surface) the pointer is on: the pop-ups opened from it on its
+    /// screen hold the keyboard while it is, as if pointed at (`bar_held`).
+    bar_over: Option<Id>,
 }
 
 /// The capture pop-up while it shows: made on open, dropped on close.
@@ -215,13 +221,16 @@ struct Panel {
     /// Opened by the bar's bell: held till the pointer has been on it and left, or the
     /// bell is pressed again.
     bell: bool,
+    /// The pointer on its screen's top bar: held open, and it holds the keyboard (his
+    /// asks 2026-11-12).
+    bar: bool,
     /// The recorder box's screenshot button pressed: taken once the panel is gone.
     shot: Option<capture::Shot>,
 }
 
 impl Panel {
     fn open(&self) -> bool {
-        !self.shut && (self.pinned || self.band || self.corner || self.over || self.bell)
+        !self.shut && (self.pinned || self.band || self.corner || self.over || self.bell || self.bar)
     }
 }
 
@@ -251,8 +260,6 @@ struct Pictures {
     power_rows: Vec<menu::Row>,
     /// The calendar's arrows: back, forward.
     arrows: [image::Handle; 2],
-    /// A floating panel's X (Noctalia's `close`) at its header glyph's 14.
-    close: image::Handle,
     /// The notice cards' arrows, X and bell.
     notices: popups::Pictures,
 }
@@ -281,7 +288,6 @@ impl Pictures {
             bt_menu,
             power_rows,
             arrows,
-            close: icon::svg(pic!("bx-x", "tb-x"), style::ICON_SM, colours.text),
             notices: popups::Pictures::new(colours),
         }
     }
@@ -308,8 +314,8 @@ enum Pop {
 }
 
 impl Pop {
-    /// Its panel's title: Noctalia's tab names (`assets/translations/en.json`
-    /// `control-center.tabs`).
+    /// Its panel's title, its strip's name: Noctalia's tab names
+    /// (`assets/translations/en.json` `control-center.tabs`).
     fn title(self) -> &'static str {
         match self {
             Pop::Clock => "Calendar",
@@ -334,8 +340,9 @@ struct Screen {
     /// The page button under the pointer (`PANELS`).
     page_over: Option<usize>,
     /// The floating panel's surface, while one shows or closes (one at a time on all
-    /// screens, as Noctalia's).
+    /// screens, as Noctalia's), and the pointer on it (its card or the gap over it).
     menu: Option<Id>,
+    menu_over: bool,
     /// The button whose panel shows, or showed last while it closes.
     shown: Pop,
     /// False while it closes.
@@ -441,6 +448,10 @@ enum Message {
     CaptureRun(capture::Kind, String, Option<u64>),
     /// Time to read what the recorder does (`capture::Capture::ticks`).
     CaptureTick,
+    /// A surface got (true) or lost the keyboard.
+    KeyFocus(Id, bool),
+    /// The pointer came onto (true) or left a screen's top bar.
+    BarOver(Id, bool),
 }
 
 fn main() -> Result<(), iced_exwlshell::Error> {
@@ -492,6 +503,8 @@ impl Shell {
             panel,
             capture: capture::Capture::new(),
             capturing: None,
+            keys: None,
+            bar_over: None,
         }
     }
 
@@ -506,8 +519,8 @@ impl Shell {
                 _ => None,
             })
         });
-        // While a floating panel shows (it holds the keyboard): Esc shuts it, and so does
-        // a press off it, on the sheet over every screen.
+        // While a floating panel shows: Esc shuts it (it hears keys only while the pointer
+        // is on it), and so does a press off it, on the sheet over every screen.
         let pop = popped.then(|| {
             let escape = iced::event::listen_with(|event, _, _| match event {
                 iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape), .. }) => Some(Message::PopShut),
@@ -535,6 +548,12 @@ impl Shell {
                 signal::Signal::Colours => Message::Colours,
             }),
             clicks.unwrap_or_else(Subscription::none),
+            // Who holds the keyboard, per surface (the title strips' colour).
+            iced::event::listen_with(|event, _, id| match event {
+                iced::Event::Window(iced::window::Event::Focused) => Some(Message::KeyFocus(id, true)),
+                iced::Event::Window(iced::window::Event::Unfocused) => Some(Message::KeyFocus(id, false)),
+                _ => None,
+            }),
             escape.unwrap_or_else(Subscription::none),
             pop.unwrap_or_else(Subscription::none),
             self.capture.ticks().map(|()| Message::CaptureTick),
@@ -592,6 +611,7 @@ impl Shell {
                     bell: false,
                     page_over: None,
                     menu: None,
+                    menu_over: false,
                     shown: Pop::Clock,
                     opened: false,
                     notices: None,
@@ -669,6 +689,18 @@ impl Shell {
             Message::Capture(out) => return self.capture_event(out),
             Message::CaptureRun(kind, output, window) => self.capture.act(kind, &output, window, &self.colours),
             Message::CaptureTick => self.capture.tick(),
+            Message::KeyFocus(id, true) => self.keys = Some(id),
+            Message::KeyFocus(id, false) => {
+                self.keys.take_if(|k| *k == id);
+            }
+            Message::BarOver(id, on) => {
+                if on {
+                    self.bar_over = Some(id);
+                } else {
+                    self.bar_over.take_if(|b| *b == id);
+                }
+                return self.bar_held(id);
+            }
             Message::Start => match &mut self.start {
                 Some(start) => start.open = !start.open,
                 None => return self.open_start(),
@@ -766,9 +798,10 @@ impl Shell {
             return Task::none();
         }
         let gone: Vec<Id> = self.screens.values_mut().filter_map(|s| s.menu.take()).collect();
+        let bar = self.bar_over == Some(id);
         let Some(s) = self.screen(id) else { return Task::none() };
         let id = Id::unique();
-        (s.menu, s.shown, s.opened) = (Some(id), pop, true);
+        (s.menu, s.menu_over, s.shown, s.opened) = (Some(id), false, pop, true);
         let settings = NewLayerShellSettings {
             anchor: Anchor::Top | Anchor::Left,
             // Over the click sheet (`sheet.rs`, on `Top`), whatever opened first.
@@ -780,9 +813,9 @@ impl Shell {
             // (`MenuEvent::Span`).
             size: LayerSize::px(1, 1),
             margin: Some(Margin { top: menu::FLOAT_TOP as i32, ..Default::default() }),
-            // Its keys (Esc) whatever the pointer is on, as Noctalia's on a compositor
-            // with no focus grab.
-            keyboard_interactivity: KeyboardInteractivity::Exclusive,
+            // Its keys (Esc) only while the pointer is on it or on the bar (`keys`): opened
+            // by a press on the bar, it has them at once.
+            keyboard_interactivity: keyboard(bar),
             output_option: OutputOption::Output(s.info.wl_output()),
             namespace: Some("mp-shell-panel".into()),
             ..Default::default()
@@ -811,8 +844,12 @@ impl Shell {
                 return Task::batch([Task::done(Message::LayoutChange { id, anchor: Anchor::Top | Anchor::Left, size }), Task::done(Message::MarginChange { id, margin })]);
             }
             MenuEvent::Hit(hit) => return input_region(id, hit),
+            MenuEvent::Hover(on) => {
+                s.menu_over = on;
+                return keys(id, on || self.bar_over == Some(s.strip));
+            }
             MenuEvent::Closed if !s.opened => {
-                s.menu = None;
+                (s.menu, s.menu_over) = (None, false);
                 // A look for devices started in the Bluetooth box ends with the last box
                 // (Malthaiel's pick 2026-11-05; Caelestia's runs till switched off).
                 if self.screens.values().all(|s| s.menu.is_none()) {
@@ -820,7 +857,7 @@ impl Shell {
                 }
                 return iced::window::close(id);
             }
-            MenuEvent::Hover(_) | MenuEvent::Closed | MenuEvent::Size(_) => {}
+            MenuEvent::Closed | MenuEvent::Size(_) => {}
         }
         Task::none()
     }
@@ -835,8 +872,7 @@ impl Shell {
     fn open_start(&mut self) -> Task<Message> {
         let apps = apps::load(style::ICON_LG);
         let width = start::widest(&apps);
-        let pad = 2.0 * style::MENU_PAD;
-        let room = menu::bottom_room(Size::new(width + pad, start::tallest(apps.len()) + pad));
+        let room = menu::bottom_room(menu::card(Size::new(width, start::tallest(apps.len()))));
         let size = LayerSize::px(room.width.ceil() as u32, room.height.ceil() as u32);
         let id = Id::unique();
         self.start = Some(Start { id, apps, width, pictures: start::Pictures::new(&self.colours), open: true });
@@ -925,6 +961,14 @@ impl Shell {
     }
 
     fn notices_event(&mut self, id: Id, event: MenuEvent) -> Task<Message> {
+        // The close square: every card leaves the corner as a swipe-away sends it (his
+        // pick 2026-11-12), all still in the side panel's list.
+        if let MenuEvent::Dismiss = event {
+            for n in &self.popups {
+                notices::popdown(n.id);
+            }
+            return Task::none();
+        }
         let empty = self.popups.is_empty();
         let Some(s) = self.screens.values_mut().find(|s| s.notices == Some(id)) else { return Task::none() };
         match event {
@@ -933,6 +977,7 @@ impl Shell {
                 return Task::done(Message::LayoutChange { id, anchor: Anchor::Top | Anchor::Right, size });
             }
             MenuEvent::Hit(hit) => return input_region(id, hit),
+            MenuEvent::Hover(on) => return keys(id, on),
             MenuEvent::Closed if empty => {
                 s.notices = None;
                 return iced::window::close(id);
@@ -998,7 +1043,8 @@ impl Shell {
         let list = notices::list();
         let mut drawn = HashMap::new();
         let faces = notices::group_pictures(&list, &mut drawn);
-        let panel = Panel { id, band, corner: !band && !bell, over: false, bell, list, faces, drawn, pictures: side::Pictures::new(&self.colours), height: menu::side_inner(hole), output: name, shut: false, pinned: false, shot: None };
+        let bar = self.bar_over.is_some_and(|b| self.screens.values().any(|s| s.strip == b && s.output() == name));
+        let panel = Panel { id, band, corner: !band && !bell, over: false, bell, bar, list, faces, drawn, pictures: side::Pictures::new(&self.colours), height: menu::side_inner(hole), output: name, shut: false, pinned: false, shot: None };
         let settings = NewLayerShellSettings {
             anchor: Anchor::Top | Anchor::Bottom | Anchor::Right,
             layer: Layer::Top,
@@ -1006,7 +1052,8 @@ impl Shell {
             // Under the bar (it reserves its edge) to the screen's bottom and right edges:
             // the card keeps its gaps inside, so it slides in from behind the right edge.
             size: LayerSize::fill_height(menu::side_width(popups::WIDTH) as u32),
-            keyboard_interactivity: KeyboardInteractivity::None,
+            // Opened by the bell, the pointer on the bar: the keys at once (`keys`).
+            keyboard_interactivity: keyboard(bar),
             output_option: output,
             namespace: Some("mp-shell-side".into()),
             ..Default::default()
@@ -1037,6 +1084,7 @@ impl Shell {
                 p.over = on;
                 // Opened by the bell: held till the pointer has been on it and left.
                 p.bell &= on;
+                return keys(p.id, on || p.bar);
             }
             MenuEvent::Dismiss => p.shut = true,
             // The switches: dark / light (mp-theme taps the shell back), do not disturb.
@@ -1132,15 +1180,41 @@ impl Shell {
         Task::none()
     }
 
+    /// The pointer came onto or left the top bar `strip`: the pop-ups opened from the bar
+    /// on its screen (its floating panel, the side panel, the music box; not the notices,
+    /// which come by themselves, his pick) hold the keyboard while it is there, and the
+    /// side panel and the music box stay open (his asks 2026-11-12, Pop-up Title Strips).
+    fn bar_held(&mut self, strip: Id) -> Task<Message> {
+        let on = self.bar_over == Some(strip);
+        let Some(s) = self.screens.values().find(|s| s.strip == strip) else { return Task::none() };
+        let output = s.output().to_string();
+        let mut tasks: Vec<Task<Message>> = s.menu.map(|menu| keys(menu, on || s.menu_over)).into_iter().collect();
+        if let Some(p) = self.side.as_mut().filter(|p| p.output == output) {
+            p.bar = on;
+            tasks.push(keys(p.id, on || p.over));
+        }
+        // The screen whose bar the pointer is on now, whichever bar this message is about.
+        let held = self.bar_over.and_then(|b| self.screens.values().find(|s| s.strip == b)).map(|s| s.output().to_string());
+        if let Some(music) = &mut self.music {
+            tasks.push(music.update(music::Msg::top_bar(held)));
+        }
+        Task::batch(tasks)
+    }
+
+    /// Pop-up `id`'s title strip, named `name`: white while it holds the keyboard.
+    fn strip<'a>(&self, id: Id, name: &'a str) -> menu::Strip<'a> {
+        menu::Strip { name, focused: self.keys == Some(id), colours: self.colours }
+    }
+
     fn view(&self, id: Id) -> Element<'_, Message> {
         if let Some(c) = self.capturing.as_ref().filter(|c| c.id == id) {
-            return self.capture.view(c.card, c.settings, &c.pictures, &self.colours).map(Message::Capture);
+            return self.capture.view(c.card, c.settings, self.keys == Some(id), &c.pictures, &self.colours).map(Message::Capture);
         }
         // The top drawer: the panels side by side, the music box's page among them, the
         // view sliding to the one picked (Caelestia's dashboard, Windows' `.dash-row`).
         if let Some(music) = self.music.as_ref().filter(|m| m.shows(id)) {
             let s = music::size();
-            return music.view(id, |page| {
+            return music.view(id, self.keys == Some(id), |page| {
                 let mut pages: Vec<Element<'_, Message>> = (0..PANELS.len()).map(|_| Space::new().width(s.width).height(s.height).into()).collect();
                 pages[MUSIC_PANEL] = page;
                 mp_ui::slide::slide(pages, self.panel).into()
@@ -1148,7 +1222,7 @@ impl Shell {
         }
         if self.screens.values().any(|s| s.notices == Some(id)) {
             let body = popups::Popups { cards: &self.popups, colours: self.colours, pictures: &self.pictures.notices };
-            let menu = Menu::new(vec![(0.0, Box::new(body))], 0, !self.popups.is_empty(), self.corner, self.colours.frame, move |e| Message::Menu(id, e));
+            let menu = Menu::new(vec![(0.0, Box::new(body))], 0, !self.popups.is_empty(), self.corner, self.strip(id, "Notices"), move |e| Message::Menu(id, e));
             return menu.at_corner().into();
         }
         if let Some(p) = self.side.as_ref().filter(|p| p.id == id) {
@@ -1167,7 +1241,7 @@ impl Shell {
                 cards: &self.pictures.notices,
                 pictures: &p.pictures,
             };
-            let menu = Menu::new(vec![(0.0, Box::new(body))], 0, p.open(), self.corner, self.colours.frame, move |e| Message::Menu(id, e));
+            let menu = Menu::new(vec![(0.0, Box::new(body))], 0, p.open(), self.corner, self.strip(id, "Notifications"), move |e| Message::Menu(id, e));
             return menu.at_side().into();
         }
         if self.screens.values().any(|s| s.side_zone == id || s.corner_zone == id) {
@@ -1175,7 +1249,7 @@ impl Shell {
         }
         if let Some(start) = self.start.as_ref().filter(|s| s.id == id) {
             let body = start::Start { apps: &start.apps, width: start.width, colours: self.colours, pictures: &start.pictures };
-            let menu = Menu::new(vec![(0.0, Box::new(body))], 0, start.open, self.corner, self.colours.frame, move |e| Message::Menu(id, e));
+            let menu = Menu::new(vec![(0.0, Box::new(body))], 0, start.open, self.corner, self.strip(id, "Start"), move |e| Message::Menu(id, e));
             return menu.at_bottom().into();
         }
         let Some(s) = self.screens.values().find(|s| s.strip == id || s.menu == Some(id)) else {
@@ -1195,8 +1269,7 @@ impl Shell {
                 Pop::Power => Box::new(menu::Rows { rows: self.pictures.power_rows.clone(), colours: *c }),
             };
             let middle = s.buttons.iter().find(|(p, _)| *p == s.shown).map_or(0.0, |(_, b)| b.at.center_x());
-            let head = menu::Head { title: s.shown.title(), close: self.pictures.close.clone(), colours: *c };
-            return Menu::new(vec![(middle, body)], 0, s.opened, self.corner, c.frame, move |e| Message::Menu(id, e)).floating(s.strip_at.width, head).into();
+            return Menu::new(vec![(middle, body)], 0, s.opened, self.corner, self.strip(id, s.shown.title()), move |e| Message::Menu(id, e)).floating(s.strip_at.width).into();
         }
         // A button that opens a floating panel on a press, hovering as its whole room.
         let button = |content: Element<'static, Message>, pop: Pop| {
@@ -1339,6 +1412,7 @@ impl Shell {
         let bar = row![left, middle, Space::new().width(Fill), right].align_y(Center);
         let (frame, fg) = (c.frame, c.text);
         let bar = container(bar).width(Fill).height(Fill).align_y(Center).style(move |_| container::Style { background: Some(frame.into()), text_color: Some(fg), ..Default::default() });
+        let bar = mouse_area(bar).on_enter(Message::BarOver(id, true)).on_exit(Message::BarOver(id, false));
         measured(bar, move |at| Message::StripAt(id, at)).into()
     }
 }
@@ -1349,6 +1423,18 @@ fn blink(since: iced::time::Instant, now: iced::time::Instant) -> f32 {
     let half = motion::SPATIAL.duration().as_secs_f32();
     let t = now.saturating_duration_since(since).as_secs_f32() % (2.0 * half) / half;
     if t < 1.0 { 1.0 - motion::SPATIAL.at(t) } else { motion::SPATIAL.at(t - 1.0) }
+}
+
+/// A pop-up's keyboard while the pointer is on its card (or the gaps joined to it) or,
+/// for one opened from the top bar, on its screen's bar; let go otherwise (his asks
+/// 2026-11-12, Pop-up Title Strips): niri then greys the windows and tells the pop-up
+/// (`Message::KeyFocus`), so its strip is white exactly while it really has the keys.
+fn keys(id: Id, want: bool) -> Task<Message> {
+    Task::done(Message::KeyboardInteractivityChange { id, keyboard_interactivity: keyboard(want) })
+}
+
+fn keyboard(want: bool) -> KeyboardInteractivity {
+    if want { KeyboardInteractivity::Exclusive } else { KeyboardInteractivity::None }
 }
 
 /// The part of a menu's surface that takes the mouse: its shown box.
