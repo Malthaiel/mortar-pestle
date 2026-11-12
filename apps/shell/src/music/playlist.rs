@@ -610,7 +610,9 @@ impl Library {
     /// every row of those names, which plays by it from now on.
     pub fn found_named(&mut self, stand_in: &str, link: &str) {
         let mut changed = Vec::new();
-        for p in &mut self.playlists {
+        for i in 0..self.playlists.len() {
+            let before = self.playlist_picture(&self.playlists[i]);
+            let p = &mut self.playlists[i];
             let mut hit = false;
             for r in p.rows.iter_mut().filter(|r| r.key.is_none() && r.link.is_none()) {
                 if named(r) == stand_in {
@@ -620,7 +622,11 @@ impl Library {
             }
             if hit {
                 crate::music::library::save_playlist(p);
-                changed.push(p.name.clone());
+                // Its face is its first song's picture: asked for again only when that
+                // moved (a link found further down blanked the cover for a frame).
+                if self.playlist_picture(&self.playlists[i]) != before {
+                    changed.push(self.playlists[i].name.clone());
+                }
             }
         }
         for name in changed {
