@@ -38,8 +38,6 @@ pub const SAVED: &str = "Saved Tracks";
 pub fn is_saved(p: &Playlist) -> bool {
     p.name == SAVED
 }
-/// Rows whose addresses are looked up when a page opens (Windows' `streamCache`).
-const AHEAD: usize = 30;
 /// Name-only rows after the playing song whose links are found while it plays.
 const NEXT: usize = 3;
 /// Name-only rows a run of `find_rows` (his pick 2026-11-12: a group of pictures
@@ -462,7 +460,7 @@ impl Library {
         }
         let mut tasks = vec![self.faces(), self.cut_art()];
         if self.open_playlist().is_some_and(|p| p.name == name) {
-            tasks.push(self.look_playlist());
+            tasks.push(self.find_rows());
             tasks.push(self.want_row_pics());
         }
         Task::batch(tasks)
@@ -565,15 +563,6 @@ impl Library {
         }
         let songs = entries.into_iter().map(|e| e.song).collect();
         self.play(songs, i)
-    }
-
-    /// The open playlist's first rows not on this PC, looked up ahead (Windows'
-    /// `streamCache`, the first 30): a name-only row's link found by its names first.
-    pub fn look_playlist(&mut self) -> Task<Message> {
-        let Some(p) = self.open_playlist() else { return Task::none() };
-        let looks = p.rows.iter().filter(|r| r.here.is_none()).take(AHEAD).map(|r| self.look_of(r)).collect();
-        let ahead = self.look_ahead(looks);
-        Task::batch([ahead, self.find_rows()])
     }
 
     /// The open playlist's name-only rows get their links, so their pictures (his ask

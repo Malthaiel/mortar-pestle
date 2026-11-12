@@ -5,7 +5,7 @@
 //! page (`modules/core/library/music/`) held to the rulebook: the cover wall and the
 //! lists on the left page, the open record on the main page. Songs play in
 //! `mp-player`, so shutting the box keeps the music going; songs not on this PC play
-//! off the internet, their addresses looked up here ahead.
+//! off the internet, each one's address looked up here as it is clicked.
 
 pub(crate) mod bus;
 mod download;
@@ -135,7 +135,8 @@ const NEW: usize = 3;
 const THUMBS: usize = 3;
 /// Marks a Discography being asked for in `Library::asking` (never a release id or key).
 const DISCOGRAPHY: &str = "\0discography ";
-/// Songs' addresses looked up at once (Windows' `streamCache`, his pick).
+/// Look-ups running at once: a name-only row's or an album song's search is a run of
+/// yt-dlp each; the addresses come one at a time from the one helper (`web::held`).
 const AHEAD: usize = 3;
 
 /// The strip's hold on the box: its state and its own kinds of message stay in here.
@@ -700,7 +701,7 @@ struct Library {
     stats: stats::Stats,
 }
 
-/// A song not on this PC whose address is looked up ahead: its key, its link when
+/// A song not on this PC whose address is looked up: its key, its link when
 /// `sources` has one, else its album's artist and its details to find one by.
 struct Look {
     key: String,
@@ -1822,6 +1823,7 @@ impl Library {
     /// What the record shown needs, its saved copy at once and a fresh look behind
     /// (each visit and each open).
     fn load_place(&mut self) -> Task<Message> {
+        std::thread::spawn(web::wake);
         match self.place.clone() {
             Place::Album(key) => self.load_album(key),
             Place::Downloaded => {
@@ -1832,7 +1834,7 @@ impl Library {
             Place::Playlist(_) => {
                 self.playlists = library::playlists(&self.links);
                 self.song_plays = library::song_plays();
-                Task::batch([self.look_playlist(), self.faces(), self.cut_art(), self.want_row_pics()])
+                Task::batch([self.find_rows(), self.faces(), self.cut_art(), self.want_row_pics()])
             }
             _ => Task::none(),
         }
@@ -2010,10 +2012,10 @@ impl Library {
         Task::none()
     }
 
-    /// Plays `songs` from `start`, handing over the addresses looked up ahead. When
-    /// the first one's is still on its way, it plays once that is in (else the player
-    /// looks it up again, or skips a song whose link isn't found yet), that look-up
-    /// first.
+    /// Plays `songs` from `start`, handing over the addresses already looked up. The
+    /// first one's is looked up first when it is off the internet, and it plays once
+    /// that is in (the player looks the others up itself while one plays, and skips a
+    /// song whose link isn't found yet).
     fn play(&mut self, songs: Vec<String>, start: usize) -> Task<Message> {
         let key = &songs[start];
         // A name-only row has no link for the player yet: found first (H1).
@@ -2028,6 +2030,15 @@ impl Library {
         let queued = self.looks.iter().position(|l| &l.key == key);
         if queued.is_some() || self.looking.contains(key) {
             let task = queued.and_then(|i| self.looks.remove(i)).map_or_else(Task::none, |l| self.look_up(l));
+            self.pending = Some((songs, start));
+            return task;
+        }
+        // A song off the internet is looked up now, at the click, no page's songs ahead
+        // (his pick 2026-11-12: a click may be anywhere in a list): asked of the helper
+        // first, 0.2 s, where the player's own look-up is a run of yt-dlp, ~2 s. One the
+        // helper can't find is `gone`, and goes to the player as it did.
+        if let Some(link) = self.link_of(key).filter(|_| !self.gone(key) && !self.addresses.get(key).is_some_and(|a| web::fresh(a)) && !library::on_disk(key)) {
+            let task = self.look_up(Look { key: key.clone(), link: Some(link), find: None });
             self.pending = Some((songs, start));
             return task;
         }
@@ -2067,21 +2078,15 @@ impl Library {
         self.links.iter().find(|(k, _)| k == key).map(|(_, url)| url.clone())
     }
 
-    /// The open album's songs not on this PC, looked up ahead (his pick): a link by
-    /// Windows' pick rules for each one `sources` has none for (kept there), then its
-    /// address.
+    /// The open album's songs not on this PC that `sources` has no link for: a link by
+    /// Windows' pick rules found ahead (kept there: the player can't search, and plays
+    /// the album's next songs by it), and its address with it. A song with a link is
+    /// looked up when it is clicked (`play`), no longer ahead (his pick 2026-11-12).
     fn look_album(&mut self) -> Task<Message> {
         let Some(a) = self.open_album() else { return Task::none() };
         let Some(tracks) = self.release(a).map(|r| &r.tracks) else { return Task::none() };
         let keys = self.album_songs(a);
-        let looks = tracks.iter().zip(keys).filter(|(_, k)| !a.songs.contains(k)).map(|(t, key)| Look { link: self.link_of(&key), find: Some((a.artist.clone(), t.clone())), key }).collect();
-        self.look_ahead(looks)
-    }
-
-    /// The search's YouTube songs, looked up ahead (his pick).
-    fn look_results(&mut self) -> Task<Message> {
-        let Found::Got(list) = &self.results.songs else { return Task::none() };
-        let looks = list.iter().filter(|v| !self.have.contains(&v.id)).map(|v| web::watch(&v.id)).map(|key| Look { link: Some(key.clone()), find: None, key }).collect();
+        let looks = tracks.iter().zip(keys).filter(|(_, k)| !a.songs.contains(k) && self.link_of(k).is_none()).map(|(t, key)| Look { link: None, find: Some((a.artist.clone(), t.clone())), key }).collect();
         self.look_ahead(looks)
     }
 

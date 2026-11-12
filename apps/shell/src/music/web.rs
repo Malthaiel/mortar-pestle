@@ -8,9 +8,10 @@
 
 use std::collections::HashMap;
 use std::fs;
+use std::io::{BufRead, BufReader, Write};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -456,13 +457,114 @@ pub const FORMAT: &str = "bestaudio[ext=webm][acodec=opus]/bestaudio";
 
 /// The song's address (YouTube's own file) looked up ahead for the player (step 5
 /// piece C): the lines its `web::PRINT` asks for, in its order, handed over as printed.
+/// Asked of the helper (`held`); where none can run, a run of yt-dlp for each song.
 pub fn address(link: &str) -> Option<String> {
-    let mut args = vec!["-f", FORMAT, "--no-playlist"];
-    for p in ["url", "duration", "id", "title", "%(channel,uploader)s"] {
-        args.extend(["--print", p]);
+    let found = match held(link) {
+        Some(Ok(found)) => Some(found),
+        Some(Err(error)) => {
+            eprintln!("mp-shell: music: yt-dlp: {error}");
+            if gone(&error) || UPDATED.swap(true, Ordering::Relaxed) {
+                return None;
+            }
+            // As `yt_dlp_within`: a failed look-up may want a newer yt-dlp, once a
+            // session. The helper holds the old one: it goes first, and none starts
+            // while the file is written.
+            {
+                let mut helper = HELPER.lock().unwrap_or_else(|e| e.into_inner());
+                *helper = None;
+                let _ = Command::new("timeout").args(["120", "yt-dlp", "-U"]).output();
+            }
+            held(link)?.ok()
+        }
+        None => {
+            let mut args = vec!["-f", FORMAT, "--no-playlist"];
+            for p in ["url", "duration", "id", "title", "%(channel,uploader)s"] {
+                args.extend(["--print", p]);
+            }
+            args.extend(["--", link]);
+            yt_dlp(&args)
+        }
+    };
+    found.filter(|t| t.starts_with("http"))
+}
+
+/// The look-up helper's Python: the makers' yt-dlp held open, a link a line in, a JSON
+/// line out. Starting yt-dlp is most of a look-up (0.7 s of processor a run, 0.03 a
+/// song held open), and its short ask skips YouTube's 1.5 MB page: 0.17 s a song, where
+/// a run each, 3 at once, was 0.61 s and 13% of the processor (measured 2026-11-12, his
+/// pick "Short ask, kept open").
+const LOOK: &str = include_str!("look.py");
+
+/// The helper while it runs. It leaves by itself a minute after its last look-up, or
+/// when its way in closes (this dropped, the strip gone): nothing runs while unused.
+struct Helper {
+    to: ChildStdin,
+    from: BufReader<ChildStdout>,
+}
+
+/// One helper, one look-up at a time.
+static HELPER: Mutex<Option<Helper>> = Mutex::new(None);
+/// YouTube's visitor pass, which its short ask needs, from one helper to the next:
+/// memory only.
+static VISITOR: Mutex<String> = Mutex::new(String::new());
+/// No helper runs on this PC (a yt-dlp that is not Python's zip or package).
+static NO_HELPER: AtomicBool = AtomicBool::new(false);
+
+impl Helper {
+    fn start() -> Option<Helper> {
+        let visitor = VISITOR.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let mut child = Command::new("python3").args(["-c", LOOK, FORMAT, &visitor]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().map_err(|e| eprintln!("mp-shell: music: look-up helper: {e}")).ok()?;
+        let (to, from) = (child.stdin.take()?, BufReader::new(child.stdout.take()?));
+        // Waited for, so one that left is not kept as a dead line in the process list.
+        std::thread::spawn(move || _ = child.wait());
+        Some(Helper { to, from })
     }
-    args.extend(["--", link]);
-    yt_dlp(&args).filter(|t| t.starts_with("http"))
+
+    /// `link`'s address lines or yt-dlp's error; nothing when the helper is gone.
+    fn ask(&mut self, link: &str) -> Option<Result<String, String>> {
+        writeln!(self.to, "{link}").ok()?;
+        let mut line = String::new();
+        self.from.read_line(&mut line).ok().filter(|&n| n > 0)?;
+        let reply: Value = serde_json::from_str(&line).ok()?;
+        if let Some(visitor) = reply["visitor"].as_str() {
+            *VISITOR.lock().unwrap_or_else(|e| e.into_inner()) = visitor.into();
+        }
+        Some(reply["found"].as_str().map(str::to_string).ok_or_else(|| text(&reply["error"])))
+    }
+}
+
+/// The helper started before the first click, or its idle minute begun again: called
+/// as the box opens and on every page shown, off the window's thread (his pick
+/// 2026-11-12, "On click, helper woken early": a start is 0.46 s of processor).
+pub fn wake() {
+    if NO_HELPER.load(Ordering::Relaxed) {
+        return;
+    }
+    let mut helper = HELPER.lock().unwrap_or_else(|e| e.into_inner());
+    if !helper.as_mut().is_some_and(|h| writeln!(h.to).is_ok()) {
+        *helper = Helper::start();
+    }
+}
+
+/// `link` asked of the helper, started when none runs; one that left while idle is
+/// started again. Nothing when no helper can run here.
+fn held(link: &str) -> Option<Result<String, String>> {
+    if NO_HELPER.load(Ordering::Relaxed) {
+        return None;
+    }
+    let mut helper = HELPER.lock().unwrap_or_else(|e| e.into_inner());
+    for _ in 0..2 {
+        if helper.is_none() {
+            *helper = Helper::start();
+        }
+        match helper.as_mut().and_then(|h| h.ask(link)) {
+            Some(reply) => return Some(reply),
+            None => *helper = None,
+        }
+    }
+    NO_HELPER.store(true, Ordering::Relaxed);
+    eprintln!("mp-shell: music: no look-up helper: a run of yt-dlp for each song");
+    None
 }
 
 /// An address still good: it stops working at its `expire` (about 6 h after the

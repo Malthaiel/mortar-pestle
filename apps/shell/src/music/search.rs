@@ -191,7 +191,6 @@ impl Library {
             if let Found::Got(list) = &self.results.songs {
                 self.have = list.iter().filter(|v| crate::music::library::on_disk(&download::single_key(v))).map(|v| v.id.clone()).collect();
             }
-            tasks.push(self.look_results());
         }
         tasks.push(self.ask_tube());
         Task::batch(tasks)
