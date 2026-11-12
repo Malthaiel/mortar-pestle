@@ -7,6 +7,8 @@ Small native desktop apps for Linux, built for the [niri](https://github.com/nir
 | `mp-shell` | `apps/shell` | The top bar: workspaces, clock, weather, network, Bluetooth, sound; its drop-down panels with the music box (library, playlists, search, downloads); the Start menu, the side panel and notifications |
 | `mp-files` | `apps/files` | A file explorer |
 | `mp-player` | `apps/player` | The music player the music box drives |
+| `mp-settings` | `apps/settings` | Settings: one small window (so far: the icon set) |
+| `mp-replay` | `apps/replay` | The instant replay (in progress): keeps the last stretch of one screen and writes it to an mp4; it uses the graphics card |
 | `mp-theme` | `crates/mp-theme` | Writes the light or dark colour set every app reads |
 
 `crates/mp-ui` holds what every app draws with (sizes, colours, motion, the shared parts).
@@ -22,7 +24,8 @@ Needs Rust 1.99 or newer and the Wayland and xkbcommon libraries.
 ```sh
 git clone https://github.com/Malthaiel/mortar-pestle
 cd mortar-pestle
-cargo build --release -p mp-shell    # or mp-files, mp-player, mp-theme
+apps/replay/ffmpeg/build.sh          # once: the small FFmpeg mp-replay links (needs the Vulkan headers, opus, glslc, clang)
+cargo build --release -p mp-shell    # or mp-files, mp-player, mp-settings, mp-replay, mp-theme
 cargo test --workspace
 ```
 

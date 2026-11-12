@@ -1,0 +1,4 @@
+# Where ffmpeg-sys-next finds the slim static FFmpeg mp-replay links (apps/replay/ffmpeg/build.sh
+# makes it; run that once before the first build). Only ffmpeg-sys-next reads FFMPEG_DIR.
+[env]
+FFMPEG_DIR = { value = "apps/replay/ffmpeg/out", relative = true }

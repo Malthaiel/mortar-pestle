@@ -1,0 +1,2 @@
+# The FFmpeg build.sh makes (its source tarball, libraries and headers).
+out/

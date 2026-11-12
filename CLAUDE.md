@@ -8,7 +8,7 @@ the tree and flag the drift.
 
 Native Linux apps (the live work since 2026-10-28; Linux Native Apps plan):
 
-- Build one app: `cargo build --release -p <package>` (`mp-shell`, `mp-player`, `mp-files`, `mp-settings`; shared crates `mp-theme`, `mp-ui`). `~/.local/bin/mp-*` are links into `target/release`, so the build is the install; `mp-theme` and `mp-wallpaper` are copies, re-install them.
+- Build one app: `cargo build --release -p <package>` (`mp-shell`, `mp-player`, `mp-files`, `mp-settings`, `mp-replay`; shared crates `mp-theme`, `mp-ui`). `~/.local/bin/mp-*` are links into `target/release`, so the build is the install; `mp-theme` and `mp-wallpaper` are copies, re-install them.
 - Restart: the strip via `systemctl --user restart mp-shell` (never `setsid`), its log via `journalctl --user -u mp-shell`; other apps close + reopen.
 - Tests: `cargo test -p <crate>` (e.g. `cargo test -p mp-files`). `mp-ui` alone does not build (no drawing engine is picked without an app): `cargo test --release -p mp-ui -p mp-shell`.
 - Memory gate: `ram_check` (limits in `~/.config/ram_check/limits`).
@@ -21,6 +21,7 @@ Native Linux apps (the live work since 2026-10-28; Linux Native Apps plan):
   - `apps/player` (`mp-player`): the music player (M&P Library plan).
   - `apps/files` (`mp-files`): the File Explorer, GNOME Files' design (File Explorer plan).
   - `apps/settings` (`mp-settings`): Settings (Settings Window plan): one small window, floating at the 1280 x 600 it asks for (niri rule in `~/Code/dots`), started on demand and gone when it closes; a second start focuses the open one (niri's window list). One row so far: the icon set (`icon::save`, then `mp-theme tap`).
+  - `apps/replay` (`mp-replay`): the instant replay (Replay Engine plan, step 2, in progress; build order in the Citadel's `Knowledge/Mortar & Pestle/Plans/Wargames/Replay Engine Step 2.md`): one screen read through gpu-screen-recorder's capped `gsr-kms-server`, painted with the pointer into NV12 by its own compute shader on its own 2-queue Vulkan device (`ash`), HEVC through a slim static FFmpeg (`ffmpeg-sys-next`); a picture only when the screen or pointer changed, a keyframe every 2 s. Today it records to a file (`--screen DP-1 --record x.mp4 --for 20`); the strip still runs gpu-screen-recorder.
 - `crates/mp-core` (vault folders + safe saving, frontmatter, markdown blocks, file watching, copied from `src-tauri`) was deleted 2026-11-09: no app used it (Fable Sweep row S1). It is not in this repo's history (fresh start 2026-11-10): the first app that needs the vaults writes the part it needs.
 - `crates/mp-theme`: two fixed colour sets into `~/.config/mp-theme/` (`colours.toml` for the apps, `niri.kdl`, `foot.ini`): light = hooxoo's Umbriel `config.toml` colours exactly, dark = each one's opposite (255 minus each part), `error` red in both; `mp-theme [dark|light|toggle|tap]` (`tap`: only tell the M&P programs to re-read their settings). It no longer reads the wallpaper (his ask 2026-11-09, Noctalia Look; Material's TonalSpot and `material-colors` went). `crates/mp-ui`: what every app draws with: the rulebook (`style.rs`), colours, motion, icons, the default components listed under the rulebook, plus `ask` (the one pop-up box), `portal` (the desktop's Open window) and `turned` (text turned on its side).
 - Toolkit: iced 0.14 drawn by tiny-skia on Wayland (niri); the strip and pop-ups are layer surfaces through `iced_exwlshell` 0.21.2; programs talk over D-Bus with zbus 6.2.
@@ -61,6 +62,7 @@ Every native program in `apps/*` draws ONLY these values, taken from `crates/mp-
 
 - Never write over `~/.local/bin/mp-*`: they are links into `target/release`, and a `cp` breaks the link so later builds install nothing.
 - A half-made `apps/<new>` folder (another chat's) breaks every workspace build: wait for that chat, never touch it.
+- The workspace build needs `apps/replay/ffmpeg/out/` (gitignored): `apps/replay/ffmpeg/build.sh` makes it once (~11 s; a re-run with the script unchanged does nothing). Without it ffmpeg-sys-next fails with a missing-header error. The root `.cargo/config.toml` points `FFMPEG_DIR` there.
 - zbus 6 `connection::Builder::name()` asks for a bus name with replace-and-be-replaced on by default, so a second start silently steals it. Every app sets `allow_name_replacements(false)`, and all but the strip's notices `replace_existing_names(false)` too.
 - iced `text_input` captures Esc: a window that wants Esc takes it from `listen_with` whatever the status. iced 0.14 `mouse_area` `on_press` fires only when no child took the press.
 - `iced_exwlshell` loads an app's fonts only with its first surface: text drawn through cosmic-text before the first layout falls back to another font.

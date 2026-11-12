@@ -1,0 +1,23 @@
+[package]
+name = "mp-replay"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+# The instant replay (Replay Engine plan, step 2): keeps the last stretch of one screen
+# in memory and writes an mp4 on request; replaces gpu-screen-recorder for that one job.
+[dependencies]
+# Vulkan through our own device with only the two queues used (each queue costs ~2.9 MB
+# on this card; FFmpeg's own device opens 14). `loaded`: libvulkan opens at start.
+ash = { version = "0.38", default-features = false, features = ["loaded", "std"] }
+# The hevc_vulkan + libopus encoders and the mp4 muxer, linked from the slim static
+# FFmpeg ffmpeg/build.sh makes (FFMPEG_DIR in the root .cargo/config.toml).
+ffmpeg-sys-next = { version = "9.1.1", default-features = false, features = ["static", "avcodec", "avformat"] }
+# The screen's planes, the pointer's place and the screen's refresh, read without privileges.
+drm = "0.15"
+libc.workspace = true
+
+[lints]
+workspace = true

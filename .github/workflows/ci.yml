@@ -22,11 +22,21 @@ jobs:
           components: clippy, rustfmt
       - uses: swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32   # v2
       # The system libraries the tree links: wayland-sys, and opusic-sys (the player's Opus
-      # decoder: it links the system's libopus); the rest is opened at run time.
+      # decoder: it links the system's libopus); the rest is opened at run time. mp-replay's
+      # build adds glslc (its shader) and libclang (ffmpeg-sys-next's bindings).
       - name: System libraries
-        run: sudo apt-get update -y && sudo apt-get install -y libwayland-dev libxkbcommon-dev libopus-dev
+        run: sudo apt-get update -y && sudo apt-get install -y libwayland-dev libxkbcommon-dev libopus-dev glslc libclang-dev
+      # mp-replay's slim static FFmpeg (apps/replay/ffmpeg/build.sh, ~11 s on 16 cores). FFmpeg 9
+      # asks for Vulkan headers 1.3.277+ and Ubuntu 24.04 has 1.3.275: Khronos' own, pinned
+      # (the same files as Arch's vulkan-headers 1.4.363).
+      - name: FFmpeg for mp-replay
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/vkh.tar.gz" https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/v1.4.363.tar.gz
+          echo "cbaf687d3c59b9666fe080e7f8396b6b4f4d344a768ee6b337c59852f4526b68  $RUNNER_TEMP/vkh.tar.gz" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/vkh.tar.gz" -C "$RUNNER_TEMP"
+          CPATH="$RUNNER_TEMP/Vulkan-Headers-1.4.363/include" apps/replay/ffmpeg/build.sh
       - name: Format
-        run: cargo fmt --check -p mp-shell -p mp-files -p mp-player -p mp-theme -p mp-ui
+        run: cargo fmt --check -p mp-shell -p mp-files -p mp-player -p mp-settings -p mp-theme -p mp-ui -p mp-replay
       - name: Clippy
         run: cargo clippy --workspace --locked
       - name: Tests
