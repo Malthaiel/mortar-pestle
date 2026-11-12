@@ -1,0 +1,18 @@
+[package]
+name = "mp-settings"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+# Settings (Settings Window plan): one small window, started on demand, gone with its
+# window. The File Explorer's iced features, so both build from the same pieces.
+[dependencies]
+mp-ui = { path = "../../crates/mp-ui" }
+iced = { workspace = true, features = ["tiny-skia", "wayland", "thread-pool", "crisp", "advanced", "image-without-codecs"] }
+# niri's answer (its window list) on its socket.
+serde_json.workspace = true
+
+[lints]
+workspace = true

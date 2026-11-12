@@ -36,11 +36,25 @@ pub fn set() -> Set {
     }
 }
 
+/// The pick file.
+fn file() -> std::path::PathBuf {
+    crate::colours::config_dir().join("mp-ui/icons")
+}
+
 /// Reads the pick file again (the colour tap's first step).
 pub fn reload() -> Set {
-    let set = Set::from_word(&std::fs::read_to_string(crate::colours::config_dir().join("mp-ui/icons")).unwrap_or_default());
+    let set = Set::from_word(&std::fs::read_to_string(file()).unwrap_or_default());
     SET.store(set as u8 + 1, Ordering::Relaxed);
     set
+}
+
+/// Saves a pick (`mp-settings`); every app reads it on the next tap (`mp-theme tap`).
+pub fn save(set: Set) -> std::io::Result<()> {
+    let file = file();
+    if let Some(folder) = file.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    std::fs::write(file, if set == Set::Tabler { "tabler\n" } else { "boxicons\n" })
 }
 
 /// The picked set's one of a pair: a picture or a whole table of them.

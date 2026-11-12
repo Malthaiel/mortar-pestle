@@ -1665,6 +1665,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mp-settings"
+version = "0.1.0"
+dependencies = [
+ "iced",
+ "mp-ui",
+ "serde_json",
+]
+
+[[package]]
 name = "mp-shell"
 version = "0.1.0"
 dependencies = [
