@@ -49,6 +49,7 @@ use crate::record::{self, Live, Saved};
 use crate::side::{Glide, Item, Pill};
 use crate::{icon, side, style};
 use mp_ui::bar::THICK;
+use mp_ui::pic;
 
 /// Windows' card padding (Caelestia `padding.large`), the room between its parts
 /// (`spacing.medium`), and between a part's pieces (`spacing.small` / `extraSmall`).
@@ -69,7 +70,9 @@ const LIST: f32 = GAP + ROWS * C;
 /// is `area + 2 * sound`.
 pub const MODES: [(bool, bool); 4] = [(false, false), (true, false), (false, true), (true, true)];
 /// The record pill's pictures: fullscreen, region, the sound off, on.
-const SPLIT_SVGS: [&[u8]; 4] = [include_bytes!("../assets/bx-fullscreen.svg"), include_bytes!("../assets/bx-square-dashed.svg"), include_bytes!("../assets/bx-volume-mute.svg"), include_bytes!("../assets/bx-volume-full.svg")];
+fn split_pictures() -> [&'static [u8]; 4] {
+    [pic!("bx-fullscreen", "tb-maximize"), pic!("bx-square-dashed", "tb-square-dashed"), pic!("bx-volume-mute", "tb-volume-off"), pic!("bx-volume-full", "tb-volume")]
+}
 
 /// The screenshot buttons' jobs, in the pill's order.
 pub const SHOTS: [Shot; 3] = [Shot::Screen, Shot::Region, Shot::Window];
@@ -97,7 +100,7 @@ pub struct Pictures {
     /// The camcorder; the picture before "Screenshot" (Boxicons' image: his pick 2026-11-06).
     tile: image::Handle,
     image: image::Handle,
-    /// The record pill's (`SPLIT_SVGS`): plain + lit, and faint while a start is awaited.
+    /// The record pill's (`split_pictures`): plain + lit, and faint while a start is awaited.
     split: [[[image::Handle; 2]; 2]; 4],
     pause: image::Handle,
     resume: image::Handle,
@@ -118,18 +121,18 @@ impl Pictures {
         let svg = |data: &[u8], size: u32, colour: Color| icon::svg(data, size, colour);
         let small = style::ICON_SM;
         Self {
-            tile: svg(include_bytes!("../assets/bx-camcoder.svg"), style::ICON_LG, c.text),
-            image: svg(include_bytes!("../assets/bx-image.svg"), style::ICON_LG, c.text),
-            split: SPLIT_SVGS.map(|d| [side::pair(d, c), [(); 2].map(|_| svg(d, style::ICON, c.text_faint))]),
-            pause: svg(include_bytes!("../assets/bx-pause.svg"), style::ICON, c.text),
-            resume: svg(include_bytes!("../assets/bx-play.svg"), style::ICON, c.on_accent),
-            stop: svg(include_bytes!("../assets/bx-stop.svg"), style::ICON, c.panel),
-            swatch: side::pair(include_bytes!("../assets/bx-swatch.svg"), c),
-            open: [svg(include_bytes!("../assets/bx-play.svg"), style::ICON, c.text_muted), svg(include_bytes!("../assets/bx-eye.svg"), style::ICON, c.text_muted)],
-            folder: svg(include_bytes!("../assets/bx-folder.svg"), style::ICON, c.text_muted),
-            trash: svg(include_bytes!("../assets/bx-trash.svg"), style::ICON, c.text),
-            none: svg(include_bytes!("../assets/bx-list-x.svg"), small, c.text_faint),
-            shots: [side::pair(include_bytes!("../assets/bx-fullscreen.svg"), c), side::pair(include_bytes!("../assets/bx-square-dashed.svg"), c), side::pair(include_bytes!("../assets/bx-window.svg"), c)],
+            tile: svg(pic!("bx-camcoder", "tb-video"), style::ICON_LG, c.text),
+            image: svg(pic!("bx-image", "tb-photo"), style::ICON_LG, c.text),
+            split: split_pictures().map(|d| [side::pair(d, c), [(); 2].map(|_| svg(d, style::ICON, c.text_faint))]),
+            pause: svg(pic!("bx-pause", "tb-player-pause-filled"), style::ICON, c.text),
+            resume: svg(pic!("bx-play", "tb-player-play-filled"), style::ICON, c.on_accent),
+            stop: svg(pic!("bx-stop", "tb-player-stop-filled"), style::ICON, c.panel),
+            swatch: side::pair(pic!("bx-swatch", "tb-color-swatch"), c),
+            open: [svg(pic!("bx-play", "tb-player-play-filled"), style::ICON, c.text_muted), svg(pic!("bx-eye", "tb-eye"), style::ICON, c.text_muted)],
+            folder: svg(pic!("bx-folder", "tb-folder"), style::ICON, c.text_muted),
+            trash: svg(pic!("bx-trash", "tb-trash"), style::ICON, c.text),
+            none: svg(pic!("bx-list-x", "tb-playlist-x"), small, c.text_faint),
+            shots: [side::pair(pic!("bx-fullscreen", "tb-maximize"), c), side::pair(pic!("bx-square-dashed", "tb-square-dashed"), c), side::pair(pic!("bx-window", "tb-app-window"), c)],
         }
     }
 }

@@ -19,6 +19,7 @@ use iced::alignment::Vertical;
 use iced::time::Instant;
 use iced::widget::canvas::{Frame, LineCap, Path, Stroke, path::Arc};
 use iced::{Color, Event, Pixels, Point, Radians, Rectangle, Renderer, Size, Transformation, Vector, border};
+use mp_ui::pic;
 use mp_ui::switch::{self, Switch};
 
 use crate::bluetooth::{self, Ask, Bluetooth, Device};
@@ -40,16 +41,20 @@ const ROW: f32 = style::CONTROL;
 const ICON: f32 = style::ICON as f32;
 
 /// A device's picture by BlueZ's picture name, Caelestia's `Icons.bluetoothIconRules`
-/// (a name containing any of the words), in Boxicons Filled: headphones, a speaker, a
-/// phone, a mouse, a keyboard, else Bluetooth's own.
-pub const DEVICES: [&[u8]; 6] = [
-    include_bytes!("../assets/bx-headphone.svg"),
-    include_bytes!("../assets/bx-speaker.svg"),
-    include_bytes!("../assets/bx-mobile.svg"),
-    include_bytes!("../assets/bx-mouse.svg"),
-    include_bytes!("../assets/bx-keyboard.svg"),
-    include_bytes!("../assets/bx-bluetooth.svg"),
-];
+/// (a name containing any of the words), in the icon set (Tabler = Noctalia's
+/// `bluetooth-device-*` pictures; Noctalia shows its Bluetooth sign for a keyboard, ours
+/// keeps the keyboard): headphones, a speaker, a phone, a mouse, a keyboard, else
+/// Bluetooth's own.
+pub fn devices() -> [&'static [u8]; 6] {
+    [
+        pic!("bx-headphone", "tb-headphones"),
+        pic!("bx-speaker", "tb-device-speaker"),
+        pic!("bx-mobile", "tb-device-mobile"),
+        pic!("bx-mouse", "tb-mouse-2"),
+        pic!("bx-keyboard", "tb-keyboard"),
+        pic!("bx-bluetooth", "tb-bluetooth"),
+    ]
+}
 
 pub fn kind(icon: &str) -> usize {
     const RULES: [&[&str]; 5] = [&["headset", "headphones"], &["audio"], &["phone"], &["mouse"], &["keyboard"]];
@@ -57,8 +62,11 @@ pub fn kind(icon: &str) -> usize {
 }
 
 /// The battery by its share: Caelestia's `getBatteryIcon` draws six bars and a full one;
-/// Boxicons has three bars and a full one.
-const BATTERY: [&[u8]; 4] = [include_bytes!("../assets/bx-battery-1.svg"), include_bytes!("../assets/bx-battery-2.svg"), include_bytes!("../assets/bx-battery-3.svg"), include_bytes!("../assets/bx-battery-full.svg")];
+/// Boxicons has three bars and a full one; Tabler four bars (Noctalia's `battery-1` to
+/// `-4`), the fourth standing for full.
+fn battery_pictures() -> [&'static [u8]; 4] {
+    [pic!("bx-battery-1", "tb-battery-1"), pic!("bx-battery-2", "tb-battery-2"), pic!("bx-battery-3", "tb-battery-3"), pic!("bx-battery-full", "tb-battery-4")]
+}
 
 fn battery(percent: u8) -> usize {
     if percent >= 100 { 3 } else { (percent as usize * 3 / 100).min(2) }
@@ -80,11 +88,11 @@ impl Pictures {
         let draw = |svg: &[u8], colour| icon::svg(svg, style::ICON, colour);
         let set = |svgs: &[&[u8]], colour: Color| svgs.iter().map(|svg| draw(svg, colour)).collect::<Vec<_>>();
         Self {
-            devices: set(&DEVICES, c.text),
-            battery: [set(&BATTERY, c.text_muted), set(&BATTERY, c.error)],
-            link: draw(include_bytes!("../assets/bx-link.svg"), c.text),
-            unlink: draw(include_bytes!("../assets/bx-unlink.svg"), c.on_accent),
-            trash: draw(include_bytes!("../assets/bx-trash.svg"), c.text),
+            devices: set(&devices(), c.text),
+            battery: [set(&battery_pictures(), c.text_muted), set(&battery_pictures(), c.error)],
+            link: draw(pic!("bx-link", "tb-plug"), c.text),
+            unlink: draw(pic!("bx-unlink", "tb-plug-off"), c.on_accent),
+            trash: draw(pic!("bx-trash", "tb-trash"), c.text),
         }
     }
 }

@@ -25,6 +25,7 @@ use mp_ui::bar::{self, Bar};
 use mp_ui::colours::{self, Colours};
 use mp_ui::drop::{self, Item};
 use mp_ui::icon::Pair;
+use mp_ui::pic;
 use mp_ui::measured::measured;
 use mp_ui::seam::{self, Seam};
 use mp_ui::style::{BODY, CONTROL, CORNER, FADED, GAP_1, GAP_2, GAP_3, HOVER, ICON, LINE_TIGHT, SMALL};
@@ -124,47 +125,47 @@ impl Pictures {
         Self {
             kinds,
             places: vec![
-                p(include_bytes!("../assets/bx-home.svg")),
-                p(include_bytes!("../assets/bx-file-detail.svg")),
-                p(include_bytes!("../assets/bx-folder-down-arrow.svg")),
-                p(include_bytes!("../assets/bx-music.svg")),
-                p(include_bytes!("../assets/bx-image.svg")),
-                p(include_bytes!("../assets/bx-film.svg")),
+                p(pic!("bx-home", "tb-home")),
+                p(pic!("bx-file-detail", "tb-file-description")),
+                p(pic!("bx-folder-down-arrow", "tb-folder-down")),
+                p(pic!("bx-music", "tb-music")),
+                p(pic!("bx-image", "tb-photo")),
+                p(pic!("bx-film", "tb-movie")),
             ],
-            back: p(include_bytes!("../assets/bx-chevron-left.svg")),
-            forward: p(include_bytes!("../assets/bx-chevron-right.svg")),
-            grid: p(include_bytes!("../assets/bx-grid.svg")),
-            rows: p(include_bytes!("../assets/bx-list-ul.svg")),
-            down: p(include_bytes!("../assets/bx-chevron-down.svg")),
-            bigger: p(include_bytes!("../assets/bx-plus-circle.svg")),
-            smaller: p(include_bytes!("../assets/bx-minus-circle.svg")),
+            back: p(pic!("bx-chevron-left", "tb-chevron-left")),
+            forward: p(pic!("bx-chevron-right", "tb-chevron-right")),
+            grid: p(pic!("bx-grid", "tb-layout-grid")),
+            rows: p(pic!("bx-list-ul", "tb-list")),
+            down: p(pic!("bx-chevron-down", "tb-chevron-down")),
+            bigger: p(pic!("bx-plus-circle", "tb-circle-plus")),
+            smaller: p(pic!("bx-minus-circle", "tb-circle-minus")),
             sorts: [
-                p(include_bytes!("../assets/bx-arrow-down-a-z.svg")),
-                p(include_bytes!("../assets/bx-arrow-up-a-z.svg")),
-                p(include_bytes!("../assets/bx-calendar.svg")),
-                p(include_bytes!("../assets/bx-calendar-alt.svg")),
-                p(include_bytes!("../assets/bx-layers.svg")),
-                p(include_bytes!("../assets/bx-tag.svg")),
+                p(pic!("bx-arrow-down-a-z", "tb-sort-ascending-letters")),
+                p(pic!("bx-arrow-up-a-z", "tb-sort-descending-letters")),
+                p(pic!("bx-calendar", "tb-calendar")),
+                p(pic!("bx-calendar-alt", "tb-calendar-week")),
+                p(pic!("bx-layers", "tb-stack-2")),
+                p(pic!("bx-tag", "tb-tag")),
             ],
-            eye: p(include_bytes!("../assets/bx-eye.svg")),
-            check: p(include_bytes!("../assets/bx-check.svg")),
-            history: p(include_bytes!("../assets/bx-history.svg")),
-            trash: p(include_bytes!("../assets/bx-trash.svg")),
-            trash_x: p(include_bytes!("../assets/bx-trash-x.svg")),
-            pinned: p(include_bytes!("../assets/bx-folder.svg")),
-            pin: p(include_bytes!("../assets/bx-pin.svg")),
-            unpin: p(include_bytes!("../assets/bx-pin-slash-alt.svg")),
-            open: p(include_bytes!("../assets/bx-folder-open.svg")),
-            cut: p(include_bytes!("../assets/bx-cut.svg")),
-            copy: p(include_bytes!("../assets/bx-copy.svg")),
-            paste: p(include_bytes!("../assets/bx-paste.svg")),
-            rename: p(include_bytes!("../assets/bx-rename.svg")),
-            folder_plus: p(include_bytes!("../assets/bx-folder-plus.svg")),
-            select_all: p(include_bytes!("../assets/bx-select-all.svg")),
-            undo: p(include_bytes!("../assets/bx-undo.svg")),
-            stop: p(include_bytes!("../assets/bx-stop.svg")),
-            checkbox: p(include_bytes!("../assets/bx-checkbox.svg")),
-            checked: p(include_bytes!("../assets/bx-checkbox-checked.svg")),
+            eye: p(pic!("bx-eye", "tb-eye")),
+            check: p(pic!("bx-check", "tb-check")),
+            history: p(pic!("bx-history", "tb-history")),
+            trash: p(pic!("bx-trash", "tb-trash")),
+            trash_x: p(pic!("bx-trash-x", "tb-trash-x")),
+            pinned: p(pic!("bx-folder", "tb-folder")),
+            pin: p(pic!("bx-pin", "tb-pinned")),
+            unpin: p(pic!("bx-pin-slash-alt", "tb-pinned-off")),
+            open: p(pic!("bx-folder-open", "tb-folder-open")),
+            cut: p(pic!("bx-cut", "tb-cut")),
+            copy: p(pic!("bx-copy", "tb-copy")),
+            paste: p(pic!("bx-paste", "tb-clipboard")),
+            rename: p(pic!("bx-rename", "tb-forms")),
+            folder_plus: p(pic!("bx-folder-plus", "tb-folder-plus")),
+            select_all: p(pic!("bx-select-all", "tb-select-all")),
+            undo: p(pic!("bx-undo", "tb-arrow-back-up")),
+            stop: p(pic!("bx-stop", "tb-player-stop-filled")),
+            checkbox: p(pic!("bx-checkbox", "tb-square")),
+            checked: p(pic!("bx-checkbox-checked", "tb-square-check")),
         }
     }
 }
@@ -172,16 +173,16 @@ impl Pictures {
 /// A kind's picture at `size`, in the list's colours.
 fn kind_picture(kind: Kind, size: u32, c: &Colours) -> Pair {
     let data: &[u8] = match kind {
-        Kind::Folder => include_bytes!("../assets/bx-folder.svg"),
-        Kind::Text => include_bytes!("../assets/bx-file-detail.svg"),
-        Kind::Code => include_bytes!("../assets/bx-file-code.svg"),
-        Kind::Image => include_bytes!("../assets/bx-image.svg"),
-        Kind::Audio => include_bytes!("../assets/bx-music.svg"),
-        Kind::Video => include_bytes!("../assets/bx-film.svg"),
-        Kind::Archive => include_bytes!("../assets/bx-file-zip.svg"),
-        Kind::Book => include_bytes!("../assets/bx-book.svg"),
-        Kind::Package => include_bytes!("../assets/bx-package.svg"),
-        Kind::File => include_bytes!("../assets/bx-file.svg"),
+        Kind::Folder => pic!("bx-folder", "tb-folder"),
+        Kind::Text => pic!("bx-file-detail", "tb-file-description"),
+        Kind::Code => pic!("bx-file-code", "tb-file-code"),
+        Kind::Image => pic!("bx-image", "tb-photo"),
+        Kind::Audio => pic!("bx-music", "tb-music"),
+        Kind::Video => pic!("bx-film", "tb-movie"),
+        Kind::Archive => pic!("bx-file-zip", "tb-file-zip"),
+        Kind::Book => pic!("bx-book", "tb-book"),
+        Kind::Package => pic!("bx-package", "tb-package"),
+        Kind::File => pic!("bx-file", "tb-file"),
     };
     Pair::new(data, size, c.text_muted, c.on_accent)
 }
@@ -627,6 +628,7 @@ impl Files {
                 }
             }
             Message::Colours => {
+                mp_ui::icon::reload();
                 self.colours = colours::load();
                 self.pictures = Pictures::new(&self.colours, self.picture_size());
             }

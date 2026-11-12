@@ -34,6 +34,7 @@ use iced::advanced::{Renderer as _, renderer};
 use iced::time::Instant;
 use iced::widget::image;
 use iced::{Color, Event, Point, Rectangle, Renderer, Size, border, mouse};
+use mp_ui::pic;
 use mp_ui::bar::{SLOT, THICK};
 
 use crate::colours::Colours;
@@ -257,16 +258,17 @@ impl Pictures {
     pub fn new(c: &Colours) -> Self {
         let pair = |svg: &[u8]| pair(svg, c);
         Self {
+            // Tabler has no dinosaur: the same Boxicon in both sets (his pick 2026-11-12).
             dino: icon::svg(include_bytes!("../assets/bx-dino.svg"), dino(), c.text_faint),
-            clear: icon::svg(include_bytes!("../assets/bx-list-x.svg"), style::ICON, c.text),
-            pin: pair(include_bytes!("../assets/bx-pin.svg")),
-            down: icon::svg(include_bytes!("../assets/bx-chevron-down.svg"), style::ICON_SM, c.text_muted),
-            up: icon::svg(include_bytes!("../assets/bx-chevron-up.svg"), style::ICON_SM, c.text_muted),
-            switches: [[pair(include_bytes!("../assets/bx-sun.svg")), pair(include_bytes!("../assets/bx-moon.svg"))], [pair(include_bytes!("../assets/bx-bell.svg")), pair(include_bytes!("../assets/bx-bell-slash.svg"))]],
-            replay: pair(include_bytes!("../assets/bx-repeat.svg")),
-            check: pair(include_bytes!("../assets/bx-check.svg")),
-            dot: [icon::svg(include_bytes!("../assets/bx-circle.svg"), style::ICON, c.error), icon::svg(include_bytes!("../assets/bx-circle.svg"), style::ICON, c.on_accent)],
-            camera: pair(include_bytes!("../assets/bx-camera.svg")),
+            clear: icon::svg(pic!("bx-list-x", "tb-playlist-x"), style::ICON, c.text),
+            pin: pair(pic!("bx-pin", "tb-pinned")),
+            down: icon::svg(pic!("bx-chevron-down", "tb-chevron-down"), style::ICON_SM, c.text_muted),
+            up: icon::svg(pic!("bx-chevron-up", "tb-chevron-up"), style::ICON_SM, c.text_muted),
+            switches: [[pair(pic!("bx-sun", "tb-sun")), pair(pic!("bx-moon", "tb-moon"))], [pair(pic!("bx-bell", "tb-bell")), pair(pic!("bx-bell-slash", "tb-bell-off"))]],
+            replay: pair(pic!("bx-repeat", "tb-repeat")),
+            check: pair(pic!("bx-check", "tb-check")),
+            dot: [icon::svg(pic!("bx-circle", "tb-circle-filled"), style::ICON, c.error), icon::svg(pic!("bx-circle", "tb-circle-filled"), style::ICON, c.on_accent)],
+            camera: pair(pic!("bx-camera", "tb-camera")),
             digit_w: (0..10).map(|d| width(&d.to_string(), style::SMALL)).fold(0.0, f32::max),
             colon_w: width(":", style::SMALL),
             rec: recorder::Pictures::new(c),

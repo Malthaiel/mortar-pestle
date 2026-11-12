@@ -30,6 +30,7 @@ use std::time::Duration;
 use iced::time::Instant;
 use iced::widget::{column, container, image, row, space, text};
 use iced::{Alignment, Element, Length, Subscription, border};
+use mp_ui::pic;
 use mp_ui::drop::{self, Item, Pair};
 use mp_ui::style::{BODY, CONTROL, CORNER, GAP_1, GAP_2, GAP_3, ICON, ICON_LG, LINE_TIGHT};
 use mp_ui::{ask, slide, switch, title_strip};
@@ -128,18 +129,18 @@ impl Pictures {
     pub fn new(c: &Colours) -> Self {
         let big = |svg: &[u8]| icon::svg(svg, ICON_LG, c.text);
         let pair = |svg: &[u8]| Pair::new(svg, ICON, c.text, c.on_accent);
-        let replay = include_bytes!("../assets/bx-repeat.svg");
+        let replay = pic!("bx-repeat", "tb-repeat");
         Self {
             replay: [big(replay), icon::svg(replay, ICON_LG, c.text_faint)],
-            full: big(include_bytes!("../assets/bx-fullscreen.svg")),
-            region: big(include_bytes!("../assets/bx-square-dashed.svg")),
-            window: big(include_bytes!("../assets/bx-window.svg")),
-            files: big(include_bytes!("../assets/bx-folder.svg")),
-            settings: big(include_bytes!("../assets/bx-cog.svg")),
-            back: icon::svg(include_bytes!("../assets/bx-chevron-left.svg"), ICON, c.text),
-            length: pair(include_bytes!("../assets/bx-clock.svg")),
-            screen: pair(include_bytes!("../assets/bx-desktop.svg")),
-            check: pair(include_bytes!("../assets/bx-check.svg")),
+            full: big(pic!("bx-fullscreen", "tb-maximize")),
+            region: big(pic!("bx-square-dashed", "tb-square-dashed")),
+            window: big(pic!("bx-window", "tb-app-window")),
+            files: big(pic!("bx-folder", "tb-folder")),
+            settings: big(pic!("bx-cog", "tb-settings")),
+            back: icon::svg(pic!("bx-chevron-left", "tb-chevron-left"), ICON, c.text),
+            length: pair(pic!("bx-clock", "tb-clock")),
+            screen: pair(pic!("bx-desktop", "tb-device-desktop")),
+            check: pair(pic!("bx-check", "tb-check")),
         }
     }
 }

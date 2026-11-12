@@ -56,7 +56,7 @@ Every native program in `apps/*` draws ONLY these values, taken from `crates/mp-
 
 - Several Claude chats share this checkout: `git status` first, and commit only your own files by exact path (`Infrastructure/Scripts/commit-mortar-pestle.py --paths ...` or `closeout.py --commit-paths ...` in the Citadel vault).
 - A part one app needs stays in that app; a second app needing it moves it into a shared crate (`mp-ui` for anything drawn).
-- Icons are SVGs copied into `apps/<app>/assets/`, each listed in that folder's `README.md`, in two sets: Boxicons v3 Filled (the default) and Tabler (Noctalia's), the pick the word `tabler` in `~/.config/mp-ui/icons`, re-read live on `mp-theme tap` (`mp_ui::icon::Set`, Settings Window plan). A picture is a pair, `pic!("bx-...", "tb-...")`, a missing file a compile error; the top bar, its weather and the music box are pairs since 2026-11-11, the rest Boxicons alone until that plan's step 4. A state Boxicons lacks is made from Boxicons' own parts (bluetooth-slash, repeat-one).
+- Icons are SVGs copied into `apps/<app>/assets/`, each listed in that folder's `README.md`, in two sets: Boxicons v3 Filled (the default) and Tabler (Noctalia's), the pick the word `tabler` in `~/.config/mp-ui/icons`, re-read live on `mp-theme tap` (`mp_ui::icon::Set`, Settings Window plan). A picture is a pair, `pic!("bx-...", "tb-...")`, a missing file a compile error; every picture in the shell and the File Explorer is a pair since 2026-11-12 (step 4), but the empty-notices dinosaur (Tabler has none: the same Boxicon in both). A state Boxicons lacks is made from Boxicons' own parts (bluetooth-slash, repeat-one).
 
 ## Gotchas
 

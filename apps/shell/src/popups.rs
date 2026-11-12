@@ -25,6 +25,7 @@ use crate::menu::{Body, Reply};
 use crate::motion::{self, Tween};
 use crate::notices::{self, Notice};
 use crate::{icon, style};
+use mp_ui::pic;
 use mp_ui::title_strip;
 
 /// The box's width: Caelestia's `sizes.notifs.width` (= its sidebar's, and Windows'
@@ -68,11 +69,11 @@ pub struct Pictures {
 
 impl Pictures {
     pub fn new(c: &Colours) -> Self {
-        let bell = include_bytes!("../assets/bx-bell.svg");
+        let bell = pic!("bx-bell", "tb-bell");
         Self {
-            down: icon::svg(include_bytes!("../assets/bx-chevron-down.svg"), style::ICON, c.text),
-            up: icon::svg(include_bytes!("../assets/bx-chevron-up.svg"), style::ICON, c.text),
-            close: icon::svg(include_bytes!("../assets/bx-x.svg"), style::ICON, c.text),
+            down: icon::svg(pic!("bx-chevron-down", "tb-chevron-down"), style::ICON, c.text),
+            up: icon::svg(pic!("bx-chevron-up", "tb-chevron-up"), style::ICON, c.text),
+            close: icon::svg(pic!("bx-x", "tb-x"), style::ICON, c.text),
             bell: icon::svg(bell, style::ICON, c.text),
             bell_on_error: icon::svg(bell, style::ICON, c.frame),
         }

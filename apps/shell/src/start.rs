@@ -114,8 +114,8 @@ pub struct Pictures {
 
 impl Pictures {
     pub fn new(c: &Colours) -> Self {
-        let window = include_bytes!("../assets/bx-window.svg");
-        let search = include_bytes!("../assets/bx-search.svg");
+        let window = pic!("bx-window", "tb-app-window");
+        let search = pic!("bx-search", "tb-search");
         Self {
             fallback: [icon::svg(window, ICON_LG, c.text_muted), icon::svg(window, ICON_LG, c.on_accent)],
             field: icon::svg(search, ICON, c.on_accent),

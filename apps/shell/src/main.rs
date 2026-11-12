@@ -83,10 +83,12 @@ fn saved_panel() -> usize {
     PANELS.iter().position(|n| *n == name.trim()).unwrap_or(MUSIC_PANEL)
 }
 
-/// The power menu, top to bottom (M&P Shell plan, step 1): name, Boxicon. `run`
-/// holds each row's command.
-const POWER: [(&str, &[u8]); 4] =
-    [("Lock", include_bytes!("../assets/bx-lock-keyhole.svg")), ("Sleep", include_bytes!("../assets/bx-moon-stars.svg")), ("Restart", include_bytes!("../assets/bx-refresh-cw.svg")), ("Shut down", include_bytes!("../assets/bx-power.svg"))];
+/// The power menu, top to bottom (M&P Shell plan, step 1): name, picture (Tabler =
+/// Noctalia's session pictures: lock, reboot, shutdown; Sleep keeps the moon, his pick
+/// 2026-11-12 over Noctalia's pause). `run` holds each row's command.
+fn power_rows() -> [(&'static str, &'static [u8]); 4] {
+    [("Lock", pic!("bx-lock-keyhole", "tb-lock")), ("Sleep", pic!("bx-moon-stars", "tb-moon-stars")), ("Restart", pic!("bx-refresh-cw", "tb-refresh")), ("Shut down", pic!("bx-power", "tb-power"))]
+}
 
 /// The bar's pictures, Boxicons Filled or Tabler (`icon::Set`; Tabler = the glyphs
 /// Noctalia's bar picks). The network, as Noctalia's `network_display.cpp` picks it: a
@@ -252,8 +254,8 @@ struct Pictures {
     weather: Vec<image::Handle>,
     /// The page buttons' (`page_pictures`): in Text, and in On Accent for the open page.
     pages: [[image::Handle; 2]; 3],
-    /// A connected device's picture after the Bluetooth one (`bluetooth_menu::DEVICES`,
-    /// the Bluetooth box's Boxicons, not yet redone).
+    /// A connected device's picture after the Bluetooth one (`bluetooth_menu::devices`,
+    /// the Bluetooth box's).
     bt_devices: Vec<image::Handle>,
     /// The Bluetooth box's own.
     bt_menu: bluetooth_menu::Pictures,
@@ -267,10 +269,10 @@ struct Pictures {
 impl Pictures {
     fn new(colours: &Colours) -> Self {
         let bare = |svg: &[u8]| icon::svg(svg, style::ICON, colours.text);
-        let power_rows = POWER.iter().map(|&(label, svg)| menu::Row { label: label.into(), icon: [icon::svg(svg, style::ICON, colours.text), icon::svg(svg, style::ICON, colours.on_accent)] }).collect();
+        let power_rows = power_rows().iter().map(|&(label, svg)| menu::Row { label: label.into(), icon: [icon::svg(svg, style::ICON, colours.text), icon::svg(svg, style::ICON, colours.on_accent)] }).collect();
         let plain = |svgs: &[&[u8]]| svgs.iter().map(|svg| bare(svg)).collect();
-        let (network, bluetooth, speaker, weather, bt_devices) = (plain(&network_pictures()), plain(&bluetooth_pictures()), plain(&speaker_pictures()), plain(&weather_pictures()), plain(&bluetooth_menu::DEVICES));
-        let arrows = [icon::svg(include_bytes!("../assets/bx-chevron-left.svg"), style::ICON, colours.text), icon::svg(include_bytes!("../assets/bx-chevron-right.svg"), style::ICON, colours.text)];
+        let (network, bluetooth, speaker, weather, bt_devices) = (plain(&network_pictures()), plain(&bluetooth_pictures()), plain(&speaker_pictures()), plain(&weather_pictures()), plain(&bluetooth_menu::devices()));
+        let arrows = [icon::svg(pic!("bx-chevron-left", "tb-chevron-left"), style::ICON, colours.text), icon::svg(pic!("bx-chevron-right", "tb-chevron-right"), style::ICON, colours.text)];
         let bt_menu = bluetooth_menu::Pictures::new(colours);
         Self {
             search: bare(pic!("bx-search", "tb-search")),
