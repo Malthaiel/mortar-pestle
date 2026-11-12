@@ -228,10 +228,12 @@ impl Panel {
 /// The bar's own pictures, painted in the colours: drawn on start and again when
 /// mp-theme changes them.
 struct Pictures {
-    /// The bar's, in Text at the bar's 16: search, power, the shortcuts' keyboard, the
-    /// bell, hooxoo's grip, then the network's, Bluetooth's, speaker's and weather's.
+    /// The bar's, in Text at the bar's 16: search, power, Settings' cog, the shortcuts'
+    /// keyboard, the bell, hooxoo's grip, then the network's, Bluetooth's, speaker's and
+    /// weather's.
     search: image::Handle,
     power: image::Handle,
+    cog: image::Handle,
     keys: image::Handle,
     bell: image::Handle,
     grip: image::Handle,
@@ -266,6 +268,7 @@ impl Pictures {
         Self {
             search: bare(pic!("bx-search", "tb-search")),
             power: bare(pic!("bx-power", "tb-power")),
+            cog: bare(pic!("bx-cog", "tb-settings")),
             keys: bare(pic!("bx-keyboard", "tb-keyboard")),
             bell: bare(pic!("bx-bell", "tb-bell")),
             grip: bare(pic!("bx-dots-vertical-rounded", "tb-grip-vertical")),
@@ -399,6 +402,8 @@ enum Message {
     Search,
     /// The keyboard button: niri's own list of its shortcuts.
     Keys,
+    /// Settings' cog on the bar: `mp-settings` starts (or comes forward).
+    Settings,
     Menu(Id, MenuEvent),
     /// niri's windows or workspaces changed.
     Niri,
@@ -629,6 +634,7 @@ impl Shell {
             // A click on search while the menu shows has closed it already (`Clicked`).
             Message::Search if self.start.is_none() => return self.open_start(),
             Message::Keys => niri::act(json!({ "ShowHotkeyOverlay": {} })),
+            Message::Settings => open_settings(),
             Message::StripAt(id, at) => {
                 if let Some(s) = self.screen(id) {
                     s.strip_at = at;
@@ -851,6 +857,10 @@ impl Shell {
     fn start_event(&mut self, event: MenuEvent) -> Task<Message> {
         let Some(start) = &mut self.start else { return Task::none() };
         match event {
+            MenuEvent::Pick(start::SETTINGS) if start.open => {
+                start.open = false;
+                open_settings();
+            }
             MenuEvent::Pick(i) if start.open => {
                 start.open = false;
                 launch(&start.apps[i]);
@@ -1308,10 +1318,17 @@ impl Shell {
             patch_at(at, w.min(x - at))
         });
         let status = container(stack(std::iter::once(Element::from(members)).chain(spot.map(Element::from)))).style(boxed);
+        // Settings' cog (Settings Window plan step 3), a bare picture as the shortcuts
+        // button: `gap` to the ink from the status box and from power, its room and
+        // power's meeting between them (3 + 4, so both pictures stay on whole pixels).
+        let (meet_l, meet_r) = ((gap / 2.0).floor(), (gap / 2.0).ceil());
+        let (l, r) = icon::side_blank(&p.cog);
+        let cog = container(pic(&p.cog)).padding(iced::Padding { left: gap - l, right: (meet_l - r).max(0.0), ..iced::Padding::ZERO });
+        let cog = mp_ui::ask::press(cog, style::BAR_BOX, 0.0, Color::TRANSPARENT, c.text, Message::Settings);
         let (l, r) = icon::side_blank(&p.power);
-        let power = container(pic(&p.power)).padding(iced::Padding { left: gap - l, right: gap - r, ..iced::Padding::ZERO }).center_y(style::BAR_BOX).style(lit(over(Pop::Power)));
+        let power = container(pic(&p.power)).padding(iced::Padding { left: (meet_r - l).max(0.0), right: gap - r, ..iced::Padding::ZERO }).center_y(style::BAR_BOX).style(lit(over(Pop::Power)));
         let power = button(power.into(), Pop::Power);
-        let right = row![status, power].align_y(Center);
+        let right = row![status, cog, power].align_y(Center);
 
         // The clock box centred on the bar on whole pixels once both are measured.
         let at = ((s.strip_at.width - s.middle) / 2.0).floor() - (style::ICON as f32 + 2.0 * search_pad);
@@ -1348,6 +1365,12 @@ fn listener<T: Send + 'static>(wait: impl FnOnce(iced::futures::channel::mpsc::S
     let (tx, rx) = iced::futures::channel::mpsc::channel(1);
     std::thread::spawn(move || wait(tx));
     rx
+}
+
+/// Settings (`mp-settings`, Settings Window plan): from the bar's cog and the Start
+/// menu's, started by niri as the programs are.
+fn open_settings() {
+    niri::act(json!({ "Spawn": { "command": ["mp-settings"] } }));
 }
 
 /// A program started by niri (`Spawn`), so it is niri's child, not the shell's;

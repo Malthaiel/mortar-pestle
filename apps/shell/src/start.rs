@@ -12,6 +12,7 @@ use iced::alignment::Vertical;
 use iced::keyboard::{self, Key, key::Named};
 use iced::time::Instant;
 use iced::{Color, Event, Font, Point, Rectangle, Renderer, Size, border, mouse, window};
+use mp_ui::pic;
 
 use crate::apps::App;
 use crate::colours::Colours;
@@ -19,7 +20,7 @@ use crate::icon;
 use crate::menu::{Body, Reply};
 use crate::motion::{self, Tween};
 use crate::popups::width_in as width;
-use crate::style::{BODY, CONTROL, CORNER, GAP_1, GAP_2, GAP_3, ICON, ICON_LG, LINE_TIGHT, SMALL};
+use crate::style::{BODY, CONTROL, CONTROL_SM, CORNER, GAP_1, GAP_2, GAP_3, HOVER, ICON, ICON_LG, ICON_SM, LINE_TIGHT, SMALL};
 use crate::{BOLD, MEDIUM};
 
 /// Rows shown before the wheel scrolls (Windows' `maxShown`).
@@ -27,6 +28,8 @@ const ROWS: usize = 7;
 /// Where a row's text starts: gap-3, the picture, gap-3 (Windows' `12px` pad and gap).
 const TEXT_X: f32 = GAP_3 + ICON_LG as f32 + GAP_3;
 const NONE: [&str; 2] = ["No results", "Try searching for something else"];
+/// `Reply::Pick` for the cog at the search row's end: Settings, not a program.
+pub const SETTINGS: usize = usize::MAX;
 
 /// A row: gap-2 over and under its name line and grey line (Windows' `8px` pad).
 fn row() -> f32 {
@@ -48,6 +51,15 @@ fn none_height() -> f32 {
 fn height(n: usize) -> f32 {
     let list = if n == 0 { none_height() } else { n.min(ROWS) as f32 * pitch() - GAP_2 };
     list + GAP_3 + CONTROL
+}
+
+/// The search row under a list `list` tall in the content `c`: the search box, then the
+/// cog (Settings Window plan step 3, his pick: the row's right end), the floating
+/// panels' X (`CONTROL_SM` square, `raised`) `GAP_2` after it, centred on the box.
+fn search_row(c: Rectangle, list: f32) -> (Rectangle, Rectangle) {
+    let y = c.y + list + GAP_3;
+    let cog = Rectangle { x: c.x + c.width - GAP_1 - CONTROL_SM, y: y + (CONTROL - CONTROL_SM) / 2.0, width: CONTROL_SM, height: CONTROL_SM };
+    (Rectangle { x: c.x + GAP_1, y, width: cog.x - GAP_2 - c.x - GAP_1, height: CONTROL }, cog)
 }
 
 /// The content at its tallest: the surface is made this size once, on open.
@@ -91,18 +103,25 @@ pub fn score(q: &str, name: &str) -> i32 {
 }
 
 /// The menu's own pictures, drawn on open: a program without one (Windows'
-/// `bx-window`, plain and lit), the search box's magnifier, the empty list's.
+/// `bx-window`, plain and lit), the search box's magnifier, the empty list's, the cog
+/// (Noctalia's Settings glyph in Tabler) at the X's 14.
 pub struct Pictures {
     fallback: [image::Handle; 2],
     field: image::Handle,
     none: image::Handle,
+    cog: image::Handle,
 }
 
 impl Pictures {
     pub fn new(c: &Colours) -> Self {
         let window = include_bytes!("../assets/bx-window.svg");
         let search = include_bytes!("../assets/bx-search.svg");
-        Self { fallback: [icon::svg(window, ICON_LG, c.text_muted), icon::svg(window, ICON_LG, c.on_accent)], field: icon::svg(search, ICON, c.on_accent), none: icon::svg(search, ICON_LG, c.text_muted) }
+        Self {
+            fallback: [icon::svg(window, ICON_LG, c.text_muted), icon::svg(window, ICON_LG, c.on_accent)],
+            field: icon::svg(search, ICON, c.on_accent),
+            none: icon::svg(search, ICON_LG, c.text_muted),
+            cog: icon::svg(pic!("bx-cog", "tb-settings"), ICON_SM, c.text),
+        }
     }
 }
 
@@ -124,6 +143,8 @@ pub struct State {
     hovered: Option<usize>,
     /// The accent pill's top in the list.
     pill: Tween,
+    /// The pointer on the cog.
+    cog_over: bool,
 }
 
 impl Start<'_> {
@@ -148,6 +169,18 @@ impl Start<'_> {
         s.cursor = i.min(s.results.len().saturating_sub(1));
         s.top = s.top.min(s.cursor).max((s.cursor + 1).saturating_sub(ROWS));
         s.pill.go((s.cursor - s.top) as f32 * pitch(), now);
+    }
+
+    /// The list's height: the rows shown from `top`, or "No results".
+    fn list_height(&self, s: &State) -> f32 {
+        let shown = s.results.len().saturating_sub(s.top).min(ROWS);
+        if shown == 0 { none_height() } else { shown as f32 * pitch() - GAP_2 }
+    }
+
+    /// The pointer on the cog (content-relative, as `update` hears it).
+    fn on_cog(&self, s: &State, at: Option<Point>) -> bool {
+        let (_, cog) = search_row(Rectangle::new(Point::ORIGIN, Size::new(self.width, 0.0)), self.list_height(s));
+        at.is_some_and(|p| cog.contains(p))
     }
 
     /// The match under the pointer: on a row, not the gap between two.
@@ -178,7 +211,7 @@ impl Body for Start<'_> {
 
     fn state(&self) -> State {
         let pill = Tween::new(0.0, motion::SPATIAL_FAST);
-        State { query: String::new(), results: (0..self.apps.len()).collect(), cursor: 0, top: 0, hovered: None, pill }
+        State { query: String::new(), results: (0..self.apps.len()).collect(), cursor: 0, top: 0, hovered: None, pill, cog_over: false }
     }
 
     fn size(&self, s: &mut State) -> Size {
@@ -220,6 +253,7 @@ impl Body for Start<'_> {
                 self.move_to(s, i, now);
                 Reply::Used
             }
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) if self.on_cog(s, at) => Reply::Pick(SETTINGS),
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) if at.is_some() => self.under(s, at).map_or(Reply::Used, |i| Reply::Pick(s.results[i])),
             _ => {
                 // The row the pointer comes onto takes the cursor (Windows' onPointerEnter).
@@ -230,6 +264,12 @@ impl Body for Start<'_> {
                         self.move_to(s, i, now);
                     }
                 }
+                // The cog's hover patch, at once: `Used` asks for the redraw.
+                let cog = self.on_cog(s, at);
+                if cog != s.cog_over {
+                    s.cog_over = cog;
+                    return Reply::Used;
+                }
                 Reply::None
             }
         }
@@ -239,7 +279,7 @@ impl Body for Start<'_> {
         let colours = &self.colours;
         let (row, pitch) = (row(), pitch());
         let shown = s.results.len().saturating_sub(s.top).min(ROWS);
-        let list = Rectangle { height: if shown == 0 { none_height() } else { shown as f32 * pitch - GAP_2 }, ..c };
+        let list = Rectangle { height: self.list_height(s), ..c };
         let quad = |bounds, radius| renderer::Quad { bounds, border: border::rounded(radius), ..Default::default() };
         if shown == 0 {
             self.draw_none(renderer, list, alpha);
@@ -282,9 +322,16 @@ impl Body for Start<'_> {
             }
         }
         // Windows' open search box (`BarField open`, `.icon-bar-field`): round, a
-        // gap-1 in from each side, accent while typing in it (always, here); the
-        // magnifier centred in a control-sized spot, gap-2, the words.
-        let field = Rectangle { x: c.x + GAP_1, y: list.y + list.height + GAP_3, width: c.width - 2.0 * GAP_1, height: CONTROL };
+        // gap-1 in from the left, accent while typing in it (always, here); the
+        // magnifier centred in a control-sized spot, gap-2, the words. Then the cog.
+        let (field, cog) = search_row(c, list.height);
+        renderer.fill_quad(quad(cog, 0.0), Color { a: alpha, ..colours.raised });
+        if s.cog_over {
+            renderer.fill_quad(quad(cog, 0.0), colours.text.scale_alpha(HOVER * alpha));
+        }
+        let side = ICON_SM as f32;
+        let spot = Rectangle { x: cog.center_x() - side / 2.0, y: cog.center_y() - side / 2.0, width: side, height: side };
+        renderer.draw_image(image::Image { opacity: alpha, ..image::Image::new(self.pictures.cog.clone()) }, spot, cog);
         let on = Color { a: alpha, ..colours.on_accent };
         renderer.fill_quad(quad(field, CONTROL / 2.0), Color { a: alpha, ..colours.accent });
         let side = ICON as f32;
@@ -305,7 +352,7 @@ impl Body for Start<'_> {
     }
 
     fn clickable(&self, s: &State) -> bool {
-        s.hovered.is_some()
+        s.hovered.is_some() || s.cog_over
     }
 }
 
