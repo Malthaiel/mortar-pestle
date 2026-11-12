@@ -92,10 +92,16 @@ pub enum Shown<'a> {
 
 impl Library {
     pub fn showing(&self) -> Shown<'_> {
-        match &self.place {
-            Place::Album(_) => self.open_album().map_or(Shown::Nothing, Shown::Album),
+        self.shown_of(&self.place)
+    }
+
+    /// The record `place` names, as the main page would show it (also a wall tile's,
+    /// for its right-click menu).
+    pub fn shown_of(&self, place: &Place) -> Shown<'_> {
+        match place {
+            Place::Album(key) => self.album(key).map_or(Shown::Nothing, Shown::Album),
             Place::Downloaded => Shown::Playlist(None),
-            Place::Playlist(_) => self.open_playlist().map_or(Shown::Nothing, |p| Shown::Playlist(Some(p))),
+            Place::Playlist(name) => self.playlist(name).map_or(Shown::Nothing, |p| Shown::Playlist(Some(p))),
             _ => Shown::Nothing,
         }
     }
@@ -211,37 +217,38 @@ impl Library {
         self.set_volume(to);
     }
 
-    /// The cover's right-click menu (his Decision): an album's Download, Uninstall or
-    /// Remove from Library; an internet album's Add to Library and Download; your
-    /// playlist's picture, Delete and its download part; Saved Tracks its download
-    /// part only; Downloaded Songs none.
-    pub fn cover_items(&self) -> Vec<Item<'_, Message>> {
+    /// The cover's right-click menu (his Decision), the main page's or a wall tile's
+    /// (his ask 2026-11-12, the same rows): an album's Download, Uninstall or Remove
+    /// from Library; an internet album's Add to Library and Download; your playlist's
+    /// picture, Delete and its download part; Saved Tracks its download part only;
+    /// Downloaded Songs none. Each row names its record.
+    pub fn cover_items<'a>(&'a self, shown: Shown<'a>) -> Vec<Item<'a, Message>> {
         let p = &self.pictures;
         let row = |icon: &Pair, label: &'static str, pick: Message| Item::Row(drop::Row { icon: icon.clone(), label, after: None, picked: false, pick });
         let mut items = Vec::new();
-        match self.showing() {
+        match shown {
             Shown::Album(a) => {
                 let busy = self.loading.as_ref().is_some_and(|f| f.key == a.key) || self.queue.contains(&a.key);
                 let download = if self.failed.contains(&a.key) { "Download Failed" } else { "Download" };
                 if self.is_web(a) {
-                    items.push(row(&p.new, "Add to Library", Message::Add));
-                    items.push(row(&p.download_row, download, Message::Download));
+                    items.push(row(&p.new, "Add to Library", Message::Add(a.key.clone())));
+                    items.push(row(&p.download_row, download, Message::Download(a.key.clone())));
                 } else if !busy {
                     if self.missing(a) != Some(0) {
-                        items.push(row(&p.download_row, download, Message::Download));
+                        items.push(row(&p.download_row, download, Message::Download(a.key.clone())));
                     }
-                    items.push(if a.songs.is_empty() { row(&p.unlist, "Remove from Library", Message::Remove) } else { row(&p.trash_row, "Uninstall", Message::Uninstall) });
+                    items.push(if a.songs.is_empty() { row(&p.unlist, "Remove from Library", Message::Remove(a.key.clone())) } else { row(&p.trash_row, "Uninstall", Message::Uninstall(a.key.clone())) });
                 }
             }
             Shown::Playlist(Some(l)) => {
                 if !playlist::is_saved(l) {
-                    items.push(row(&p.image_row, "Choose Picture", Message::Picture));
-                    items.push(row(&p.unlist, "Delete Playlist", Message::DeletePlaylist));
+                    items.push(row(&p.image_row, "Choose Picture", Message::Picture(l.name.clone())));
+                    items.push(row(&p.unlist, "Delete Playlist", Message::DeletePlaylist(l.name.clone())));
                 }
                 let failed = self.failed.contains(&playlist::tile_key(&l.name));
                 match self.slot(l) {
-                    Slot::Download => items.push(row(&p.download_row, if failed { "Download Failed" } else { "Download Playlist" }, Message::DownloadPlaylist)),
-                    Slot::Uninstall => items.push(row(&p.trash_row, "Uninstall Playlist", Message::UninstallPlaylist)),
+                    Slot::Download => items.push(row(&p.download_row, if failed { "Download Failed" } else { "Download Playlist" }, Message::DownloadPlaylist(l.name.clone()))),
+                    Slot::Uninstall => items.push(row(&p.trash_row, "Uninstall Playlist", Message::UninstallPlaylist(l.name.clone()))),
                     Slot::Busy | Slot::None => {}
                 }
             }
@@ -282,11 +289,7 @@ impl Library {
             Some(k) => self.with_bar(face, &k, COVER),
             None => face,
         };
-        let mut area = mouse_area(face).on_press(Message::ToWall).interaction(mouse::Interaction::Pointer);
-        if !self.cover_items().is_empty() {
-            area = area.on_right_press(Message::CoverMenu);
-        }
-        area.into()
+        mouse_area(face).on_press(Message::ToWall).on_right_press(Message::CoverMenu(self.place.clone())).interaction(mouse::Interaction::Pointer).into()
     }
 
     /// A cover `side` square with the download bar across its bottom (the main page's

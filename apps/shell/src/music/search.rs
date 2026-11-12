@@ -52,7 +52,7 @@ impl Library {
         let c = self.colours;
         let bar = Bar::new(Vec::new(), Vec::new(), None, None, &c).across().lead(self.field(Field::Web));
         let bar = container(bar).padding(iced::Padding { top: GAP_3, right: GAP_3, bottom: 0.0, left: GAP_3 });
-        let lists = styled(scrollable(container(self.found_lists()).padding([GAP_2, GAP_3])).width(Length::Fill).height(Length::Fill), c);
+        let lists = styled(scrollable(container(self.found_lists()).padding([GAP_2, GAP_3])).id(crate::music::lists()[2].clone()).width(Length::Fill).height(Length::Fill), c);
         column![bar, lists].into()
     }
 
@@ -208,7 +208,7 @@ impl Library {
         let covers = self.found(&artist.groups, "MusicBrainz", "No albums found.", |list| {
             let columns = list.chunks(rows).map(|col| column(col.iter().map(|g| self.cover_tile(g, side))).spacing(GAP_2).into());
             let covers = container(row(columns).spacing(GAP_2)).padding(iced::Padding { top: 0.0, right: GAP_2, bottom: GAP_2, left: GAP_2 }).height(Length::Fill).align_y(Alignment::Center);
-            mp_ui::scroll::sideways(scrollable(covers).width(Length::Fill).height(Length::Fill), c)
+            mp_ui::scroll::sideways(scrollable(covers).id(crate::music::lists()[3].clone()).width(Length::Fill).height(Length::Fill), c)
         });
         let name = container(text(name).size(TITLE).line_height(LINE_TIGHT).color(c.text)).padding(iced::Padding { top: GAP_2, right: GAP_2, bottom: 0.0, left: GAP_2 });
         column![name, covers].spacing(GAP_3).into()

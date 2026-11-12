@@ -228,6 +228,8 @@ struct Top {
     full: bool,
     whole: bool,
     hit: Option<Rectangle>,
+    /// Not laid out yet: the lists' spots go back on its first layout.
+    fresh: bool,
 }
 
 impl Top {
@@ -351,6 +353,41 @@ impl Tile<'_> {
 enum Held {
     Row(usize),
     Tile,
+}
+
+/// Where the box is, a step the mouse's Back and Forward walk: the main page's record
+/// and tab, the left page's list, the page shown.
+#[derive(Debug, Clone, PartialEq)]
+struct Spot {
+    place: Place,
+    aside: Place,
+    left: bool,
+    tab: page::Tab,
+}
+
+/// The box's own lists (the big box's, the wall, the search's, an artist's).
+pub(crate) fn lists() -> [Id; 4] {
+    [box_scroll(), Id::new("music-wall"), Id::new("music-found"), Id::new("music-artist")]
+}
+
+/// Reads where each of the box's lists is scrolled, off the live surface as it shuts;
+/// the next open scrolls them back there (`drawer_event`).
+struct Spots(Vec<(Id, Vector)>);
+
+impl iced::advanced::widget::Operation<Vec<(Id, Vector)>> for Spots {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation<Vec<(Id, Vector)>>)) {
+        operate(self);
+    }
+
+    fn scrollable(&mut self, id: Option<&Id>, _: Rectangle, _: Rectangle, at: Vector, _: &mut dyn iced::advanced::widget::operation::Scrollable) {
+        if let Some(id) = id.filter(|id| lists().contains(id)) {
+            self.0.push((id.clone(), at));
+        }
+    }
+
+    fn finish(&self) -> iced::advanced::widget::operation::Outcome<Vec<(Id, Vector)>> {
+        iced::advanced::widget::operation::Outcome::Some(self.0.clone())
+    }
 }
 
 /// Which search box has the keys.
@@ -528,11 +565,15 @@ struct Library {
     hovered: Option<String>,
     /// The record the main page shows (Album, Playlist, Downloaded; Home = none), and
     /// what the left page shows (Home = the wall, Artist); `left`: the left
-    /// page is shown; `forward`: the mouse's Back just left it (its Forward goes back).
+    /// page is shown; the steps the mouse's Back and Forward walk (his ask 2026-11-12:
+    /// a browser's, every page and tab, kept while the strip runs).
     place: Place,
     aside: Place,
     left: bool,
-    forward: bool,
+    back: Vec<Spot>,
+    ahead: Vec<Spot>,
+    /// The box's lists' scroll spots as it last shut, put back as it opens.
+    spots: Vec<(Id, Vector)>,
     /// The room menus have over the box: from the content's top left to the surface's
     /// far corner (`Drawer::over`).
     room: Rectangle,
@@ -615,12 +656,16 @@ struct Library {
     /// yet (a click off it then leaves it).
     naming: Option<String>,
     naming_seen: bool,
-    /// An Open window is up (a picture, an import).
+    /// An Open window is up (a picture, an import); for an import the box slid away
+    /// and comes back when it shuts (his ask 2026-11-12).
     picking: bool,
+    importing: bool,
     /// The songs the open song menu acts on, and where it opened (the pointer, from the
     /// content's top left: the surface may grow while it shows).
     target: Option<Target>,
     menu_at: Point,
+    /// The record the cover menu acts on: the main page's, or a wall tile's.
+    menu_on: Place,
     /// Songs sent to the queue not handed over yet: from a name-only row on, waiting
     /// for its link.
     sending: VecDeque<String>,
@@ -692,10 +737,14 @@ enum Message {
     /// An internet album's release, and its songs.
     Picked(String, Option<(String, Option<Release>)>),
     Cover(String, Option<PathBuf>),
-    Add,
-    /// The mouse's back and forward buttons.
+    /// The cover menu's rows (the main page's cover or a wall tile's), each on its
+    /// record: an album's key, a playlist's name.
+    Add(String),
+    /// The mouse's back and forward buttons; the box's lists' scroll spots, read as
+    /// it shut.
     Back,
     Forward,
+    Spots(Vec<(Id, Vector)>),
     Sort(Sort),
     Status(Status),
     Files(bool),
@@ -714,11 +763,11 @@ enum Message {
     Mark(Status),
     PlayAlbum,
     /// The Download button: download or repair.
-    Download,
+    Download(String),
     /// The trash can: the songs to the bin.
-    Uninstall,
+    Uninstall(String),
     /// The minus, once no songs are on this PC: Remove from Library.
-    Remove,
+    Remove(String),
     /// A song of the album or playlist downloading.
     Got(download::Event),
     Song(usize),
@@ -742,15 +791,15 @@ enum Message {
     Rename,
     NameFocused(bool),
     /// Your own picture: the Open window, and the file picked in it.
-    Picture,
+    Picture(String),
     Pictured(String, Option<PathBuf>),
-    DeletePlaylist,
+    DeletePlaylist(String),
     /// Import Playlist: the Open window, and the file picked in it.
     Import,
     Imported(Option<PathBuf>),
     /// The open playlist's download part: Download, then Uninstall once all are in.
-    DownloadPlaylist,
-    UninstallPlaylist,
+    DownloadPlaylist(String),
+    UninstallPlaylist(String),
     /// A song row's right-click; Save to Playlist's rows (an album bar's cell).
     SongMenu(Target),
     SaveMenu(Target, usize),
@@ -772,14 +821,14 @@ enum Message {
     Colours,
     /// The main page: a player bar button; the wheel over its media box or the playing
     /// bar, the volume line and the speaker (the volume); its cover clicked (to the left
-    /// page) or right-clicked; the room menus have; a song's words; playlist rows'
-    /// pictures.
+    /// page) or right-clicked, or a wall tile right-clicked (the record's place); the
+    /// room menus have; a song's words; playlist rows' pictures.
     Player(usize),
     Wheel(mouse::ScrollDelta),
     Volume(f64),
     Mute,
     ToWall,
-    CoverMenu,
+    CoverMenu(Place),
     Room(Rectangle),
     Words(String, words::Words),
     RowPics(Vec<(String, Option<image::Handle>)>),
@@ -823,7 +872,9 @@ impl Library {
             place: Some(&shown).filter(|k| !k.is_empty()).map_or(Place::Home, |k| place_of(k)),
             aside: Place::Home,
             left: false,
-            forward: false,
+            back: Vec::new(),
+            ahead: Vec::new(),
+            spots: Vec::new(),
             room: Rectangle::default(),
             words: HashMap::new(),
             stats: stats::Stats::default(),
@@ -856,8 +907,10 @@ impl Library {
             naming: None,
             naming_seen: false,
             picking: false,
+            importing: false,
             target: None,
             menu_at: Point::ORIGIN,
+            menu_on: Place::Home,
             sending: VecDeque::new(),
             custom: library::order(),
             held: None,
@@ -905,7 +958,15 @@ impl Library {
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
+        // Any move to another page or tab is a step, but the box's opening and the
+        // walk itself; a step to a record since gone (renamed, deleted) is none.
+        let walk = !matches!(message, Message::Bus(_) | Message::Back | Message::Forward);
+        let before = self.spot();
         let task = self.handle(message);
+        if walk && self.spot() != before && self.still_there(&before) {
+            self.back.push(before);
+            self.ahead.clear();
+        }
         self.mend_tab();
         self.turn_words();
         Task::batch([task, self.settle()])
@@ -943,12 +1004,15 @@ impl Library {
             Message::Volume(v) => self.set_volume(v),
             Message::Mute => self.mute(),
             Message::ToWall => {
-                (self.left, self.forward) = (true, false);
+                self.left = true;
                 self.open = None;
             }
-            Message::CoverMenu => {
-                self.menu_at = drop::pointer() - Vector::new(self.window.x, self.window.y);
-                self.open = Some(Menu::Cover);
+            // A record with no rows (Downloaded Songs) opens nothing.
+            Message::CoverMenu(place) => {
+                if !self.cover_items(self.shown_of(&place)).is_empty() {
+                    self.menu_at = drop::pointer() - Vector::new(self.window.x, self.window.y);
+                    (self.menu_on, self.open) = (place, Some(Menu::Cover));
+                }
             }
             Message::Words(key, words) => _ = self.words.insert(key, words),
             Message::RowPics(pics) => self.row_pics.extend(pics),
@@ -1158,8 +1222,8 @@ impl Library {
                 }
             }
             Message::Rename => return self.rename(),
-            Message::Picture => {
-                let Some(name) = self.open_own().map(|p| p.name.clone()) else { return Task::none() };
+            Message::Picture(name) => {
+                let Some(name) = self.own(&name).map(|p| p.name.clone()) else { return Task::none() };
                 if !std::mem::replace(&mut self.picking, true) {
                     let pick = || mp_ui::portal::open("Choose a picture", Some(("Pictures", &["image/jpeg", "image/png"])), false).pop();
                     return off(pick, move |path| Message::Pictured(name.clone(), path.flatten()));
@@ -1178,23 +1242,28 @@ impl Library {
                     }
                 }
             }
+            // The box slides away while the Open window is up and comes back as it
+            // shuts, on the new playlist, else as it was (his ask 2026-11-12).
             Message::Import => {
                 self.open = None;
-                if !std::mem::replace(&mut self.picking, true) {
+                if !self.picking && !std::mem::replace(&mut self.importing, true) {
+                    if let Some(t) = &mut self.top {
+                        t.shut = true;
+                    }
                     let pick = || mp_ui::portal::open("Import a playlist", Some(("Playlists", &["text/csv", "text/plain"])), false).pop();
                     return off(pick, |path| Message::Imported(path.flatten()));
                 }
             }
             Message::Imported(path) => {
-                self.picking = false;
-                if let Some(path) = path {
-                    return self.import(&path);
-                }
+                self.importing = false;
+                let back = self.come_back();
+                let new = path.map_or_else(Task::none, |path| self.import(&path));
+                return Task::batch([back, new]);
             }
-            Message::DownloadPlaylist => return self.download_playlist(),
-            Message::UninstallPlaylist => self.uninstall_playlist(),
-            Message::DeletePlaylist => {
-                let Some(name) = self.open_own().map(|p| p.name.clone()) else { return Task::none() };
+            Message::DownloadPlaylist(name) => return self.download_playlist(&name),
+            Message::UninstallPlaylist(name) => self.uninstall_playlist(&name),
+            Message::DeletePlaylist(name) => {
+                let Some(name) = self.own(&name).map(|p| p.name.clone()) else { return Task::none() };
                 if let Err(e) = library::delete_playlist(&name) {
                     eprintln!("mp-shell: music: deleting {name}: {e}");
                     return Task::none();
@@ -1202,8 +1271,11 @@ impl Library {
                 self.forget_face(&name);
                 self.playlists.retain(|p| p.name != name);
                 self.open = None;
-                (self.place, self.aside, self.left) = (Place::Home, Place::Home, true);
-                return self.arrive();
+                // Deleted from a wall tile, another record's page stays as it was.
+                if matches!(&self.place, Place::Playlist(n) if *n == name) {
+                    (self.place, self.aside, self.left) = (Place::Home, Place::Home, true);
+                    return self.arrive();
+                }
             }
             Message::Colours => {
                 // mp-theme wrote new colours: the pictures are drawn in them too.
@@ -1346,10 +1418,10 @@ impl Library {
                 }
                 return Task::batch([self.cut_art(), self.cut_song_art()]);
             }
-            Message::Add => return self.add(),
-            Message::Download => return self.download(),
-            Message::Remove => return self.remove(),
-            Message::Uninstall => self.uninstall(),
+            Message::Add(key) => return self.add(&key),
+            Message::Download(key) => return self.download(&key),
+            Message::Remove(key) => return self.remove(&key),
+            Message::Uninstall(key) => self.uninstall(&key),
             // Followed by the downloading one's key, which a playlist's rename moves.
             Message::Got(download::Event::Song(got)) => {
                 let Some(f) = self.loading.as_mut() else { return Task::none() };
@@ -1379,17 +1451,10 @@ impl Library {
                 }
                 return self.start();
             }
-            // The mouse's Back slides to the main page, its Forward back to the page that
-            // left (his ask, chat 58).
-            Message::Back => {
-                self.forward = self.left;
-                (self.left, self.open) = (false, None);
-            }
-            Message::Forward => {
-                if std::mem::take(&mut self.forward) {
-                    (self.left, self.open) = (true, None);
-                }
-            }
+            // The mouse's Back and Forward walk the steps (his asks, chat 58 and 2026-11-12).
+            Message::Back => return self.walk(true),
+            Message::Forward => return self.walk(false),
+            Message::Spots(spots) => self.spots = spots,
             Message::Sort(s) => {
                 // Picking the current one again flips it; Custom has no direction.
                 self.descending = if s == self.sort && s != Sort::Custom { !self.descending } else { s.descending() };
@@ -1451,6 +1516,20 @@ impl Library {
         Task::none()
     }
 
+    /// After an import's Open window shut: the box back as by the shortcut, on the
+    /// mouse's screen, unless it is open again already (the strip's drawer is still on
+    /// Music: nothing picked another page meanwhile, or the box would be open).
+    fn come_back(&mut self) -> Task<Message> {
+        match &mut self.top {
+            Some(t) if t.open(false) => Task::none(),
+            Some(t) => {
+                (t.key, t.entered, t.shut) = (true, false, false);
+                Task::none()
+            }
+            None => Task::batch([self.open_top(crate::niri::focused_output(), true), self.open_on()]),
+        }
+    }
+
     /// The box, made on each open: one surface the box's size and its two curves, hung
     /// under the frame's top band in the middle of the screen (`output`, else niri's
     /// active one: the mouse's). By the key it holds the keyboard, for Esc.
@@ -1458,7 +1537,7 @@ impl Library {
         let id = window::Id::unique();
         *OPEN.lock().unwrap() = Some(id);
         let output_option = output.clone().map_or(OutputOption::Active, OutputOption::OutputName);
-        self.top = Some(Top { id, key, entered: false, over: false, shut: false, exclusive: key, full: false, whole: false, hit: None });
+        self.top = Some(Top { id, key, entered: false, over: false, shut: false, exclusive: key, full: false, whole: false, hit: None, fresh: true });
         let settings = NewLayerShellSettings {
             anchor: Anchor::Top,
             layer: Layer::Top,
@@ -1491,9 +1570,12 @@ impl Library {
             }
             drawer::Event::Hit(hit) => {
                 t.hit = Some(hit);
-                if !t.whole {
-                    return input_region(t.id, hit);
+                let region = if t.whole { Task::none() } else { input_region(t.id, hit) };
+                if !std::mem::take(&mut t.fresh) {
+                    return region;
                 }
+                let back = self.spots.iter().map(|(id, at)| operation::scroll_to(id.clone(), scrollable::AbsoluteOffset { x: Some(at.x), y: Some(at.y) }));
+                return Task::batch(std::iter::once(region).chain(back));
             }
             drawer::Event::Closed if !t.open(hold) => return self.drop_top(),
             drawer::Event::Closed => {}
@@ -1501,7 +1583,10 @@ impl Library {
         Task::none()
     }
 
-    /// Shut: the surface goes, and what you typed with it (it opens fresh).
+    /// Shut: the surface goes; the pages, tab, search words and lists stay, and each
+    /// list's scroll spot is read off it first (his ask 2026-11-12: "closing it keeps
+    /// the panel on the same screen"). A menu, a name being typed and the typing line
+    /// go (his pick: the box waits for a click to type).
     fn drop_top(&mut self) -> Task<Message> {
         let Some(t) = self.top.take() else { return Task::none() };
         *OPEN.lock().unwrap() = None;
@@ -1511,18 +1596,48 @@ impl Library {
             Place::Downloaded => Some(playlist::NAME.to_string()),
             _ => None,
         };
-        // The search goes with the box: the record's own tab next time.
-        if self.tab == page::Tab::Search {
-            self.tab = if self.shows_playing() { page::Tab::Lyrics } else { page::Tab::Tracks };
-        }
+        // Saved for a restart (Search, not in `Tab::ALL`, comes back as Tracks).
         if let Some(key) = shown {
             library::save_shown(&key, &format!("{:?}", self.tab));
         }
         (self.open, self.typing, self.naming, self.hovered) = (None, None, None, None);
-        self.query.clear();
-        self.web_query.clear();
-        self.forget_search();
-        window::close(t.id)
+        iced::advanced::widget::operate(Spots(Vec::new())).map(Message::Spots).chain(window::close(t.id))
+    }
+
+    /// Where the box is: a step of Back and Forward.
+    fn spot(&self) -> Spot {
+        Spot { place: self.place.clone(), aside: self.aside.clone(), left: self.left, tab: self.tab }
+    }
+
+    /// A step's record is still there (not renamed or deleted since).
+    fn still_there(&self, s: &Spot) -> bool {
+        !matches!(s.place, Place::Album(_) | Place::Playlist(_)) || !matches!(self.shown_of(&s.place), main_page::Shown::Nothing)
+    }
+
+    /// Back (or Forward) one step: the record, the left page's list, the tab and the
+    /// page shown then, each list from its top; steps whose record has gone are skipped.
+    fn walk(&mut self, back: bool) -> Task<Message> {
+        while let Some(s) = if back { self.back.pop() } else { self.ahead.pop() } {
+            if !self.still_there(&s) {
+                continue;
+            }
+            let here = self.spot();
+            if back { self.ahead.push(here) } else { self.back.push(here) }
+            let mut tasks = Vec::new();
+            if s.aside != self.aside {
+                self.aside = s.aside;
+                tasks.push(self.arrive_aside());
+            }
+            if s.place != self.place {
+                self.place = s.place;
+                tasks.push(self.arrive());
+            }
+            (self.left, self.open, self.tab, self.scrolled) = (s.left, None, s.tab, 0.0);
+            tasks.push(operation::snap_to(box_scroll(), scrollable::RelativeOffset::START));
+            tasks.push(if s.tab == page::Tab::Discography { self.look_discography() } else { self.want_covers() });
+            return Task::batch(tasks);
+        }
+        Task::none()
     }
 
     /// A text box has your typing (the desktop's Open window over it lets go).
@@ -1588,20 +1703,21 @@ impl Library {
     /// (none, or it has gone) on the playing song's album, else the record played last,
     /// else nothing (his Decision "Opens on"); the numbers counted again, the playing
     /// song's words asked for.
+    ///
+    /// Since 2026-11-12 (his ask: "closing it keeps the panel on the same screen so that
+    /// reopening it brings the user right back to where they left off") a box that shut
+    /// on a record comes back as it was: page, tab, the left page's list, the search's
+    /// words and lists, each list's scroll (`drop_top`), what it shows looked at afresh
+    /// behind.
     fn open_on(&mut self) -> Task<Message> {
         self.count();
-        let kept = (!matches!(self.showing(), main_page::Shown::Nothing)).then_some(self.tab);
-        if kept.is_none() {
-            let playing = self.now.song.as_ref().and_then(|s| s.rsplit_once('/')).map(|(dir, _)| dir.to_string()).filter(|d| self.albums.iter().any(|a| &a.key == d) || self.web.contains_key(d));
-            let last = || self.stats.last.as_deref().map(place_of);
-            self.place = playing.map(Place::Album).or_else(last).unwrap_or(Place::Home);
+        if !matches!(self.showing(), main_page::Shown::Nothing) {
+            return Task::batch([self.load_place(), self.look_discography(), self.want_words(), self.want_covers()]);
         }
-        (self.left, self.forward) = (false, false);
-        let arrive = self.arrive();
-        if let Some(tab) = kept.filter(|t| *t != page::Tab::Search && self.usable(*t)) {
-            self.tab = tab;
-        }
-        Task::batch([arrive, self.look_discography(), self.want_words()])
+        let playing = self.now.song.as_ref().and_then(|s| s.rsplit_once('/')).map(|(dir, _)| dir.to_string()).filter(|d| self.albums.iter().any(|a| &a.key == d) || self.web.contains_key(d));
+        let last = || self.stats.last.as_deref().map(place_of);
+        self.place = playing.map(Place::Album).or_else(last).unwrap_or(Place::Home);
+        Task::batch([self.arrive(), self.look_discography(), self.want_words()])
     }
 
     /// The playing song's words, once per song while the box is open, whatever the tab:
@@ -1622,7 +1738,6 @@ impl Library {
     /// Shows `place`: a record on the main page, a list (Home, the search's, an
     /// artist's) on the left page.
     fn go(&mut self, place: Place) -> Task<Message> {
-        self.forward = false;
         match place {
             Place::Album(_) | Place::Playlist(_) | Place::Downloaded => {
                 (self.place, self.left) = (place, false);
@@ -1647,7 +1762,15 @@ impl Library {
         self.scrolled = 0.0;
         self.built = playlist::ROWS;
         let snap = operation::snap_to(box_scroll(), scrollable::RelativeOffset::START);
-        let load = match self.place.clone() {
+        let load = self.load_place();
+        self.tab = if self.shows_playing() { page::Tab::Lyrics } else { page::Tab::Tracks };
+        Task::batch([snap, load, self.want_words(), self.want_covers()])
+    }
+
+    /// What the record shown needs, its saved copy at once and a fresh look behind
+    /// (each visit and each open).
+    fn load_place(&mut self) -> Task<Message> {
+        match self.place.clone() {
             Place::Album(key) => self.load_album(key),
             Place::Downloaded => {
                 self.downloaded = library::downloaded();
@@ -1660,9 +1783,7 @@ impl Library {
                 Task::batch([self.look_playlist(), self.faces(), self.cut_art(), self.want_row_pics()])
             }
             _ => Task::none(),
-        };
-        self.tab = if self.shows_playing() { page::Tab::Lyrics } else { page::Tab::Tracks };
-        Task::batch([snap, load, self.want_words(), self.want_covers()])
+        }
     }
 
     /// Loads what the left page shows.
@@ -1818,9 +1939,13 @@ impl Library {
                     }
                     self.forget_face(&old);
                     self.playlists = library::playlists(&self.links);
-                    if self.place == Place::Playlist(old) {
-                        self.place = Place::Playlist(new.clone());
-                    }
+                    let renamed = |p: &mut Place| {
+                        if *p == Place::Playlist(old.clone()) {
+                            *p = Place::Playlist(new.clone());
+                        }
+                    };
+                    renamed(&mut self.place);
+                    self.back.iter_mut().chain(self.ahead.iter_mut()).for_each(|s| renamed(&mut s.place));
                     return Task::batch([self.faces(), self.cut_art()]);
                 }
             }
@@ -1956,8 +2081,8 @@ impl Library {
 
     /// Add to Library on an internet album's page, once its release and cover are
     /// in: the page turns into your album's, the wall shows it as Not Downloaded.
-    fn add(&mut self) -> Task<Message> {
-        let Some(a) = self.open_album().filter(|a| self.is_web(a)).cloned() else { return Task::none() };
+    fn add(&mut self, key: &str) -> Task<Message> {
+        let Some(a) = self.album(key).filter(|a| self.is_web(a)).cloned() else { return Task::none() };
         if self.asking.contains(&a.key) || self.covering.contains(&a.key) {
             return Task::none();
         }
@@ -1974,11 +2099,11 @@ impl Library {
     /// The Download button (Windows' download part): on an album off the internet it
     /// adds it first (his pick); songs uninstalled earlier come back from the bin;
     /// the rest wait their turn.
-    fn download(&mut self) -> Task<Message> {
-        let Some(a) = self.open_album().cloned() else { return Task::none() };
+    fn download(&mut self, key: &str) -> Task<Message> {
+        let Some(a) = self.album(key).cloned() else { return Task::none() };
         let mut tasks = Vec::new();
         if self.is_web(&a) {
-            tasks.push(self.add());
+            tasks.push(self.add(key));
             if self.is_web(&a) {
                 // Its release or cover is still on its way (or adding failed).
                 return Task::batch(tasks);
@@ -1989,13 +2114,13 @@ impl Library {
         }
         // Songs uninstalled earlier come back from the bin first (his call).
         if self.missing(&a).is_some_and(|n| n > 0)
-            && let Some(x) = self.open_album_mut()
+            && let Some(x) = self.album_mut(key)
         {
             let found = library::restore(x);
             x.songs.extend(found);
             x.songs.sort();
         }
-        let Some(a) = self.open_album().cloned() else { return Task::batch(tasks) };
+        let Some(a) = self.album(key).cloned() else { return Task::batch(tasks) };
         if self.missing(&a).is_some_and(|n| n > 0) {
             self.failed.remove(&a.key);
             self.queue.push_back(a.key);
@@ -2004,25 +2129,25 @@ impl Library {
         Task::batch(tasks)
     }
 
-    /// The trash can (Windows' Uninstall): the open album's songs to the bin, not
-    /// while it downloads.
-    fn uninstall(&mut self) {
-        let Some(a) = self.open_album().filter(|a| !self.is_web(a)).cloned() else { return };
+    /// The trash can (Windows' Uninstall): the album's songs to the bin, not while it
+    /// downloads.
+    fn uninstall(&mut self, key: &str) {
+        let Some(a) = self.album(key).filter(|a| !self.is_web(a)).cloned() else { return };
         if self.loading.as_ref().is_some_and(|f| f.key == a.key) || self.queue.contains(&a.key) {
             return;
         }
         if let Err(e) = library::uninstall(&a) {
             eprintln!("mp-shell: music: uninstalling {}: {e}", a.key);
-        } else if let Some(a) = self.open_album_mut() {
+        } else if let Some(a) = self.album_mut(key) {
             a.songs.clear();
         }
     }
 
     /// Remove from Library: the album goes to the bin and off the wall; one found on
     /// MusicBrainz shows as its internet page again (Play Album, Add, Download).
-    fn remove(&mut self) -> Task<Message> {
+    fn remove(&mut self, key: &str) -> Task<Message> {
         // Only once its songs are gone (the trash can first, his call 2026-10-31).
-        let Some(a) = self.open_album().filter(|a| !self.is_web(a) && a.songs.is_empty()).cloned() else { return Task::none() };
+        let Some(a) = self.album(key).filter(|a| !self.is_web(a) && a.songs.is_empty()).cloned() else { return Task::none() };
         if self.loading.as_ref().is_some_and(|f| f.key == a.key) || self.queue.contains(&a.key) {
             return Task::none();
         }
@@ -2033,8 +2158,15 @@ impl Library {
         self.albums.retain(|x| x.key != a.key);
         self.covers.remove(&a.key);
         self.failed.remove(&a.key);
-        self.art = None;
+        // Removed from a wall tile, another record's page stays as it was.
+        let shown = self.selected() == Some(&a.key);
+        if shown {
+            self.art = None;
+        }
         if a.group.is_empty() {
+            if !shown {
+                return Task::none();
+            }
             (self.place, self.aside, self.left) = (Place::Home, Place::Home, true);
             return self.arrive();
         }
@@ -2042,7 +2174,7 @@ impl Library {
         let album = Album { status: None, rating: 0, songs: Vec::new(), cover: kept.is_file().then_some(kept), ..a };
         let key = album.key.clone();
         self.web.insert(key.clone(), album);
-        self.load_album(key)
+        if shown { self.load_album(key) } else { Task::none() }
     }
 
     /// Starts the next album or playlist waiting, when none is downloading.
@@ -2116,8 +2248,16 @@ impl Library {
 
     /// The album whose page shows: yours, else one off the internet.
     fn open_album(&self) -> Option<&Album> {
-        let key = self.selected()?;
-        self.albums.iter().find(|a| &a.key == key).or_else(|| self.web.get(key))
+        self.album(self.selected()?)
+    }
+
+    /// An album by key: yours, else one opened off the internet.
+    fn album(&self, key: &str) -> Option<&Album> {
+        self.albums.iter().find(|a| a.key == key).or_else(|| self.web.get(key))
+    }
+
+    fn album_mut(&mut self, key: &str) -> Option<&mut Album> {
+        self.albums.iter_mut().find(|a| a.key == key)
     }
 
     fn open_album_mut(&mut self) -> Option<&mut Album> {
@@ -2416,7 +2556,7 @@ impl Library {
             covers = covers.on_drag(|_| Message::Lift(Held::Tile), Message::MoveTile);
         }
         let covers = container(covers).padding(GAP_2).height(Length::Fill).align_y(Alignment::Center);
-        mp_ui::scroll::sideways(scrollable(covers).width(Length::Fill).height(Length::Fill), c)
+        mp_ui::scroll::sideways(scrollable(covers).id(lists()[1].clone()).width(Length::Fill).height(Length::Fill), c)
     }
 
     /// A tile on the wall, its download bar on it.
@@ -2452,6 +2592,8 @@ impl Library {
         // Under Custom a tile opens on release: a press held lifts it to be dragged.
         let area = mouse_area(layers);
         let area = if self.sort == Sort::Custom { area.on_release(open) } else { area.on_press(open) };
+        // A right-click: the main page's cover menu for this record (his ask 2026-11-12).
+        let area = area.on_right_press(Message::CoverMenu(place_of(key)));
         area.on_enter(Message::Hover(key.into(), true)).on_exit(Message::Hover(key.into(), false)).interaction(mouse::Interaction::Pointer).into()
     }
 
@@ -2516,7 +2658,7 @@ impl Library {
             }
             // Windows' song menu, flat (no sub-menu): a check on the playlists holding
             // the songs (his pick), New Playlist last (Windows').
-            Menu::Cover => self.cover_items(),
+            Menu::Cover => self.cover_items(self.shown_of(&self.menu_on)),
             Menu::Song | Menu::Save(_) => {
                 let Some(target) = self.target.clone() else { return space().into() };
                 let picks = self.picks(&target);

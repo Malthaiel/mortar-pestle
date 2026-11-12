@@ -1,7 +1,7 @@
-//! A scrolling list: the bar 6 wide, unseen at rest as Windows drew it, and while held
-//! or pointed at Noctalia's (`lib/ui/controls/scrollbar.cpp`): a faint groove in
-//! `border` and a handle in `text-muted`, both at half, square ends, not widening
-//! (his pick 2026-11-09; it was accent).
+//! A scrolling list: the bar 6 wide, Noctalia's (`lib/ui/controls/scrollbar.cpp`): a
+//! faint groove in `border` and a handle in `text-muted`, both at half, square ends,
+//! not widening (his pick 2026-11-09; it was accent), shown whenever the list is
+//! longer than its box (his ask 2026-11-12; till then unseen until pointed at).
 //! And as Windows moved it: `smooth` round a whole window glides every list in it on
 //! the wheel, as Windows' engine (WebView2, Chromium) does.
 
@@ -81,9 +81,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Sideways<'_, Message> {
 }
 
 fn look(c: Colours) -> impl Fn(&Theme, scrollable::Status) -> scrollable::Style {
-    move |_, status| {
-        let on = matches!(status, scrollable::Status::Dragged { .. } | scrollable::Status::Hovered { is_vertical_scrollbar_hovered: true, .. } | scrollable::Status::Hovered { is_horizontal_scrollbar_hovered: true, .. });
-        let shown = |colour: Color| if on { Color { a: colour.a * SCROLL_ALPHA, ..colour } } else { Color::TRANSPARENT };
+    move |_, _| {
+        let shown = |colour: Color| Color { a: colour.a * SCROLL_ALPHA, ..colour };
         let rail = scrollable::Rail { background: Some(shown(c.border).into()), border: border::rounded(CORNER), scroller: scrollable::Scroller { background: shown(c.text_muted).into(), border: border::rounded(CORNER) } };
         scrollable::Style {
             container: container::Style::default(),

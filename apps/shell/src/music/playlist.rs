@@ -153,7 +153,17 @@ impl Library {
     /// The playlist whose page shows.
     pub fn open_playlist(&self) -> Option<&Playlist> {
         let Place::Playlist(name) = &self.place else { return None };
-        self.playlists.iter().find(|p| &p.name == name)
+        self.playlist(name)
+    }
+
+    /// One of your playlists, by name.
+    pub fn playlist(&self, name: &str) -> Option<&Playlist> {
+        self.playlists.iter().find(|p| p.name == name)
+    }
+
+    /// A playlist that may be renamed, given a picture or deleted: not Saved Tracks.
+    pub fn own(&self, name: &str) -> Option<&Playlist> {
+        self.playlist(name).filter(|p| !is_saved(p))
     }
 
     /// The open playlist when it may be renamed, given a picture or deleted: not
@@ -725,8 +735,8 @@ impl Library {
 
     /// Download Playlist (piece D): its songs not on this PC, those in the bin back
     /// first (his call 2026-10-31), the rest waiting their turn behind any album.
-    pub fn download_playlist(&mut self) -> Task<Message> {
-        let Some(p) = self.open_playlist() else { return Task::none() };
+    pub fn download_playlist(&mut self, name: &str) -> Task<Message> {
+        let Some(p) = self.playlist(name) else { return Task::none() };
         let key = tile_key(&p.name);
         if self.loading.as_ref().is_some_and(|f| f.key == key) || self.queue.contains(&key) {
             return Task::none();
@@ -736,7 +746,7 @@ impl Library {
         if !back.is_empty() {
             self.landed(&back);
         }
-        if self.open_playlist().is_some_and(|p| p.rows.iter().any(|r| r.here.is_none())) {
+        if self.playlist(name).is_some_and(|p| p.rows.iter().any(|r| r.here.is_none())) {
             self.failed.remove(&key);
             self.queue.push_back(key);
             return self.start();
@@ -826,8 +836,8 @@ impl Library {
     /// Uninstall Playlist (Windows'): once every song is in, those that can come back
     /// go to the bin, an album's too; every row stays and plays off the internet. No
     /// asking, the bin is the undo (his pick for albums, 2026-10-31).
-    pub fn uninstall_playlist(&mut self) {
-        let Some(p) = self.open_playlist() else { return };
+    pub fn uninstall_playlist(&mut self, name: &str) {
+        let Some(p) = self.playlist(name) else { return };
         let key = tile_key(&p.name);
         if self.loading.as_ref().is_some_and(|f| f.key == key) || self.queue.contains(&key) {
             return;
