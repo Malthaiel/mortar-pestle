@@ -5,8 +5,10 @@
 //! round a pop-up's card. The wall is niri's window border (`wall`, read from its config
 //! as `shape::corner_radius` reads the corner); inside it on top the strip, `STRIP`
 //! tall, holding the pop-up's name `STRIP_NAME_PAD` from the wall and cut as far before
-//! the close square, which sits `STRIP_EDGE` from the strip's end and top (a floating
-//! window's: close only, his pick).
+//! the close square, which sits `STRIP_EDGE` from the strip's end (a floating window's:
+//! close only, his pick). Up and down, the name and the square sit centred in the band
+//! the wall and strip make (one colour), as our niri draws them (his ask 2026-11-15: the
+//! same space above and below the name and the squares).
 //!
 //! Focused (the pop-up holds the keyboard, as niri tells it): wall and strip `text`, the
 //! name `on-accent`; otherwise the wall `frame`, the strip `panel`, the name
@@ -82,7 +84,7 @@ pub fn outer(inside: Size) -> Size {
 /// The close square in the card.
 pub fn close_at(card: Rectangle) -> Rectangle {
     let w = wall();
-    Rectangle { x: card.x + card.width - w - STRIP_EDGE - STRIP_SQUARE, y: card.y + w + STRIP_EDGE, width: STRIP_SQUARE, height: STRIP_SQUARE }
+    Rectangle { x: card.x + card.width - w - STRIP_EDGE - STRIP_SQUARE, y: card.y + (top() - STRIP_SQUARE) / 2.0, width: STRIP_SQUARE, height: STRIP_SQUARE }
 }
 
 /// The wall, the strip, its name and the square, over a card already drawn in its own
@@ -112,7 +114,7 @@ pub fn draw(renderer: &mut Renderer, card: Rectangle, name: &str, focused: bool,
         shaping: text::Shaping::Basic,
         wrapping: text::Wrapping::None,
     };
-    renderer.fill_text(words, Point::new(room.x, room.center_y()), name_c, room);
+    renderer.fill_text(words, Point::new(room.x, card.y + top() / 2.0), name_c, room);
 }
 
 /// `draw` in an element tree, round `card`: `close` on a release on the square.
@@ -125,7 +127,8 @@ pub fn framed<'a, Message: Clone + 'a>(card: impl Into<Element<'a, Message>>, na
     let base = container(card).padding(Padding { top: top(), right: w, bottom: w, left: w }).style(move |_| container::background(wall_c));
     let square = mouse_area(container(space()).width(STRIP_SQUARE).height(STRIP_SQUARE).style(move |_| container::background(raised))).on_release(close);
     let name = label(name).size(BAR_TEXT).font(MEDIUM).line_height(LINE_TIGHT).color(name_c).wrapping(text::Wrapping::None);
-    let strip = container(row![name, space::horizontal(), square].align_y(Alignment::Center).padding(Padding { left: STRIP_NAME_PAD, right: STRIP_EDGE, ..Padding::ZERO }))
+    // A bottom pad as thick as the wall above: the row centres in the wall + strip band.
+    let strip = container(row![name, space::horizontal(), square].align_y(Alignment::Center).padding(Padding { left: STRIP_NAME_PAD, right: STRIP_EDGE, bottom: w, top: 0.0 }))
         .width(Length::Fill)
         .height(STRIP)
         .style(move |_| container::background(strip_c));

@@ -72,8 +72,9 @@ pub const MENU_PAD: f32 = GAP_2;
 pub const PANEL_PAD: f32 = 14.0;
 /// A pop-up's title strip (`title_strip`, Pop-up Title Strips 2026-11-12): the windows'
 /// as our niri draws them (`~/Code/niri` `src/layout/title_strip.rs`, Umbriel's sizes):
-/// 28 tall; the close square 14, 7 from the strip's end and top; the name 8 from the
-/// wall and from the square.
+/// 28 tall; the close square 14, 7 from the strip's end; the name 8 from the wall and
+/// from the square. Up and down both sit centred in the wall + strip band (one colour),
+/// his ask 2026-11-15.
 pub const STRIP: f32 = 28.0;
 pub const STRIP_SQUARE: f32 = 14.0;
 pub const STRIP_EDGE: f32 = 7.0;
