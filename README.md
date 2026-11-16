@@ -36,3 +36,7 @@ Some features start other programs when they are installed: `curl` (weather, cov
 [PolyForm Noncommercial License 1.0.0](./LICENSE): free for any noncommercial purpose. Copyright © 2026 Malthaiel.
 
 The folders in [`patches/`](./patches/README.md) are edited copies of other people's libraries and stay under their own licences (MIT, or MIT OR Apache-2.0).
+
+## Credits
+
+The Mortar & Pestle logo is "Pestle mortar" by Skoll from [game-icons.net](https://game-icons.net), under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
