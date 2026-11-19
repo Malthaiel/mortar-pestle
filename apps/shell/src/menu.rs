@@ -1,7 +1,9 @@
 //! The shell's pop-up box, holding a `Body` (the power rows, the clock's calendar, the
 //! Bluetooth and sound boxes, the Start menu, the notices, the side panel): a card that
-//! floats `GAP_2` from the bar and the screen's edges (Noctalia's `floating_offset`) and
-//! slides in whole from behind its edge, nothing of it shown past that edge, in 200 ms,
+//! floats `BAR_GAP` (niri's `gaps`) from the bar and every screen edge, so it lines up
+//! with the windows (his asks 2026-11-19: at Noctalia's `floating_offset`, `GAP_2`, a
+//! row of the window under it showed, "fix for the entirety", then the right side too,
+//! "fix everywhere as well"), and slides in whole from behind its edge, nothing of it shown past that edge, in 200 ms,
 //! and back out on Noctalia's close ease-in (his asks 2026-11-09, Noctalia Look step 7:
 //! "an animation where it slides into position. not a grow out", his picks "All of
 //! them" and "From behind the bar"; "i also want the right side panel and start menu to
@@ -14,7 +16,7 @@
 //!
 //! The bar's buttons' panels (`Edge::Float`): each its own surface under its button,
 //! Noctalia's detached panel (`src/shell/panel/panel_manager.cpp` at `2f3e3c4f`): centred
-//! on the button and kept `GAP_2` from the screen's edges, its title the strip's name
+//! on the button and kept `BAR_GAP` from the screen's edges, its title the strip's name
 //! (the head row of title and X went for the strip), down from behind the bar. The Start menu
 //! (`Edge::Bottom`): bottom middle, up from behind the screen's bottom edge. The notices
 //! (`Edge::Corner`) and the side panel (`Edge::Side`, one card: the notices list over the
@@ -48,20 +50,20 @@ const PAD: f32 = style::MENU_PAD;
 const REACH_X: f32 = style::SHADOW_BLUR;
 const REACH_UP: f32 = style::SHADOW_BLUR - style::SHADOW_DROP;
 const REACH_DOWN: f32 = style::SHADOW_BLUR + style::SHADOW_DROP;
-/// Where a floating panel's surface sits from the screen's top: its card `GAP_2` under
-/// the bar (Noctalia's `floating_offset`), less the shadow's reach above it.
-pub const FLOAT_TOP: f32 = style::BAR + style::GAP_2 - REACH_UP;
+/// Where a floating panel's surface sits from the screen's top: its card `BAR_GAP` under
+/// the bar, level with the windows' tops, less the shadow's reach above it.
+pub const FLOAT_TOP: f32 = style::BAR + style::BAR_GAP - REACH_UP;
 
 /// The Start menu's surface for its tallest card: the card, its shadow's reach at the
-/// sides and above, and `GAP_2` under it to the screen's bottom edge.
+/// sides and above, and `BAR_GAP` under it to the screen's bottom edge (the windows').
 pub fn bottom_room(card: Size) -> Size {
-    Size::new(card.width + 2.0 * REACH_X, card.height + REACH_UP + style::GAP_2)
+    Size::new(card.width + 2.0 * REACH_X, card.height + REACH_UP + style::BAR_GAP)
 }
 
 /// The notices' surface for their card: its shadow's reach at its left and under it,
-/// `GAP_2` to the screen's right edge and under the bar.
+/// `BAR_GAP` to the screen's right edge and under the bar (the windows').
 pub fn corner_room(card: Size) -> Size {
-    Size::new(card.width + REACH_X + style::GAP_2, card.height + style::GAP_2 + REACH_DOWN)
+    Size::new(card.width + REACH_X + style::BAR_GAP, card.height + style::BAR_GAP + REACH_DOWN)
 }
 
 /// The side panel's surface width for its card `card` wide (as the notices').
@@ -198,15 +200,15 @@ pub enum MenuEvent {
 /// Where a menu's card rests and the edge it slides in from behind.
 #[derive(Clone, Copy, PartialEq)]
 enum Edge {
-    /// Under the bar, centred on its button, kept `GAP_2` from the edges of a screen
+    /// `BAR_GAP` under the bar, centred on its button, kept `BAR_GAP` from the edges of a screen
     /// `screen` wide; the surface placed and sized by the menu (`MenuEvent::Span`). Down
     /// from behind the bar.
     Float { screen: f32 },
-    /// `GAP_2` over the screen's bottom edge in the surface's middle (the surface made
+    /// `BAR_GAP` over the screen's bottom edge in the surface's middle (the surface made
     /// for the tallest card, `bottom_room`), its height gliding with its bottom held. Up
     /// from behind the screen's bottom edge.
     Bottom,
-    /// `GAP_2` under the bar and from the screen's right edge; the surface sized to the
+    /// `BAR_GAP` under the bar and from the screen's right edge; the surface sized to the
     /// card by the menu (`MenuEvent::Size`, `corner_room`), since the notices change its
     /// height. In from behind the right edge.
     Corner,
@@ -256,28 +258,27 @@ impl<'a, Message> Menu<'a, Message> {
     }
 
     /// A floating panel's surface's left edge on the screen: its card centred on the
-    /// button, kept `GAP_2` from the screen's edges (Noctalia's `marginLeftFromAnchor`,
-    /// `clampMargin` with `spaceSm`), less the shadow's reach.
+    /// button, kept `BAR_GAP` from the screen's edges (Noctalia's `marginLeftFromAnchor`,
+    /// `clampMargin`, at the windows' gap), less the shadow's reach.
     /// The surface holds the card and its shadow's reach, cut at the screen's edges, so it
-    /// never asks for room past them (a card kept `GAP_2` from the edge would reach 4
+    /// never asks for room past them (a card kept `GAP_2` from the edge reached 4
     /// past it: the Bluetooth and sound panels stopped opening, his catch 2026-11-09).
     /// Gives the card's left inside the surface, and the surface's left and width.
     fn float_place(&self, s: &State, screen: f32) -> (f32, f32, f32) {
         let (middle, w) = (self.pages[s.shown].0, s.sizes[s.shown].width);
-        let card = (middle - w / 2.0).min(screen - style::GAP_2 - w).max(style::GAP_2).round();
+        let card = (middle - w / 2.0).min(screen - style::BAR_GAP - w).max(style::BAR_GAP).round();
         let (left, right) = ((card - REACH_X).max(0.0), (card + w + REACH_X).min(screen));
         (card - left, left, right - left)
     }
 
     /// Menu `i`'s card at rest in a surface `room` big: a bar panel's inside its
-    /// shadow's reach, the others `GAP_2` from their edges.
+    /// shadow's reach, the others `BAR_GAP` from the bar and their edges.
     fn boxed(&self, s: &State, i: usize, room: Size) -> Rectangle {
         let size = s.sizes[i];
         let at = match self.edge {
             Edge::Float { screen } => Point::new(self.float_place(s, screen).0, REACH_UP),
-            Edge::Bottom => Point::new(((room.width - size.width) / 2.0).round(), room.height - style::GAP_2 - size.height),
-            Edge::Corner => Point::new(room.width - style::GAP_2 - size.width, style::GAP_2),
-            Edge::Side => Point::new(room.width - style::GAP_2 - size.width, style::BAR_GAP),
+            Edge::Bottom => Point::new(((room.width - size.width) / 2.0).round(), room.height - style::BAR_GAP - size.height),
+            Edge::Corner | Edge::Side => Point::new(room.width - style::BAR_GAP - size.width, style::BAR_GAP),
         };
         Rectangle::new(at, size)
     }
@@ -538,9 +539,9 @@ impl<Message> Widget<Message, Theme, Renderer> for Menu<'_, Message> {
         // Out of sight behind its edge by its own size and the gap.
         let away = 1.0 - reveal;
         let slide = match self.edge {
-            Edge::Float { .. } => Vector::new(0.0, -(away * (h + style::GAP_2)).round()),
-            Edge::Bottom => Vector::new(0.0, (away * (h + style::GAP_2)).round()),
-            Edge::Corner | Edge::Side => Vector::new((away * (rest.width + style::GAP_2)).round(), 0.0),
+            Edge::Float { .. } => Vector::new(0.0, -(away * (h + style::BAR_GAP)).round()),
+            Edge::Bottom => Vector::new(0.0, (away * (h + style::BAR_GAP)).round()),
+            Edge::Corner | Edge::Side => Vector::new((away * (rest.width + style::BAR_GAP)).round(), 0.0),
         };
         let card = rest + slide;
         // A bar panel's surface reaches over the bar (for the shadow): nothing of it shows

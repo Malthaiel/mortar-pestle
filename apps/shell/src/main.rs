@@ -2,8 +2,9 @@
 //! `Knowledge/Mortar & Pestle/Plans/M&P Shell.md`). So far: a bar across the top of
 //! every screen (Noctalia Look step 2, 2026-11-08: hooxoo's Noctalia picture) holding,
 //! left, the workspace marks (`workspaces.rs`) and a box of the top drawer's page
-//! buttons (Dashboard, Music, Performance); in the middle, search (the Start menu), the
-//! clock's box (the clock, the weather) and the shortcuts button (niri's own list); right,
+//! buttons (Dashboard, Performance); in the middle, Music's page button (in search's
+//! place, his ask 2026-11-19: "just delete the search button"; Mod+D still opens the
+//! Start menu), the clock's box (the clock, the weather) and the shortcuts button (niri's own list); right,
 //! a box of the bell (the side panel), network, Bluetooth and the speaker, then power. A
 //! click on the clock, power, Bluetooth or the speaker opens its panel floating under it
 //! (a month calendar, the power rows, the Bluetooth box, the sound box; Noctalia Look
@@ -239,10 +240,8 @@ impl Panel {
 /// The bar's own pictures, painted in the colours: drawn on start and again when
 /// mp-theme changes them.
 struct Pictures {
-    /// The bar's, in Text at the bar's 16: search, power, Settings' cog, the shortcuts'
-    /// keyboard, the bell, hooxoo's grip, then the network's, Bluetooth's, speaker's and
-    /// weather's.
-    search: image::Handle,
+    /// The bar's, in Text at the bar's 16: power, Settings' cog, the shortcuts' keyboard,
+    /// the bell, hooxoo's grip, then the network's, Bluetooth's, speaker's and weather's.
     power: image::Handle,
     cog: image::Handle,
     keys: image::Handle,
@@ -275,7 +274,6 @@ impl Pictures {
         let arrows = [icon::svg(pic!("bx-chevron-left", "tb-chevron-left"), style::ICON, colours.text), icon::svg(pic!("bx-chevron-right", "tb-chevron-right"), style::ICON, colours.text)];
         let bt_menu = bluetooth_menu::Pictures::new(colours);
         Self {
-            search: bare(pic!("bx-search", "tb-search")),
             power: bare(pic!("bx-power", "tb-power")),
             cog: bare(pic!("bx-cog", "tb-settings")),
             keys: bare(pic!("bx-keyboard", "tb-keyboard")),
@@ -407,8 +405,6 @@ enum Message {
     /// opens on its page, slides to it, or shuts).
     PageHover(Id, usize, bool),
     Page(Id, usize),
-    /// The search button: the Start menu opens (a click on it while open has closed it).
-    Search,
     /// The keyboard button: niri's own list of its shortcuts.
     Keys,
     /// Settings' cog on the bar: `mp-settings` starts (or comes forward).
@@ -581,7 +577,7 @@ impl Shell {
 
     fn update(&mut self, message: Message) -> Task<Message> {
         // Another of the bar's buttons pressed: a floating panel shuts first.
-        if matches!(message, Message::Search | Message::Keys | Message::Bell(_) | Message::Page(..) | Message::Workspace(_) | Message::PopShut) {
+        if matches!(message, Message::Keys | Message::Bell(_) | Message::Page(..) | Message::Workspace(_) | Message::PopShut) {
             self.pop_shut();
         }
         match message {
@@ -653,8 +649,6 @@ impl Shell {
                 }
             }
             Message::Page(id, i) => return self.page(id, i),
-            // A click on search while the menu shows has closed it already (`Clicked`).
-            Message::Search if self.start.is_none() => return self.open_start(),
             Message::Keys => niri::act(json!({ "ShowHotkeyOverlay": {} })),
             Message::Settings => open_settings(),
             Message::StripAt(id, at) => {
@@ -1325,28 +1319,30 @@ impl Shell {
         // A patch `w` wide from `at` in a shared box, `BAR_INSET` short of its top and bottom.
         let patch_at = |at: f32, w: f32| row![Space::new().width(at), container(Space::new().width(w).height(style::BAR_BOX - 2.0 * style::BAR_INSET)).style(lit(true))].padding([style::BAR_INSET, 0.0]);
 
-        // Middle: search (the Start menu), the clock's box, the shortcuts button (niri's own
-        // list; his ask 2026-11-09); outside a box each picture has a room of its own
+        // Middle: Music's page button (search's place and look, his ask and pick 2026-11-19:
+        // "replace the search button", "Plain, like search was": no accent while the box
+        // shows), the clock's box, the shortcuts button (niri's own list; his ask 2026-11-09); outside a box each picture has a room of its own
         // (Noctalia's ghost pill) whose drawing sits `gap` from the box. The clock's box holds the clock, hooxoo's grip (a
         // picture only, his pick) and the weather (`weather.rs`: its sky picture, `GAP_1`
         // (Noctalia's `spaceXs`), the °F), `pad` apart; the grip and the weather do nothing
         // (his pick). A patch reaches half a `pad` past what it covers (Noctalia's full `pad`
         // touched the next picture, his photo 2026-11-09): the clock's as it hovers and
         // drops its menu.
-        let search_pad = gap - icon::side_blank(&p.search).1;
-        let search = mp_ui::ask::press(pic(&p.search), style::BAR_BOX, search_pad, Color::TRANSPARENT, c.text, Message::Search);
+        let music = &p.pages[MUSIC_PANEL][0];
+        let music_pad = gap - icon::side_blank(music).1;
+        let music = mp_ui::ask::press(pic(music), style::BAR_BOX, music_pad, Color::TRANSPARENT, c.text, Message::Page(id, MUSIC_PANEL));
         let clock = button(cell(text(self.now.time()).size(style::BAR_TEXT).font(MEDIUM).into(), pad, half), Pop::Clock);
         let (sky, words) = self.weather.shown();
         let weather = row![pic(&p.weather[sky as usize]), text(words).size(style::BAR_TEXT).font(MEDIUM)].spacing(style::GAP_1).align_y(Center);
         // The page buttons (his picks 2026-11-09), their own box right of the workspace
-        // marks: Dashboard, Music, Performance. While the drawer shows, its page's button sits
+        // marks: Dashboard, Performance (Music's sits in the middle since 2026-11-19). While the drawer shows, its page's button sits
         // on an accent block (Noctalia's picked tab) the patch's size, its picture in
         // On Accent; the hovered other one gets the patch. Each room is the patch's size, so
         // each draws its own; the box adds the other half `pad` at its ends. A press opens,
         // slides or shuts (`page`).
         let open = self.music.as_ref().is_some_and(music::Music::open).then_some(self.panel);
         let accent = c.accent;
-        let pages = p.pages.iter().enumerate().map(|(i, [plain, lit])| {
+        let pages = p.pages.iter().enumerate().filter(|(i, _)| *i != MUSIC_PANEL).map(|(i, [plain, lit])| {
             let (picture, fill) = match () {
                 _ if open == Some(i) => (lit, Some(accent)),
                 _ if s.page_over == Some(i) => (plain, Some(patch)),
@@ -1362,7 +1358,7 @@ impl Shell {
         let spot = over(Pop::Clock).then(|| patch_at(half, (clock_w - half).max(0.0)));
         let clock = container(stack(std::iter::once(Element::from(members)).chain(spot.map(Element::from)))).style(boxed);
         let keys = mp_ui::ask::press(pic(&p.keys), style::BAR_BOX, gap - icon::side_blank(&p.keys).0, Color::TRANSPARENT, c.text, Message::Keys);
-        let middle = row![search, measured(clock, move |at| Message::MiddleAt(id, at)), keys].align_y(Center);
+        let middle = row![music, measured(clock, move |at| Message::MiddleAt(id, at)), keys].align_y(Center);
 
         // Right: one box of the bell, network, Bluetooth and the speaker, `pad` apart; each
         // takes the room half way to the next and the box's end, and its patch (Noctalia's
@@ -1406,7 +1402,7 @@ impl Shell {
         let right = row![status, cog, power].align_y(Center);
 
         // The clock box centred on the bar on whole pixels once both are measured.
-        let at = ((s.strip_at.width - s.middle) / 2.0).floor() - (style::ICON as f32 + 2.0 * search_pad);
+        let at = ((s.strip_at.width - s.middle) / 2.0).floor() - (style::ICON as f32 + 2.0 * music_pad);
         // Left: the workspace marks `gap` from the screen's edge, then the page buttons' box
         // `gap` after (his asks 2026-11-09).
         let left = row![Space::new().width(gap), left, Space::new().width(gap), pages].align_y(Center);

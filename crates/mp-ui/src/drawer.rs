@@ -1,16 +1,13 @@
-//! The top box, holding any widgets (Music Tab Redesign step 1): the shell's top bar
-//! (`menu.rs` `Edge::Top`, Windows' `.strip-menu.is-top`) for a program of its own,
-//! the music box. The box hangs from the frame's top band in the middle of its
-//! surface, joined to the band by two inward curves (`shape`), as tall and wide as
-//! its content and the menu's padding round it. Opening, it drops (`motion::SPATIAL`)
-//! and its content fades in (`motion::EFFECTS`); the content hangs from the top and is
-//! cut to the dropped part. Asked to close, it waits the hover menus' grace first.
+//! The top box, holding any widgets (Music Tab Redesign step 1): the music box, in the
+//! middle of its surface under the top bar, as tall and wide as its content and the
+//! menu's padding round it, its corners the windows' (niri's). Opening, it slides in
+//! whole from behind the bar (`motion::SPATIAL`), its content riding with it, and back
+//! up behind it on Noctalia's close ease-in (`motion::CLOSE`): the shell's side panel's
+//! slide (`menu.rs` `Edge::Side`), his ask 2026-11-19 ("the same slide out/in animation
+//! that the right notifications panel has", his pick "Down from the bar"; it was a drop
+//! with a fade). Asked to close, it waits the hover menus' grace first.
 //!
-//! iced has no group fade, so the fade is a veil of the box's own colour over the
-//! content going clear: over an opaque box the same picture as the content fading in.
-//!
-//! The surface should be as big as the largest box plus a corner each side; the box
-//! tells where it is (`Event::Hit`) so the program can let the pointer through
+//! The surface should be as big as the largest box; the box tells where it is (`Event::Hit`) so the program can let the pointer through
 //! everywhere else.
 //!
 //! `.titled(name, focused, colours)`: a window's wall and title strip round the box
@@ -30,17 +27,14 @@
 
 use std::time::Duration;
 
-use iced::advanced::graphics::geometry::Renderer as _;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Operation, Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, overlay, renderer};
 use iced::time::Instant;
-use iced::widget::canvas::Frame;
 use iced::{Color, Element, Event as IcedEvent, Length, Point, Rectangle, Renderer, Size, Theme, Vector, border, window};
 
 use crate::colours::Colours;
 use crate::motion::{self, Tween};
-use crate::shape::{growth, join, rounded_bottom};
 use crate::style::MENU_PAD;
 use crate::title_strip;
 
@@ -123,9 +117,8 @@ struct State {
     /// The whole box, padding included, in the surface; with the gap over it.
     boxed: Rectangle,
     zone: Rectangle,
-    /// 0 shut .. 1 open (Caelestia's `1 - offsetScale`), and the content's fade.
+    /// 0 shut .. 1 open: how far the box has slid in.
     reveal: Tween,
-    fade: Tween,
     open: bool,
     /// When it was asked to close: it closes `GRACE` later.
     left: Option<Instant>,
@@ -154,7 +147,6 @@ impl<Message> Widget<Message, Theme, Renderer> for Drawer<'_, Message> {
             boxed: Rectangle::default(),
             zone: Rectangle::default(),
             reveal: Tween::new(0.0, motion::SPATIAL),
-            fade: Tween::new(0.0, motion::EFFECTS),
             open: false,
             left: None,
             over: false,
@@ -180,12 +172,12 @@ impl<Message> Widget<Message, Theme, Renderer> for Drawer<'_, Message> {
     fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &layout::Limits) -> layout::Node {
         let room = limits.max();
         let (side, top) = self.insets();
-        let inner = Size::new((room.width - 2.0 * (self.r + side)).max(0.0), (room.height - self.hang - top - side).max(0.0));
+        let inner = Size::new((room.width - 2.0 * side).max(0.0), (room.height - self.hang - top - side).max(0.0));
         let content = self.content.as_widget_mut().layout(&mut tree.children[0], renderer, &layout::Limits::new(Size::ZERO, inner));
         let c = content.size();
         let size = Size::new((c.width + 2.0 * side).ceil(), (c.height + top + side).ceil());
         // Floored as the compositor centres a surface (whole halves), so a box in a
-        // surface its own size plus the corners sits where it does in one spanning the
+        // surface its own size sits where it does in one spanning the
         // screen (the music box's while you type).
         let boxed = Rectangle::new(Point::new(((room.width - size.width) / 2.0).floor(), self.hang), size);
         let s = tree.state.downcast_mut::<State>();
@@ -220,9 +212,10 @@ impl<Message> Widget<Message, Theme, Renderer> for Drawer<'_, Message> {
             }
             None => true,
         };
-        let to = if open { 1.0 } else { 0.0 };
-        s.reveal.go(to, now);
-        s.fade.go(to, now);
+        if open != s.open {
+            // The slide: in on the rulebook's move, out on Noctalia's close ease-in quad.
+            s.reveal.go_with(if open { 1.0 } else { 0.0 }, now, if open { motion::SPATIAL } else { motion::CLOSE });
+        }
         s.open = open;
         s.closed &= !open;
 
@@ -271,7 +264,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Drawer<'_, Message> {
             s.closed = true;
             shell.publish((self.on_event)(Event::Closed));
         }
-        if s.reveal.moving(now) || s.fade.moving(now) {
+        if s.reveal.moving(now) {
             shell.request_redraw();
         }
 
@@ -293,49 +286,33 @@ impl<Message> Widget<Message, Theme, Renderer> for Drawer<'_, Message> {
 
     fn draw(&self, tree: &Tree, renderer: &mut Renderer, theme: &Theme, style: &renderer::Style, layout: Layout<'_>, cursor: mouse::Cursor, _viewport: &Rectangle) {
         let s = tree.state.downcast_ref::<State>();
-        let now = s.now;
-        let b = s.boxed;
-        // Whole pixels only (see `shape`): the box drops from the band.
-        let shown = Rectangle { height: (b.height * s.reveal.value(now)).round(), ..b };
-        if shown.width < 1.0 || shown.height < 1.0 {
+        let reveal = s.reveal.value(s.now);
+        if reveal <= 0.0 {
             return;
         }
-        let (curve, corner) = growth(shown.height, self.r);
-        let mut frame = Frame::new(renderer, layout.bounds().size());
-        frame.fill(&rounded_bottom(shown, corner), self.frame);
-        if curve >= 1.0 {
-            let (left, right, down) = (Vector::new(-1.0, 0.0), Vector::new(1.0, 0.0), Vector::new(0.0, 1.0));
-            frame.fill(&join(Point::new(shown.x, shown.y), left, down, curve), self.frame);
-            frame.fill(&join(Point::new(shown.x + shown.width, shown.y), right, down, curve), self.frame);
-        }
-        let o = Vector::new(layout.position().x, layout.position().y);
-        renderer.with_translation(o, |renderer| renderer.draw_geometry(frame.into_geometry()));
-        // The wall and strip round the dropped part, a layer over the box's shape (a
-        // layer draws its quads under its shapes).
-        let clip = match &self.strip {
-            Some((name, focused, c)) => {
-                renderer.with_layer(shown + o, |renderer| title_strip::draw(renderer, shown + o, name, *focused, c));
-                title_strip::inner(shown) + o
-            }
-            None => shown + o,
-        };
-
-        // The content cut to the dropped part inside the wall and under the strip (the
-        // layer does the cutting: a text's own clip only marks what to redraw), the veil
-        // over it while it fades in.
-        let veil = 1.0 - s.fade.value(now).clamp(0.0, 1.0);
-        let child = layout.children().next().expect("content");
-        renderer.with_layer(clip, |renderer| {
-            self.content.as_widget().draw(&tree.children[0], renderer, theme, style, child, cursor, &clip);
-            if veil > 0.0 {
-                let radius = border::Radius { top_left: 0.0, top_right: 0.0, bottom_right: corner, bottom_left: corner };
-                let quad = renderer::Quad { bounds: clip, border: border::rounded(radius), ..Default::default() };
-                renderer.fill_quad(quad, Color { a: self.frame.a * veil, ..self.frame });
+        // Whole pixels only: the CPU renderer redraws a drawn shape's exact bounds, so a
+        // part-covered edge pixel would be left behind as a line. Out of sight above the
+        // surface's top (the bar's edge) by its own height and the gap over it.
+        let slide = Vector::new(0.0, -((1.0 - reveal) * (s.boxed.y + s.boxed.height)).round());
+        let all = layout.bounds();
+        let o = Vector::new(all.x, all.y);
+        let card = s.boxed + slide + o;
+        // The box, and round it the wall and strip, quads in one layer.
+        renderer.with_layer(all, |renderer| {
+            renderer.fill_quad(renderer::Quad { bounds: card, border: border::rounded(self.r), ..Default::default() }, self.frame);
+            if let Some((name, focused, c)) = &self.strip {
+                title_strip::draw(renderer, card, name, *focused, c);
             }
         });
+        // The content at its place in the box, moving with the slide, cut to the box's
+        // insides (in the wall, under the strip; the layer does the cutting: a text's own
+        // clip only marks what to redraw) and to the surface.
+        let inside = if self.strip.is_some() { title_strip::inner(card) } else { card };
+        let Some(clip) = inside.intersection(&all) else { return };
+        let child = layout.children().next().expect("content");
+        renderer.with_layer(clip, |renderer| renderer.with_translation(slide, |renderer| self.content.as_widget().draw(&tree.children[0], renderer, theme, style, child, cursor, &(clip - slide))));
         let over = layout.children().nth(1).expect("over");
-        let all = layout.bounds();
-        renderer.with_layer(all, |renderer| self.over.as_widget().draw(&tree.children[1], renderer, theme, style, over, cursor, &all));
+        renderer.with_layer(all, |renderer| renderer.with_translation(slide, |renderer| self.over.as_widget().draw(&tree.children[1], renderer, theme, style, over, cursor, &(all - slide))));
     }
 
     fn mouse_interaction(&self, tree: &Tree, layout: Layout<'_>, cursor: mouse::Cursor, viewport: &Rectangle, renderer: &Renderer) -> mouse::Interaction {

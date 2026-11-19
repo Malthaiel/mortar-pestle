@@ -41,7 +41,7 @@ use mp_ui::drawer::{self, MUSIC};
 use mp_ui::measured::measured;
 use mp_ui::pic;
 use mp_ui::scroll::styled;
-use mp_ui::style::{BODY, CONTROL, CORNER, GAP_1, GAP_2, GAP_3, ICON, ICON_LG, ICON_SM, LINE_TIGHT, MENU_PAD};
+use mp_ui::style::{BAR_GAP, BODY, CONTROL, CORNER, GAP_1, GAP_2, GAP_3, ICON, ICON_LG, ICON_SM, LINE_TIGHT, MENU_PAD};
 use mp_ui::{MEDIUM, cover, turned};
 
 use library::{Album, Playlist, Status};
@@ -168,7 +168,7 @@ impl Music {
         let l = &self.0;
         let Some(top) = l.top.as_ref().filter(|t| t.id == id) else { return space().into() };
         let over = Element::from(measured(l.over(), Message::Room)).map(lift);
-        drawer::drawer(pages(l.page().map(lift)), top.open(l.hold()), l.corner, l.colours.panel, |e| lift(Message::Drawer(e))).titled("Music", focused, &l.colours).hung(GAP_2).over(over).into()
+        drawer::drawer(pages(l.page().map(lift)), top.open(l.hold()), l.corner, l.colours.panel, |e| lift(Message::Drawer(e))).titled("Music", focused, &l.colours).hung(BAR_GAP).over(over).into()
     }
 
     pub(crate) fn subscription(&self) -> Subscription<crate::Message> {
@@ -558,7 +558,7 @@ struct Library {
     covers: HashMap<String, image::Handle>,
     /// The covers' side on the wall and an artist's page (`grid`), set once.
     side: f32,
-    /// The open box, while it shows; the windows' corner (niri's), which its curves take.
+    /// The open box, while it shows; the windows' corner (niri's), which its corners take.
     top: Option<Top>,
     corner: f32,
     /// The screen whose top bar the pointer is on (`Message::TopBar`).
@@ -1581,7 +1581,7 @@ impl Library {
             anchor: Anchor::Top,
             layer: Layer::Top,
             // Kept clear of the strip's reserved edge, so centred on the rest, as the
-            // shell's hover zone. Its top on the bar's edge: the box hangs `GAP_2` under
+            // shell's hover zone. Its top on the bar's edge: the box hangs `BAR_GAP` under
             // it (`drawer::hung`), the gap the box's.
             exclusive_zone: Some(0),
             size: self.surface(),
@@ -1593,14 +1593,14 @@ impl Library {
         Task::done(Message::NewLayerShell { settings, id })
     }
 
-    /// The box's surface: the box and a corner each side for its curves.
     /// The box's surface: its content, padding, wall and strip (`drawer`'s `titled`: the
-    /// box grows round them, his pick 2026-11-12), a corner each side, and the `GAP_2`
-    /// it hangs under the bar (`drawer::hung`).
+    /// box grows round them, his pick 2026-11-12), and the `BAR_GAP` it hangs under the
+    /// bar (`drawer::hung`): niri's `gaps`, so its top lines up with the windows' (his
+    /// ask 2026-11-19: it sat 1 lower, at `GAP_2`, a line of the window under it showing).
     fn surface(&self) -> LayerSize {
         let c = content();
         let boxed = mp_ui::title_strip::outer(iced::Size::new(c.width + 2.0 * MENU_PAD, c.height + 2.0 * MENU_PAD));
-        LayerSize::px((boxed.width + 2.0 * self.corner.round()) as u32, (boxed.height + GAP_2) as u32)
+        LayerSize::px(boxed.width as u32, (boxed.height + BAR_GAP) as u32)
     }
 
     fn drawer_event(&mut self, event: drawer::Event) -> Task<Message> {
