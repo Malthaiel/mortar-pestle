@@ -42,10 +42,12 @@ pub const ICON_LG: u32 = 20;
 /// the top bar's boxes, 10 cards and the frame round the screen (mp-wallpaper's own
 /// `ROUND`), pills half their height.
 pub const CORNER: f32 = 0.0;
-/// The top bar's boxes (Search Look step 2, his pick): Search's 9 (tabs, rows and pins,
-/// `TabBar.swift` / `Side.swift`); a hover patch or picked block inside a box
-/// concentric, 9 less `BAR_INSET` (7), and the bare pictures' rooms the same.
-pub const BAR_CORNER: f32 = 9.0;
+/// The top bar's boxes (Search Look step 2): Search's 9 (tabs, rows and pins,
+/// `TabBar.swift` / `Side.swift`) made rounder, his ask 2026-11-20 ("can you increase
+/// the roundness?"): 11, one short of a fully round end (12, which he turned down in
+/// planning); a hover patch or picked block inside a box concentric, less
+/// `BAR_INSET` (9), and the bare pictures' rooms the same.
+pub const BAR_CORNER: f32 = 11.0;
 pub const BAR_PATCH_CORNER: f32 = BAR_CORNER - BAR_INSET;
 /// Buttons, rows, text boxes: Noctalia's `controlHeight`; its small and large too.
 pub const CONTROL_SM: f32 = 32.0;
