@@ -1,7 +1,8 @@
 //! The shell's pop-up box, holding a `Body` (the power rows, the clock's calendar, the
 //! Bluetooth and sound boxes, the Start menu, the notices, the side panel): a card that
-//! floats `BAR_GAP` (niri's `gaps`) from the bar and every screen edge, so it lines up
-//! with the windows (his asks 2026-11-19: at Noctalia's `floating_offset`, `GAP_2`, a
+//! floats `BAR_GAP` (niri's `gaps`) from the bar and the frame round the screen (niri's
+//! struts, mp-wallpaper's frame: the shell places the surfaces at its inner line), so it
+//! lines up with the windows (his asks 2026-11-19: at Noctalia's `floating_offset`, `GAP_2`, a
 //! row of the window under it showed, "fix for the entirety", then the right side too,
 //! "fix everywhere as well"), and slides in whole from behind its edge, nothing of it shown past that edge, in 200 ms,
 //! and back out on Noctalia's close ease-in (his asks 2026-11-09, Noctalia Look step 7:
@@ -16,7 +17,7 @@
 //!
 //! The bar's buttons' panels (`Edge::Float`): each its own surface under its button,
 //! Noctalia's detached panel (`src/shell/panel/panel_manager.cpp` at `2f3e3c4f`): centred
-//! on the button and kept `BAR_GAP` from the screen's edges, its title the strip's name
+//! on the button and kept `BAR_GAP` from the frame's inner line, its title the strip's name
 //! (the head row of title and X went for the strip), down from behind the bar. The Start menu
 //! (`Edge::Bottom`): bottom middle, up from behind the screen's bottom edge. The notices
 //! (`Edge::Corner`) and the side panel (`Edge::Side`, one card: the notices list over the
@@ -38,6 +39,7 @@ use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Shadow, Si
 use crate::colours::Colours;
 use crate::motion::{self, Tween};
 use crate::style;
+use mp_ui::shape::Struts;
 use mp_ui::title_strip;
 
 /// A row (Windows' `row`): a control's height, padded gap-3, icon, gap-3, name.
@@ -200,10 +202,10 @@ pub enum MenuEvent {
 /// Where a menu's card rests and the edge it slides in from behind.
 #[derive(Clone, Copy, PartialEq)]
 enum Edge {
-    /// `BAR_GAP` under the bar, centred on its button, kept `BAR_GAP` from the edges of a screen
-    /// `screen` wide; the surface placed and sized by the menu (`MenuEvent::Span`). Down
-    /// from behind the bar.
-    Float { screen: f32 },
+    /// `BAR_GAP` under the bar, centred on its button, kept `BAR_GAP` from the frame's inner
+    /// line (`struts` in from the edges of a screen `screen` wide); the surface placed and
+    /// sized by the menu (`MenuEvent::Span`). Down from behind the bar.
+    Float { screen: f32, struts: Struts },
     /// `BAR_GAP` over the screen's bottom edge in the surface's middle (the surface made
     /// for the tallest card, `bottom_room`), its height gliding with its bottom held. Up
     /// from behind the screen's bottom edge.
@@ -237,9 +239,9 @@ impl<'a, Message> Menu<'a, Message> {
     }
 
     /// A floating panel under the bar, centred on its button on a screen `screen`
-    /// wide (the bar's buttons' menus).
-    pub fn floating(self, screen: f32) -> Self {
-        Self { edge: Edge::Float { screen }, ..self }
+    /// wide inside its frame `struts` (the bar's buttons' menus).
+    pub fn floating(self, screen: f32, struts: Struts) -> Self {
+        Self { edge: Edge::Float { screen, struts }, ..self }
     }
 
     /// Up from behind the screen's bottom edge instead (the Start menu).
@@ -258,15 +260,15 @@ impl<'a, Message> Menu<'a, Message> {
     }
 
     /// A floating panel's surface's left edge on the screen: its card centred on the
-    /// button, kept `BAR_GAP` from the screen's edges (Noctalia's `marginLeftFromAnchor`,
+    /// button, kept `BAR_GAP` from the frame's inner line (Noctalia's `marginLeftFromAnchor`,
     /// `clampMargin`, at the windows' gap), less the shadow's reach.
     /// The surface holds the card and its shadow's reach, cut at the screen's edges, so it
     /// never asks for room past them (a card kept `GAP_2` from the edge reached 4
     /// past it: the Bluetooth and sound panels stopped opening, his catch 2026-11-09).
     /// Gives the card's left inside the surface, and the surface's left and width.
-    fn float_place(&self, s: &State, screen: f32) -> (f32, f32, f32) {
+    fn float_place(&self, s: &State, screen: f32, struts: Struts) -> (f32, f32, f32) {
         let (middle, w) = (self.pages[s.shown].0, s.sizes[s.shown].width);
-        let card = (middle - w / 2.0).min(screen - style::BAR_GAP - w).max(style::BAR_GAP).round();
+        let card = (middle - w / 2.0).min(screen - struts.right - style::BAR_GAP - w).max(struts.left + style::BAR_GAP).round();
         let (left, right) = ((card - REACH_X).max(0.0), (card + w + REACH_X).min(screen));
         (card - left, left, right - left)
     }
@@ -276,7 +278,7 @@ impl<'a, Message> Menu<'a, Message> {
     fn boxed(&self, s: &State, i: usize, room: Size) -> Rectangle {
         let size = s.sizes[i];
         let at = match self.edge {
-            Edge::Float { screen } => Point::new(self.float_place(s, screen).0, REACH_UP),
+            Edge::Float { screen, struts } => Point::new(self.float_place(s, screen, struts).0, REACH_UP),
             Edge::Bottom => Point::new(((room.width - size.width) / 2.0).round(), room.height - style::BAR_GAP - size.height),
             Edge::Corner | Edge::Side => Point::new(room.width - style::BAR_GAP - size.width, style::BAR_GAP),
         };
@@ -404,11 +406,11 @@ impl<Message> Widget<Message, Theme, Renderer> for Menu<'_, Message> {
         // grown at once, shrunk once the card's glide ends (as the corner's). Its slide
         // waits for the surface's first size; once in, a later resize can't undo it.
         let mut ready = true;
-        if let Edge::Float { screen } = self.edge {
+        if let Edge::Float { screen, struts } = self.edge {
             let reach = REACH_UP + REACH_DOWN;
             let held = s.span.map_or(0.0, |(_, z)| z.height - reach);
             let h = if s.h.moving(now) { held.max(target.height) } else { target.height };
-            let (_, left, width) = self.float_place(s, screen);
+            let (_, left, width) = self.float_place(s, screen, struts);
             let span = (left, Size::new(width, h + reach));
             if s.span != Some(span) {
                 s.span = Some(span);

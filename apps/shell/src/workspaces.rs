@@ -3,17 +3,18 @@
 //! @2f3e3c4f, its plain pill style) at the sizes hooxoo's picture shows: a mark per niri
 //! workspace on the screen in niri's order, the current one a long bar, the others
 //! short; the lengths glide on Noctalia's 200 ms ease-out cubic (`motion::SPATIAL`,
-//! its `animNormal`). The current one `ink` (Search Look, his pick), one with windows
-//! `muted`, an empty one the same at 55% (Search's marks come in Search Look step 2).
-//! The box is the bar's (`side_tile`,
-//! `BAR_BOX` tall, padded `BAR_PAD`), the pointer over it a hover patch over the whole
-//! box (Noctalia's single-widget capsule); a click on a mark goes to its workspace.
+//! its `animNormal`). Each mark one of Search's "this is me" bars (Search Look step 2,
+//! his pick; the website's `.bar__track i`): round ends, the current one `ink`, all the
+//! others `ink` at 13% (the website's `#17171721`), so one with windows looks as an
+//! empty one. The box is the bar's (`side_tile`, Search's 9 corner, `BAR_BOX` tall,
+//! padded `BAR_PAD`), `side_hover` while the pointer is over it (Noctalia's
+//! single-widget capsule); a click on a mark goes to its workspace.
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
 use iced::time::Instant;
-use iced::{Color, Element, Event, Length, Rectangle, Renderer, Size, Theme, window};
+use iced::{Element, Event, Length, Rectangle, Renderer, Size, Theme, border, window};
 
 use crate::colours::Colours;
 use crate::motion::{self, Tween};
@@ -25,19 +26,13 @@ const ON: f32 = 26.0;
 const OFF: f32 = 6.0;
 const TALL: f32 = 8.0;
 const GAP: f32 = style::GAP_1;
-/// Noctalia's empty workspace: its colour's alpha times 0.55.
-const EMPTY: f32 = 0.55;
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Kind {
-    Current,
-    Windows,
-    Empty,
-}
+/// Search's other bars: `ink` at 13% (the website's `#17171721`, 0x21 of 255).
+const OTHER: f32 = 0x21 as f32 / 255.0;
 
 pub struct Workspaces<'a, Message> {
-    /// This screen's workspaces in niri's order: each one's id and kind.
-    pub marks: Vec<(u64, Kind)>,
+    /// This screen's workspaces in niri's order: each one's id, and whether it is the
+    /// current one.
+    pub marks: Vec<(u64, bool)>,
     pub colours: Colours,
     pub on_click: Box<dyn Fn(u64) -> Message + 'a>,
 }
@@ -50,13 +45,13 @@ struct State {
     now: Option<Instant>,
 }
 
-fn length(kind: Kind) -> f32 {
-    if kind == Kind::Current { ON } else { OFF }
+fn length(current: bool) -> f32 {
+    if current { ON } else { OFF }
 }
 
 impl<Message> Workspaces<'_, Message> {
     fn width(&self) -> f32 {
-        let marks: f32 = self.marks.iter().map(|&(_, k)| length(k)).sum();
+        let marks: f32 = self.marks.iter().map(|&(_, current)| length(current)).sum();
         2.0 * style::BAR_PAD + marks + GAP * self.marks.len().saturating_sub(1) as f32
     }
 
@@ -66,10 +61,10 @@ impl<Message> Workspaces<'_, Message> {
         let mut x = style::BAR_PAD;
         self.marks
             .iter()
-            .map(|&(id, kind)| {
+            .map(|&(id, current)| {
                 let w = match (s.lengths.iter().find(|(i, _)| *i == id), s.now) {
                     (Some((_, t)), Some(now)) => t.value(now),
-                    _ => length(kind),
+                    _ => length(current),
                 }
                 .round();
                 x += w + GAP;
@@ -108,13 +103,13 @@ impl<Message> Widget<Message, Theme, Renderer> for Workspaces<'_, Message> {
         s.lengths = self
             .marks
             .iter()
-            .map(|&(id, kind)| match old.iter().find(|(i, _)| *i == id) {
+            .map(|&(id, current)| match old.iter().find(|(i, _)| *i == id) {
                 Some((_, t)) => {
                     let mut t = *t;
-                    t.go(length(kind), now);
+                    t.go(length(current), now);
                     (id, t)
                 }
-                None => (id, Tween::new(length(kind), motion::SPATIAL)),
+                None => (id, Tween::new(length(current), motion::SPATIAL)),
             })
             .collect();
         if s.lengths.iter().any(|(_, t)| t.moving(now)) {
@@ -146,18 +141,13 @@ impl<Message> Widget<Message, Theme, Renderer> for Workspaces<'_, Message> {
         let s = tree.state.downcast_ref::<State>();
         let b = layout.bounds();
         let c = &self.colours;
-        renderer.fill_quad(renderer::Quad { bounds: b, ..Default::default() }, c.side_tile);
-        if s.over {
-            renderer.fill_quad(renderer::Quad { bounds: b, ..Default::default() }, c.ink.scale_alpha(style::HOVER));
-        }
+        renderer.fill_quad(renderer::Quad { bounds: b, border: border::rounded(style::BAR_CORNER), ..Default::default() }, if s.over { c.side_hover } else { c.side_tile });
         let y = (b.y + (b.height - TALL) / 2.0).round();
-        for ((x, w), &(_, kind)) in self.spots(s).into_iter().zip(&self.marks) {
-            let colour = match kind {
-                Kind::Current => c.ink,
-                Kind::Windows => c.muted,
-                Kind::Empty => Color { a: c.muted.a * EMPTY, ..c.muted },
-            };
-            renderer.fill_quad(renderer::Quad { bounds: Rectangle { x: b.x + x, y, width: w, height: TALL }, ..Default::default() }, colour);
+        for ((x, w), &(_, current)) in self.spots(s).into_iter().zip(&self.marks) {
+            let colour = if current { c.ink } else { c.ink.scale_alpha(OTHER) };
+            // Round ends: half the shorter side, as Search's bars (8 tall, corner 4).
+            let round = border::rounded(w.min(TALL) / 2.0);
+            renderer.fill_quad(renderer::Quad { bounds: Rectangle { x: b.x + x, y, width: w, height: TALL }, border: round, ..Default::default() }, colour);
         }
     }
 

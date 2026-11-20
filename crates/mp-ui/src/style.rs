@@ -37,10 +37,16 @@ pub const GAP_4: f32 = 16.0;
 pub const ICON_SM: u32 = 14;
 pub const ICON: u32 = 16;
 pub const ICON_LG: u32 = 20;
-/// The one corner today: none (Noctalia's `corner_radius_scale` 0). Search's corners
-/// come in from Search Look step 2, each with its part: 9 rows, tabs and the top bar's
-/// boxes, 10 cards and the frame round the screen, pills half their height.
+/// The corner of every part not yet redone: none (Noctalia's `corner_radius_scale` 0).
+/// Search's corners come in one step at a time, each with its part: 9 rows, tabs and
+/// the top bar's boxes, 10 cards and the frame round the screen (mp-wallpaper's own
+/// `ROUND`), pills half their height.
 pub const CORNER: f32 = 0.0;
+/// The top bar's boxes (Search Look step 2, his pick): Search's 9 (tabs, rows and pins,
+/// `TabBar.swift` / `Side.swift`); a hover patch or picked block inside a box
+/// concentric, 9 less `BAR_INSET` (7), and the bare pictures' rooms the same.
+pub const BAR_CORNER: f32 = 9.0;
+pub const BAR_PATCH_CORNER: f32 = BAR_CORNER - BAR_INSET;
 /// Buttons, rows, text boxes: Noctalia's `controlHeight`; its small and large too.
 pub const CONTROL_SM: f32 = 32.0;
 pub const CONTROL: f32 = 38.0;
