@@ -3,9 +3,9 @@
 //! @2f3e3c4f, its plain pill style) at the sizes hooxoo's picture shows: a mark per niri
 //! workspace on the screen in niri's order, the current one a long bar, the others
 //! short; the lengths glide on Noctalia's 200 ms ease-out cubic (`motion::SPATIAL`,
-//! its `animNormal`). Colours as Noctalia's: the current one in the accent (its
-//! primary), one with windows in Muted (its secondary; the theme has none since the
-//! Caelestia Strip scrap), an empty one the same at 55%. The box is the bar's (Raised,
+//! its `animNormal`). The current one `ink` (Search Look, his pick), one with windows
+//! `muted`, an empty one the same at 55% (Search's marks come in Search Look step 2).
+//! The box is the bar's (`side_tile`,
 //! `BAR_BOX` tall, padded `BAR_PAD`), the pointer over it a hover patch over the whole
 //! box (Noctalia's single-widget capsule); a click on a mark goes to its workspace.
 
@@ -146,16 +146,16 @@ impl<Message> Widget<Message, Theme, Renderer> for Workspaces<'_, Message> {
         let s = tree.state.downcast_ref::<State>();
         let b = layout.bounds();
         let c = &self.colours;
-        renderer.fill_quad(renderer::Quad { bounds: b, ..Default::default() }, c.raised);
+        renderer.fill_quad(renderer::Quad { bounds: b, ..Default::default() }, c.side_tile);
         if s.over {
-            renderer.fill_quad(renderer::Quad { bounds: b, ..Default::default() }, c.text.scale_alpha(style::HOVER));
+            renderer.fill_quad(renderer::Quad { bounds: b, ..Default::default() }, c.ink.scale_alpha(style::HOVER));
         }
         let y = (b.y + (b.height - TALL) / 2.0).round();
         for ((x, w), &(_, kind)) in self.spots(s).into_iter().zip(&self.marks) {
             let colour = match kind {
-                Kind::Current => c.accent,
-                Kind::Windows => c.text_muted,
-                Kind::Empty => Color { a: c.text_muted.a * EMPTY, ..c.text_muted },
+                Kind::Current => c.ink,
+                Kind::Windows => c.muted,
+                Kind::Empty => Color { a: c.muted.a * EMPTY, ..c.muted },
             };
             renderer.fill_quad(renderer::Quad { bounds: Rectangle { x: b.x + x, y, width: w, height: TALL }, ..Default::default() }, colour);
         }

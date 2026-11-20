@@ -1,7 +1,8 @@
-//! The rulebook (Noctalia Look, his picks 2026-11-08): the sizes of hooxoo's
-//! Noctalia setup, measured on the picture where it shows them (2560x1440 at 1:1),
-//! and Noctalia's own code numbers where it doesn't (`noctalia-dev/noctalia` at
-//! `2f3e3c4f`, `lib/ui/style.h`), as the repo's CLAUDE.md § Native UI rulebook
+//! The rulebook: since 2026-11-20 the Search browser's look (Search Look, his picks:
+//! its colours, Rubik, its corners as each step reaches them); the sizes still those
+//! of hooxoo's Noctalia setup (Noctalia Look, his picks 2026-11-08), measured on its
+//! picture (2560x1440 at 1:1) and Noctalia's own code numbers (`noctalia-dev/noctalia`
+//! at `2f3e3c4f`, `lib/ui/style.h`), as the repo's CLAUDE.md § Native UI rulebook
 //! lists them. More than three of a kind where Noctalia has more (his pick). Every
 //! size, weight, gap and corner the apps draw comes from here; colours come from
 //! mp-theme's `colours.toml` (`colours.rs`). A value not here gets asked for,
@@ -16,11 +17,11 @@ pub const SMALL: f32 = 13.0;
 pub const BODY: f32 = 14.0;
 pub const TITLE: f32 = 16.0;
 pub const HEADER: f32 = 20.0;
-/// The top bar's text: 15 on the picture (Ioskeley Mono, 9 px a letter, matched
-/// by drawing it beside the clock).
+/// The top bar's text: 15 on the Noctalia picture (its font drew 9 px a letter);
+/// Rubik at the same size.
 pub const BAR_TEXT: f32 = 15.0;
-/// Ioskeley Mono Medium everywhere (Noctalia's bar `font_weight` 500); Bold in the
-/// strip's menus and its clock (his calls 2026-10-29, not yet redone).
+/// Rubik Medium everywhere (500, as Noctalia's bar `font_weight` and Search's website's
+/// middle weight); Bold in the strip's menus (his calls 2026-10-29, not yet redone).
 pub const WEIGHT: Weight = Weight::Medium;
 pub const MENU_WEIGHT: Weight = Weight::Bold;
 /// Line heights: running text (`body`), and rows + the strip clock (`row`, `.strip-clock`).
@@ -36,15 +37,18 @@ pub const GAP_4: f32 = 16.0;
 pub const ICON_SM: u32 = 14;
 pub const ICON: u32 = 16;
 pub const ICON_LG: u32 = 20;
-/// The one corner: none. The picture is square everywhere (Noctalia's
-/// `corner_radius_scale` 0).
+/// The one corner today: none (Noctalia's `corner_radius_scale` 0). Search's corners
+/// come in from Search Look step 2, each with its part: 9 rows, tabs and the top bar's
+/// boxes, 10 cards and the frame round the screen, pills half their height.
 pub const CORNER: f32 = 0.0;
 /// Buttons, rows, text boxes: Noctalia's `controlHeight`; its small and large too.
 pub const CONTROL_SM: f32 = 32.0;
 pub const CONTROL: f32 = 38.0;
 pub const CONTROL_LG: f32 = 44.0;
-/// A hover: a patch of the face's own text colour, Noctalia's bar hover fill
-/// (`kWidgetHoverFillAlpha` 0.1, `src/shell/bar/bar.cpp`).
+/// A hover where the part has no grey of its own yet: a patch of the face's own text
+/// colour, Noctalia's bar hover fill (`kWidgetHoverFillAlpha` 0.1,
+/// `src/shell/bar/bar.cpp`). The default components (`pill::Highlight`) and the
+/// File Explorer's files take Search's `hover` grey instead.
 pub const HOVER: f32 = 0.1;
 /// Out of reach (another month's day): `opacity: 0.4`.
 pub const FADED: f32 = 0.4;

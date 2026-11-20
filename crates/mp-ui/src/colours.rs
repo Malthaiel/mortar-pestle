@@ -8,19 +8,45 @@ use std::{env, fs, path::PathBuf};
 use iced::futures::channel::mpsc;
 use iced::{Color, Subscription};
 
+/// The Search browser's colours (Search Look, 2026-11-20: `Palette` in its
+/// `Design.swift`), each a light / dark pair mp-theme writes. Two grounds, each with
+/// its own greys (Search's `Greys.white` / `Greys.frame`): `ground`, every card (a
+/// window, a pop-up, a menu, the music box), and `frame` round them (the top bar, the
+/// gaps); the `side_` greys are for parts lying on the frame. In dark mode
+/// `side_tile` and `ground` are 1 apart: never put a frame grey on a card.
 #[derive(Debug, Clone, Copy)]
 pub struct Colours {
+    /// Every card: windows, pop-ups, menus (Search's page and popovers).
+    pub ground: Color,
+    /// Round the cards: the top bar, the gaps.
     pub frame: Color,
-    pub panel: Color,
-    pub raised: Color,
+    /// Text, and a mark that shows where you are (a slider's fill, the current
+    /// workspace, a switch that is on).
+    pub ink: Color,
+    /// Quiet text; the pictures and words not picked.
+    pub muted: Color,
+    /// The faintest text; what is off.
+    pub faint: Color,
     /// Lines only.
-    pub border: Color,
-    pub text: Color,
-    pub text_muted: Color,
-    pub text_faint: Color,
-    pub accent: Color,
-    pub on_accent: Color,
-    pub error: Color,
+    pub hairline: Color,
+    /// On a card: the picked one's block; a pill's track.
+    pub wash: Color,
+    /// On a card: under the pointer.
+    pub hover: Color,
+    /// On a card: the live one among squares already in `wash`.
+    pub pin_live: Color,
+    /// On the frame: the picked one's block.
+    pub side_wash: Color,
+    /// On the frame: under the pointer.
+    pub side_hover: Color,
+    /// On the frame: a box or a resting square.
+    pub side_tile: Color,
+    /// On the frame: the live one among `side_tile` squares.
+    pub side_pin_live: Color,
+    /// Green, Search's only colour but one.
+    pub safe: Color,
+    /// Amber, for errors and warnings (Search's `unsafe`).
+    pub warn: Color,
 }
 
 /// `$XDG_CONFIG_HOME`, else `~/.config`.
@@ -37,16 +63,21 @@ pub fn load() -> Colours {
     let mode = value(&file, None, "mode").unwrap_or("dark");
     let get = |name| value(&file, Some(mode), name).and_then(hex).unwrap_or(Color::from_rgb8(0x80, 0x80, 0x80));
     Colours {
+        ground: get("ground"),
         frame: get("frame"),
-        panel: get("panel"),
-        raised: get("raised"),
-        border: get("border"),
-        text: get("text"),
-        text_muted: get("text-muted"),
-        text_faint: get("text-faint"),
-        accent: get("accent"),
-        on_accent: get("on-accent"),
-        error: get("error"),
+        ink: get("ink"),
+        muted: get("muted"),
+        faint: get("faint"),
+        hairline: get("hairline"),
+        wash: get("wash"),
+        hover: get("hover"),
+        pin_live: get("pin-live"),
+        side_wash: get("side-wash"),
+        side_hover: get("side-hover"),
+        side_tile: get("side-tile"),
+        side_pin_live: get("side-pin-live"),
+        safe: get("safe"),
+        warn: get("warn"),
     }
 }
 
@@ -112,11 +143,11 @@ mod tests {
 
     #[test]
     fn value_reads_its_own_section_only() {
-        let file = "mode = \"dark\"\n[dark]\ntext = \"#ffffff\"\n[light]\ntext = \"#000000\"\n";
+        let file = "mode = \"dark\"\n[dark]\nink = \"#ffffff\"\n[light]\nink = \"#000000\"\n";
         assert_eq!(value(file, None, "mode"), Some("dark"));
-        assert_eq!(value(file, Some("light"), "text"), Some("#000000"));
+        assert_eq!(value(file, Some("light"), "ink"), Some("#000000"));
         assert_eq!(value(file, Some("dark"), "mode"), None);
-        assert_eq!(value(file, Some("dim"), "text"), None);
+        assert_eq!(value(file, Some("dim"), "ink"), None);
     }
 
     #[test]

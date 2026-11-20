@@ -1,5 +1,5 @@
 //! The one pop-up box (File Explorer plan step 2): Discord's "Delete Message" window
-//! (his pick 2026-11-01). A Raised card `WIDTH` wide (`bare`: no title, as wide as what it holds): a title, its words, what it's
+//! (his pick 2026-11-01). A `ground` card `WIDTH` wide (`bare`: no title, as wide as what it holds): a title, its words, what it's
 //! about (a look at a message, a text box), and its buttons at the bottom right.
 //! `over` centres it on the window faded to the frame colour (a click off it
 //! closes it); `under` hangs it below a spot with nothing faded (GNOME Files'
@@ -34,9 +34,9 @@ pub fn choice<'a, Message: Clone + 'a>(words: &'a str, face: Color, colour: Colo
 /// only closes is an X, and boxes have none).
 pub fn card<'a, Message: Clone + 'a>(title: impl text::IntoFragment<'a>, words: Option<String>, inside: Option<Element<'a, Message>>, choices: Vec<Element<'a, Message>>, c: &Colours) -> Element<'a, Message> {
     let c = *c;
-    let mut parts: Vec<Element<'a, Message>> = vec![text(title).size(TITLE).line_height(LINE_TIGHT).color(c.text).into()];
+    let mut parts: Vec<Element<'a, Message>> = vec![text(title).size(TITLE).line_height(LINE_TIGHT).color(c.ink).into()];
     if let Some(w) = words {
-        parts.push(text(w).size(BODY).line_height(LINE).color(c.text_muted).into());
+        parts.push(text(w).size(BODY).line_height(LINE).color(c.muted).into());
     }
     parts.extend(inside);
     if !choices.is_empty() {
@@ -44,18 +44,19 @@ pub fn card<'a, Message: Clone + 'a>(title: impl text::IntoFragment<'a>, words: 
         line.extend(choices);
         parts.push(row(line).spacing(GAP_2).into());
     }
-    container(column(parts).spacing(GAP_3).padding(GAP_3).width(WIDTH)).style(move |_| raised(c)).into()
+    container(column(parts).spacing(GAP_3).padding(GAP_3).width(WIDTH)).style(move |_| card_look(c)).into()
 }
 
 /// The card holding only `inside`, no title, as wide as it (the shell's capture pop-ups:
 /// a row of picture tiles, its settings page sliding in).
 pub fn bare<'a, Message: 'a>(inside: impl Into<Element<'a, Message>>, c: &Colours) -> Element<'a, Message> {
     let c = *c;
-    container(inside).padding(GAP_3).style(move |_| raised(c)).into()
+    container(inside).padding(GAP_3).style(move |_| card_look(c)).into()
 }
 
-fn raised(c: Colours) -> container::Style {
-    container::Style { background: Some(c.raised.into()), border: border::rounded(CORNER), ..Default::default() }
+/// A card, `ground` (Search's popovers).
+fn card_look(c: Colours) -> container::Style {
+    container::Style { background: Some(c.ground.into()), border: border::rounded(CORNER), ..Default::default() }
 }
 
 /// The card centred over the window, faded to the frame colour; a click off it is `close`.

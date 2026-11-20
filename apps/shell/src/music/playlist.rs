@@ -482,14 +482,14 @@ impl Library {
     }
 
     /// The row's cover, `ROW_COVER` square: the wall's covers drawn smaller, so every
-    /// one's corner is theirs scaled (YouTube's cut to match); none, a Raised square.
+    /// one's corner is theirs scaled (YouTube's cut to match); none, a `wash` square.
     fn row_cover(&self, pic: Option<&image::Handle>) -> Element<'_, Message> {
         let side = page::ROW_COVER;
         match pic {
             Some(p) => image(p.clone()).width(side).height(side).into(),
             None => {
                 let (c, corner) = (self.colours, self.row_corner());
-                container(space()).width(side).height(side).style(move |_| container::Style { background: Some(c.raised.into()), border: border::rounded(corner), ..Default::default() }).into()
+                container(space()).width(side).height(side).style(move |_| container::Style { background: Some(c.wash.into()), border: border::rounded(corner), ..Default::default() }).into()
             }
         }
     }
@@ -998,7 +998,7 @@ impl Library {
             // In the middle, as the title it stands in for (his item 6, 2026-11-12: the
             // typed name sat at the left); one too long for the box starts at its left.
             .align_x(iced::alignment::Horizontal::Center)
-            .style(move |_, _| text_input::Style { background: Color::TRANSPARENT.into(), border: border::rounded(0), icon: Color::TRANSPARENT, placeholder: c.text_faint, value: c.text, selection: c.accent.scale_alpha(0.3) })
+            .style(move |_, _| text_input::Style { background: Color::TRANSPARENT.into(), border: border::rounded(0), icon: Color::TRANSPARENT, placeholder: c.faint, value: c.ink, selection: c.faint })
             .into()
     }
 }

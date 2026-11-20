@@ -4,8 +4,9 @@
 //! gap-1 in from each end, the accent pill 32 thick (`SLOT`: the track less a gap-1 each
 //! side) resting on one item or none, the hovered one under Noctalia's patch
 //! (`pill::Highlight`). Down a column (the strip) or across a row (the music
-//! box). Raised, as the strip's; `.on(colour)` for another track (the music box's
-//! bars sit in Frame, as Windows' `.icon-bar`). A `.lead` sits in the track before
+//! box). The track `wash` and the pick on it `ground`, as Search's segmented control
+//! (Search Look); `.on(c.ground)` for a track the card's own colour (the music box's
+//! bars), the pick then `wash`. A `.lead` sits in the track before
 //! the items, out of the pill's reach (the music box's search boxes); with no items
 //! it is the whole bar, a gap-1 in from each end. A `.tail` the same, after them (the
 //! internet's search box, Home before it: Windows' `LibrarySearchBar`).
@@ -13,8 +14,8 @@
 //! ```ignore
 //! Bar::new(plain, lit, Some(0), held, &colours).across().on(colours.frame)
 //! ```
-//! `plain` and `lit` are the same items drawn plain (taking the pointer) and in On
-//! Accent; each item `SLOT` thick across the bar (`icon` makes one).
+//! `plain` and `lit` are the same items drawn plain (taking the pointer) and picked
+//! (`ink`); each item `SLOT` thick across the bar (`icon` makes one).
 
 use iced::widget::{column, container, image, row};
 use iced::{Alignment, Color, Element, Padding, border};
@@ -45,7 +46,7 @@ impl<'a, Message: 'a> Bar<'a, Message> {
     /// `rest`: the item the accent pill rests on (none: no pill);
     /// `held`: the item whose menu shows.
     pub fn new(plain: Vec<Element<'a, Message>>, lit: Vec<Element<'a, Message>>, rest: Option<usize>, held: Option<usize>, c: &Colours) -> Self {
-        Self { plain, lit, rest, held, colours: *c, track: c.raised, across: false, lead: None, tail: None, skip: Vec::new() }
+        Self { plain, lit, rest, held, colours: *c, track: c.wash, across: false, lead: None, tail: None, skip: Vec::new() }
     }
 
     pub fn across(mut self) -> Self {
@@ -94,7 +95,10 @@ impl<'a, Message: 'a> From<Bar<'a, Message>> for Element<'a, Message> {
         let line = |items: Vec<Element<'a, Message>>| -> Element<'a, Message> {
             if across { row(items).spacing(GAP_1).padding([0.0, GAP_1]).align_y(Alignment::Center).into() } else { column(items).spacing(GAP_1).padding([GAP_1, 0.0]).align_x(Alignment::Center).into() }
         };
-        let mut pill = Highlight::new(line(b.plain), line(b.lit), b.rest, b.held, &b.colours).thick(SLOT).skip(b.skip);
+        // The pick stands off its track: `ground` on Search's `wash` track, `wash` on the card.
+        let c = b.colours;
+        let pick = if b.track == c.ground { c.wash } else { c.ground };
+        let mut pill = Highlight::new(line(b.plain), line(b.lit), b.rest, b.held, &c).accent(pick).thick(SLOT).skip(b.skip);
         if across {
             pill = pill.across();
         }

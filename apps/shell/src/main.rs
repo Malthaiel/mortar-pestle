@@ -61,7 +61,7 @@ use colours::Colours;
 use menu::{Menu, MenuEvent};
 use mp_ui::measured::measured;
 use mp_ui::pic;
-use mp_ui::{BOLD, BOLD_TTF, FONT_TTF, MEDIUM, colours, icon, motion, style};
+use mp_ui::{BOLD, FONT_TTF, MEDIUM, colours, icon, motion, style};
 use serde_json::json;
 use workspaces::{Kind, Workspaces};
 
@@ -251,7 +251,7 @@ struct Pictures {
     bluetooth: Vec<image::Handle>,
     speaker: Vec<image::Handle>,
     weather: Vec<image::Handle>,
-    /// The page buttons' (`page_pictures`): in Text, and in On Accent for the open page.
+    /// The page buttons' (`page_pictures`): plain, and picked for the open page (both `ink`).
     pages: [[image::Handle; 2]; 3],
     /// A connected device's picture after the Bluetooth one (`bluetooth_menu::devices`,
     /// the Bluetooth box's).
@@ -267,11 +267,11 @@ struct Pictures {
 
 impl Pictures {
     fn new(colours: &Colours) -> Self {
-        let bare = |svg: &[u8]| icon::svg(svg, style::ICON, colours.text);
-        let power_rows = power_rows().iter().map(|&(label, svg)| menu::Row { label: label.into(), icon: [icon::svg(svg, style::ICON, colours.text), icon::svg(svg, style::ICON, colours.on_accent)] }).collect();
+        let bare = |svg: &[u8]| icon::svg(svg, style::ICON, colours.ink);
+        let power_rows = power_rows().iter().map(|&(label, svg)| menu::Row { label: label.into(), icon: [icon::svg(svg, style::ICON, colours.ink), icon::svg(svg, style::ICON, colours.ink)] }).collect();
         let plain = |svgs: &[&[u8]]| svgs.iter().map(|svg| bare(svg)).collect();
         let (network, bluetooth, speaker, weather, bt_devices) = (plain(&network_pictures()), plain(&bluetooth_pictures()), plain(&speaker_pictures()), plain(&weather_pictures()), plain(&bluetooth_menu::devices()));
-        let arrows = [icon::svg(pic!("bx-chevron-left", "tb-chevron-left"), style::ICON, colours.text), icon::svg(pic!("bx-chevron-right", "tb-chevron-right"), style::ICON, colours.text)];
+        let arrows = [icon::svg(pic!("bx-chevron-left", "tb-chevron-left"), style::ICON, colours.ink), icon::svg(pic!("bx-chevron-right", "tb-chevron-right"), style::ICON, colours.ink)];
         let bt_menu = bluetooth_menu::Pictures::new(colours);
         Self {
             power: bare(pic!("bx-power", "tb-power")),
@@ -283,7 +283,7 @@ impl Pictures {
             bluetooth,
             speaker,
             weather,
-            pages: page_pictures().map(|svg| [bare(svg), icon::svg(svg, style::ICON, colours.on_accent)]),
+            pages: page_pictures().map(|svg| [bare(svg), icon::svg(svg, style::ICON, colours.ink)]),
             bt_devices,
             bt_menu,
             power_rows,
@@ -468,10 +468,9 @@ fn main() -> Result<(), iced_exwlshell::Error> {
     daemon(move || Shell::new(shell_events.clone()), || "mp-shell".to_string(), Shell::update, Shell::view)
         .subscription(Shell::subscription)
         // See-through unless painted: the menus' curves need it; the strip paints itself.
-        .style(|shell: &Shell, _: &Theme| theme::Style { background_color: Color::TRANSPARENT, text_color: shell.colours.text })
+        .style(|shell: &Shell, _: &Theme| theme::Style { background_color: Color::TRANSPARENT, text_color: shell.colours.ink })
         .wl_settings(ExWlSettings { layer_settings: LayerShellSettings { start_mode: StartMode::Background, ..Default::default() }, shell_broadcast, ..Default::default() })
         .font(FONT_TTF)
-        .font(BOLD_TTF)
         .default_font(MEDIUM)
         // The music box's text (the strip's own sets its size).
         .default_text_size(style::BODY)
@@ -1289,10 +1288,11 @@ impl Shell {
         let pad = style::BAR_PAD;
         let pic = |h: &image::Handle| image(h.clone()).width(style::ICON).height(style::ICON);
         // Noctalia's hover: a patch of the text colour over what the pointer is on.
-        let patch = c.text.scale_alpha(style::HOVER);
+        let patch = c.ink.scale_alpha(style::HOVER);
         let lit = move |on: bool| move |_: &Theme| container::Style { background: on.then(|| patch.into()), ..Default::default() };
-        // A box: `raised`, no line round it (his ask 2026-11-09, late: the line went).
-        let raised = c.raised;
+        // A box: `side_tile` (Search's tile on the frame), no line round it (his ask
+        // 2026-11-09, late: the line went).
+        let raised = c.side_tile;
         let boxed = move |_: &Theme| container::Style { background: Some(raised.into()), ..Default::default() };
 
         // Left: the workspace marks, this screen's workspaces in niri's order.
@@ -1330,18 +1330,18 @@ impl Shell {
         // drops its menu.
         let music = &p.pages[MUSIC_PANEL][0];
         let music_pad = gap - icon::side_blank(music).1;
-        let music = mp_ui::ask::press(pic(music), style::BAR_BOX, music_pad, Color::TRANSPARENT, c.text, Message::Page(id, MUSIC_PANEL));
+        let music = mp_ui::ask::press(pic(music), style::BAR_BOX, music_pad, Color::TRANSPARENT, c.ink, Message::Page(id, MUSIC_PANEL));
         let clock = button(cell(text(self.now.time()).size(style::BAR_TEXT).font(MEDIUM).into(), pad, half), Pop::Clock);
         let (sky, words) = self.weather.shown();
         let weather = row![pic(&p.weather[sky as usize]), text(words).size(style::BAR_TEXT).font(MEDIUM)].spacing(style::GAP_1).align_y(Center);
         // The page buttons (his picks 2026-11-09), their own box right of the workspace
         // marks: Dashboard, Performance (Music's sits in the middle since 2026-11-19). While the drawer shows, its page's button sits
-        // on an accent block (Noctalia's picked tab) the patch's size, its picture in
-        // On Accent; the hovered other one gets the patch. Each room is the patch's size, so
+        // on a `side_wash` block (Search's live tab on the frame) the patch's size, its
+        // picture `ink`; the hovered other one gets the patch. Each room is the patch's size, so
         // each draws its own; the box adds the other half `pad` at its ends. A press opens,
         // slides or shuts (`page`).
         let open = self.music.as_ref().is_some_and(music::Music::open).then_some(self.panel);
-        let accent = c.accent;
+        let accent = c.side_wash;
         let pages = p.pages.iter().enumerate().filter(|(i, _)| *i != MUSIC_PANEL).map(|(i, [plain, lit])| {
             let (picture, fill) = match () {
                 _ if open == Some(i) => (lit, Some(accent)),
@@ -1357,7 +1357,7 @@ impl Shell {
         let clock_w = s.buttons.iter().find(|(p, _)| *p == Pop::Clock).map_or(0.0, |(_, b)| b.at.width);
         let spot = over(Pop::Clock).then(|| patch_at(half, (clock_w - half).max(0.0)));
         let clock = container(stack(std::iter::once(Element::from(members)).chain(spot.map(Element::from)))).style(boxed);
-        let keys = mp_ui::ask::press(pic(&p.keys), style::BAR_BOX, gap - icon::side_blank(&p.keys).0, Color::TRANSPARENT, c.text, Message::Keys);
+        let keys = mp_ui::ask::press(pic(&p.keys), style::BAR_BOX, gap - icon::side_blank(&p.keys).0, Color::TRANSPARENT, c.ink, Message::Keys);
         let middle = row![music, measured(clock, move |at| Message::MiddleAt(id, at)), keys].align_y(Center);
 
         // Right: one box of the bell, network, Bluetooth and the speaker, `pad` apart; each
@@ -1395,7 +1395,7 @@ impl Shell {
         let (meet_l, meet_r) = ((gap / 2.0).floor(), (gap / 2.0).ceil());
         let (l, r) = icon::side_blank(&p.cog);
         let cog = container(pic(&p.cog)).padding(iced::Padding { left: gap - l, right: (meet_l - r).max(0.0), ..iced::Padding::ZERO });
-        let cog = mp_ui::ask::press(cog, style::BAR_BOX, 0.0, Color::TRANSPARENT, c.text, Message::Settings);
+        let cog = mp_ui::ask::press(cog, style::BAR_BOX, 0.0, Color::TRANSPARENT, c.ink, Message::Settings);
         let (l, r) = icon::side_blank(&p.power);
         let power = container(pic(&p.power)).padding(iced::Padding { left: (meet_r - l).max(0.0), right: gap - r, ..iced::Padding::ZERO }).center_y(style::BAR_BOX).style(lit(over(Pop::Power)));
         let power = button(power.into(), Pop::Power);
@@ -1408,7 +1408,7 @@ impl Shell {
         let left = row![Space::new().width(gap), left, Space::new().width(gap), pages].align_y(Center);
         let left = container(left).width(if s.middle > 0.0 && at > 0.0 { Length::Fixed(at) } else { Length::Fill });
         let bar = row![left, middle, Space::new().width(Fill), right].align_y(Center);
-        let (frame, fg) = (c.frame, c.text);
+        let (frame, fg) = (c.frame, c.ink);
         let bar = container(bar).width(Fill).height(Fill).align_y(Center).style(move |_| container::Style { background: Some(frame.into()), text_color: Some(fg), ..Default::default() });
         let bar = mouse_area(bar).on_enter(Message::BarOver(id, true)).on_exit(Message::BarOver(id, false));
         measured(bar, move |at| Message::StripAt(id, at)).into()

@@ -1,15 +1,16 @@
 //! The strip pills' highlight (his calls 2026-10-30): an accent pill that rests on
 //! one item, or on none (a button bar), and slides, stop dead and as fast as the workspace
 //! selector's, to the one whose menu shows or to a new pick. The items are drawn plain,
-//! then a second, On Accent copy inside the pill's clip, so what it covers changes colour
+//! then a second, picked copy inside the pill's clip, so what it covers changes colour
 //! as it moves (the workspace selector's way, Caelestia's `Colouriser`). Down a column (a
 //! song list) or across a row (a button bar: Windows' `IconBar`, M&P Library step 3).
 //! It moves as the Media tab's buttons pill (his call 2026-10-31): with nothing to rest
 //! on it fades in where it lands and fades out where it was. Since Noctalia Look step 6
-//! (his pick 2026-11-08) it no longer follows the pointer: the item under it gets
-//! Noctalia's hover, a square patch of the text colour at `HOVER` (the top bar's), shown
-//! at once, none on the pill's own item (Noctalia's `Tab` / `TabActive` buttons); a gap
-//! between items belongs to the nearest one, so the patch never blinks off between them.
+//! (his pick 2026-11-08) it no longer follows the pointer: the item under it gets a
+//! hover patch, shown at once, none on the pill's own item (Noctalia's `Tab` /
+//! `TabActive` buttons); a gap between items belongs to the nearest one, so the patch
+//! never blinks off between them. Its greys are Search's for a card (Search Look): the
+//! pill `wash`, the patch `hover`.
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Tree, Widget, tree};
@@ -19,12 +20,12 @@ use iced::{Color, Element, Event, Length, Rectangle, Renderer, Size, Theme, bord
 
 use crate::colours::Colours;
 use crate::motion::{self, Tween};
-use crate::style::{CORNER, HOVER};
+use crate::style::CORNER;
 
 pub struct Highlight<'a, Message> {
     /// A column of items, plain, taking the pointer.
     plain: Element<'a, Message>,
-    /// The same column, laid out alike, in On Accent; none = never a pill (`hover`).
+    /// The same column, laid out alike, picked (`ink`); none = never a pill (`hover`).
     lit: Option<Element<'a, Message>>,
     /// The item it rests on; none = no pill.
     rest: Option<usize>,
@@ -53,12 +54,18 @@ impl<'a, Message> Highlight<'a, Message> {
 
     /// The hover patch alone, no pill ever (a drop menu's rows): no lit copy is built.
     pub fn hover(plain: impl Into<Element<'a, Message>>, c: &Colours) -> Self {
-        let (accent, patch) = (c.accent, c.text.scale_alpha(HOVER));
+        let (accent, patch) = (c.wash, c.hover);
         Self { plain: plain.into(), lit: None, rest: None, held: None, accent, patch, across: false, thick: None, corner: None, off: false, skip: Vec::new() }
     }
 
     pub fn across(mut self) -> Self {
         self.across = true;
+        self
+    }
+
+    /// The pill's colour, when it lies on something other than the card (`bar::Bar`'s track).
+    pub fn accent(mut self, accent: Color) -> Self {
+        self.accent = accent;
         self
     }
 

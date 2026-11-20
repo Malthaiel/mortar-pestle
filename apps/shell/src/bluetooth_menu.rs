@@ -75,9 +75,9 @@ fn battery(percent: u8) -> usize {
 /// The box's pictures in their colours, drawn with the strip's.
 pub struct Pictures {
     devices: Vec<image::Handle>,
-    /// Muted, and in `error` under 20% (Caelestia's).
+    /// Muted, and in `warn` under 20% (Caelestia's).
     battery: [Vec<image::Handle>; 2],
-    /// Connect (Text) and disconnect (On Accent, on the filled button).
+    /// Connect and disconnect, both `ink` (disconnect on the `wash` button).
     link: image::Handle,
     unlink: image::Handle,
     trash: image::Handle,
@@ -88,11 +88,11 @@ impl Pictures {
         let draw = |svg: &[u8], colour| icon::svg(svg, style::ICON, colour);
         let set = |svgs: &[&[u8]], colour: Color| svgs.iter().map(|svg| draw(svg, colour)).collect::<Vec<_>>();
         Self {
-            devices: set(&devices(), c.text),
-            battery: [set(&battery_pictures(), c.text_muted), set(&battery_pictures(), c.error)],
-            link: draw(pic!("bx-link", "tb-plug"), c.text),
-            unlink: draw(pic!("bx-unlink", "tb-plug-off"), c.on_accent),
-            trash: draw(pic!("bx-trash", "tb-trash"), c.text),
+            devices: set(&devices(), c.ink),
+            battery: [set(&battery_pictures(), c.muted), set(&battery_pictures(), c.warn)],
+            link: draw(pic!("bx-link", "tb-plug"), c.ink),
+            unlink: draw(pic!("bx-unlink", "tb-plug-off"), c.ink),
+            trash: draw(pic!("bx-trash", "tb-trash"), c.ink),
         }
     }
 }
@@ -181,7 +181,7 @@ fn places(d: &Device) -> Places {
 
 /// The ring turning while a call waits (Caelestia's `CircularIndicator`, Material's
 /// "advance" motion: 5.4 s, four sweeps of a growing then shrinking arc on Material's
-/// fast-out-slow-in curve), a gap-1 line, the rest of the ring Raised, as the sound
+/// fast-out-slow-in curve), a gap-1 line, the rest of the ring `wash`, as the sound
 /// box's slider track; drawn in a `side` square.
 fn ring(frame: &mut Frame, side: f32, since: Instant, now: Instant, accent: Color, track: Color) {
     const EXPAND: [f32; 4] = [0.0, 1350.0, 2700.0, 4050.0];
@@ -341,10 +341,10 @@ impl Body for Menu<'_> {
                 renderer.fill_text(words(what, size, r.size()), Point::new(r.x, r.center_y()), shade(colour, alpha), r);
             };
             match part {
-                Part::Title => say(renderer, "Bluetooth".into(), style::BODY, colours.text, line),
+                Part::Title => say(renderer, "Bluetooth".into(), style::BODY, colours.ink, line),
                 Part::Switch(i) => {
                     let size = switch::size();
-                    say(renderer, ["Enabled", "Discovering"][i].into(), style::BODY, colours.text, Rectangle { width: c.width - size.width - GAP_3, ..line });
+                    say(renderer, ["Enabled", "Discovering"][i].into(), style::BODY, colours.ink, Rectangle { width: c.width - size.width - GAP_3, ..line });
                     s.switches[i].draw(renderer, Point::new(c.x + c.width - size.width, y + (h - size.height) / 2.0), colours, alpha, now);
                 }
                 Part::Count => {
@@ -354,7 +354,7 @@ impl Body for Menu<'_> {
                     if connected > 0 {
                         count += &format!(" ({connected} connected)");
                     }
-                    say(renderer, count, style::SMALL, colours.text_muted, line);
+                    say(renderer, count, style::SMALL, colours.muted, line);
                 }
                 Part::Device(i) => {
                     let (path, d) = listed[i];
@@ -372,7 +372,7 @@ impl Body for Menu<'_> {
                         picture(renderer, &self.pictures.devices[kind(&d.icon)], square(0.0, ICON), a);
                         let name = s.names.get(path).map_or(d.name.clone(), |(_, _, shown)| shown.clone());
                         let r = Rectangle { x: c.x + at.name.0, y, width: at.name.1, height: ROW };
-                        renderer.fill_text(words(name, style::BODY, r.size()), Point::new(r.x, r.center_y()), shade(colours.text, a), r);
+                        renderer.fill_text(words(name, style::BODY, r.size()), Point::new(r.x, r.center_y()), shade(colours.ink, a), r);
                         if let (Some(x), Some(percent)) = (at.battery, d.battery) {
                             picture(renderer, &self.pictures.battery[(percent < 20) as usize][battery(percent)], square(x, ICON), a);
                         }
@@ -386,12 +386,12 @@ impl Body for Menu<'_> {
                                 renderer.fill_quad(renderer::Quad { bounds: r, border: border::rounded(ROW / 2.0), ..Default::default() }, shade(patch, a * p));
                             }
                         };
-                        let (fill, patch) = if d.connected { (Some(colours.accent), colours.on_accent) } else { (None, colours.text) };
+                        let (fill, patch) = if d.connected { (Some(colours.wash), colours.ink) } else { (None, colours.ink) };
                         round(renderer, at.connect, fill, patch, Spot::Connect(path.into()));
                         match d.busy {
                             Some(since) => {
                                 let mut frame = Frame::new(renderer, Size::new(ROW, ROW));
-                                ring(&mut frame, ROW, since, now, shade(colours.accent, a), shade(colours.raised, a));
+                                ring(&mut frame, ROW, since, now, shade(colours.ink, a), shade(colours.wash, a));
                                 let o = Vector::new(c.x + at.connect, y);
                                 renderer.with_translation(o, |renderer| renderer.draw_geometry(frame.into_geometry()));
                             }
@@ -401,7 +401,7 @@ impl Body for Menu<'_> {
                             }
                         }
                         if let Some(x) = at.forget {
-                            round(renderer, x, None, colours.text, Spot::Forget(path.into()));
+                            round(renderer, x, None, colours.ink, Spot::Forget(path.into()));
                             picture(renderer, &self.pictures.trash, square(x + (ROW - ICON) / 2.0, ICON), a);
                         }
                     });

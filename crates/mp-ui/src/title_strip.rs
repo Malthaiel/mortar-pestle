@@ -10,9 +10,9 @@
 //! the wall and strip make (one colour), as our niri draws them (his ask 2026-11-15: the
 //! same space above and below the name and the squares).
 //!
-//! Focused (the pop-up holds the keyboard, as niri tells it): wall and strip `text`, the
-//! name `on-accent`; otherwise the wall `frame`, the strip `panel`, the name
-//! `text-faint`. The square `raised`, no picture and no hover, as the windows'. Only the
+//! Focused (the pop-up holds the keyboard, as niri tells it): wall and strip `ink`, the
+//! name `ground`; otherwise wall and strip `frame`, the name `faint`. The square
+//! `side_tile`, no picture and no hover, as the windows'. Only the
 //! square acts, on a release on it (his pick); a drag or double-click does nothing.
 //!
 //! A card that draws itself (the shell's pop-up box, the music box) draws its own
@@ -53,9 +53,10 @@ fn border_width(file: &str) -> f32 {
     width
 }
 
-/// The wall, the strip and the name's colours.
+/// The wall, the strip and the name's colours: `ink` with a `ground` name while it
+/// holds the keys, else the top bar's `frame` with a `faint` one.
 fn tones(focused: bool, c: &Colours) -> [Color; 3] {
-    if focused { [c.text, c.text, c.on_accent] } else { [c.frame, c.panel, c.text_faint] }
+    if focused { [c.ink, c.ink, c.ground] } else { [c.frame, c.frame, c.faint] }
 }
 
 /// What the strip adds over a card's insides beside the wall (which runs round all
@@ -101,7 +102,7 @@ pub fn draw(renderer: &mut Renderer, card: Rectangle, name: &str, focused: bool,
     let strip = Rectangle { x: card.x + w, y: card.y + w, width: (card.width - 2.0 * w).max(0.0), height: STRIP.min(side) };
     fill(strip, strip_c);
     let square = close_at(card);
-    fill(square, c.raised);
+    fill(square, c.side_tile);
     let room = Rectangle { x: strip.x + STRIP_NAME_PAD, width: (square.x - STRIP_NAME_PAD - strip.x - STRIP_NAME_PAD).max(0.0), ..strip };
     let words = text::Text {
         content: name.to_string(),
@@ -120,7 +121,7 @@ pub fn draw(renderer: &mut Renderer, card: Rectangle, name: &str, focused: bool,
 /// `draw` in an element tree, round `card`: `close` on a release on the square.
 pub fn framed<'a, Message: Clone + 'a>(card: impl Into<Element<'a, Message>>, name: &'a str, focused: bool, close: Message, c: &Colours) -> Element<'a, Message> {
     let [wall_c, strip_c, name_c] = tones(focused, c);
-    let raised = c.raised;
+    let raised = c.side_tile;
     let w = wall();
     // The card under the strip sets the size (a stack's first child); the strip lies
     // over its top, as wide.

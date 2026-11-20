@@ -97,10 +97,11 @@ pub(crate) fn size() -> iced::Size {
 }
 
 /// One of the music box's boxes (the album, the songs, the playing bar, the wall, an
-/// artist's page): `panel`, the drawer's own colour, no line (his ask 2026-11-09, like
-/// hooxoo's yazi: nothing sets the parts apart, the gaps the boxes' colour).
+/// artist's page): `ground`, the drawer's own colour, no line (his ask 2026-11-09, like
+/// hooxoo's yazi: nothing sets the parts apart, the gaps the boxes' colour; Search
+/// Look step 4 makes them cards on `frame`).
 fn boxed<'a>(inside: container::Container<'a, Message>, c: Colours) -> Element<'a, Message> {
-    let fill = move |_: &iced::Theme| container::Style { background: Some(c.panel.into()), border: border::rounded(CORNER), ..Default::default() };
+    let fill = move |_: &iced::Theme| container::Style { background: Some(c.ground.into()), border: border::rounded(CORNER), ..Default::default() };
     inside.style(fill).into()
 }
 
@@ -168,7 +169,7 @@ impl Music {
         let l = &self.0;
         let Some(top) = l.top.as_ref().filter(|t| t.id == id) else { return space().into() };
         let over = Element::from(measured(l.over(), Message::Room)).map(lift);
-        drawer::drawer(pages(l.page().map(lift)), top.open(l.hold()), l.corner, l.colours.panel, |e| lift(Message::Drawer(e))).titled("Music", focused, &l.colours).hung(BAR_GAP).over(over).into()
+        drawer::drawer(pages(l.page().map(lift)), top.open(l.hold()), l.corner, l.colours.ground, |e| lift(Message::Drawer(e))).titled("Music", focused, &l.colours).hung(BAR_GAP).over(over).into()
     }
 
     pub(crate) fn subscription(&self) -> Subscription<crate::Message> {
@@ -482,7 +483,7 @@ struct Art {
 }
 
 struct Pictures {
-    /// The search box's glass: Text, On Accent while typing.
+    /// The search box's glass, `ink` (plain and while typing).
     search: Pair,
     /// Albums, Playlists, Both.
     view: [Pair; 3],
@@ -516,9 +517,9 @@ struct Pictures {
 
 impl Pictures {
     fn new(c: &Colours) -> Self {
-        let mark = |svg: &[u8]| Pair::new(svg, ICON, c.text, c.on_accent);
+        let mark = |svg: &[u8]| Pair::new(svg, ICON, c.ink, c.ink);
         Self {
-            search: Pair::new(pic!("bx-search", "tb-search"), ICON, c.text, c.on_accent),
+            search: Pair::new(pic!("bx-search", "tb-search"), ICON, c.ink, c.ink),
             view: [mark(pic!("bx-music", "tb-music")), mark(pic!("bx-file-detail", "tb-file-description")), mark(pic!("bx-grid", "tb-layout-grid"))],
             new: mark(pic!("bx-plus-big", "tb-plus")),
             import: mark(pic!("bx-list-plus", "tb-playlist-add")),
@@ -530,21 +531,21 @@ impl Pictures {
                 mark(pic!("bx-font-family", "tb-typography")),
                 mark(pic!("bx-arrow-down-a-z", "tb-sort-ascending-letters")),
             ],
-            down: Pair::new(pic!("bx-arrow-down", "tb-arrow-down"), ICON_SM, c.text, c.on_accent),
-            up: Pair::new(pic!("bx-arrow-up", "tb-arrow-up"), ICON_SM, c.text, c.on_accent),
+            down: Pair::new(pic!("bx-arrow-down", "tb-arrow-down"), ICON_SM, c.ink, c.ink),
+            up: Pair::new(pic!("bx-arrow-up", "tb-arrow-up"), ICON_SM, c.ink, c.ink),
             all: mark(pic!("bx-layers", "tb-stack-2")),
             status: [mark(pic!("bx-clock", "tb-clock")), mark(pic!("bx-rocket", "tb-rocket")), mark(pic!("bx-check", "tb-check")), mark(pic!("bx-x", "tb-x"))],
             files: [mark(pic!("bx-arrow-to-bottom", "tb-arrow-bar-to-down")), mark(pic!("bx-globe", "tb-world"))],
-            check: Pair::new(pic!("bx-check", "tb-check"), ICON, c.text, c.on_accent),
-            queue: Pair::new(pic!("bx-paper-plane", "tb-send"), ICON, c.text, c.on_accent),
-            unlist: Pair::new(pic!("bx-minus", "tb-minus"), ICON, c.text, c.on_accent),
-            heart_row: Pair::new(pic!("bx-heart", "tb-heart"), ICON, c.text, c.on_accent),
-            play: mp_ui::icon::svg(pic!("bx-play", "tb-player-play-filled"), ICON, c.on_accent),
-            youtube: mp_ui::icon::svg(pic!("bx-youtube", "tb-brand-youtube"), ICON_LG, c.text),
-            heart: mp_ui::icon::svg(pic!("bx-heart", "tb-heart"), ICON_LG, c.text),
-            download_row: Pair::new(pic!("bx-arrow-big-down", "tb-arrow-big-down"), ICON, c.text, c.on_accent),
-            trash_row: Pair::new(pic!("bx-trash", "tb-trash"), ICON, c.text, c.on_accent),
-            image_row: Pair::new(pic!("bx-image", "tb-photo"), ICON, c.text, c.on_accent),
+            check: Pair::new(pic!("bx-check", "tb-check"), ICON, c.ink, c.ink),
+            queue: Pair::new(pic!("bx-paper-plane", "tb-send"), ICON, c.ink, c.ink),
+            unlist: Pair::new(pic!("bx-minus", "tb-minus"), ICON, c.ink, c.ink),
+            heart_row: Pair::new(pic!("bx-heart", "tb-heart"), ICON, c.ink, c.ink),
+            play: mp_ui::icon::svg(pic!("bx-play", "tb-player-play-filled"), ICON, c.ground),
+            youtube: mp_ui::icon::svg(pic!("bx-youtube", "tb-brand-youtube"), ICON_LG, c.ink),
+            heart: mp_ui::icon::svg(pic!("bx-heart", "tb-heart"), ICON_LG, c.ink),
+            download_row: Pair::new(pic!("bx-arrow-big-down", "tb-arrow-big-down"), ICON, c.ink, c.ink),
+            trash_row: Pair::new(pic!("bx-trash", "tb-trash"), ICON, c.ink, c.ink),
+            image_row: Pair::new(pic!("bx-image", "tb-photo"), ICON, c.ink, c.ink),
             player: main_page::Player::new(c),
         }
     }
@@ -2497,7 +2498,7 @@ impl Library {
         });
         let plain = (0..=CELLS).map(|i| cell(i, false)).collect();
         let lit = (0..=CELLS).map(|i| cell(i, true)).collect();
-        let bar = measured(Bar::new(plain, lit, None, held.map(|i| i + 1), &c).on(c.panel), Message::WallBar);
+        let bar = measured(Bar::new(plain, lit, None, held.map(|i| i + 1), &c).on(c.ground), Message::WallBar);
         let keys = container(self.field(Field::Wall)).width(0.0).clip(true);
         let mut layers = stack![bar, keys];
         if self.typing == Some(Field::Wall) || !self.query.is_empty() {
@@ -2509,12 +2510,12 @@ impl Library {
     /// The glass's box over the bar, a gap-1 in as Windows' (`inset: var(--bar-pad)`):
     /// the glass where the bar's sits, a gap-2, then the words (or "Search") turned to
     /// read top to bottom (his pick, chat 58: "in the same pill - text read sideways"),
-    /// the caret after them (before "Search"). Raised, the whole of it accent while it has
+    /// the caret after them (before "Search"). `wash`, the whole of it `pin_live` while it has
     /// the keys. A click on it keeps the keys there.
     fn wall_field(&self) -> Element<'_, Message> {
         let c = self.colours;
         let typing = self.typing == Some(Field::Wall);
-        let caret = || container(space()).width((BODY * LINE_TIGHT).round()).height(1.0).style(move |_| container::background(c.on_accent));
+        let caret = || container(space()).width((BODY * LINE_TIGHT).round()).height(1.0).style(move |_| container::background(c.ink));
         let mut inside = column![image(self.pictures.search.get(typing)).width(ICON as f32).height(ICON as f32), space().height(GAP_2)].align_x(Alignment::Center);
         if typing && self.query.is_empty() {
             inside = inside.push(caret());
@@ -2526,7 +2527,7 @@ impl Library {
             inside = inside.push(caret());
         }
         let field = container(inside).padding(Padding { top: (SLOT - ICON as f32) / 2.0, ..Padding::ZERO }).width(SLOT).height(Length::Fill).align_x(Alignment::Center).style(move |_| container::Style {
-            background: Some(if typing { c.accent } else { c.raised }.into()),
+            background: Some(if typing { c.pin_live } else { c.wash }.into()),
             border: border::rounded(SLOT / 2.0),
             ..Default::default()
         });
@@ -2535,7 +2536,7 @@ impl Library {
 
     /// The wall's words drawn turned for the bar's box (`wall_field`), made again when
     /// they, the keys or the bar's length change (new colours drop it): the words in
-    /// Text, On Accent while it has the keys; too long for the box, their end shows, as a
+    /// `ink`, typing or not; too long for the box, their end shows, as a
     /// text box keeps its caret in view.
     fn turn_words(&mut self) {
         let typing = self.typing == Some(Field::Wall);
@@ -2556,14 +2557,14 @@ impl Library {
         let long = turned::width(words, BODY, MEDIUM).ceil();
         let shown = long.min(room);
         let mut flat = turned::Flat::new(iced::Size::new(shown, line));
-        flat.write(words, BODY, line, MEDIUM, if typing { c.on_accent } else { c.text }, Point::new(shown - long, 0.0));
+        flat.write(words, BODY, line, MEDIUM, c.ink, Point::new(shown - long, 0.0));
         self.words_pic = Some((flat.turned(), iced::Size::new(line, shown), key));
     }
 
     /// A search box (Windows' `.icon-bar-field`): the glass, gap 8 (10 here), the
     /// words in a box as wide as its placeholder and the caret after it (the internet's
     /// across the Search page, 2026-11-06), as tall as a bar's items (`bar::SLOT`), its
-    /// picture where theirs sit. Raised, the whole of it accent while typing. The wall's
+    /// picture where theirs sit. `wash`, the whole of it `pin_live` while typing. The wall's
     /// is kept at no width (`wall_bar`).
     fn field(&self, f: Field) -> Element<'_, Message> {
         let c = self.colours;
@@ -2586,16 +2587,16 @@ impl Library {
                 background: Color::TRANSPARENT.into(),
                 border: border::rounded(0),
                 icon: Color::TRANSPARENT,
-                placeholder: if typing { c.on_accent } else { c.text_muted },
-                value: if typing { c.on_accent } else { c.text },
-                selection: if typing { c.on_accent.scale_alpha(0.3) } else { c.accent.scale_alpha(0.3) },
+                placeholder: c.muted,
+                value: c.ink,
+                selection: c.faint,
             });
         let edge = (SLOT - ICON as f32) / 2.0;
         container(row![image(self.pictures.search.get(typing)).width(ICON as f32).height(ICON as f32), input].spacing(GAP_2).align_y(Alignment::Center))
             .padding([0.0, edge])
             .height(SLOT)
             .align_y(Alignment::Center)
-            .style(move |_| container::Style { background: Some(if typing { c.accent } else { c.raised }.into()), border: border::rounded(SLOT / 2.0), ..Default::default() })
+            .style(move |_| container::Style { background: Some(if typing { c.pin_live } else { c.wash }.into()), border: border::rounded(SLOT / 2.0), ..Default::default() })
             .into()
     }
 
@@ -2606,7 +2607,7 @@ impl Library {
         let shown = self.shown();
         if shown.is_empty() {
             let words = if self.view == View::Albums && self.albums.is_empty() { "No albums yet." } else { "Nothing matches." };
-            return container(text(words).size(BODY).color(c.text_faint)).padding(GAP_2 + 2.0).width(Length::Fill).align_x(Alignment::Center).into();
+            return container(text(words).size(BODY).color(c.faint)).padding(GAP_2 + 2.0).width(Length::Fill).align_x(Alignment::Center).into();
         }
         let rows = wall().0;
         let tile = |t: &Tile<'a>| self.any_tile(t);
@@ -2644,7 +2645,7 @@ impl Library {
             && let Some(on) = play
         {
             let play = container(image(self.pictures.play.clone()).width(ICON as f32).height(ICON as f32)).padding(Padding { left: GAP_1, ..Padding::ZERO }).center(PLAY).style(move |_| container::Style {
-                background: Some(c.accent.into()),
+                background: Some(c.ink.into()),
                 border: border::rounded(PLAY / 2.0),
                 ..Default::default()
             });
@@ -2659,7 +2660,7 @@ impl Library {
         area.on_enter(Message::Hover(key.into(), true)).on_exit(Message::Hover(key.into(), false)).interaction(mouse::Interaction::Pointer).into()
     }
 
-    /// A cover `side` square, or a Raised square where there is none.
+    /// A cover `side` square, or a `wash` square where there is none.
     pub fn face(&self, cover: Option<&image::Handle>, side: f32) -> Element<'_, Message> {
         match cover {
             Some(cover) => image(cover.clone()).width(side).height(side).into(),
@@ -2667,7 +2668,7 @@ impl Library {
         }
     }
 
-    /// A Raised square: where a cover is missing, and a playlist's face with its
+    /// A `wash` square: where a cover is missing, and a playlist's face with its
     /// picture in the middle.
     pub fn square(&self, side: f32, picture: Option<&image::Handle>) -> Element<'_, Message> {
         let c = self.colours;
@@ -2675,7 +2676,7 @@ impl Library {
             Some(p) => image(p.clone()).width(ICON_LG as f32).height(ICON_LG as f32).into(),
             None => space().into(),
         };
-        container(inside).center(side).style(move |_| container::Style { background: Some(c.raised.into()), border: border::rounded(CORNER), ..Default::default() }).into()
+        container(inside).center(side).style(move |_| container::Style { background: Some(c.wash.into()), border: border::rounded(CORNER), ..Default::default() }).into()
     }
 
     /// The open drop-down, centred under its cell, and a click-off layer under it.

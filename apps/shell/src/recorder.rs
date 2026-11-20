@@ -121,17 +121,17 @@ impl Pictures {
         let svg = |data: &[u8], size: u32, colour: Color| icon::svg(data, size, colour);
         let small = style::ICON_SM;
         Self {
-            tile: svg(pic!("bx-camcoder", "tb-video"), style::ICON_LG, c.text),
-            image: svg(pic!("bx-image", "tb-photo"), style::ICON_LG, c.text),
-            split: split_pictures().map(|d| [side::pair(d, c), [(); 2].map(|_| svg(d, style::ICON, c.text_faint))]),
-            pause: svg(pic!("bx-pause", "tb-player-pause-filled"), style::ICON, c.text),
-            resume: svg(pic!("bx-play", "tb-player-play-filled"), style::ICON, c.on_accent),
-            stop: svg(pic!("bx-stop", "tb-player-stop-filled"), style::ICON, c.panel),
+            tile: svg(pic!("bx-camcoder", "tb-video"), style::ICON_LG, c.ink),
+            image: svg(pic!("bx-image", "tb-photo"), style::ICON_LG, c.ink),
+            split: split_pictures().map(|d| [side::pair(d, c), [(); 2].map(|_| svg(d, style::ICON, c.faint))]),
+            pause: svg(pic!("bx-pause", "tb-player-pause-filled"), style::ICON, c.ink),
+            resume: svg(pic!("bx-play", "tb-player-play-filled"), style::ICON, c.ground),
+            stop: svg(pic!("bx-stop", "tb-player-stop-filled"), style::ICON, c.ground),
             swatch: side::pair(pic!("bx-swatch", "tb-color-swatch"), c),
-            open: [svg(pic!("bx-play", "tb-player-play-filled"), style::ICON, c.text_muted), svg(pic!("bx-eye", "tb-eye"), style::ICON, c.text_muted)],
-            folder: svg(pic!("bx-folder", "tb-folder"), style::ICON, c.text_muted),
-            trash: svg(pic!("bx-trash", "tb-trash"), style::ICON, c.text),
-            none: svg(pic!("bx-list-x", "tb-playlist-x"), small, c.text_faint),
+            open: [svg(pic!("bx-play", "tb-player-play-filled"), style::ICON, c.muted), svg(pic!("bx-eye", "tb-eye"), style::ICON, c.muted)],
+            folder: svg(pic!("bx-folder", "tb-folder"), style::ICON, c.muted),
+            trash: svg(pic!("bx-trash", "tb-trash"), style::ICON, c.ink),
+            none: svg(pic!("bx-list-x", "tb-playlist-x"), small, c.faint),
             shots: [side::pair(pic!("bx-fullscreen", "tb-maximize"), c), side::pair(pic!("bx-square-dashed", "tb-square-dashed"), c), side::pair(pic!("bx-window", "tb-app-window"), c)],
         }
     }
@@ -482,7 +482,7 @@ impl Recorder<'_> {
         };
         let p = &self.pictures;
         let o = s.shown(now);
-        renderer.fill_quad(quad(at(Rectangle { x: 0.0, y: 0.0, width: inside(), height: card.height }), style::CORNER.into()), fade(col.panel));
+        renderer.fill_quad(quad(at(Rectangle { x: 0.0, y: 0.0, width: inside(), height: card.height }), style::CORNER.into()), fade(col.ground));
 
         // The head: the camcorder, the title over its state, then pause and stop while
         // recording, else the record pill (out of reach while a start is awaited).
@@ -497,27 +497,27 @@ impl Recorder<'_> {
         };
         let x = t.x + big + GAP;
         let top = card.y + PAD + ((head() - TITLE_LINE - SMALL_LINE) / 2.0).round();
-        say(renderer, words("Screen Recorder", style::BODY, f32::INFINITY, false), Point::new(x, top + TITLE_LINE / 2.0), fade(col.text), card, clip);
-        say(renderer, words(&state, style::SMALL, f32::INFINITY, false), Point::new(x, top + TITLE_LINE + SMALL_LINE / 2.0), fade(col.text_muted), card, clip);
+        say(renderer, words("Screen Recorder", style::BODY, f32::INFINITY, false), Point::new(x, top + TITLE_LINE / 2.0), fade(col.ink), card, clip);
+        say(renderer, words(&state, style::SMALL, f32::INFINITY, false), Point::new(x, top + TITLE_LINE + SMALL_LINE / 2.0), fade(col.muted), card, clip);
 
         let half = C / 2.0;
         if let Some(l) = self.live {
-            // Pause: tonal, the accent and squarer while paused (Caelestia's checked); stop
-            // in Text (Windows' Hyper Minimal: no red).
+            // Pause: tonal, `ink` and squarer while paused (Caelestia's checked); stop
+            // in `ink` (Windows' Hyper Minimal: no red), their pictures `ground`.
             let paused = l.paused();
             if self.pauses() {
                 let pb = at(self.pause_rect());
                 let r: Radius = if paused { style::CORNER } else { half }.into();
-                renderer.fill_quad(quad(pb, r), if paused { fade(col.accent) } else { patch(col.text) });
+                renderer.fill_quad(quad(pb, r), if paused { fade(col.ink) } else { patch(col.ink) });
                 if over == Some(Part::Pause) {
-                    renderer.fill_quad(quad(pb, r), patch(if paused { col.on_accent } else { col.text }));
+                    renderer.fill_quad(quad(pb, r), patch(if paused { col.ground } else { col.ink }));
                 }
                 picture(renderer, if paused { &p.resume } else { &p.pause }, centred(pb, style::ICON as f32));
             }
             let sb = at(self.stop_rect());
-            renderer.fill_quad(quad(sb, half.into()), fade(col.text));
+            renderer.fill_quad(quad(sb, half.into()), fade(col.ink));
             if over == Some(Part::Stop) {
-                renderer.fill_quad(quad(sb, half.into()), patch(col.panel));
+                renderer.fill_quad(quad(sb, half.into()), patch(col.ground));
             }
             picture(renderer, &p.stop, centred(sb, style::ICON as f32));
         } else {
@@ -529,7 +529,7 @@ impl Recorder<'_> {
         // size, its pill.
         let r = at(tile(1, o));
         picture(renderer, &p.image, centred(r, big));
-        say(renderer, words("Screenshot", style::BODY, f32::INFINITY, false), Point::new(x, r.center_y()), fade(col.text), card, clip);
+        say(renderer, words("Screenshot", style::BODY, f32::INFINITY, false), Point::new(x, r.center_y()), fade(col.ink), card, clip);
         let (pill, spot) = self.shots(o);
         pill.draw(renderer, on(spot), &s.shot, col, alpha, clip, now);
 
@@ -560,7 +560,7 @@ impl Recorder<'_> {
                 let x = (rows.x + (rows.width - small - GAP - words_w) / 2.0).round();
                 let mid = (rows.y + ROWS * C / 2.0).round();
                 picture(renderer, &p.none, Rectangle { x, y: mid - small / 2.0, width: small, height: small });
-                say(renderer, words(empty, style::SMALL, f32::INFINITY, false), Point::new(x + small + GAP, mid), fade(col.text_faint), card, shown);
+                say(renderer, words(empty, style::SMALL, f32::INFINITY, false), Point::new(x + small + GAP, mid), fade(col.faint), card, shown);
                 return;
             }
             let scroll = list.scroll.value(now);
@@ -569,11 +569,11 @@ impl Recorder<'_> {
                 if y + C < shown.y || y > shown.y + shown.height {
                     continue;
                 }
-                say(renderer, words(&saved.when, style::SMALL, f32::INFINITY, false), Point::new(rows.x, y + C / 2.0), fade(col.text_muted), card, shown);
+                say(renderer, words(&saved.when, style::SMALL, f32::INFINITY, false), Point::new(rows.x, y + C / 2.0), fade(col.muted), card, shown);
                 let parts = [Part::Open(l, i), Part::Folder(l, i), Part::Trash(l, i)];
                 for ((b, part), image) in row_buttons(rows, y).into_iter().zip(parts).zip([&p.open[l], &p.folder, &p.trash]) {
                     if over == Some(part) {
-                        renderer.fill_quad(renderer::Quad { bounds: b, border: border::rounded(C / 2.0), ..Default::default() }, fade(Color { a: style::HOVER, ..col.text }));
+                        renderer.fill_quad(renderer::Quad { bounds: b, border: border::rounded(C / 2.0), ..Default::default() }, fade(Color { a: style::HOVER, ..col.ink }));
                     }
                     picture(renderer, image, centred(b, style::ICON as f32));
                 }

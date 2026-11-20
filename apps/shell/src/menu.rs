@@ -551,7 +551,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Menu<'_, Message> {
         renderer.with_layer(shown, |renderer| {
             let shadow = Shadow { color: Color { a: style::SHADOW_ALPHA, ..Color::BLACK }, offset: Vector::new(0.0, style::SHADOW_DROP), blur_radius: style::SHADOW_BLUR };
             let c = &self.strip.colours;
-            renderer.fill_quad(renderer::Quad { bounds: card + o, border: border::rounded(self.r), shadow, ..Default::default() }, c.frame);
+            renderer.fill_quad(renderer::Quad { bounds: card + o, border: border::rounded(self.r), shadow, ..Default::default() }, c.ground);
             title_strip::draw(renderer, card + o, self.strip.name, self.strip.focused, c);
         });
         // The content at its full card's place, moving with the slide (a bottom card's
@@ -669,7 +669,7 @@ impl Body for Rows {
         let pill = Rectangle { x: c.x, y: c.y + s.pill_y.value(now), width: c.width, height: ROW };
         if pill_alpha > 0.0 {
             let quad = renderer::Quad { bounds: pill, border: border::rounded(style::CORNER), ..Default::default() };
-            renderer.fill_quad(quad, Color { a: pill_alpha, ..colours.accent });
+            renderer.fill_quad(quad, Color { a: pill_alpha, ..colours.wash });
         }
         for (i, row) in self.rows.iter().enumerate() {
             let y = c.y + i as f32 * ROW;
@@ -691,10 +691,10 @@ impl Body for Rows {
             let name = Rectangle { x: c.x + start, y, width: c.width - start, height: ROW };
             let at = Point::new(name.x, name.center_y());
             if lit < 0.99 {
-                renderer.fill_text(label(row.label.clone(), name.width), at, Color { a: alpha, ..colours.text }, name);
+                renderer.fill_text(label(row.label.clone(), name.width), at, Color { a: alpha, ..colours.ink }, name);
             }
             if lit > 0.0 {
-                renderer.fill_text(label(row.label.clone(), name.width), at, Color { a: alpha * lit.min(1.0), ..colours.on_accent }, name);
+                renderer.fill_text(label(row.label.clone(), name.width), at, Color { a: alpha * lit.min(1.0), ..colours.ink }, name);
             }
         }
     }

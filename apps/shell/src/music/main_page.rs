@@ -60,7 +60,7 @@ const NEXT: usize = 3;
 const REPEAT: usize = 4;
 
 /// The player bar's pictures (shuffle, previous, play, pause, next, repeat, repeat one
-/// song), each plain (Text) and on (Accent, as Spotify lights shuffle and repeat), at
+/// song), each plain (`muted`, Search's player) and on (`ink`, as Spotify lights shuffle and repeat), at
 /// `ICON` as the button column's. Boxicons Filled, the Windows Media tab's (one song =
 /// `bx-repeat-one`, Boxicons' repeat with a 1 made inside it; Windows drew a `Badge`
 /// tag), or Tabler, the glyphs Noctalia's media tab picks (`media_tab.cpp`: filled play /
@@ -79,7 +79,7 @@ impl Player {
             pic!("bx-repeat", "tb-repeat"),
             pic!("bx-repeat-one", "tb-repeat-once"),
         ];
-        Self(svgs.map(|d| [c.text, c.accent].map(|colour| mp_ui::icon::svg(d, ICON, colour))), crate::speaker_pictures().map(|d| mp_ui::icon::svg(d, ICON, c.text)))
+        Self(svgs.map(|d| [c.muted, c.ink].map(|colour| mp_ui::icon::svg(d, ICON, colour))), crate::speaker_pictures().map(|d| mp_ui::icon::svg(d, ICON, c.ink)))
     }
 }
 
@@ -306,13 +306,13 @@ impl Library {
     fn download_bar(&self, key: &str, side: f32) -> Option<Element<'_, Message>> {
         let c = self.colours;
         let (part, colour) = match &self.loading {
-            Some(f) if f.key == key => (f.done as f32 / f.total.max(1) as f32, c.accent),
-            _ if self.queue.iter().any(|k| k == key) => (0.0, c.accent),
-            _ if self.failed.contains(key) => (1.0, c.error),
+            Some(f) if f.key == key => (f.done as f32 / f.total.max(1) as f32, c.ink),
+            _ if self.queue.iter().any(|k| k == key) => (0.0, c.ink),
+            _ if self.failed.contains(key) => (1.0, c.warn),
             _ => return None,
         };
         let strip = move |w: f32, colour: iced::Color| container(space()).width(w).height(GAP_1).style(move |_| container::background(colour));
-        Some(stack![strip(side, c.raised), strip((side * part).round(), colour)].into())
+        Some(stack![strip(side, c.wash), strip((side * part).round(), colour)].into())
     }
 
     /// The record's names (title, artist, facts) over its buttons, centred both ways
@@ -324,11 +324,11 @@ impl Library {
         let names: Vec<Element<'_, Message>> = match shown {
             Shown::Album(a) => {
                 let r = self.release(a);
-                vec![one(a.title.clone(), TITLE, c.text), middle(self.artist_link(a, r)), one(self.facts(a, r).join(" · "), BODY, c.text_muted)]
+                vec![one(a.title.clone(), TITLE, c.ink), middle(self.artist_link(a, r)), one(self.facts(a, r).join(" · "), BODY, c.muted)]
             }
             Shown::Playlist(_) => {
                 let (artists, facts) = self.playlist_facts();
-                vec![middle(self.playlist_title()), one(artists, BODY, c.text), one(facts, BODY, c.text_muted)]
+                vec![middle(self.playlist_title()), one(artists, BODY, c.ink), one(facts, BODY, c.muted)]
             }
             Shown::Nothing => Vec::new(),
         };
@@ -355,7 +355,7 @@ impl Library {
         let art = self.song_picture().and_then(|(key, _)| self.song_art.as_ref().filter(|a| a.key == key)).and_then(|a| a.picture.as_ref());
         // Too long for its third, a name slides (his pick 2026-11-04).
         let one = |s: &str, none: &str, size: f32, colour: iced::Color| -> Element<'_, Message> { sliding(if s.is_empty() { none } else { s }.to_string(), size, colour) };
-        let names: Element<'_, Message> = if n.loaded() { column![one(&n.title, "Unknown title", BODY, c.text), one(&n.artist, "Unknown artist", SMALL, c.text_muted)].spacing(GAP_1).into() } else { space().into() };
+        let names: Element<'_, Message> = if n.loaded() { column![one(&n.title, "Unknown title", BODY, c.ink), one(&n.artist, "Unknown artist", SMALL, c.muted)].spacing(GAP_1).into() } else { space().into() };
         let names = container(names).width(Length::Fill).height(SONG).align_y(Alignment::Center);
         let song = row![self.face(art, SONG), names].spacing(GAP_3);
         let song: Element<'_, Message> = if n.loaded() { mouse_area(song).on_right_press(Message::SongMenu(Target::Playing)).into() } else { song.into() };
@@ -407,13 +407,13 @@ impl Library {
         let face = |kind: usize| -> Element<'_, Message> {
             let rating = album.map_or(0, |a| a.rating);
             match kind {
-                RATING => page::cell(&p.star, (rating > 0).then(|| (page::RATINGS[10 - rating as usize], GAP_1)), false, c.text, end),
+                RATING => page::cell(&p.star, (rating > 0).then(|| (page::RATINGS[10 - rating as usize], GAP_1)), false, c.ink, end),
                 STATUS => {
                     let status = album.and_then(|a| a.status).map(|s| &p.status[library::Status::ALL.iter().position(|x| *x == s).unwrap_or(0)]);
-                    page::cell(status.unwrap_or(&p.tag), None::<(&str, f32)>, false, c.text, end)
+                    page::cell(status.unwrap_or(&p.tag), None::<(&str, f32)>, false, c.ink, end)
                 }
-                SAVE => page::cell(&p.save, None::<(&str, f32)>, false, c.text, end),
-                _ => page::cell(&p.queue, None::<(&str, f32)>, false, c.text, end),
+                SAVE => page::cell(&p.save, None::<(&str, f32)>, false, c.ink, end),
+                _ => page::cell(&p.queue, None::<(&str, f32)>, false, c.ink, end),
             }
         };
         let press = |kind: usize| match kind {
@@ -452,7 +452,7 @@ impl Library {
         styled(list.width(Length::Fill).height(Length::Fill), self.colours).into()
     }
 
-    /// Search, then the big box's tabs, in one pill down a column (`bar::Bar`, Raised;
+    /// Search, then the big box's tabs, in one pill down a column (`bar::Bar`, on the card;
     /// his ask 2026-11-08: the search pill joined to the tabs' pill), its accent resting
     /// on the shown tab; a tab out of reach greyed out, taking no click and no accent
     /// (his ask 2026-11-06).
@@ -463,7 +463,7 @@ impl Library {
         let plain = tabs.iter().map(|&(t, p)| if self.usable(t) { press(t, bar::icon(p.get(false))) } else { bar::faded(p.get(false)) }).collect();
         let lit = tabs.iter().map(|&(t, p)| if self.usable(t) { bar::icon(p.get(true)) } else { bar::faded(p.get(false)) }).collect();
         let skip = (0..tabs.len()).filter(|&i| !self.usable(tabs[i].0)).collect();
-        Bar::new(plain, lit, tabs.iter().position(|(t, _)| *t == self.tab), None, &self.colours).on(self.colours.panel).skip(skip).into()
+        Bar::new(plain, lit, tabs.iter().position(|(t, _)| *t == self.tab), None, &self.colours).on(self.colours.ground).skip(skip).into()
     }
 }
 

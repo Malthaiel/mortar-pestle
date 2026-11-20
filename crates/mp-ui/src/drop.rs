@@ -53,7 +53,7 @@ pub fn layer<'a, M: Clone + 'a>(items: Vec<Item<'a, M>>, check: Option<&Pair>, c
     let x = at.x.clamp(0.0, (window.width - wide).max(0.0)).round();
     let y = at.y.max(0.0).round();
     let chrome = move |_: &iced::Theme| container::Style {
-        background: Some(c.frame.into()),
+        background: Some(c.ground.into()),
         border: border::rounded(CORNER),
         shadow: Shadow { color: Color { a: SHADOW_ALPHA, ..Color::BLACK }, offset: Vector::new(0.0, SHADOW_DROP), blur_radius: SHADOW_BLUR },
         ..Default::default()
@@ -132,7 +132,7 @@ pub fn menu<'a, M: Clone + 'a>(items: Vec<Item<'a, M>>, check: Option<&Pair>, c:
         let rows: Vec<Row<'a, M>> = std::mem::take(group);
         let plain: Element<'a, M> = column(rows.iter().map(|r| {
             let mut name =
-                row![image(r.icon.get(false)).width(ICON as f32).height(ICON as f32), label(r.label).size(SMALL).font(MEDIUM).line_height(LINE_TIGHT).color(c.text).wrapping(label::Wrapping::None)].spacing(GAP_1).align_y(Alignment::Center);
+                row![image(r.icon.get(false)).width(ICON as f32).height(ICON as f32), label(r.label).size(SMALL).font(MEDIUM).line_height(LINE_TIGHT).color(c.ink).wrapping(label::Wrapping::None)].spacing(GAP_1).align_y(Alignment::Center);
             if let Some(after) = &r.after {
                 name = name.push(image(after.get(false)).width(ICON_SM as f32).height(ICON_SM as f32));
             }
@@ -155,16 +155,16 @@ pub fn menu<'a, M: Clone + 'a>(items: Vec<Item<'a, M>>, check: Option<&Pair>, c:
                 if !first {
                     // A section break draws one line (Windows' separator + header), on a
                     // whole pixel of Noctalia's 10 (it centres it at 4.5).
-                    let line = container(space()).height(STROKE).width(Length::Fill).style(move |_| container::background(c.border));
+                    let line = container(space()).height(STROKE).width(Length::Fill).style(move |_| container::background(c.hairline));
                     parts.push(container(line).padding(Padding { top: GAP_1, ..Padding::ZERO }).height(MENU_RULE).into());
                 }
                 // A header: Noctalia's, bold in the second text colour.
-                parts.push(container(label(h).size(SMALL).font(BOLD).line_height(LINE_TIGHT).color(c.text_muted)).padding([0.0, GAP_2]).height(CONTROL_SM).align_y(Alignment::Center).into());
+                parts.push(container(label(h).size(SMALL).font(BOLD).line_height(LINE_TIGHT).color(c.muted)).padding([0.0, GAP_2]).height(CONTROL_SM).align_y(Alignment::Center).into());
             }
         }
     }
     flush(&mut group, &mut parts);
-    container(column(parts)).padding(MENU_INSET).style(move |_| container::Style { background: Some(c.frame.into()), border: border::rounded(CORNER), ..Default::default() }).into()
+    container(column(parts)).padding(MENU_INSET).style(move |_| container::Style { background: Some(c.ground.into()), border: border::rounded(CORNER), ..Default::default() }).into()
 }
 
 #[cfg(test)]

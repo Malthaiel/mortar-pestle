@@ -2,7 +2,7 @@
 //! motion, the one pop-up box, one-colour icons, covers, the sliding accent pill, hold-and-drag order, the default button bar, the in-window menu, the
 //! scrolling list, the edge that sizes a side column, where a widget was laid out, the desktop's Open window, the frame's boxes
 //! and the top box that holds widgets, pages that slide, the tab row, the on / off switch, a pop-up's window wall and title strip, text turned sideways,
-//! and the font (Ioskeley Mono).
+//! and the font (Rubik).
 
 pub mod ask;
 pub mod bar;
@@ -27,11 +27,11 @@ pub mod turned;
 
 use iced::Font;
 
-/// Ioskeley Mono, the one font (Noctalia Look, 2026-11-08): two static weights,
-/// trimmed (`assets/README.md`). `FONT_TTF` is the Medium every measure reads.
-pub const FONT_TTF: &[u8] = include_bytes!("../assets/IoskeleyMono-Medium.ttf");
-pub const BOLD_TTF: &[u8] = include_bytes!("../assets/IoskeleyMono-Bold.ttf");
-pub const FONT: Font = Font::with_name("Ioskeley Mono");
+/// Rubik, the one font (Search Look, his pick 2026-11-20; every app's before Noctalia
+/// Look): one variable file holds every weight (`assets/README.md`), and every measure
+/// reads it.
+pub const FONT_TTF: &[u8] = include_bytes!("../assets/Rubik.ttf");
+pub const FONT: Font = Font::with_name("Rubik");
 pub const MEDIUM: Font = Font { weight: style::WEIGHT, ..FONT };
 pub const BOLD: Font = Font { weight: style::MENU_WEIGHT, ..FONT };
 

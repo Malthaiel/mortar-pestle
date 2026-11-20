@@ -127,17 +127,17 @@ pub struct Pictures {
 
 impl Pictures {
     pub fn new(c: &Colours) -> Self {
-        let big = |svg: &[u8]| icon::svg(svg, ICON_LG, c.text);
-        let pair = |svg: &[u8]| Pair::new(svg, ICON, c.text, c.on_accent);
+        let big = |svg: &[u8]| icon::svg(svg, ICON_LG, c.ink);
+        let pair = |svg: &[u8]| Pair::new(svg, ICON, c.ink, c.ink);
         let replay = pic!("bx-repeat", "tb-repeat");
         Self {
-            replay: [big(replay), icon::svg(replay, ICON_LG, c.text_faint)],
+            replay: [big(replay), icon::svg(replay, ICON_LG, c.faint)],
             full: big(pic!("bx-fullscreen", "tb-maximize")),
             region: big(pic!("bx-square-dashed", "tb-square-dashed")),
             window: big(pic!("bx-window", "tb-app-window")),
             files: big(pic!("bx-folder", "tb-folder")),
             settings: big(pic!("bx-cog", "tb-settings")),
-            back: icon::svg(pic!("bx-chevron-left", "tb-chevron-left"), ICON, c.text),
+            back: icon::svg(pic!("bx-chevron-left", "tb-chevron-left"), ICON, c.ink),
             length: pair(pic!("bx-clock", "tb-clock")),
             screen: pair(pic!("bx-desktop", "tb-device-desktop")),
             check: pair(pic!("bx-check", "tb-check")),
@@ -255,7 +255,7 @@ impl Capture {
                 record::save();
             }
             Kind::Record { region, sound } => {
-                record::start(output, region, sound, c.accent, c.frame);
+                record::start(output, region, sound, c.ink, c.frame);
                 self.wait = Some(Wait::Start(now, now));
             }
             Kind::Stop => {
@@ -331,9 +331,9 @@ impl Capture {
     /// as its widest part, measured (the rows' menu, or a switch's words and the switch).
     fn settings<'a>(&'a self, p: &'a Pictures, c: &Colours) -> Element<'a, Out> {
         let c = *c;
-        let words = |s: &'a str| text(s).size(BODY).line_height(LINE_TIGHT).color(c.text);
+        let words = |s: &'a str| text(s).size(BODY).line_height(LINE_TIGHT).color(c.ink);
         let back = row![image(p.back.clone()).width(ICON).height(ICON), words("Back")].spacing(GAP_1).align_y(Alignment::Center);
-        let back = ask::press(back, CONTROL, GAP_3, c.panel, c.text, Out::Page(false));
+        let back = ask::press(back, CONTROL, GAP_3, c.wash, c.ink, Out::Page(false));
         let switch = |label: &'a str, on: bool, set: Set| row![words(label), space::horizontal(), switch::toggle(on, &c, Out::Set(set))].align_y(Alignment::Center).height(CONTROL);
         let want = &self.want;
         let mut rows = vec![Item::Header("Replay length")];
@@ -351,9 +351,9 @@ impl Capture {
 fn tile<'a>(picture: &image::Handle, on: Option<Out>, c: &Colours) -> Element<'a, Out> {
     let inside = image(picture.clone()).width(ICON_LG).height(ICON_LG);
     match on {
-        Some(on) => ask::press(inside, TILE, GAP_3, c.panel, c.text, on),
+        Some(on) => ask::press(inside, TILE, GAP_3, c.wash, c.ink, on),
         None => {
-            let face = c.panel;
+            let face = c.wash;
             container(container(inside).center_y(Length::Fill)).height(TILE).padding([0.0, GAP_3]).style(move |_| container::Style { background: Some(face.into()), border: border::rounded(CORNER), ..Default::default() }).into()
         }
     }

@@ -22,8 +22,8 @@ use mp_ui::style::{BODY, GAP_3, LINE_TIGHT, SMALL};
 use crate::music::now::{self, Command, Now};
 
 /// The groove: Noctalia's media tab slider (`media_tab.cpp` `trackHeight` 7;
-/// `lib/ui/controls/slider.cpp`: the track `OutlineVariant` (our `border`), the played
-/// part `Primary`; Noctalia Look step 6). No knob (his ask 2026-11-08: "remove the
+/// `lib/ui/controls/slider.cpp`: the track `OutlineVariant` (our `hairline`), the played
+/// part `Primary` (our `ink`); Noctalia Look step 6). No knob (his ask 2026-11-08: "remove the
 /// dot"), and square as everything else (his ask 2026-11-08: "sharp corners", over
 /// Noctalia's round ends).
 const GROOVE: f32 = 7.0;
@@ -50,8 +50,7 @@ fn metrics(c: char) -> (f32, f32) {
     (px(g.and_then(|g| f.glyph_hor_advance(g)).map(i32::from)), px(g.and_then(|g| f.glyph_hor_side_bearing(g)).map(i32::from)))
 }
 
-/// The font's widest digit (Rubik's digits differed, a 1 7 px wide at body size, an 8 11;
-/// Ioskeley Mono's are one width, so this is its first).
+/// The font's widest digit (Rubik's differ: a 1 7 px wide at body size, an 8 11).
 static WIDEST: LazyLock<char> = LazyLock::new(|| ('0'..='9').max_by(|a, b| metrics(*a).0.total_cmp(&metrics(*b).0)).unwrap_or('0'));
 
 /// Room for either time of a song `length` long: its length's shape in the widest
@@ -186,14 +185,14 @@ impl<Message> Widget<Message, Theme, Renderer> for Seek<'_> {
         let room = Size::new(times, b.height);
         // The time played starts at the row's left end, its drawing flush with it.
         let lead = from.chars().next().map_or(0.0, |c| metrics(c).1);
-        renderer.fill_text(line(from, room, text::Alignment::Left), Point::new(b.x - lead, b.center_y()), c.text_muted, b);
-        renderer.fill_text(line(to, room, text::Alignment::Left), Point::new(b.x + b.width - times, b.center_y()), c.text_muted, b);
+        renderer.fill_text(line(from, room, text::Alignment::Left), Point::new(b.x - lead, b.center_y()), c.muted, b);
+        renderer.fill_text(line(to, room, text::Alignment::Left), Point::new(b.x + b.width - times, b.center_y()), c.muted, b);
         let g = groove(b, times);
-        renderer.fill_quad(quad(g), c.border);
+        renderer.fill_quad(quad(g), c.hairline);
         if self.now.length > 0.0 {
             let fill = (g.width * (pos / self.now.length).clamp(0.0, 1.0) as f32).round();
             if fill > 0.0 {
-                renderer.fill_quad(quad(Rectangle { width: fill, ..g }), c.accent);
+                renderer.fill_quad(quad(Rectangle { width: fill, ..g }), c.ink);
             }
         }
     }
@@ -211,7 +210,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Seek<'_> {
 const VOLUME: f32 = 93.0;
 
 /// The playing bar's volume at its far right (his ask 2026-11-08, Spotify's): the
-/// seek bar's groove, the player's volume filled in `accent`, as tall as a bar button
+/// seek bar's groove, the player's volume filled in `ink`, as tall as a bar button
 /// to grab. Pressed it jumps there and follows the held pointer, each move sent
 /// (Spotify's).
 pub struct Volume<Message> {
@@ -273,10 +272,10 @@ impl<Message> Widget<Message, Theme, Renderer> for Volume<Message> {
     fn draw(&self, _: &Tree, renderer: &mut Renderer, _: &Theme, _: &renderer::Style, layout: Layout<'_>, _: mouse::Cursor, _: &Rectangle) {
         let b = layout.bounds();
         let g = Rectangle::new(Point::new(b.x, (b.center_y() - GROOVE / 2.0).round()), Size::new(b.width, GROOVE));
-        renderer.fill_quad(quad(g), self.colours.border);
+        renderer.fill_quad(quad(g), self.colours.hairline);
         let fill = (g.width * self.volume.clamp(0.0, 1.0) as f32).round();
         if fill > 0.0 {
-            renderer.fill_quad(quad(Rectangle { width: fill, ..g }), self.colours.accent);
+            renderer.fill_quad(quad(Rectangle { width: fill, ..g }), self.colours.ink);
         }
     }
 

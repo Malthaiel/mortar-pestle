@@ -55,7 +55,7 @@ fn height(n: usize) -> f32 {
 
 /// The search row under a list `list` tall in the content `c`: the search box, then the
 /// cog (Settings Window plan step 3, his pick: the row's right end), the floating
-/// panels' X (`CONTROL_SM` square, `raised`) `GAP_2` after it, centred on the box.
+/// panels' X (`CONTROL_SM` square, `wash`) `GAP_2` after it, centred on the box.
 fn search_row(c: Rectangle, list: f32) -> (Rectangle, Rectangle) {
     let y = c.y + list + GAP_3;
     let cog = Rectangle { x: c.x + c.width - GAP_1 - CONTROL_SM, y: y + (CONTROL - CONTROL_SM) / 2.0, width: CONTROL_SM, height: CONTROL_SM };
@@ -117,10 +117,10 @@ impl Pictures {
         let window = pic!("bx-window", "tb-app-window");
         let search = pic!("bx-search", "tb-search");
         Self {
-            fallback: [icon::svg(window, ICON_LG, c.text_muted), icon::svg(window, ICON_LG, c.on_accent)],
-            field: icon::svg(search, ICON, c.on_accent),
-            none: icon::svg(search, ICON_LG, c.text_muted),
-            cog: icon::svg(pic!("bx-cog", "tb-settings"), ICON_SM, c.text),
+            fallback: [icon::svg(window, ICON_LG, c.muted), icon::svg(window, ICON_LG, c.ink)],
+            field: icon::svg(search, ICON, c.ink),
+            none: icon::svg(search, ICON_LG, c.muted),
+            cog: icon::svg(pic!("bx-cog", "tb-settings"), ICON_SM, c.ink),
         }
     }
 }
@@ -193,7 +193,7 @@ impl Start<'_> {
 
     /// Windows' empty list: the magnifier, then "No results" over its hint, centred.
     fn draw_none(&self, renderer: &mut Renderer, list: Rectangle, alpha: f32) {
-        let muted = Color { a: alpha, ..self.colours.text_muted };
+        let muted = Color { a: alpha, ..self.colours.muted };
         let side = ICON_LG as f32;
         let words = width(NONE[0], BODY, BOLD).max(width(NONE[1], SMALL, MEDIUM));
         let x = (list.x + (list.width - side - GAP_3 - words) / 2.0).round();
@@ -287,7 +287,7 @@ impl Body for Start<'_> {
             // No layer of its own: a layer's clip replaces the card's sliding one
             // (iced_graphics `push_clip`), and the content would show outside the card.
             let pill = Rectangle { y: (list.y + s.pill.value(now)).round(), height: row, ..list };
-            renderer.fill_quad(quad(pill, CORNER), Color { a: alpha, ..colours.accent });
+            renderer.fill_quad(quad(pill, CORNER), Color { a: alpha, ..colours.wash });
             for k in 0..shown {
                 let app = &self.apps[s.results[s.top + k]];
                 let y = list.y + k as f32 * pitch;
@@ -310,13 +310,13 @@ impl Body for Start<'_> {
                 let bounds = Size::new(c.width - TEXT_X, row);
                 let name = Point::new(c.x + TEXT_X, y + GAP_2);
                 let about = Point::new(name.x, name.y + BODY * LINE_TIGHT);
-                for (words, size, font, plain, at) in [(&app.name, BODY, BOLD, colours.text, name), (&app.about, SMALL, MEDIUM, colours.text_muted, about)] {
+                for (words, size, font, plain, at) in [(&app.name, BODY, BOLD, colours.ink, name), (&app.about, SMALL, MEDIUM, colours.muted, about)] {
                     let clip = Rectangle::new(at, bounds);
                     if lit < 0.99 {
                         renderer.fill_text(line(words.clone(), size, font, bounds), at, Color { a: alpha, ..plain }, clip);
                     }
                     if lit > 0.0 {
-                        renderer.fill_text(line(words.clone(), size, font, bounds), at, Color { a: alpha * lit.min(1.0), ..colours.on_accent }, clip);
+                        renderer.fill_text(line(words.clone(), size, font, bounds), at, Color { a: alpha * lit.min(1.0), ..colours.ink }, clip);
                     }
                 }
             }
@@ -325,15 +325,15 @@ impl Body for Start<'_> {
         // gap-1 in from the left, accent while typing in it (always, here); the
         // magnifier centred in a control-sized spot, gap-2, the words. Then the cog.
         let (field, cog) = search_row(c, list.height);
-        renderer.fill_quad(quad(cog, 0.0), Color { a: alpha, ..colours.raised });
+        renderer.fill_quad(quad(cog, 0.0), Color { a: alpha, ..colours.wash });
         if s.cog_over {
-            renderer.fill_quad(quad(cog, 0.0), colours.text.scale_alpha(HOVER * alpha));
+            renderer.fill_quad(quad(cog, 0.0), colours.ink.scale_alpha(HOVER * alpha));
         }
         let side = ICON_SM as f32;
         let spot = Rectangle { x: cog.center_x() - side / 2.0, y: cog.center_y() - side / 2.0, width: side, height: side };
         renderer.draw_image(image::Image { opacity: alpha, ..image::Image::new(self.pictures.cog.clone()) }, spot, cog);
-        let on = Color { a: alpha, ..colours.on_accent };
-        renderer.fill_quad(quad(field, CONTROL / 2.0), Color { a: alpha, ..colours.accent });
+        let on = Color { a: alpha, ..colours.ink };
+        renderer.fill_quad(quad(field, CONTROL / 2.0), Color { a: alpha, ..colours.wash });
         let side = ICON as f32;
         let glass = Rectangle { x: field.x + (CONTROL - side) / 2.0, y: field.y + (CONTROL - side) / 2.0, width: side, height: side };
         renderer.draw_image(image::Image { opacity: alpha, ..image::Image::new(self.pictures.field.clone()) }, glass, field);

@@ -218,15 +218,15 @@ impl Body for Calendar {
         let at = |r: Rectangle| r + Vector::new(c.x, c.y);
         let shade = |colour: Color, a: f32| Color { a: colour.a * a, ..colour };
 
-        // The arrow buttons (Raised, the one corner), then the hover layers: an 8%
+        // The arrow buttons (`wash`, the one corner), then the hover layers: an 8%
         // patch of the text colour.
         for spot in [Spot::Prev, Spot::Next] {
-            renderer.fill_quad(quad(at(self.spot(s, spot)), None), shade(colours.raised, alpha));
+            renderer.fill_quad(quad(at(self.spot(s, spot)), None), shade(colours.wash, alpha));
         }
         for (tint, spot) in s.tints.iter().zip(SPOTS) {
             let a = tint.value(now).clamp(0.0, 1.0) * alpha;
             if a > 0.0 {
-                renderer.fill_quad(quad(at(self.spot(s, spot)), None), shade(colours.text, a));
+                renderer.fill_quad(quad(at(self.spot(s, spot)), None), shade(colours.ink, a));
             }
         }
         for (picture, spot) in [(&self.prev, Spot::Prev), (&self.next, Spot::Next)] {
@@ -242,14 +242,14 @@ impl Body for Calendar {
         let title = at(self.spot(s, Spot::Title)) + dx;
         let name = format!("{} {}", MONTHS[s.shown.1 as usize], s.shown.0);
         let centred = |r: Rectangle, content: String, size: f32| words(content, size, r.size(), text::Alignment::Center, Vertical::Center);
-        renderer.fill_text(centred(title, name, style::BODY), title.center(), shade(colours.text, shown_alpha), title);
+        renderer.fill_text(centred(title, name, style::BODY), title.center(), shade(colours.ink, shown_alpha), title);
 
         // The weekday row: its own grid, no gaps, so each name centres on a seventh.
         let week_y = c.y + CONTROL + GAP_2;
         let seventh = s.width / 7.0;
         for (i, day) in WEEKDAYS.iter().enumerate() {
             let r = Rectangle { x: c.x + i as f32 * seventh, y: week_y, width: seventh, height: week_row() - GAP_1 };
-            renderer.fill_text(centred(r, day.to_string(), SMALL), r.center(), shade(colours.text_faint, alpha), r);
+            renderer.fill_text(centred(r, day.to_string(), SMALL), r.center(), shade(colours.faint, alpha), r);
         }
 
         // Six weeks of day boxes: Card, the one corner, the number top left;
@@ -270,9 +270,9 @@ impl Body for Calendar {
             let y = grid_y + (i / 7) as f32 * (column + GAP_1);
             let r = Rectangle { x, y, width: column, height: column } + dx;
             let a = shown_alpha * if month == s.shown { 1.0 } else { style::FADED };
-            renderer.fill_quad(quad(r, today.then_some(shade(colours.accent, a))), shade(colours.panel, a));
+            renderer.fill_quad(quad(r, today.then_some(shade(colours.ink, a))), shade(colours.ground, a));
             let number = Rectangle { x: r.x + GAP_3, y: r.y + DAY_PAD, width: column - 2.0 * GAP_3, height: column - DAY_PAD };
-            let colour = if today { colours.accent } else { colours.text };
+            let colour = colours.ink;
             // Body, as the power menu's names (his call 2026-10-29; Windows: small).
             let digits = words(day.to_string(), style::BODY, number.size(), text::Alignment::Left, Vertical::Top);
             renderer.fill_text(digits, number.position(), shade(colour, a), r);

@@ -99,7 +99,7 @@ pub fn side_blank(picture: &image::Handle) -> (f32, f32) {
     (left as f32, right as f32)
 }
 
-/// An icon in plain and lit (On Accent) colours: the two copies `pill::Highlight` draws.
+/// An icon in plain and lit colours: the two copies `pill::Highlight` draws.
 #[derive(Debug, Clone)]
 pub struct Pair {
     plain: image::Handle,

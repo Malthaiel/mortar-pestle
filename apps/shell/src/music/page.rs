@@ -81,8 +81,8 @@ fn number_width() -> f32 {
     *WIDE
 }
 
-/// The pictures the page draws, plain (Text, the strip's: his call 2026-11-03) and lit
-/// (On Accent).
+/// The pictures the page draws, plain (`ink`, the strip's: his call 2026-11-03) and lit
+/// (`ink` too, under the pill).
 pub struct Pictures {
     pub star: Pair,
     pub tag: Pair,
@@ -105,7 +105,7 @@ pub struct Pictures {
 
 impl Pictures {
     pub fn new(c: &mp_ui::colours::Colours) -> Self {
-        let pair = |svg: &[u8]| Pair::new(svg, ICON, c.text, c.on_accent);
+        let pair = |svg: &[u8]| Pair::new(svg, ICON, c.ink, c.ink);
         Self {
             year: pair(pic!("bx-calendar", "tb-calendar")),
             save: pair(pic!("bx-bookmark-alt", "tb-bookmark")),
@@ -167,11 +167,11 @@ impl Library {
         let photo: Element<'a, Message> = match lead.and_then(|p| self.photos.get(&p.id)).and_then(Option::as_ref) {
             Some(photo) => image(photo.clone()).width(side).height(side).into(),
             None => {
-                let circle = move |_: &iced::Theme| container::Style { background: Some(c.raised.into()), border: border::rounded(side / 2.0), ..Default::default() };
-                container(text(initials(lead.map_or(&a.artist, |p| &p.name))).size(SMALL).line_height(LINE_TIGHT).color(c.text_muted)).center(side).style(circle).into()
+                let circle = move |_: &iced::Theme| container::Style { background: Some(c.wash.into()), border: border::rounded(side / 2.0), ..Default::default() };
+                container(text(initials(lead.map_or(&a.artist, |p| &p.name))).size(SMALL).line_height(LINE_TIGHT).color(c.muted)).center(side).style(circle).into()
             }
         };
-        let name = rich_text![span::<(), _>(&a.artist).underline(lead.is_some() && self.hovered.as_deref() == Some(ARTIST_NAME))].size(BODY).line_height(LINE_TIGHT).color(c.text);
+        let name = rich_text![span::<(), _>(&a.artist).underline(lead.is_some() && self.hovered.as_deref() == Some(ARTIST_NAME))].size(BODY).line_height(LINE_TIGHT).color(c.ink);
         let link = row![photo, name].spacing(GAP_2).align_y(Alignment::Center);
         let Some(p) = lead else { return link.into() };
         let open = Message::Artist(Artist { id: p.id.clone(), name: p.name.clone(), about: String::new() });
@@ -216,7 +216,7 @@ impl Library {
 
     /// A record's name, at the title size.
     pub fn title<'a>(&self, s: &'a str) -> Element<'a, Message> {
-        text(s).size(TITLE).line_height(LINE_TIGHT).color(self.colours.text).into()
+        text(s).size(TITLE).line_height(LINE_TIGHT).color(self.colours.ink).into()
     }
 
     /// Year · N tracks · length (his Decision "year · songs · length").
@@ -279,7 +279,7 @@ impl Library {
             (0..n)
                 .map(|i| {
                     if !lit && held == Some(i) {
-                        return container(face(i, true)).style(move |_| container::Style { background: Some(c.accent.into()), border: border::rounded(CORNER), ..Default::default() }).into();
+                        return container(face(i, true)).style(move |_| container::Style { background: Some(c.wash.into()), border: border::rounded(CORNER), ..Default::default() }).into();
                     }
                     let (on, right) = if lit { (None, None) } else { (press(i), menu(i)) };
                     if on.is_none() && right.is_none() {
@@ -310,7 +310,7 @@ impl Library {
     #[allow(clippy::too_many_arguments)]
     pub fn line<'a>(&'a self, number: Option<u32>, cover: Option<Element<'a, Message>>, title: &'a str, sub: &'a str, readouts: Vec<(&'a Pair, String)>, after: Vec<Element<'a, Message>>, lit: bool) -> Element<'a, Message> {
         let c = self.colours;
-        let (bright, muted) = if lit { (c.on_accent, c.on_accent) } else { (c.text, c.text_muted) };
+        let (bright, muted) = if lit { (c.ink, c.ink) } else { (c.ink, c.muted) };
         let words = |s: &'a str, size: f32, colour: Color| text(s).size(size).line_height(LINE_TIGHT).color(colour).wrapping(text::Wrapping::None);
         let count =
             |icon: &Pair, s: String| -> Element<'a, Message> { row![image(icon.get(lit)).width(ICON as f32).height(ICON as f32), text(s).size(BODY).line_height(LINE_TIGHT).color(muted)].spacing(GAP_1).align_y(Alignment::Center).into() };
@@ -328,13 +328,13 @@ impl Library {
     /// rows' words (`line`'s side pad).
     pub fn heading<'a>(&self, words: String, first: bool) -> Element<'a, Message> {
         let c = self.colours;
-        let words = container(text(words).size(SMALL).line_height(LINE_TIGHT).color(c.text_faint)).padding(Padding { top: if first { GAP_1 } else { GAP_3 }, right: GAP_2, bottom: GAP_2, left: GAP_2 });
-        column![words, container(space()).height(1).width(Length::Fill).style(move |_| container::background(c.border))].into()
+        let words = container(text(words).size(SMALL).line_height(LINE_TIGHT).color(c.faint)).padding(Padding { top: if first { GAP_1 } else { GAP_3 }, right: GAP_2, bottom: GAP_2, left: GAP_2 });
+        column![words, container(space()).height(1).width(Length::Fill).style(move |_| container::background(c.hairline))].into()
     }
 
     /// Faint words where a list goes: loading, nothing found, no answer.
     pub fn note<'a>(&self, words: impl text::IntoFragment<'a>) -> Element<'a, Message> {
-        container(text(words).size(BODY).color(self.colours.text_faint)).padding([GAP_3, GAP_2]).into()
+        container(text(words).size(BODY).color(self.colours.faint)).padding([GAP_3, GAP_2]).into()
     }
 }
 

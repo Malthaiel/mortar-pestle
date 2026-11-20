@@ -12,7 +12,7 @@ use mp_ui::bar::{self, Bar};
 use mp_ui::colours::{self, Colours};
 use mp_ui::icon::{self, Set};
 use mp_ui::style::{BODY, GAP_1, GAP_2, HEADER, LINE_TIGHT, PANEL_PAD, SMALL};
-use mp_ui::{BOLD_TTF, FONT_TTF, MEDIUM};
+use mp_ui::{FONT_TTF, MEDIUM};
 use serde_json::{Value, json};
 
 /// The window's name to niri (its window rules match it).
@@ -31,8 +31,8 @@ fn main() -> iced::Result {
     iced::daemon(Settings::new, Settings::update, Settings::view)
         .title(|_: &Settings, _| "Settings".to_string())
         .subscription(Settings::subscription)
-        .style(|s: &Settings, _| iced::theme::Style { background_color: s.colours.frame, text_color: s.colours.text })
-        .settings(iced::Settings { fonts: vec![FONT_TTF.into(), BOLD_TTF.into()], default_font: MEDIUM, default_text_size: BODY.into(), ..Default::default() })
+        .style(|s: &Settings, _| iced::theme::Style { background_color: s.colours.ground, text_color: s.colours.ink })
+        .settings(iced::Settings { fonts: vec![FONT_TTF.into()], default_font: MEDIUM, default_text_size: BODY.into(), ..Default::default() })
         .run()
 }
 
@@ -106,12 +106,12 @@ impl Settings {
         let c = self.colours;
         let word = |words: &'static str, colour: Color| container(text(words).size(BODY).line_height(LINE_TIGHT).color(colour)).padding([0.0, GAP_2]).height(bar::SLOT).align_y(Alignment::Center);
         let sets = [(Set::Boxicons, "Boxicons"), (Set::Tabler, "Tabler")];
-        let plain = sets.iter().map(|&(set, words)| mouse_area(word(words, c.text)).on_press(Message::Pick(set)).interaction(mouse::Interaction::Pointer).into()).collect();
-        let lit = sets.iter().map(|&(_, words)| word(words, c.on_accent).into()).collect();
+        let plain = sets.iter().map(|&(set, words)| mouse_area(word(words, c.ink)).on_press(Message::Pick(set)).interaction(mouse::Interaction::Pointer).into()).collect();
+        let lit = sets.iter().map(|&(_, words)| word(words, c.ink).into()).collect();
         let switch = Bar::new(plain, lit, sets.iter().position(|&(set, _)| set == self.set), None, &c).across();
-        let name = column![text("Icons").size(BODY).line_height(LINE_TIGHT).color(c.text), text("The pictures on the bar, in the menus and in the apps").size(SMALL).line_height(LINE_TIGHT).color(c.text_muted),].spacing(GAP_1);
+        let name = column![text("Icons").size(BODY).line_height(LINE_TIGHT).color(c.ink), text("The pictures on the bar, in the menus and in the apps").size(SMALL).line_height(LINE_TIGHT).color(c.muted),].spacing(GAP_1);
         let icons = row![container(name).width(Length::Fill), switch].align_y(Alignment::Center);
-        let page = column![text("Look").size(HEADER).line_height(LINE_TIGHT).color(c.text), icons].spacing(GAP_2);
+        let page = column![text("Look").size(HEADER).line_height(LINE_TIGHT).color(c.ink), icons].spacing(GAP_2);
         container(page).padding(PANEL_PAD).width(Length::Fill).height(Length::Fill).into()
     }
 }

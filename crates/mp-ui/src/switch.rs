@@ -3,10 +3,9 @@
 //! track a control tall and 1.7 times as wide; a round thumb a gap-1 shorter, half a
 //! gap-1 in from the end it rests on, gliding across and a fifth wider while pressed;
 //! inside the thumb two round-ended lines, an X while off, a tick while on, one flat
-//! line while pressed. On: track accent, thumb on-accent, lines accent. Off: track
-//! raised (Caelestia's highest surface), thumb text-faint (mp-theme's text-faint is
-//! Material's outline, which Caelestia's thumb takes), lines raised. The rulebook's hover
-//! patch (`style::HOVER`) on the thumb while it is under the pointer or pressed.
+//! line while pressed. Colours Search's `Switch` (Search Look): the track `ink` on,
+//! `faint` off, the thumb `ground`, the lines the track's colour. The rulebook's hover
+//! patch (`style::HOVER` of `ink`) on the thumb while it is under the pointer or pressed.
 //!
 //! Its owner keeps it, tells it what is on, hovered and pressed (`set`), and draws it
 //! where it laid it out (`draw`): a strip menu's page draws itself. In an element tree
@@ -120,15 +119,14 @@ impl Switch {
         let shade = |colour: Color| Color { a: colour.a * alpha, ..colour };
         let size = size();
         let track = Rectangle::new(at, size);
-        renderer.fill_quad(renderer::Quad { bounds: track, border: border::rounded(size.height / 2.0), ..Default::default() }, shade(mix(c.raised, c.accent, lit)));
+        renderer.fill_quad(renderer::Quad { bounds: track, border: border::rounded(size.height / 2.0), ..Default::default() }, shade(mix(c.faint, c.ink, lit)));
 
         let thumb = Rectangle { x: (at.x + self.x.value(now)).round(), y: at.y + (size.height - THUMB) / 2.0, width: self.w.value(now).round(), height: THUMB };
         let round = border::rounded(THUMB / 2.0);
-        renderer.fill_quad(renderer::Quad { bounds: thumb, border: round, ..Default::default() }, shade(mix(c.text_faint, c.on_accent, lit)));
+        renderer.fill_quad(renderer::Quad { bounds: thumb, border: round, ..Default::default() }, shade(c.ground));
         let patch = self.patch.value(now).clamp(0.0, 1.0);
         if patch > 0.0 {
-            let colour = if self.on { c.accent } else { c.text };
-            renderer.fill_quad(renderer::Quad { bounds: thumb, border: round, ..Default::default() }, Color { a: patch * alpha, ..colour });
+            renderer.fill_quad(renderer::Quad { bounds: thumb, border: round, ..Default::default() }, Color { a: patch * alpha, ..c.ink });
         }
 
         // The lines, in the mark's square at the thumb's centre.
@@ -140,7 +138,7 @@ impl Switch {
             b.move_to(point(lines[2]));
             b.line_to(point(lines[3]));
         });
-        let stroke = Stroke::default().with_color(shade(mix(c.raised, c.accent, lit))).with_width((MARK * 0.15).round()).with_line_cap(LineCap::Round);
+        let stroke = Stroke::default().with_color(shade(mix(c.faint, c.ink, lit))).with_width((MARK * 0.15).round()).with_line_cap(LineCap::Round);
         let mut frame = Frame::new(renderer, Size::new(MARK, MARK));
         frame.stroke(&path, stroke);
         let o = Vector::new(thumb.center_x() - MARK / 2.0, thumb.center_y() - MARK / 2.0);

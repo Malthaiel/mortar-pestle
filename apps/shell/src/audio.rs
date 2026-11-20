@@ -251,7 +251,7 @@ impl Body for Audio {
                         _ => format!("Volume ({volume}%)"),
                     };
                     let r = Rectangle { x: c.x, y, width: c.width, height: h };
-                    renderer.fill_text(words(head, style::BODY, r.size()), Point::new(r.x, r.center_y()), shade(colours.text, alpha), r);
+                    renderer.fill_text(words(head, style::BODY, r.size()), Point::new(r.x, r.center_y()), shade(colours.ink, alpha), r);
                 }
                 Part::Choice(input, i) => {
                     let device = &self.list(input)[i];
@@ -265,18 +265,18 @@ impl Body for Audio {
                     let halo = s.halo.value(now).clamp(0.0, 1.0) * alpha;
                     if s.halo_at == Some(part) && halo > 0.0 {
                         let r = Rectangle { x: ring.x - HALO, y: ring.y - HALO, width: RING + 2.0 * HALO, height: RING + 2.0 * HALO };
-                        renderer.fill_quad(quad(r, r.width / 2.0), shade(colours.text, halo));
+                        renderer.fill_quad(quad(r, r.width / 2.0), shade(colours.ink, halo));
                     }
-                    let border = Border { color: shade(mix(colours.text_muted, colours.accent, lit), alpha), width: LINE, radius: (RING / 2.0).into() };
+                    let border = Border { color: shade(mix(colours.muted, colours.ink, lit), alpha), width: LINE, radius: (RING / 2.0).into() };
                     renderer.fill_quad(renderer::Quad { bounds: ring, border, ..Default::default() }, Color::TRANSPARENT);
                     if lit > 0.0 {
                         let off = (RING - DOT) / 2.0;
                         let dot = Rectangle { x: ring.x + off, y: ring.y + off, width: DOT, height: DOT };
-                        renderer.fill_quad(quad(dot, DOT / 2.0), shade(colours.accent, alpha * lit));
+                        renderer.fill_quad(quad(dot, DOT / 2.0), shade(colours.ink, alpha * lit));
                     }
                     let name = Rectangle { x: c.x + RING + GAP_3, y, width: c.width - RING - GAP_3, height: RING };
                     let label = words(Self::shown(s, device).to_string(), style::SMALL, name.size());
-                    renderer.fill_text(label, Point::new(name.x, name.center_y()), shade(colours.text, alpha), name);
+                    renderer.fill_text(label, Point::new(name.x, name.center_y()), shade(colours.ink, alpha), name);
                 }
                 Part::Bar => {
                     // Windows' `FlatSlider`: the filled bar, 4 gap, a 4 line handle, 4
@@ -290,20 +290,20 @@ impl Body for Audio {
                     if fill > 0.0 {
                         let outer = r.min(fill / 2.0);
                         let radius = Radius { top_left: outer, top_right: 2.0, bottom_right: 2.0, bottom_left: outer };
-                        renderer.fill_quad(quad(Rectangle { x: c.x, y, width: fill, height: h }, radius), shade(colours.accent, alpha));
+                        renderer.fill_quad(quad(Rectangle { x: c.x, y, width: fill, height: h }, radius), shade(colours.ink, alpha));
                     }
                     let hh = s.handle.value(now).round();
                     let knob = Rectangle { x: c.x + fill + 4.0, y: (mid - hh / 2.0).round(), width: 4.0, height: hh };
-                    renderer.fill_quad(quad(knob, 2.0), shade(colours.accent, alpha));
+                    renderer.fill_quad(quad(knob, 2.0), shade(colours.ink, alpha));
                     if rest > 0.0 {
                         let outer = r.min(rest / 2.0);
                         let radius = Radius { top_left: 2.0, top_right: outer, bottom_right: outer, bottom_left: 2.0 };
                         let track = Rectangle { x: c.x + w - rest, y: (mid - rest_h / 2.0).round(), width: rest, height: rest_h };
-                        renderer.fill_quad(quad(track, radius), shade(colours.raised, alpha * fade));
+                        renderer.fill_quad(quad(track, radius), shade(colours.wash, alpha * fade));
                         let side = (fade * 4.0).round();
                         if side > 0.0 {
                             let stop = Rectangle { x: c.x + w - 2.0 * side, y: (mid - side / 2.0).round(), width: side, height: side };
-                            renderer.fill_quad(quad(stop, side / 2.0), shade(colours.accent, alpha * fade));
+                            renderer.fill_quad(quad(stop, side / 2.0), shade(colours.ink, alpha * fade));
                         }
                     }
                 }

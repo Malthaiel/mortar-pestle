@@ -304,7 +304,7 @@ fn when(t: SystemTime) -> String {
 /// `sound`: inside the replay when it films that screen with that sound, else on a
 /// recorder of its own. An area is picked first with slurp (Esc = nothing recorded),
 /// run here on a side thread and waited for, so the recorder's start in /proc is the
-/// recording's own; slurp in our colours: the border Accent, the rest under the frame's
+/// recording's own; slurp in our colours: the border `ink`, the rest under the frame's
 /// colour at the faded 40%.
 pub fn start(output: &str, area: bool, sound: bool, accent: Color, frame: Color) {
     if !area && let Some(r) = look().replay.filter(|r| r.screen == output && r.sound == sound) {

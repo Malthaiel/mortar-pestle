@@ -1,10 +1,10 @@
 //! mp-theme: the one colour list (Linux Native Apps plan, Phase 3 step 4). Since
-//! 2026-11-09 two fixed sets, the wallpaper no longer read (his ask, Noctalia Look):
-//! light = the colours of hooxoo's Umbriel `config.toml` in the noctalia.dev picture,
-//! exactly; dark = each light colour's opposite (255 minus red, green, blue). Written
-//! to ~/.config/mp-theme/ as colours.toml (apps), niri.kdl and foot.ini (included by
-//! their configs). Open foot windows are recoloured with escape codes, and mp-shell is
-//! told to read colours.toml again (SIGUSR2).
+//! 2026-11-20 the Search browser's greys (his ask, Search Look): its light and dark
+//! pairs exactly, `Palette.NS` in `driceroland/Search` `Sources/Search/Design.swift`
+//! (each a white value; hex = round(value x 255)). Written to ~/.config/mp-theme/ as
+//! colours.toml (apps), niri.kdl and foot.ini (included by their configs). Open foot
+//! windows are recoloured with escape codes, and every M&P program that listens is told
+//! to read colours.toml again (SIGUSR2).
 //!
 //!   mp-theme [dark|light|toggle]
 //!
@@ -23,8 +23,9 @@ impl Rgb {
         format!("{:02x}{:02x}{:02x}", self.0, self.1, self.2)
     }
 
-    fn opposite(self) -> Self {
-        Self(255 - self.0, 255 - self.1, 255 - self.2)
+    /// `NSColor(white:)`: one white value for all three, round(value x 255).
+    const fn white(v: u8) -> Self {
+        Self(v, v, v)
     }
 
     /// WCAG relative luminance.
@@ -49,74 +50,90 @@ fn ratio(a: Rgb, b: Rgb) -> f64 {
     (x.max(y) + 0.05) / (x.min(y) + 0.05)
 }
 
-/// The ten colours every program reads.
+/// Search's colours, every program reads them (`mp_ui::colours`, which says what each
+/// is for). Search's names; `warn` is its `unsafe` (a word Rust keeps for itself).
 #[derive(Clone, Copy)]
 struct Colours {
+    ground: Rgb,
     frame: Rgb,
-    panel: Rgb,
-    raised: Rgb,
-    border: Rgb,
-    text: Rgb,
-    text_muted: Rgb,
-    text_faint: Rgb,
-    accent: Rgb,
-    on_accent: Rgb,
-    error: Rgb,
+    ink: Rgb,
+    muted: Rgb,
+    faint: Rgb,
+    hairline: Rgb,
+    wash: Rgb,
+    hover: Rgb,
+    pin_live: Rgb,
+    side_wash: Rgb,
+    side_hover: Rgb,
+    side_tile: Rgb,
+    side_pin_live: Rgb,
+    safe: Rgb,
+    warn: Rgb,
 }
 
-/// hooxoo's Umbriel `[colors]` as the picture shows them; each slot takes one of its
-/// values (its name there after the slot). The text greys keep their order, darkest =
-/// strongest; its `text_muted` #AEAEAE is lighter than its unfocused title text, so it
-/// fills `raised` (= its `accent_secondary`) instead.
+/// `Palette.NS`, the light half of each pair.
 const LIGHT: Colours = Colours {
-    frame: Rgb::hex(0xcccccc),      // background
-    panel: Rgb::hex(0xcccccc),      // background
-    raised: Rgb::hex(0xaeaeae),     // accent_secondary
-    border: Rgb::hex(0x9a9a9a),     // insert_hint
-    text: Rgb::hex(0x474747),       // text_primary (border.focused, title_bar.background)
-    text_muted: Rgb::hex(0x727272), // title_bar.maximize
-    text_faint: Rgb::hex(0x9a9a9a), // title_bar.text_unfocused
-    accent: Rgb::hex(0x333333),     // accent_primary
-    on_accent: Rgb::hex(0xcccccc),  // background (title_bar.text)
-    error: Rgb::hex(0xc67777),      // error
+    ground: Rgb::white(255),        // 1.0
+    frame: Rgb::white(244),         // 0.955
+    ink: Rgb::white(23),            // 0.09
+    muted: Rgb::white(140),         // 0.55
+    faint: Rgb::white(212),         // 0.83
+    hairline: Rgb::white(232),      // 0.91
+    wash: Rgb::white(239),          // 0.937
+    hover: Rgb::white(246),         // 0.965
+    pin_live: Rgb::white(230),      // 0.90
+    side_wash: Rgb::white(228),     // 0.895
+    side_hover: Rgb::white(233),    // 0.915
+    side_tile: Rgb::white(236),     // 0.925
+    side_pin_live: Rgb::white(219), // 0.86
+    safe: Rgb::hex(0x14803d),       // (0.08, 0.50, 0.24), green-700
+    warn: Rgb::hex(0xb5540a),       // (0.71, 0.33, 0.04), amber-700
+};
+
+/// `Palette.NS`, the dark half of each pair.
+const DARK: Colours = Colours {
+    ground: Rgb::white(28),        // 0.11
+    frame: Rgb::white(19),         // 0.075
+    ink: Rgb::white(237),          // 0.93
+    muted: Rgb::white(148),        // 0.58
+    faint: Rgb::white(82),         // 0.32
+    hairline: Rgb::white(51),      // 0.20
+    wash: Rgb::white(45),          // 0.175
+    hover: Rgb::white(38),         // 0.15
+    pin_live: Rgb::white(54),      // 0.21
+    side_wash: Rgb::white(40),     // 0.155
+    side_hover: Rgb::white(33),    // 0.13
+    side_tile: Rgb::white(29),     // 0.115
+    side_pin_live: Rgb::white(48), // 0.19
+    safe: Rgb::hex(0x4ade80),      // (0.29, 0.87, 0.50), green-400
+    warn: Rgb::hex(0xfabf24),      // (0.98, 0.75, 0.14), amber-400
 };
 
 impl Colours {
-    /// Every colour's opposite but `error`, which stays red (its opposite is teal).
-    fn opposite(&self) -> Self {
-        Self {
-            frame: self.frame.opposite(),
-            panel: self.panel.opposite(),
-            raised: self.raised.opposite(),
-            border: self.border.opposite(),
-            text: self.text.opposite(),
-            text_muted: self.text_muted.opposite(),
-            text_faint: self.text_faint.opposite(),
-            accent: self.accent.opposite(),
-            on_accent: self.on_accent.opposite(),
-            error: self.error,
-        }
-    }
-
-    fn named(&self) -> [(&'static str, Rgb); 10] {
+    fn named(&self) -> [(&'static str, Rgb); 15] {
         [
+            ("ground", self.ground),
             ("frame", self.frame),
-            ("panel", self.panel),
-            ("raised", self.raised),
-            ("border", self.border),
-            ("text", self.text),
-            ("text-muted", self.text_muted),
-            ("text-faint", self.text_faint),
-            ("accent", self.accent),
-            ("on-accent", self.on_accent),
-            ("error", self.error),
+            ("ink", self.ink),
+            ("muted", self.muted),
+            ("faint", self.faint),
+            ("hairline", self.hairline),
+            ("wash", self.wash),
+            ("hover", self.hover),
+            ("pin-live", self.pin_live),
+            ("side-wash", self.side_wash),
+            ("side-hover", self.side_hover),
+            ("side-tile", self.side_tile),
+            ("side-pin-live", self.side_pin_live),
+            ("safe", self.safe),
+            ("warn", self.warn),
         ]
     }
 
-    /// foot's 16 colours, each made readable on the terminal background (`panel`):
+    /// foot's 16 colours, each made readable on the terminal background (`ground`):
     /// moved towards black on a light one, white on a dark one, until it reads.
     fn terminal(&self) -> [Rgb; 16] {
-        let bg = self.panel;
+        let bg = self.ground;
         // 0.179: the luminance where black and white read equally well on it.
         let to = if bg.luminance() < 0.179 { Rgb(255, 255, 255) } else { Rgb(0, 0, 0) };
         let mut out = FOOT_DEFAULTS.map(Rgb::hex);
@@ -146,7 +163,7 @@ fn write(path: &Path, text: &str) {
     }
 }
 
-const HEADER: &str = "Made by mp-theme: hooxoo's colours (light) and their opposite (dark). Don't edit: run mp-theme again.";
+const HEADER: &str = "Made by mp-theme: the Search browser's greys, light and dark. Don't edit: run mp-theme again.";
 
 fn colours_toml(mode: &str, dark: &Colours, light: &Colours) -> String {
     let mut s = format!("# {HEADER}\nmode = \"{mode}\"\n");
@@ -159,12 +176,11 @@ fn colours_toml(mode: &str, dark: &Colours, light: &Colours) -> String {
     s
 }
 
-/// The line round every window, solid: hooxoo's Umbriel border, the focused one in
-/// `text` (its text colour, Noctalia Look step 3), the others in `frame`, the top
-/// bar's colour (his ask 2026-11-09, plan Window Title Strips). niri's config holds
-/// the width.
+/// The line round every window, solid: the focused one in `ink`, the others in
+/// `frame`, the top bar's colour (Noctalia Look step 3, his ask 2026-11-09); it goes
+/// in Search Look step 3. niri's config holds the width.
 fn niri_kdl(c: &Colours) -> String {
-    format!("// {HEADER}\nlayout {{\n    border {{\n        active-color \"#{}ff\"\n        inactive-color \"#{}ff\"\n    }}\n}}\n", c.text.as_hex(), c.frame.as_hex())
+    format!("// {HEADER}\nlayout {{\n    border {{\n        active-color \"#{}ff\"\n        inactive-color \"#{}ff\"\n    }}\n}}\n", c.ink.as_hex(), c.frame.as_hex())
 }
 
 fn foot_ini(mode: &str, dark: &Colours, light: &Colours) -> String {
@@ -173,12 +189,12 @@ fn foot_ini(mode: &str, dark: &Colours, light: &Colours) -> String {
         let _ = write!(
             s,
             "\n[{name}]\nbackground={}\nforeground={}\ncursor={} {}\nselection-background={}\nselection-foreground={}\n",
-            c.panel.as_hex(),
-            c.text.as_hex(),
-            c.on_accent.as_hex(),
-            c.accent.as_hex(),
-            c.accent.as_hex(),
-            c.on_accent.as_hex()
+            c.ground.as_hex(),
+            c.ink.as_hex(),
+            c.ground.as_hex(),
+            c.ink.as_hex(),
+            c.wash.as_hex(),
+            c.ink.as_hex()
         );
         for (i, rgb) in c.terminal().iter().enumerate() {
             let (kind, n) = if i < 8 { ("regular", i) } else { ("bright", i - 8) };
@@ -203,7 +219,7 @@ fn processes() -> HashMap<String, (String, String)> {
 /// Sends the colours to every terminal whose parent is foot (its shell's /dev/pts).
 fn recolour_open_foot_windows(c: &Colours, procs: &HashMap<String, (String, String)>) {
     let osc = |n: &str, rgb: Rgb| format!("\x1b]{n};#{}\x1b\\", rgb.as_hex());
-    let mut codes = osc("10", c.text) + &osc("11", c.panel) + &osc("12", c.accent) + &osc("17", c.accent) + &osc("19", c.on_accent);
+    let mut codes = osc("10", c.ink) + &osc("11", c.ground) + &osc("12", c.ink) + &osc("17", c.wash) + &osc("19", c.ink);
     for (i, rgb) in c.terminal().iter().enumerate() {
         codes += &osc(&format!("4;{i}"), *rgb);
     }
@@ -267,7 +283,7 @@ fn main() {
             }
         }
     }
-    let (dark, light) = (LIGHT.opposite(), LIGHT);
+    let (dark, light) = (DARK, LIGHT);
 
     let now = if mode == "light" { &light } else { &dark };
     if let Err(e) = fs::create_dir_all(&dir) {
@@ -288,22 +304,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn dark_is_the_light_set_s_opposite_but_the_red() {
-        let dark = LIGHT.opposite();
-        assert_eq!(dark.frame, Rgb::hex(0x333333));
-        assert_eq!(dark.text, Rgb::hex(0xb8b8b8));
-        assert_eq!(dark.accent, Rgb::hex(0xcccccc));
-        assert_eq!(dark.error, LIGHT.error);
+    fn greys_are_search_s_white_values() {
+        // The hex Search's website draws its app with.
+        for (rgb, hex) in [(LIGHT.ink, 0x171717), (LIGHT.muted, 0x8c8c8c), (LIGHT.faint, 0xd4d4d4), (LIGHT.hairline, 0xe8e8e8), (LIGHT.wash, 0xefefef), (LIGHT.hover, 0xf6f6f6)] {
+            assert_eq!(rgb, Rgb::hex(hex));
+        }
+        assert_eq!(DARK.ground, Rgb::hex(0x1c1c1c));
+        assert_eq!(DARK.side_tile, Rgb::hex(0x1d1d1d));
     }
 
     #[test]
     fn terminal_colours_are_readable_on_both_sets() {
-        for c in [LIGHT, LIGHT.opposite()] {
+        for c in [LIGHT, DARK] {
             let colours = c.terminal();
             assert_eq!(colours[0], Rgb::hex(FOOT_DEFAULTS[0]));
             for (i, rgb) in colours.iter().enumerate().skip(1) {
                 let min = if i == 8 { 3.0 } else { 4.5 };
-                assert!(ratio(*rgb, c.panel) >= min, "{} colour {i}", c.panel.as_hex());
+                assert!(ratio(*rgb, c.ground) >= min, "{} colour {i}", c.ground.as_hex());
             }
         }
     }
