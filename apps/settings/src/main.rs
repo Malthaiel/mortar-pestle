@@ -1,6 +1,7 @@
 //! Settings (Settings Window plan): one small window with one page, started on demand
 //! (the Start menu's list; the bar's cog and Super+I at step 3) and gone when its
-//! window closes. A second start brings the open window forward and ends.
+//! window closes (Super+Q, or Esc: windows have no title strip since Search Look
+//! step 1). A second start brings the open window forward and ends.
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -62,6 +63,8 @@ struct Settings {
 enum Message {
     Pick(Set),
     Colours,
+    /// Esc: the window closes.
+    Close(window::Id),
     Closed,
 }
 
@@ -91,13 +94,18 @@ impl Settings {
                 self.set = icon::reload();
                 self.colours = colours::load();
             }
+            Message::Close(id) => return window::close(id),
             Message::Closed => return iced::exit(),
         }
         Task::none()
     }
 
     fn subscription(&self) -> Subscription<Message> {
-        Subscription::batch([window::close_events().map(|_| Message::Closed), colours::changes().map(|()| Message::Colours)])
+        let esc = iced::event::listen_with(|event, _, id| match event {
+            iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape), .. }) => Some(Message::Close(id)),
+            _ => None,
+        });
+        Subscription::batch([window::close_events().map(|_| Message::Closed), colours::changes().map(|()| Message::Colours), esc])
     }
 
     /// The Look page: its title, then one row, the name and its note on the left, the
