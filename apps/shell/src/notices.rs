@@ -26,6 +26,7 @@ use iced::time::Instant;
 use iced::widget::image;
 use serde_json::{Value, json};
 use zbus::OwnedVariant;
+use zbus::fdo::{RequestNameFlags, RequestNameReply};
 use zbus::object_server::SignalEmitter;
 
 const NAME: &str = "org.freedesktop.Notifications";
@@ -328,9 +329,15 @@ async fn run() -> zbus::Result<()> {
     load();
     let (tx, mut rx) = mpsc::unbounded();
     *OUT.lock().unwrap() = Some(tx);
-    // The strip takes the name back from any other notice server, and nothing takes
-    // it from the strip (zbus's default lets it be taken; found 2026-11-03).
-    let conn = zbus::connection::Builder::session().allow_name_replacements(false).serve_at(PATH, Server).name(NAME).build().await?;
+    // The strip takes the name back from any other notice server that lets it go, and
+    // nothing takes it from the strip (zbus's default lets it be taken; found
+    // 2026-11-03). One that won't let go (the Caelestia test window's) leaves the strip
+    // waiting in line, and the bus hands it the name the moment that one closes
+    // (2026-11-21; zbus's builder never waits in line, so the name is asked for here).
+    let conn = zbus::connection::Builder::session().serve_at(PATH, Server).build().await?;
+    if conn.request_name_with_flags(NAME, RequestNameFlags::REPLACE_EXISTING).await? == RequestNameReply::InQueue {
+        eprintln!("mp-shell: notices: another notice server has the name; waiting in line for it");
+    }
     let emitter = SignalEmitter::new(&conn, PATH)?;
     while let Some(out) = rx.next().await {
         let sent = match out {

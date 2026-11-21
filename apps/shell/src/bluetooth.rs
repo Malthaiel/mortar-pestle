@@ -56,6 +56,9 @@ pub struct Device {
     /// (Quickshell's Connecting / Disconnecting, which Caelestia shows; BlueZ has no such
     /// state).
     pub busy: Option<Instant>,
+    /// When that blink began and when the answer came: the bar lets the blink then going
+    /// finish its fade back in (Caelestia's `alwaysRunToEnd`).
+    pub blinked: Option<(Instant, Instant)>,
 }
 
 /// One BlueZ object: a controller, or a device with its battery.
@@ -169,7 +172,7 @@ async fn run(mut out: mpsc::Sender<()>) -> zbus::Result<()> {
                 Either::Left((next, _)) => next,
                 Either::Right((done, _)) => {
                     if let Some(d) = done.flatten().and_then(|path| bt.0.get_mut(&path)?.device.as_mut()) {
-                        d.busy = None;
+                        d.blinked = d.busy.take().map(|since| (since, Instant::now()));
                     }
                     tell(&mut out, &bt);
                     continue;

@@ -715,7 +715,10 @@ impl Shell {
             }
             // A menu measures its boxes as it lays out and sizes its own surface
             // (`MenuEvent::Span`), so a device coming or going needs nothing here.
-            Message::Bluetooth => self.blinking = bluetooth::bluetooth().devices().any(|(_, d)| d.busy.is_some()),
+            Message::Bluetooth | Message::Frame => {
+                let now = iced::time::Instant::now();
+                self.blinking = bluetooth::bluetooth().devices().any(|(_, d)| blink(d, now).is_some());
+            }
             Message::Volume(by) if by != 0.0 => sound::step(by),
             Message::Mute => sound::mute(!sound::sound().muted),
             Message::Workspace(ws) => niri::act(json!({ "FocusWorkspace": { "reference": { "Id": ws } } })),
@@ -1362,7 +1365,7 @@ impl Shell {
         // blinking while a call to it waits (Caelestia's `BluetoothStatus`): one button.
         let now = iced::time::Instant::now();
         let devices: Vec<Element<'static, Message>> =
-            bt.devices().filter(|(_, d)| d.connected || d.busy.is_some()).map(|(_, d)| pic(&p.bt_devices[bluetooth_menu::kind(&d.icon)].get(over(Pop::Bluetooth))).opacity(d.busy.map_or(1.0, |since| blink(since, now))).into()).collect();
+            bt.devices().filter(|(_, d)| d.connected || d.busy.is_some()).map(|(_, d)| pic(&p.bt_devices[bluetooth_menu::kind(&d.icon)].get(over(Pop::Bluetooth))).opacity(blink(d, now).unwrap_or(1.0)).into()).collect();
         let blue_w = style::ICON as f32 + devices.len() as f32 * (style::ICON as f32 + pad);
         let blue = row(std::iter::once(pic(&p.bluetooth[bluetooth(&bt)].get(over(Pop::Bluetooth))).into()).chain(devices)).spacing(pad);
         let bell = mouse_area(cell(pic(&p.bell.get(s.bell)).into(), pad, half)).on_press(Message::Bell(id)).on_enter(Message::BellHover(id, true)).on_exit(Message::BellHover(id, false)).interaction(mouse::Interaction::Pointer);
@@ -1409,13 +1412,25 @@ impl Shell {
     }
 }
 
-/// A device's picture while a call to it waits: Caelestia's blink, exactly (his pick
+/// A device's picture while a call to it waits: Caelestia's blink, exactly (his picks
 /// 2026-11-21; `modules/bar/components/status/BluetoothStatus.qml` @0e6da61): out over
-/// `durations.large` 600 ms on `standardAccel`, back in over 600 on `standardDecel`.
-fn blink(since: iced::time::Instant, now: iced::time::Instant) -> f32 {
+/// `durations.large` 600 ms on `standardAccel`, back in over 600 on `standardDecel`; the
+/// one going when the answer comes finishes its fade back in (`alwaysRunToEnd`). None
+/// once it rests.
+fn blink(d: &bluetooth::Device, now: iced::time::Instant) -> Option<f32> {
     const HALF: f32 = 0.6;
-    let t = now.saturating_duration_since(since).as_secs_f32() % (2.0 * HALF) / HALF;
-    if t < 1.0 { 1.0 - motion::bezier([0.3, 0.0, 1.0, 1.0], t) } else { motion::bezier([0.0, 0.0, 0.0, 1.0], t - 1.0) }
+    let (since, answered) = match (d.busy, d.blinked) {
+        (Some(since), _) => (since, None),
+        (None, Some((since, answered))) => (since, Some(answered)),
+        (None, None) => return None,
+    };
+    let s = now.saturating_duration_since(since).as_secs_f32();
+    let cycle = 2.0 * HALF;
+    if answered.is_some_and(|a| s >= (a.saturating_duration_since(since).as_secs_f32() / cycle).ceil() * cycle) {
+        return None;
+    }
+    let t = s % cycle / HALF;
+    Some(if t < 1.0 { 1.0 - motion::bezier([0.3, 0.0, 1.0, 1.0], t) } else { motion::bezier([0.0, 0.0, 0.0, 1.0], t - 1.0) })
 }
 
 /// A pop-up's keyboard while the pointer is on its card (or the gaps joined to it) or,
@@ -1467,5 +1482,23 @@ mod tests {
     fn bar_pictures() {
         assert_eq!([net::Net::Cable, net::Net::Off, net::Net::Wifi(0), net::Net::Wifi(15), net::Net::Wifi(35), net::Net::Wifi(60), net::Net::Wifi(80), net::Net::Wifi(100)].map(network), [0, 1, 2, 3, 4, 5, 6, 6]);
         assert_eq!([(0.0, false), (0.5, true), (0.004, false), (0.39, false), (0.4, false), (1.5, false)].map(|(v, m)| speaker(v, m)), [0, 0, 0, 1, 2, 2]);
+    }
+
+    #[test]
+    fn blink_finishes_its_fade_back_in() {
+        let t0 = iced::time::Instant::now();
+        let ms = |n| t0 + std::time::Duration::from_millis(n);
+        let mut d = bluetooth::Device { busy: Some(t0), ..Default::default() };
+        // Out on standardAccel (slow start), all gone at 600 ms, back in by 1200.
+        assert!(blink(&d, ms(0)).unwrap() > 0.999);
+        assert!(blink(&d, ms(300)).unwrap() > 0.5);
+        assert!(blink(&d, ms(600)).unwrap() < 0.01);
+        // Answered at 700 ms: the blink then going comes back in whole, then rests.
+        d = bluetooth::Device { busy: None, blinked: Some((t0, ms(700))), ..d };
+        assert!(blink(&d, ms(900)).unwrap() > 0.5);
+        assert!(blink(&d, ms(1190)).is_some());
+        assert!(blink(&d, ms(1200)).is_none());
+        // No blink without an ask.
+        assert!(blink(&bluetooth::Device::default(), ms(0)).is_none());
     }
 }
