@@ -165,8 +165,15 @@ fn write(path: &Path, text: &str) {
 
 const HEADER: &str = "Made by mp-theme: the Search browser's greys, light and dark. Don't edit: run mp-theme again.";
 
+/// Caelestia's one shadow round the frame, the top bar and its menus (Caelestia Menus
+/// plan, step 1 piece 3): black at this strength, blurred as Qt's MultiEffect blurs
+/// with this `blurMax` (caelestia-dots/shell `modules/drawers/ContentWindow.qml` at
+/// `0e6da61`). The same in both modes (its `m3shadow` is black in both).
+const SHADOW: f32 = 0.7;
+const SHADOW_BLUR: u32 = 15;
+
 fn colours_toml(mode: &str, dark: &Colours, light: &Colours) -> String {
-    let mut s = format!("# {HEADER}\nmode = \"{mode}\"\n");
+    let mut s = format!("# {HEADER}\nmode = \"{mode}\"\nshadow = {SHADOW}\nshadow-blur = {SHADOW_BLUR}\n");
     for (name, c) in [("dark", dark), ("light", light)] {
         let _ = write!(s, "\n[{name}]\n");
         for (key, rgb) in c.named() {
@@ -303,6 +310,14 @@ mod tests {
         }
         assert_eq!(DARK.ground, Rgb::hex(0x1c1c1c));
         assert_eq!(DARK.side_tile, Rgb::hex(0x1d1d1d));
+    }
+
+    #[test]
+    fn shadow_numbers_come_before_the_first_section() {
+        // mp-wallpaper reads them there, outside both modes.
+        let text = colours_toml("dark", &DARK, &LIGHT);
+        let top = &text[..text.find('[').unwrap()];
+        assert!(top.contains("\nshadow = 0.7\n") && top.contains("\nshadow-blur = 15\n"), "{top}");
     }
 
     #[test]
