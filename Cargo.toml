@@ -121,7 +121,13 @@ codegen-units = 16
 # buffer). A size niri picks (FILL) is measured first on a layer surface of the same
 # layer, output and margin that never gets a buffer (`probe`, layershell.rs), so it
 # costs no memory. KEEP: upstream still commits at once in 0.21.4 (lib.rs:958-968,
-# 2026-11-10). Both exwlshell copies are 0.21.2; four exact pins keep the maker's
+# 2026-11-10).
+#
+# And a normal window (xdg toplevel) is drawn again at the size niri gives it (2026-11-19,
+# Music Window plan step 1, toplevel.rs): 0.21.2 stored the configure's size but never
+# marked the window resized, so it kept its first picture size (WAYLAND_DEBUG: niri asked
+# 1224 x 988, the window acked and committed 937 x 1016 again). GOES at 0.21.4: the
+# maker's own `update_size` does the same. Both exwlshell copies are 0.21.2; four exact pins keep the maker's
 # other 0.21.2 packages with them, so a `cargo update` cannot pull a newer half past
 # the copies (patches/README.md).
 #
@@ -130,6 +136,10 @@ codegen-units = 16
 # the mouse's back and forward buttons came as left clicks in a layer (the music box's
 # back button did nothing, and on a cover it opened it). Now Back / Forward / Other,
 # as winit does. KEEP: 0.21.4 still reads them as Left (event.rs:15-21, 2026-11-10).
+# And a normal window gets its name (the daemon's `.title`) with its first frame
+# (2026-11-19, Music Window plan step 1, window/state.rs): upstream starts it empty and
+# writes it only after the program's next message, so niri's title strip stood blank.
+# KEEP: 0.21.4 still starts it empty (window/state.rs:88, 2026-11-19).
 [patch.crates-io]
 softbuffer = { path = "patches/softbuffer" }
 iced_tiny_skia = { path = "patches/iced_tiny_skia" }

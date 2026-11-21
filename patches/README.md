@@ -8,8 +8,8 @@ These folders are **not** under this repo's licence. Each stays under its maker'
 |---|---|---|---|---|
 | `softbuffer` | 0.4.8 | [rust-windowing/softbuffer](https://github.com/rust-windowing/softbuffer) | MIT OR Apache-2.0 | see-through Wayland surfaces: 1 file, 4 changed lines |
 | `iced_tiny_skia` | 0.14.1 | [iced-rs/iced](https://github.com/iced-rs/iced) | MIT | eight fixes to the CPU painter: 4 files, 253 changed lines |
-| `exwlshellev` | 0.21.2 | [waycrate/exwlshelleventloop](https://github.com/waycrate/exwlshelleventloop) | MIT | a layer surface's size change travels with its next frame: 2 files, 116 changed lines |
-| `iced_exwlshell` | 0.21.2 | [waycrate/exwlshelleventloop](https://github.com/waycrate/exwlshelleventloop) | MIT | the mouse's back and forward buttons (1 file, 8 changed lines) + two exact pins in its `Cargo.toml` |
+| `exwlshellev` | 0.21.2 | [waycrate/exwlshelleventloop](https://github.com/waycrate/exwlshelleventloop) | MIT | a layer surface's size change travels with its next frame: 2 files, 116 changed lines; a normal window takes the size niri gives it (the maker's 0.21.4 fix): 1 file, 9 changed lines |
+| `iced_exwlshell` | 0.21.2 | [waycrate/exwlshelleventloop](https://github.com/waycrate/exwlshelleventloop) | MIT | the mouse's back and forward buttons (1 file, 8 changed lines); a normal window's name from its first frame (1 file, 8 changed lines) + two exact pins in its `Cargo.toml` |
 
 ## The diff files
 

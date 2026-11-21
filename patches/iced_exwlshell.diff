@@ -59,3 +59,27 @@
      }
  }
  
+--- a/src/window/state.rs
++++ b/src/window/state.rs
+@@ -68,6 +68,12 @@
+             .clone()
+             .expect("iced_layershell need viewport support to better wayland hidpi");
+         let toplevel = window.toplevel.clone();
++        // mortar-pestle patch: a window's name from its first frame; the maker's left it
++        // empty until the program's next message (`synchronize`).
++        let title = application.title(id);
++        if let Some(toplevel) = &toplevel {
++            toplevel.set_title(title.clone());
++        }
+         set_wpviewport_destination(&wpviewport, window_size);
+         Self {
+             id,
+@@ -85,7 +91,7 @@
+             wpviewport,
+             toplevel,
+             toplevel_state: exwlshellev::ToplevelState::default(),
+-            title: "".to_owned(),
++            title,
+         }
+     }
+ 

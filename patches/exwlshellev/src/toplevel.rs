@@ -50,10 +50,17 @@ impl<T> Dispatch<xdg_toplevel::XdgToplevel, ()> for ExWlGlobalShellState<T> {
                     return;
                 };
                 if width != 0 && height != 0 {
-                    state.shells[unit_index].physical_size = PhysicalSize {
+                    // mortar-pestle patch (the maker's own fix in 0.21.4, `update_size`):
+                    // a new size marks the window resized, so it is drawn again at it.
+                    let next = PhysicalSize {
                         width: width as u32,
                         height: height as u32,
                     };
+                    let unit = &mut state.shells[unit_index];
+                    if !unit.physical_size.is_empty() && unit.physical_size != next {
+                        unit.mark_resized();
+                    }
+                    unit.physical_size = next;
                 }
 
                 let toplevel_state = toplevel_state_from_configure(&states);
