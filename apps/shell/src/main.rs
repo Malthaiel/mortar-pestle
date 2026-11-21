@@ -5,11 +5,11 @@
 //! buttons (Dashboard, Performance); in the middle, Music's page button (in search's
 //! place, his ask 2026-11-19: "just delete the search button"; Mod+D still opens the
 //! Start menu), the clock's box (the clock, the weather) and the shortcuts button (niri's own list); right,
-//! a box of the bell (the side panel), network, Bluetooth and the speaker, then power. A
-//! click on the clock, power, Bluetooth or the speaker opens its panel floating under it
-//! (a month calendar, the power rows, the Bluetooth box, the sound box; Noctalia Look
-//! step 7); a click off it (the click sheet, `sheet.rs`), Esc, its X or the same button
-//! closes it.
+//! a box of the bell (the side panel), network, Bluetooth and the speaker, then power. The
+//! pointer resting on the clock, power, Bluetooth or the speaker grows Caelestia's bar
+//! menu down out of the bar (`popout.rs`: a month calendar, the power rows, the Bluetooth
+//! box, the sound box), gliding between them; the pointer elsewhere on the bar, off bar
+//! and menu, or Esc shuts it (Caelestia Menus step 1).
 //! niri's Mod+D opens the Start menu (`start.rs`) at the bottom of the mouse's screen;
 //! Mod+Shift+D opens the top drawer on Music, its three panels side by side (Dashboard,
 //! Music, Performance), sliding to the one picked last (`music/`). Only Music has
@@ -32,10 +32,10 @@ mod music;
 mod net;
 mod niri;
 mod notices;
+mod popout;
 mod popups;
 mod record;
 mod recorder;
-mod sheet;
 mod side;
 mod signal;
 mod sound;
@@ -389,10 +389,9 @@ enum Message {
     ScreenRemoved(OutputId),
     StripAt(Id, Rectangle),
     ButtonAt(Id, Pop, Rectangle),
+    /// The pointer onto or off a menu button's column (the bar's whole height there).
     ButtonHover(Id, Pop, bool),
-    /// A press on a panel's button: its panel opens, or shuts when it shows.
-    Pop(Id, Pop),
-    /// A press off the open panel (on the click sheet), or Esc: it shuts.
+    /// Esc: the bar's menu shuts.
     PopShut,
     /// The bar's clock box laid out.
     MiddleAt(Id, Rectangle),
@@ -428,9 +427,8 @@ enum Message {
     Start,
     /// mp-theme wrote new colours (Super+Shift+L flips dark / light).
     Colours,
-    /// A click on one of the shell's surfaces (its id), and whether a button took it:
-    /// it closes the Start menu, and on the bar's bare part a floating panel.
-    Clicked(Id, bool),
+    /// A click on one of the shell's surfaces (its id): it closes the Start menu.
+    Clicked(Id),
     /// The pointer came onto or left a screen's side-panel hover zone (its id).
     Zone(Id, bool),
     /// A notice came, or a pop-up's state changed (`notices.rs`).
@@ -503,24 +501,22 @@ impl Shell {
     }
 
     fn subscription(&self) -> Subscription<Message> {
-        // While the Start menu or a floating panel shows: a click on the shell's own
-        // surfaces closes it (a click on a window never reaches the Start menu, see
-        // `open_start`; the panel hears one on its click sheet).
+        // While the Start menu shows: a click on the shell's own surfaces closes it (a
+        // click on a window never reaches it, see `open_start`).
         let popped = self.screens.values().any(|s| s.menu.is_some() && s.opened);
-        let clicks = (self.start.is_some() || popped).then(|| {
-            iced::event::listen_with(|event, status, id| match event {
-                iced::Event::Mouse(mouse::Event::ButtonPressed(_)) => Some(Message::Clicked(id, status == iced::event::Status::Captured)),
+        let clicks = self.start.is_some().then(|| {
+            iced::event::listen_with(|event, _, id| match event {
+                iced::Event::Mouse(mouse::Event::ButtonPressed(_)) => Some(Message::Clicked(id)),
                 _ => None,
             })
         });
-        // While a floating panel shows: Esc shuts it (it hears keys only while the pointer
-        // is on it), and so does a press off it, on the sheet over every screen.
+        // While the bar's menu shows: Esc shuts it (it hears keys only while the pointer is
+        // on it or the bar).
         let pop = popped.then(|| {
-            let escape = iced::event::listen_with(|event, _, _| match event {
+            iced::event::listen_with(|event, _, _| match event {
                 iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape), .. }) => Some(Message::PopShut),
                 _ => None,
-            });
-            Subscription::batch([escape, sheet::clicks().map(|()| Message::PopShut)])
+            })
         });
         // While the capture pop-up shows (it holds the keyboard): Esc closes it.
         let escape = self.capturing.as_ref().map(|_| {
@@ -566,11 +562,8 @@ impl Shell {
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
-        // Another of the bar's buttons pressed: a floating panel shuts first.
-        if matches!(message, Message::Keys | Message::Bell(_) | Message::Page(..) | Message::Workspace(_) | Message::PopShut) {
-            self.pop_shut();
-        }
         match message {
+            Message::PopShut => self.pop_shut(),
             Message::Tick => {
                 self.now = clock::now();
                 return self.ask_weather();
@@ -655,8 +648,8 @@ impl Shell {
                 if let Some(b) = self.screen(id).and_then(|s| s.button(&pop)) {
                     b.over = on;
                 }
+                return self.hover(id);
             }
-            Message::Pop(id, pop) => return self.pop(id, pop),
             Message::Menu(id, event) if self.start.as_ref().is_some_and(|s| s.id == id) => return self.start_event(event),
             Message::Menu(id, event) if self.screens.values().any(|s| s.notices == Some(id)) => return self.notices_event(id, event),
             Message::Menu(id, event) if self.side.as_ref().is_some_and(|p| p.id == id) => return self.side_event(event),
@@ -681,19 +674,15 @@ impl Shell {
                 } else {
                     self.bar_over.take_if(|b| *b == id);
                 }
-                return self.bar_held(id);
+                return Task::batch([self.bar_held(id), self.hover(id)]);
             }
             Message::Start => match &mut self.start {
                 Some(start) => start.open = !start.open,
                 None => return self.open_start(),
             },
-            Message::Clicked(id, taken) => {
+            Message::Clicked(id) => {
                 if let Some(start) = self.start.as_mut().filter(|s| s.id != id) {
                     start.open = false;
-                }
-                // The bar's bare part, off every button: the panel shuts.
-                if !taken && self.screens.values().any(|s| s.strip == id) {
-                    self.pop_shut();
                 }
             }
             // Every picture painted again in the new colours and the picked set
@@ -774,41 +763,47 @@ impl Shell {
         Task::batch([picked, made, m.update(music::Msg::call(call))])
     }
 
-    /// A press on a panel's button (his picks 2026-11-09, Noctalia's): the same button's
-    /// open panel shuts; else any panel showing goes at once, with no close (Noctalia's
-    /// `openPanel` destroys it), and this one opens under the button with its wipe.
-    fn pop(&mut self, id: Id, pop: Pop) -> Task<Message> {
-        if self.screen(id).is_some_and(|s| s.menu.is_some() && s.opened && s.shown == pop) {
-            self.pop_shut();
+    /// The bar's menu on the screen of `id` (its bar or its menu) follows the pointer
+    /// (Caelestia's `checkPopout` and `Interactions`, his pick 2026-11-21): on the clock's,
+    /// power's, Bluetooth's or the speaker's column it shows that one's page, its surface
+    /// made on the first; on the bar elsewhere, or off bar and menu, it shuts. Esc or a
+    /// pick shuts it till the pointer next comes onto a button.
+    fn hover(&mut self, id: Id) -> Task<Message> {
+        let strip = self.screens.values().find(|s| s.strip == id || s.menu == Some(id)).map(|s| s.strip);
+        let bar = strip.is_some() && self.bar_over == strip;
+        let Some(s) = self.screen(id) else { return Task::none() };
+        let on = s.buttons.iter().find(|(_, b)| b.over).map(|(p, _)| *p);
+        if let Some(pop) = on {
+            s.shown = pop;
+        }
+        s.opened = on.is_some() || s.menu_over;
+        if !s.opened || s.menu.is_some() {
             return Task::none();
         }
-        let gone: Vec<Id> = self.screens.values_mut().filter_map(|s| s.menu.take()).collect();
-        let bar = self.bar_over == Some(id);
-        let Some(s) = self.screen(id) else { return Task::none() };
         let id = Id::unique();
-        (s.menu, s.menu_over, s.shown, s.opened) = (Some(id), false, pop, true);
+        (s.menu, s.menu_over) = (Some(id), false);
         let settings = NewLayerShellSettings {
-            anchor: Anchor::Top | Anchor::Left,
-            // Over the click sheet (`sheet.rs`, on `Top`), whatever opened first.
+            // Its sheet runs from the menu to the screen's right edge, under the bar: it
+            // only grows and shrinks (`popout.rs`, his pick "Pinned right").
+            anchor: Anchor::Top | Anchor::Right,
+            // Over mp-wallpaper's frame and its shadow (`Top`).
             layer: Layer::Overlay,
             // -1 = placed on the whole screen, as the bar, so nothing reserving an edge
-            // moves it off its button.
+            // moves it.
             exclusive_zone: Some(-1),
-            // The panel measures its card and places and sizes the surface
-            // (`MenuEvent::Span`).
+            // The menu sizes its sheet (`MenuEvent::Size`).
             size: LayerSize::px(1, 1),
-            margin: Some(Margin { top: menu::FLOAT_TOP as i32, ..Default::default() }),
-            // Its keys (Esc) only while the pointer is on it or on the bar (`keys`): opened
-            // by a press on the bar, it has them at once.
+            margin: Some(Margin { top: style::BAR as i32, ..Default::default() }),
+            // Its keys (Esc) only while the pointer is on it or on the bar (`keys`).
             keyboard_interactivity: keyboard(bar),
             output_option: OutputOption::Output(s.info.wl_output()),
             namespace: Some("mp-shell-panel".into()),
             ..Default::default()
         };
-        Task::batch(gone.into_iter().map(iced::window::close).chain([Task::done(Message::NewLayerShell { settings, id })]))
+        Task::done(Message::NewLayerShell { settings, id })
     }
 
-    /// The floating panel shuts (its wipe back up; the surface goes once it is shut).
+    /// The bar's menu shuts (it slides back into the bar; the surface goes once it has).
     fn pop_shut(&mut self) {
         self.screens.values_mut().for_each(|s| s.opened = false);
     }
@@ -823,15 +818,16 @@ impl Shell {
                 self.pop_shut();
             }
             MenuEvent::Dismiss => self.pop_shut(),
-            MenuEvent::Span { left, size } => {
+            // Its sheet's size, held to land with its next picture (our exwlshellev).
+            MenuEvent::Size(size) => {
                 let size = LayerSize::px(size.width as u32, size.height as u32);
-                let margin = Margin { top: menu::FLOAT_TOP as i32, left: left as i32, ..Default::default() };
-                return Task::batch([Task::done(Message::LayoutChange { id, anchor: Anchor::Top | Anchor::Left, size }), Task::done(Message::MarginChange { id, margin })]);
+                return Task::done(Message::LayoutChange { id, anchor: Anchor::Top | Anchor::Right, size });
             }
             MenuEvent::Hit(hit) => return input_region(id, hit),
             MenuEvent::Hover(on) => {
                 s.menu_over = on;
-                return keys(id, on || self.bar_over == Some(s.strip));
+                let held = keys(id, on || self.bar_over == Some(s.strip));
+                return Task::batch([held, self.hover(id)]);
             }
             MenuEvent::Closed if !s.opened => {
                 (s.menu, s.menu_over) = (None, false);
@@ -842,7 +838,7 @@ impl Shell {
                 }
                 return iced::window::close(id);
             }
-            MenuEvent::Closed | MenuEvent::Size(_) => {}
+            MenuEvent::Closed => {}
         }
         Task::none()
     }
@@ -1248,19 +1244,28 @@ impl Shell {
         let net = net::net();
         let bt = bluetooth::bluetooth();
         if s.menu == Some(id) {
+            // Every button's page, so the menu fades one out as the next comes in.
             let [prev, next] = &self.pictures.arrows;
-            let body: Box<dyn menu::Page> = match s.shown {
-                Pop::Clock => Box::new(calendar::Calendar { today: self.now.date(), colours: *c, prev: prev.clone(), next: next.clone() }),
-                Pop::Bluetooth => Box::new(bluetooth_menu::Menu { bt: bt.clone(), colours: *c, pictures: &self.pictures.bt_menu }),
-                Pop::Sound => Box::new(audio::Audio { sound: sound.clone(), colours: *c }),
-                Pop::Power => Box::new(menu::Rows { rows: self.pictures.power_rows.clone(), colours: *c }),
-            };
-            let middle = s.buttons.iter().find(|(p, _)| *p == s.shown).map_or(0.0, |(_, b)| b.at.center_x());
-            return Menu::new(vec![(middle, body)], 0, s.opened, style::ROUND_XL, self.colours.ground, move |e| Message::Menu(id, e)).floating(s.strip_at.width, self.struts).into();
+            let pages = s
+                .buttons
+                .iter()
+                .map(|(pop, b)| {
+                    let body: Box<dyn menu::Page> = match pop {
+                        Pop::Clock => Box::new(calendar::Calendar { today: self.now.date(), colours: *c, prev: prev.clone(), next: next.clone() }),
+                        Pop::Bluetooth => Box::new(bluetooth_menu::Menu { bt: bt.clone(), colours: *c, pictures: &self.pictures.bt_menu }),
+                        Pop::Sound => Box::new(audio::Audio { sound: sound.clone(), colours: *c }),
+                        Pop::Power => Box::new(menu::Rows { rows: self.pictures.power_rows.clone(), colours: *c }),
+                    };
+                    (b.at.center_x(), body)
+                })
+                .collect();
+            let current = s.buttons.iter().position(|(p, _)| *p == s.shown).unwrap_or(0);
+            let screen = s.info.logical_size.map_or(Size::ZERO, |(w, h)| Size::new(w as f32, h as f32));
+            return popout::Popout::new(pages, current, s.opened, screen, *c, move |e| Message::Menu(id, e)).into();
         }
-        // A button that opens a floating panel on a press, hovering as its whole room.
+        // A button whose menu shows while the pointer is on its column (`columns`).
         let button = |content: Element<'static, Message>, pop: Pop| {
-            let area = mouse_area(content).on_press(Message::Pop(id, pop)).on_enter(Message::ButtonHover(id, pop, true)).on_exit(Message::ButtonHover(id, pop, false)).interaction(mouse::Interaction::Pointer);
+            let area = mouse_area(content);
             let area = match pop {
                 // His picks 2026-10-30: the wheel turns the volume (Caelestia's bar),
                 // a middle-click mutes.
@@ -1407,7 +1412,20 @@ impl Shell {
         let bar = row![left, middle, Space::new().width(Fill), right].align_y(Center);
         let (frame, fg) = (c.frame, c.ink);
         let bar = container(bar).width(Fill).height(Fill).align_y(Center).style(move |_| container::Style { background: Some(frame.into()), text_color: Some(fg), ..Default::default() });
-        let bar = mouse_area(bar).on_enter(Message::BarOver(id, true)).on_exit(Message::BarOver(id, false));
+        // The four menu buttons' columns, the bar's whole height (Caelestia's `checkPopout`
+        // asks what is under the pointer along the bar alone), laid over it: the pointer
+        // anywhere up or down one shows its menu, and goes from it into the menu without
+        // crossing bare bar.
+        let mut spots: Vec<(Pop, Rectangle)> = s.buttons.iter().filter(|(_, b)| b.at.width > 0.0).map(|(p, b)| (*p, b.at)).collect();
+        spots.sort_by(|a, b| a.1.x.total_cmp(&b.1.x));
+        let mut columns: Vec<Element<'_, Message>> = Vec::new();
+        let mut x = 0.0;
+        for (pop, at) in spots {
+            columns.push(Space::new().width(at.x - x).into());
+            columns.push(mouse_area(Space::new().width(at.width).height(Fill)).on_enter(Message::ButtonHover(id, pop, true)).on_exit(Message::ButtonHover(id, pop, false)).into());
+            x = at.x + at.width;
+        }
+        let bar = mouse_area(stack![bar, row(columns)]).on_enter(Message::BarOver(id, true)).on_exit(Message::BarOver(id, false));
         measured(bar, move |at| Message::StripAt(id, at)).into()
     }
 }

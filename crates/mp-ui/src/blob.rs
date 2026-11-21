@@ -81,6 +81,15 @@ impl Panel {
         let out = style::MELT.max(shadow.fade).ceil() + 1.0;
         Rectangle { x: r.cx - r.shx - out, y: r.cy - r.shy - out, width: 2.0 * (r.shx + out), height: 2.0 * (r.shy + out) }
     }
+
+    /// `reach` whatever its jelly does, up to `Jelly`'s most stretch either way: the room a
+    /// sheet keeps while the panel moves, so a stretch never runs off it.
+    pub fn reach_any(&self, shadow: &Shadow) -> Rectangle {
+        let most = 1.0 + Jelly::MOST;
+        // A stretch s along any way and 1/s across reaches at most s along an axis plus
+        // (s - 1/s) / 2 of the other side's half.
+        Self { jelly: [most, (most - 1.0 / most) / 2.0, most], ..*self }.reach(shadow)
+    }
 }
 
 /// Caelestia's one shadow under frame, bar and menus (Qt 6.12's `MultiEffect`: black at

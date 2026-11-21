@@ -9,15 +9,13 @@
 //! "an animation where it slides into position. not a grow out", his picks "All of
 //! them" and "From behind the bar"; "i also want the right side panel and start menu to
 //! not be connected to the edges - but rather disconnected with gaps between"). The card
-//! is `ground` with the popup shadow, its corners the windows' (niri's
-//! `geometry-corner-radius`), nothing round it: the window wall and title strip it wore
+//! is `ground` with the popup shadow, its corners `ROUND_XL` (the Corner row), nothing
+//! round it: the window wall and title strip it wore
 //! since 2026-11-12 (Pop-up Title Strips) went in Search Look step 3 (his ask
-//! 2026-11-20). It closes on a click off it, Esc, or its button.
+//! 2026-11-20). It closes on a click off it, Esc, or its button. (The bar's own menu is
+//! Caelestia's since Caelestia Menus step 1: `popout.rs`.)
 //!
-//! The bar's buttons' panels (`Edge::Float`): each its own surface under its button,
-//! Noctalia's detached panel (`src/shell/panel/panel_manager.cpp` at `2f3e3c4f`): centred
-//! on the button and kept `BAR_GAP` from the frame's inner line, no title (it went with
-//! the strip), down from behind the bar. The Start menu
+//! The Start menu
 //! (`Edge::Bottom`): bottom middle, up from behind the screen's bottom edge. The notices
 //! (`Edge::Corner`) and the side panel (`Edge::Side`, one card: the notices list over the
 //! recorder and switches, his ask "make the right panel one"): top right, in from behind
@@ -38,7 +36,6 @@ use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Shadow, Si
 use crate::colours::Colours;
 use crate::motion::{self, Tween};
 use crate::style;
-use mp_ui::shape::Struts;
 
 /// A row (Windows' `row`): a control's height, padded gap-3, icon, gap-3, name.
 const ROW: f32 = style::CONTROL;
@@ -50,9 +47,6 @@ const PAD: f32 = style::MENU_PAD;
 const REACH_X: f32 = style::SHADOW_BLUR;
 const REACH_UP: f32 = style::SHADOW_BLUR - style::SHADOW_DROP;
 const REACH_DOWN: f32 = style::SHADOW_BLUR + style::SHADOW_DROP;
-/// Where a floating panel's surface sits from the screen's top: its card `BAR_GAP` under
-/// the bar, level with the windows' tops, less the shadow's reach above it.
-pub const FLOAT_TOP: f32 = style::BAR + style::BAR_GAP - REACH_UP;
 
 /// The Start menu's surface for its tallest card: the card, its shadow's reach at the
 /// sides and above, and `BAR_GAP` under it to the screen's bottom edge (the windows').
@@ -176,12 +170,6 @@ pub enum MenuEvent {
     Dismiss,
     /// The surface size the menu needs.
     Size(Size),
-    /// A floating panel's surface (`Edge::Float`): its left edge on the screen and its
-    /// size, the card and its shadow (its top is `FLOAT_TOP`).
-    Span {
-        left: f32,
-        size: Size,
-    },
     /// The part of the surface that takes the mouse: the shown menu's box and the gaps
     /// joined to it (`Menu::zone`).
     Hit(Rectangle),
@@ -191,10 +179,6 @@ pub enum MenuEvent {
 /// Where a menu's card rests and the edge it slides in from behind.
 #[derive(Clone, Copy, PartialEq)]
 enum Edge {
-    /// `BAR_GAP` under the bar, centred on its button, kept `BAR_GAP` from the frame's inner
-    /// line (`struts` in from the edges of a screen `screen` wide); the surface placed and
-    /// sized by the menu (`MenuEvent::Span`). Down from behind the bar.
-    Float { screen: f32, struts: Struts },
     /// `BAR_GAP` over the screen's bottom edge in the surface's middle (the surface made
     /// for the tallest card, `bottom_room`), its height gliding with its bottom held. Up
     /// from behind the screen's bottom edge.
@@ -210,8 +194,8 @@ enum Edge {
 
 pub struct Menu<'a, Message> {
     edge: Edge,
-    /// What it holds: its button's middle across the screen (a floating panel's; the
-    /// other edges leave it 0), and the body.
+    /// What it holds: a place across the screen (unused here, 0; the bar's menu, `popout`,
+    /// shares `Page`), and the body.
     pages: Vec<(f32, Box<dyn Page + 'a>)>,
     /// The menu showing, or the last one while the box closes.
     shown: usize,
@@ -226,12 +210,6 @@ impl<'a, Message> Menu<'a, Message> {
     pub fn new(pages: Vec<(f32, Box<dyn Page + 'a>)>, shown: usize, open: bool, r: f32, ground: Color, on_event: impl Fn(MenuEvent) -> Message + 'a) -> Self {
         // A whole-pixel corner keeps every edge on the pixel grid (see `draw`).
         Self { edge: Edge::Bottom, pages, shown, open, r: r.round(), ground, on_event: Box::new(on_event) }
-    }
-
-    /// A floating panel under the bar, centred on its button on a screen `screen`
-    /// wide inside its frame `struts` (the bar's buttons' menus).
-    pub fn floating(self, screen: f32, struts: Struts) -> Self {
-        Self { edge: Edge::Float { screen, struts }, ..self }
     }
 
     /// Up from behind the screen's bottom edge instead (the Start menu).
@@ -249,26 +227,10 @@ impl<'a, Message> Menu<'a, Message> {
         Self { edge: Edge::Side, ..self }
     }
 
-    /// A floating panel's surface's left edge on the screen: its card centred on the
-    /// button, kept `BAR_GAP` from the frame's inner line (Noctalia's `marginLeftFromAnchor`,
-    /// `clampMargin`, at the windows' gap), less the shadow's reach.
-    /// The surface holds the card and its shadow's reach, cut at the screen's edges, so it
-    /// never asks for room past them (a card kept `GAP_2` from the edge reached 4
-    /// past it: the Bluetooth and sound panels stopped opening, his catch 2026-11-09).
-    /// Gives the card's left inside the surface, and the surface's left and width.
-    fn float_place(&self, s: &State, screen: f32, struts: Struts) -> (f32, f32, f32) {
-        let (middle, w) = (self.pages[s.shown].0, s.sizes[s.shown].width);
-        let card = (middle - w / 2.0).min(screen - struts.right - style::BAR_GAP - w).max(struts.left + style::BAR_GAP).round();
-        let (left, right) = ((card - REACH_X).max(0.0), (card + w + REACH_X).min(screen));
-        (card - left, left, right - left)
-    }
-
-    /// Menu `i`'s card at rest in a surface `room` big: a bar panel's inside its
-    /// shadow's reach, the others `BAR_GAP` from the bar and their edges.
+    /// Menu `i`'s card at rest in a surface `room` big: `BAR_GAP` from the bar and its edges.
     fn boxed(&self, s: &State, i: usize, room: Size) -> Rectangle {
         let size = s.sizes[i];
         let at = match self.edge {
-            Edge::Float { screen, struts } => Point::new(self.float_place(s, screen, struts).0, REACH_UP),
             Edge::Bottom => Point::new(((room.width - size.width) / 2.0).round(), room.height - style::BAR_GAP - size.height),
             Edge::Corner | Edge::Side => Point::new(room.width - style::BAR_GAP - size.width, style::BAR_GAP),
         };
@@ -277,14 +239,10 @@ impl<'a, Message> Menu<'a, Message> {
 
     /// The part of a surface `room` big that counts as the card `target` for the pointer
     /// (its hover, and the surface's input): the card and the gaps his asks 2026-11-12
-    /// joined to it (Pop-up Title Strips): a bar panel's up to the bar, the side panel's
-    /// up to the bar and out to the right and bottom edges.
+    /// joined to it (Pop-up Title Strips): the side panel's up to the bar and out to the
+    /// right and bottom edges.
     fn zone(&self, target: Rectangle, room: Size) -> Rectangle {
         match self.edge {
-            Edge::Float { .. } => {
-                let bar = style::BAR - FLOAT_TOP;
-                Rectangle { y: bar, height: target.y + target.height - bar, ..target }
-            }
             Edge::Side => Rectangle { x: target.x, y: 0.0, width: room.width - target.x, height: room.height },
             Edge::Bottom | Edge::Corner => target,
         }
@@ -297,15 +255,9 @@ impl<'a, Message> Menu<'a, Message> {
         if self.edge == Edge::Side { GRACE } else { Duration::ZERO }
     }
 
-    /// The inset round the body: the padding, a bar panel's Noctalia's `panelPadding`.
-    fn pad(&self) -> f32 {
-        if matches!(self.edge, Edge::Float { .. }) { style::PANEL_PAD } else { PAD }
-    }
-
     /// Where the body's content starts in the surface: inside the card's padding.
     fn content_at(&self, card: Rectangle) -> Point {
-        let pad = self.pad();
-        Point::new(card.x + pad, card.y + pad)
+        Point::new(card.x + PAD, card.y + PAD)
     }
 }
 
@@ -325,8 +277,6 @@ struct State {
     left: Option<Instant>,
     over: bool,
     sent: (Option<Size>, Option<Rectangle>),
-    /// A floating panel's last `MenuEvent::Span`.
-    span: Option<(f32, Size)>,
     closed: bool,
 }
 
@@ -348,7 +298,6 @@ impl<Message> Widget<Message, Theme, Renderer> for Menu<'_, Message> {
             left: None,
             over: false,
             sent: (None, None),
-            span: None,
             closed: false,
         })
     }
@@ -359,7 +308,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Menu<'_, Message> {
 
     fn layout(&mut self, tree: &mut Tree, _renderer: &Renderer, limits: &layout::Limits) -> layout::Node {
         let s = tree.state.downcast_mut::<State>();
-        let pad = self.pad();
+        let pad = PAD;
         // Whole pixels (see `draw`).
         s.sizes = self
             .pages
@@ -383,22 +332,6 @@ impl<Message> Widget<Message, Theme, Renderer> for Menu<'_, Message> {
         s.shown = self.shown;
         let room = layout.bounds().size();
         let target = self.boxed(s, self.shown, room);
-        // A floating panel places and sizes its own surface: the card and its shadow,
-        // grown at once, shrunk once the card's glide ends (as the corner's). Its slide
-        // waits for the surface's first size; once in, a later resize can't undo it.
-        let mut ready = true;
-        if let Edge::Float { screen, struts } = self.edge {
-            let reach = REACH_UP + REACH_DOWN;
-            let held = s.span.map_or(0.0, |(_, z)| z.height - reach);
-            let h = if s.h.moving(now) { held.max(target.height) } else { target.height };
-            let (_, left, width) = self.float_place(s, screen, struts);
-            let span = (left, Size::new(width, h + reach));
-            if s.span != Some(span) {
-                s.span = Some(span);
-                shell.publish((self.on_event)(MenuEvent::Span { left: span.0, size: span.1 }));
-            }
-            ready = room.width + 0.5 >= span.1.width && room.height + 0.5 >= span.1.height;
-        }
         let from = self.content_at(target);
         let zone = self.zone(target, room);
         if s.sent.1 != Some(zone) {
@@ -419,7 +352,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Menu<'_, Message> {
             }
             None => true,
         };
-        let open = want && (ready || s.open);
+        let open = want;
         if open && !s.open {
             // Opening: the card comes in at its full height.
             s.h.set(target.height);
@@ -509,15 +442,12 @@ impl<Message> Widget<Message, Theme, Renderer> for Menu<'_, Message> {
         // Out of sight behind its edge by its own size and the gap.
         let away = 1.0 - reveal;
         let slide = match self.edge {
-            Edge::Float { .. } => Vector::new(0.0, -(away * (h + style::BAR_GAP)).round()),
             Edge::Bottom => Vector::new(0.0, (away * (h + style::BAR_GAP)).round()),
             Edge::Corner | Edge::Side => Vector::new((away * (rest.width + style::BAR_GAP)).round(), 0.0),
         };
         let card = rest + slide;
-        // A bar panel's surface reaches over the bar (for the shadow): nothing of it shows
-        // above the bar's bottom edge. The others' surfaces end at their edge.
-        let top = if matches!(self.edge, Edge::Float { .. }) { style::BAR - FLOAT_TOP } else { 0.0 };
-        let shown = Rectangle { x: 0.0, y: top, width: room.width, height: (room.height - top).max(0.0) } + o;
+        // The surfaces end at their edge.
+        let shown = Rectangle { x: 0.0, y: 0.0, width: room.width, height: room.height } + o;
         renderer.with_layer(shown, |renderer| {
             let shadow = Shadow { color: Color { a: style::SHADOW_ALPHA, ..Color::BLACK }, offset: Vector::new(0.0, style::SHADOW_DROP), blur_radius: style::SHADOW_BLUR };
             renderer.fill_quad(renderer::Quad { bounds: card + o, border: border::rounded(self.r), shadow, ..Default::default() }, self.ground);
@@ -526,9 +456,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Menu<'_, Message> {
         // sits on its bottom edge as the card's top glides: Windows' `bottom: 0`), cut to
         // the card and to what shows: a layer of its own (an inner layer replaces the
         // outer clip rather than cutting it).
-        let pad = self.pad();
         let at = self.content_at(full + slide);
-        let content = Rectangle { x: at.x, y: at.y, width: full.width - 2.0 * pad, height: full.height - 2.0 * pad } + o;
+        let content = Rectangle { x: at.x, y: at.y, width: full.width - 2.0 * PAD, height: full.height - 2.0 * PAD } + o;
         let Some(clip) = shown.intersection(&(card + o)) else { return };
         renderer.with_layer(clip, |renderer| self.pages[s.shown].1.draw_in(&*s.pages[s.shown], renderer, content, clip, 1.0, now));
     }
