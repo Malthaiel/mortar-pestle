@@ -1,7 +1,7 @@
 //! The main page (Music Tab Redesign step 3), the whole Music panel since 2026-11-06
 //! (his asks: the top bar with the internet's search box and the Music pill gone, and
 //! the four turned numbers, Plays / Artists / Songs / Hours, for showing elsewhere
-//! later): left to right, each its own Panel box a gap-2 apart on the box's Frame, the
+//! later): left to right, each its own Panel box `SECTION_GAP` apart on the box's Frame, the
 //! media box (the shown record's cover | its names, facts and the album's buttons,
 //! centred), the big box (Tracks, Lyrics, Credits, Discography, Search) and the button
 //! column: the search pill over the strip's pill, down, picking the big box's tab.
@@ -32,7 +32,7 @@ use crate::music::playlist::{self, Pic, Slot, Target, youtube_id};
 use crate::music::sliding::{centred, sliding};
 use crate::music::{cookie, wavy};
 use crate::music::words::Words;
-use crate::music::{Library, MENU_PAD, Message, Place, Surface, box_scroll, boxed, lists, lyrics, off, seek, spot, words};
+use crate::music::{Library, Message, Place, SECTION_GAP, Surface, box_scroll, boxed, lists, lyrics, off, seek, spot, words};
 
 /// The box's height (chat 55's call, his look decides): 300, then "just a pinch" more
 /// for the pages over the playing bar (his ask 2026-11-09), a gap-2.
@@ -278,7 +278,7 @@ impl Library {
         let shown = self.showing();
         let s = Surface::Drawer;
         let big = boxed(container(self.big_box(&shown, s)).width(Length::Fill).height(PAGE).clip(true), c);
-        row![self.now_box(), big, self.button_column(s)].spacing(GAP_2).width(drawer_width()).height(PAGE).into()
+        row![self.now_box(), big, self.button_column(s)].spacing(SECTION_GAP).width(drawer_width()).height(PAGE).into()
     }
 
     /// The small box's left box (his asks 2026-11-21): the playing song's cookie cover
@@ -315,16 +315,16 @@ impl Library {
         let shown = self.showing();
         let column_w = super::WINDOW_ACROSS as f32 * (self.side + GAP_2) + GAP_2;
         let tiles = boxed(container(self.tiles(s)).width(column_w).height(Length::Fill).clip(true), c);
-        let left = column![self.wall_bar(s), tiles].spacing(GAP_2).width(column_w);
+        let left = column![self.wall_bar(s), tiles].spacing(SECTION_GAP).width(column_w);
         let big: Element<'_, Message> = match &self.aside {
             Place::Artist(_, name) if self.left => self.artist_list(name),
             _ => self.big_box(&shown, s),
         };
         let big = boxed(container(big).width(Length::Fill).height(Length::Fill).clip(true), c);
-        let right = column![self.record(&shown, s), row![big, self.button_column(s)].spacing(GAP_2).height(Length::Fill)].spacing(GAP_2);
-        let body = column![row![left, right].spacing(GAP_2).height(Length::Fill), self.playing_bar(s)].spacing(GAP_2);
+        let right = column![self.record(&shown, s), row![big, self.button_column(s)].spacing(SECTION_GAP).height(Length::Fill)].spacing(SECTION_GAP);
+        let body = column![row![left, right].spacing(SECTION_GAP).height(Length::Fill), self.playing_bar(s)].spacing(SECTION_GAP);
         let panel = c.ground;
-        let content = container(body).padding(MENU_PAD).width(Length::Fill).height(Length::Fill).style(move |_| container::background(panel));
+        let content = container(body).padding(mp_ui::drawer::PAD).width(Length::Fill).height(Length::Fill).style(move |_| container::background(panel));
         let content = measured(content, |at| Message::Window(Surface::Window, at));
         let over = measured(self.over(s), |at| Message::Room(Surface::Window, at));
         mp_ui::scroll::smooth(stack![content, over])

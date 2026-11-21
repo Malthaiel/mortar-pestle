@@ -51,9 +51,10 @@ pub const ICON_LG: u32 = 20;
 pub const ROUND_MEDIUM: f32 = 12.0;
 pub const ROUND_LARGE: f32 = 16.0;
 pub const ROUND_XL: f32 = 28.0;
-/// A card inside a 28 drawer (the music box's sections): concentric with it, the
-/// drawer's corner less its padding (20, Caelestia's `largeIncreased`), so the gap
-/// round each corner stays even (his pick 2026-11-20, "Sections 20, even gap").
+/// A card inside a 28 pop-up `MENU_PAD` in (the bar menu's card): concentric with it,
+/// the corner less the padding (20, Caelestia's `largeIncreased`), so the gap round
+/// each corner stays even (his pick 2026-11-20, "Sections 20, even gap"; the music
+/// box's sections have their own since 2026-11-21, `music::SECTION_CORNER`).
 pub const ROUND_NESTED: f32 = ROUND_XL - MENU_PAD;
 pub const ROUND_FULL: f32 = f32::MAX;
 /// How far a menu melts into the frame it grows out of: the radius of the round fillet

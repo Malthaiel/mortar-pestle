@@ -44,8 +44,7 @@ use mp_ui::drawer::{self, MUSIC};
 use mp_ui::measured::measured;
 use mp_ui::pic;
 use mp_ui::scroll::styled;
-pub(crate) use mp_ui::style::MENU_PAD;
-use mp_ui::style::{BAR_GAP, BODY, CONTROL, GAP_1, GAP_2, GAP_3, ICON, ICON_LG, ICON_SM, LINE_TIGHT, ROUND_NESTED, ROUND_XL};
+use mp_ui::style::{BAR_GAP, BODY, CONTROL, GAP_1, GAP_2, GAP_3, ICON, ICON_LG, ICON_SM, LINE_TIGHT, ROUND_XL};
 use mp_ui::{MEDIUM, cover, turned};
 
 use library::{Album, Playlist};
@@ -84,9 +83,17 @@ pub(crate) const WINDOW_ACROSS: usize = 2;
 /// A cover on the wall: Windows' smallest tile (`TILE_MIN` 93 -> 100, his call
 /// 2026-10-31).
 const SIDE: f32 = 100.0;
-/// The wall's covers' box: the box's width less the up-and-down bar and the gap-2
+/// The gap between the box's sections (and its button bars, and its two pages as they
+/// slide): Caelestia's dashboard's `Tokens.spacing.medium` (`modules/dashboard/Dash.qml`
+/// at `0e6da61`), his pick 2026-11-21 (8 before). The big window's too (his pick).
+pub(crate) const SECTION_GAP: f32 = GAP_3;
+/// A section's corner: the box's 28 less the gap from its edge (`drawer::PAD`), so the
+/// gap runs evenly round it (his even-gap rule; 20 while the edge was 8).
+pub(crate) const SECTION_CORNER: f32 = ROUND_XL - drawer::PAD;
+
+/// The wall's covers' box: the box's width less the up-and-down bar and the gap
 /// between (Music Tab Redesign step 4).
-const WALL: f32 = MUSIC - bar::THICK - GAP_2;
+const WALL: f32 = MUSIC - bar::THICK - SECTION_GAP;
 
 /// Whether the pointer is on the top bar `bar` of the box's screen `output` (none: niri's
 /// active one, the pointer's, so any bar).
@@ -129,9 +136,9 @@ pub(crate) fn size() -> iced::Size {
 /// One of the music box's boxes (the album, the songs, the playing bar, the wall, an
 /// artist's page): a flat `ground` card on the drawer's `frame`, no line, no shadow
 /// (Search Look step 4, his pick 10: Search's page on its frame), corner
-/// `ROUND_NESTED`: the drawer's 28 less its padding, the gap even round it.
+/// `SECTION_CORNER`.
 fn boxed<'a>(inside: container::Container<'a, Message>, c: Colours) -> Element<'a, Message> {
-    let fill = move |_: &iced::Theme| container::Style { background: Some(c.ground.into()), border: border::rounded(ROUND_NESTED), ..Default::default() };
+    let fill = move |_: &iced::Theme| container::Style { background: Some(c.ground.into()), border: border::rounded(SECTION_CORNER), ..Default::default() };
     inside.style(fill).into()
 }
 
@@ -1683,7 +1690,7 @@ impl Library {
     /// ask 2026-11-19: it sat 1 lower, at `GAP_2`, a line of the window under it showing).
     fn surface(&self) -> LayerSize {
         let c = content();
-        let boxed = iced::Size::new(c.width + 2.0 * MENU_PAD, c.height + 2.0 * MENU_PAD);
+        let boxed = iced::Size::new(c.width + 2.0 * drawer::PAD, c.height + 2.0 * drawer::PAD);
         LayerSize::px(boxed.width as u32, (boxed.height + BAR_GAP) as u32)
     }
 
@@ -2559,12 +2566,12 @@ impl Library {
         // pill up and down): the wall or an artist's albums.
         let left: Element<'_, Message> = match &self.aside {
             Place::Artist(_, name) => boxed(container(self.artist_view(name)).width(MUSIC).height(main_page::PAGE).clip(true), c),
-            _ => row![self.wall_bar(Surface::Drawer), boxed(container(self.tiles(Surface::Drawer)).width(WALL).height(main_page::PAGE).clip(true), c)].spacing(GAP_2).into(),
+            _ => row![self.wall_bar(Surface::Drawer), boxed(container(self.tiles(Surface::Drawer)).width(WALL).height(main_page::PAGE).clip(true), c)].spacing(SECTION_GAP).into(),
         };
         // The left page and the main page side by side, the box gliding between them
         // (his calls: the wall comes in from the left), the whole box tall since the
         // playing bar left it (his ask 2026-11-21; Spotify's bottom bar from 2026-11-08).
-        let body = mp_ui::slide::slide(vec![left, self.main_page()], if self.left { 0 } else { 1 });
+        let body = mp_ui::slide::slide(vec![left, self.main_page()], if self.left { 0 } else { 1 }).gap(SECTION_GAP);
         // `size()` whatever the surface: while a menu shows or you type the surface spans
         // the screen (the box went screen-wide).
         let s = size();

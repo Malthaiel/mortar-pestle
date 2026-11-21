@@ -16,25 +16,27 @@ use mp_ui::bar::SLOT;
 use mp_ui::drag::Reorder;
 use mp_ui::pic;
 use mp_ui::pill::Highlight;
-use mp_ui::style::{BODY, GAP_1, GAP_2, GAP_3, ICON, LINE_TIGHT, ROUND_LARGE, ROUND_NESTED, SMALL, TITLE};
+use mp_ui::style::{BODY, GAP_1, GAP_2, GAP_3, ICON, LINE_TIGHT, ROUND_LARGE, SMALL, TITLE};
 
 use crate::music::library::{self, Album};
 use crate::music::playlist::Target;
 use crate::music::release::{Credit, Release, Track};
 use crate::music::web::{Artist, Group};
-use crate::music::{Held, Library, Message};
+use crate::music::{Held, Library, Message, SECTION_CORNER};
 use mp_ui::drop::{self, Pair};
 
 /// The big window's cover in its media band: the band's height less a gap-3 each side
 /// (his pick 2026-11-04: the cover shrinks rather than the box grows).
 pub const COVER: f32 = crate::music::main_page::BAND - 2.0 * GAP_3;
 /// A cover's corner (his ask 2026-11-21, rounded): the box round it (`boxed`,
-/// `ROUND_NESTED`) less the gap from the box's edge, so the gap runs evenly round the
+/// `SECTION_CORNER`) less the gap from the box's edge, so the gap runs evenly round the
 /// corner (his pick "Even gap, each place", as the boxes in the drawer). The main
-/// page's cover sits a gap-3 in (`record`): 8.
-pub const COVER_CORNER: f32 = ROUND_NESTED - GAP_3;
-/// The wall's and an artist's tiles and the playing song's cover, a gap-2 in: 12.
-pub const TILE_CORNER: f32 = ROUND_NESTED - GAP_2;
+/// page's cover sits a gap-3 in (`record`): square (his pick 2026-11-21, 8 while the
+/// sections were 20).
+pub const COVER_CORNER: f32 = SECTION_CORNER - GAP_3;
+/// The wall's and an artist's tiles and the playing song's cover, a gap-2 in: 4 (12
+/// while the sections were 20).
+pub const TILE_CORNER: f32 = SECTION_CORNER - GAP_2;
 /// The album bar's buttons (the main page's), by kind: where each was laid out is kept
 /// for its menu.
 pub const CELLS: usize = 2;

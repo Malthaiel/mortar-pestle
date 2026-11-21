@@ -3,7 +3,7 @@
 //! Content.qml` @bcbb5d5: the pages sit in a row, the view glides to the picked one's
 //! place, its width and height glide to that page's size at the same time) as Windows
 //! copied it (`Dashboard.jsx` `.dash-row`, a `translateX` over `--dur-spatial`), on the
-//! rulebook's move time (`motion::SPATIAL`). The pages lie a gap apart, so the boxes inside never touch as
+//! rulebook's move time (`motion::SPATIAL`). The pages lie a gap apart (`GAP_2`, or `.gap(g)`), so the boxes inside never touch as
 //! they pass. Caelestia's finger-drag between pages is left out (Windows left it too).
 //!
 //! Each page takes its own size; the view is the shown page's, gliding when it
@@ -22,12 +22,22 @@ use crate::style::GAP_2;
 pub struct Slide<'a, Message> {
     pages: Vec<Element<'a, Message>>,
     current: usize,
+    gap: f32,
 }
 
 /// `pages` left to right, `current` shown.
 pub fn slide<'a, Message>(pages: Vec<Element<'a, Message>>, current: usize) -> Slide<'a, Message> {
     let current = current.min(pages.len().saturating_sub(1));
-    Slide { pages, current }
+    Slide { pages, current, gap: GAP_2 }
+}
+
+impl<Message> Slide<'_, Message> {
+    /// The gap between the pages (the music box's: its sections' gap, so they pass as
+    /// far apart as they sit).
+    pub fn gap(mut self, gap: f32) -> Self {
+        self.gap = gap;
+        self
+    }
 }
 
 struct State {
@@ -82,7 +92,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Slide<'_, Message> {
         let mut x = 0.0;
         for n in &nodes {
             xs.push(x);
-            x += n.size().width + GAP_2;
+            x += n.size().width + self.gap;
         }
         let s = tree.state.downcast_mut::<State>();
         let Some(page) = nodes.get(self.current).map(layout::Node::size) else {

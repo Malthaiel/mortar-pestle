@@ -1,6 +1,6 @@
 //! The top box, holding any widgets (Music Tab Redesign step 1): the music box, in the
 //! middle of its surface under the top bar, as tall and wide as its content and the
-//! menu's padding round it, its corners the caller's (the music box: `style::ROUND_XL`). Opening, it slides in
+//! padding (`PAD`) round it, its corners the caller's (the music box: `style::ROUND_XL`). Opening, it slides in
 //! whole from behind the bar (`motion::SPATIAL`), its content riding with it, and back
 //! up behind it on the same move (Caelestia's, his pick 2026-11-21): the shell's side panel's
 //! slide (`menu.rs` `Edge::Side`), his ask 2026-11-19 ("the same slide out/in animation
@@ -29,7 +29,7 @@ use iced::time::Instant;
 use iced::{Color, Element, Event as IcedEvent, Length, Point, Rectangle, Renderer, Size, Theme, Vector, border, window};
 
 use crate::motion::{self, Tween};
-use crate::style::MENU_PAD;
+use crate::style::GAP_4;
 
 /// How long a box waits to close once the pointer leaves (Windows' `useHoverIntent`
 /// grace, his pick 2026-10-29), so the pointer can cross the frame to it.
@@ -37,6 +37,12 @@ pub const GRACE: Duration = Duration::from_millis(200);
 /// A box that shrank is let go of the pointer once its size has held this long, so a
 /// glide sends a few region changes, not one a frame.
 const SETTLE: Duration = Duration::from_millis(100);
+
+/// The gap from the box's edge to its content all round: Caelestia's dashboard's
+/// `Tokens.padding.large` (`modules/dashboard/Content.qml` at `0e6da61`), his pick
+/// 2026-11-21 (`style::MENU_PAD`'s 8 before), the top as the sides (Caelestia's top is
+/// 6, its panel joined to its 10 frame; ours floats under the bar).
+pub const PAD: f32 = GAP_4;
 
 /// The music box's content width (Music Tab Redesign step 2): the shell's music box
 /// lays its pages out this wide, and the shell's hover zone in the top band is the box's
@@ -145,17 +151,17 @@ impl<Message> Widget<Message, Theme, Renderer> for Drawer<'_, Message> {
 
     fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &layout::Limits) -> layout::Node {
         let room = limits.max();
-        let inner = Size::new((room.width - 2.0 * MENU_PAD).max(0.0), (room.height - self.hang - 2.0 * MENU_PAD).max(0.0));
+        let inner = Size::new((room.width - 2.0 * PAD).max(0.0), (room.height - self.hang - 2.0 * PAD).max(0.0));
         let content = self.content.as_widget_mut().layout(&mut tree.children[0], renderer, &layout::Limits::new(Size::ZERO, inner));
         let c = content.size();
-        let size = Size::new((c.width + 2.0 * MENU_PAD).ceil(), (c.height + 2.0 * MENU_PAD).ceil());
+        let size = Size::new((c.width + 2.0 * PAD).ceil(), (c.height + 2.0 * PAD).ceil());
         // Floored as the compositor centres a surface (whole halves), so a box in a
         // surface its own size sits where it does in one spanning the
         // screen (the music box's while you type).
         let boxed = Rectangle::new(Point::new(((room.width - size.width) / 2.0).floor(), self.hang), size);
         let s = tree.state.downcast_mut::<State>();
         (s.boxed, s.zone) = (boxed, Rectangle { y: 0.0, height: boxed.y + boxed.height, ..boxed });
-        let corner = Point::new(boxed.x + MENU_PAD, boxed.y + MENU_PAD);
+        let corner = Point::new(boxed.x + PAD, boxed.y + PAD);
         let rest = Size::new((room.width - corner.x).max(0.0), (room.height - corner.y).max(0.0));
         let over = self.over.as_widget_mut().layout(&mut tree.children[1], renderer, &layout::Limits::new(Size::ZERO, rest));
         layout::Node::with_children(room, vec![content.move_to(corner), over.move_to(corner)])
