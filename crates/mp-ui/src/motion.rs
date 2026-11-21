@@ -1,9 +1,10 @@
-//! Motion as Noctalia has it (his pick 2026-11-08, Noctalia Look): its times
-//! (`lib/ui/style.h` `animFast` 100 / `animNormal` 200 / `animSlow` 400 ms) on its
-//! most used curve, `EaseOutCubic` (57 of its 86 eased moves at `2f3e3c4f`;
-//! `lib/render/animation/animation.cpp`: 1 - (1 - t)^3), here as its CSS twin
-//! `cubic-bezier(0.33, 1, 0.68, 1)`. Moves still stop dead, no bounce (his call
-//! 2026-10-29). A move glides from wherever it is, like a CSS transition.
+//! Motion as Caelestia has it (his pick 2026-11-21, Caelestia Menus: "Everywhere"): its
+//! six expressive curves and times (`caelestia-dots/shell` @0e6da61,
+//! `plugin/src/Caelestia/Config/tokens.hpp` `expressive*`; `components/Anim.qml`, whose
+//! default is DefaultSpatial). The spatial ones overshoot a little and settle back (their
+//! y passes 1); the effects ones never pass their end, so a fade stays in 0..1. Opening
+//! and closing take the same curve. A move glides from wherever it is, like a CSS
+//! transition.
 
 use std::time::Duration;
 
@@ -16,33 +17,24 @@ pub struct Motion {
     curve: [f32; 4],
 }
 
-/// Noctalia's ease-out cubic.
-const OUT_CUBIC: [f32; 4] = [0.33, 1.0, 0.68, 1.0];
-/// Moves, growth, slides, panels: `animNormal`, Noctalia's most used time (38 of 63).
-pub const SPATIAL: Motion = Motion { ms: 200, curve: OUT_CUBIC };
-/// The hover pill and other quick follows: `animFast`.
-pub const SPATIAL_FAST: Motion = Motion { ms: 100, curve: OUT_CUBIC };
-/// Fades: `animNormal`, what most of Noctalia's opacity changes take (3 of 5).
-pub const EFFECTS: Motion = Motion { ms: 200, curve: OUT_CUBIC };
-/// The long one: `animSlow`.
-pub const SLOW: Motion = Motion { ms: 400, curve: OUT_CUBIC };
-/// Noctalia's ease-in quad (t squared), its CSS twin `cubic-bezier(0.11, 0, 0.5, 0)`.
-const IN_QUAD: [f32; 4] = [0.11, 0.0, 0.5, 0.0];
-/// A floating panel closing: `animNormal` on the ease-in quad (`panel_manager.cpp`
-/// `closePanel`), so it leaves slowly at first, then fast.
-pub const CLOSE: Motion = Motion { ms: 200, curve: IN_QUAD };
+/// Moves, growth, slides, panels: DefaultSpatial, what a plain Caelestia `Anim` takes.
+pub const SPATIAL: Motion = Motion { ms: 500, curve: [0.38, 1.21, 0.22, 1.0] };
+/// The hover pill and other quick follows: FastSpatial (Caelestia's switch thumb).
+pub const SPATIAL_FAST: Motion = Motion { ms: 350, curve: [0.42, 1.67, 0.21, 0.9] };
+/// The long one: SlowSpatial.
+pub const SLOW: Motion = Motion { ms: 650, curve: [0.39, 1.29, 0.35, 0.98] };
+/// Fades: DefaultEffects, Caelestia's most used (191 of its 527 `Anim`s).
+pub const EFFECTS: Motion = Motion { ms: 200, curve: [0.34, 0.8, 0.34, 1.0] };
+/// A quick fade: FastEffects.
+pub const EFFECTS_FAST: Motion = Motion { ms: 150, curve: [0.31, 0.94, 0.34, 1.0] };
+/// A slow fade: SlowEffects (a bar menu's new insides coming in).
+pub const EFFECTS_SLOW: Motion = Motion { ms: 300, curve: [0.34, 0.88, 0.34, 1.0] };
 
 impl Motion {
     /// How long it takes: what a part that moves by its own rule (a slowing to a stop)
     /// borrows so it keeps the rulebook's time.
     pub fn duration(self) -> Duration {
         Duration::from_millis(self.ms)
-    }
-
-    /// How far along its curve a move is `p` of the way through its time: for a part
-    /// that moves on a loop rather than to a target (a blink).
-    pub fn at(self, p: f32) -> f32 {
-        bezier(self.curve, p.clamp(0.0, 1.0))
     }
 }
 
@@ -128,25 +120,45 @@ impl Tween {
 mod tests {
     use super::*;
 
-    #[test]
-    fn bezier_starts_at_0_ends_at_1_and_eases_out() {
-        assert!(bezier(OUT_CUBIC, 0.0).abs() < 1e-3);
-        assert!((bezier(OUT_CUBIC, 1.0) - 1.0).abs() < 1e-3);
-        // Ease-out: past halfway in distance at half its time.
-        assert!(bezier(OUT_CUBIC, 0.5) > 0.5);
+    const ALL: [Motion; 6] = [SPATIAL, SPATIAL_FAST, SLOW, EFFECTS, EFFECTS_FAST, EFFECTS_SLOW];
+
+    /// The highest point of a curve, sampled every 1/1000 of its time.
+    fn peak(m: Motion) -> f32 {
+        (0..=1000).map(|i| bezier(m.curve, i as f32 / 1000.0)).fold(f32::MIN, f32::max)
     }
 
     #[test]
-    fn tween_glides_from_where_it_is_and_stops_dead() {
+    fn every_curve_starts_at_0_and_ends_at_1() {
+        for m in ALL {
+            assert!(bezier(m.curve, 0.0).abs() < 1e-3);
+            assert!((bezier(m.curve, 1.0) - 1.0).abs() < 1e-3);
+        }
+    }
+
+    #[test]
+    fn spatial_overshoots_as_caelestia_effects_never() {
+        // Worked from Caelestia's control points (40-step bisection, 1001 samples):
+        // DefaultSpatial tops at 1.0139, FastSpatial 1.0921, SlowSpatial 1.0190.
+        for (m, top) in [(SPATIAL, 1.0139), (SPATIAL_FAST, 1.0921), (SLOW, 1.0190)] {
+            assert!((peak(m) - top).abs() < 1e-3, "{m:?} peaks at {}", peak(m));
+        }
+        for m in [EFFECTS, EFFECTS_FAST, EFFECTS_SLOW] {
+            assert!(peak(m) <= 1.0 + 1e-4, "{m:?} passes its end");
+        }
+    }
+
+    #[test]
+    fn tween_glides_from_where_it_is_and_settles() {
         let t0 = Instant::now();
         let mut t = Tween::new(10.0, SPATIAL);
         t.go(20.0, t0);
-        let mid = t.value(t0 + SPATIAL.duration() / 2);
-        assert!(mid > 15.0 && mid < 20.0);
-        assert!(t.moving(t0 + SPATIAL.duration() / 2));
+        let mid = t.value(t0 + SPATIAL.duration() / 4);
+        assert!(mid > 15.0);
+        assert!(t.moving(t0 + SPATIAL.duration() / 4));
+        assert!(!t.moving(t0 + SPATIAL.duration()));
         assert!((t.value(t0 + SPATIAL.duration()) - 20.0).abs() < 1e-2);
         // A new target mid-glide starts from the value shown, no jump.
-        let now = t0 + SPATIAL.duration() / 2;
+        let now = t0 + SPATIAL.duration() / 4;
         t.go(0.0, now);
         assert!((t.value(now) - mid).abs() < 1e-3);
         // `follow` keeps how far along it is; `set` jumps.

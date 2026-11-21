@@ -2,8 +2,8 @@
 //! 2026-11-08). Noctalia's workspaces widget (`src/shell/bar/widgets/workspaces_widget.cpp`
 //! @2f3e3c4f, its plain pill style) at the sizes hooxoo's picture shows: a mark per niri
 //! workspace on the screen in niri's order, the current one a long bar, the others
-//! short; the lengths glide on Noctalia's 200 ms ease-out cubic (`motion::SPATIAL`,
-//! its `animNormal`). Each mark one of Search's "this is me" bars (Search Look step 2,
+//! short; the lengths glide on the rulebook's move (`motion::SPATIAL`, Caelestia's
+//! DefaultSpatial since 2026-11-21). Each mark one of Search's "this is me" bars (Search Look step 2,
 //! his pick; the website's `.bar__track i`): round ends, the current one `ink`, all the
 //! others `ink` at 13% (the website's `#17171721`), so one with windows looks as an
 //! empty one. The box is the bar's (`ground`, fully round, `BAR_BOX` tall,

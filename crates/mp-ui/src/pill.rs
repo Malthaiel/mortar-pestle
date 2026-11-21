@@ -1,5 +1,5 @@
 //! The strip pills' highlight (his calls 2026-10-30): an accent pill that rests on
-//! one item, or on none (a button bar), and slides, stop dead and as fast as the workspace
+//! one item, or on none (a button bar), and slides, on the rulebook's move as the workspace
 //! selector's, to the one whose menu shows or to a new pick. The items are drawn plain,
 //! then a second, picked copy inside the pill's clip, so what it covers changes colour
 //! as it moves (the workspace selector's way, Caelestia's `Colouriser`). Down a column (a

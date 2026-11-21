@@ -4,8 +4,8 @@
 //! struts, mp-wallpaper's frame: the shell places the surfaces at its inner line), so it
 //! lines up with the windows (his asks 2026-11-19: at Noctalia's `floating_offset`, `GAP_2`, a
 //! row of the window under it showed, "fix for the entirety", then the right side too,
-//! "fix everywhere as well"), and slides in whole from behind its edge, nothing of it shown past that edge, in 200 ms,
-//! and back out on Noctalia's close ease-in (his asks 2026-11-09, Noctalia Look step 7:
+//! "fix everywhere as well"), and slides in whole from behind its edge, nothing of it shown past that edge, and back
+//! out, both on the rulebook's move (Caelestia's since 2026-11-21) (his asks 2026-11-09, Noctalia Look step 7:
 //! "an animation where it slides into position. not a grow out", his picks "All of
 //! them" and "From behind the bar"; "i also want the right side panel and start menu to
 //! not be connected to the edges - but rather disconnected with gaps between"). The card
@@ -427,8 +427,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Menu<'_, Message> {
             s.h.go(target.height, now);
         }
         if open != s.open {
-            // The slide: in on the rulebook's move, out on Noctalia's close ease-in quad.
-            s.reveal.go_with(if open { 1.0 } else { 0.0 }, now, if open { motion::SPATIAL } else { motion::CLOSE });
+            // The slide, in and out on the rulebook's move.
+            s.reveal.go(if open { 1.0 } else { 0.0 }, now);
         }
         s.open = open;
         s.closed &= !want;

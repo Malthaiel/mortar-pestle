@@ -1409,12 +1409,13 @@ impl Shell {
     }
 }
 
-/// A device's picture while a call to it waits: out and back in, each half the rulebook's
-/// move on its curve (Caelestia's: 600 ms each, accelerating out, slowing in).
+/// A device's picture while a call to it waits: Caelestia's blink, exactly (his pick
+/// 2026-11-21; `modules/bar/components/status/BluetoothStatus.qml` @0e6da61): out over
+/// `durations.large` 600 ms on `standardAccel`, back in over 600 on `standardDecel`.
 fn blink(since: iced::time::Instant, now: iced::time::Instant) -> f32 {
-    let half = motion::SPATIAL.duration().as_secs_f32();
-    let t = now.saturating_duration_since(since).as_secs_f32() % (2.0 * half) / half;
-    if t < 1.0 { 1.0 - motion::SPATIAL.at(t) } else { motion::SPATIAL.at(t - 1.0) }
+    const HALF: f32 = 0.6;
+    let t = now.saturating_duration_since(since).as_secs_f32() % (2.0 * HALF) / HALF;
+    if t < 1.0 { 1.0 - motion::bezier([0.3, 0.0, 1.0, 1.0], t) } else { motion::bezier([0.0, 0.0, 0.0, 1.0], t - 1.0) }
 }
 
 /// A pop-up's keyboard while the pointer is on its card (or the gaps joined to it) or,

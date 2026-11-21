@@ -2,7 +2,7 @@
 //! middle of its surface under the top bar, as tall and wide as its content and the
 //! menu's padding round it, its corners the caller's (the music box: `style::ROUND_XL`). Opening, it slides in
 //! whole from behind the bar (`motion::SPATIAL`), its content riding with it, and back
-//! up behind it on Noctalia's close ease-in (`motion::CLOSE`): the shell's side panel's
+//! up behind it on the same move (Caelestia's, his pick 2026-11-21): the shell's side panel's
 //! slide (`menu.rs` `Edge::Side`), his ask 2026-11-19 ("the same slide out/in animation
 //! that the right notifications panel has", his pick "Down from the bar"; it was a drop
 //! with a fade). Asked to close, it waits the hover menus' grace first.
@@ -185,8 +185,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Drawer<'_, Message> {
             None => true,
         };
         if open != s.open {
-            // The slide: in on the rulebook's move, out on Noctalia's close ease-in quad.
-            s.reveal.go_with(if open { 1.0 } else { 0.0 }, now, if open { motion::SPATIAL } else { motion::CLOSE });
+            // The slide, in and out on the rulebook's move.
+            s.reveal.go(if open { 1.0 } else { 0.0 }, now);
         }
         s.open = open;
         s.closed &= !open;
