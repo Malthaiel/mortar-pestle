@@ -2,7 +2,7 @@
 //! 2026-11-20 the Search browser's greys (his ask, Search Look): its light and dark
 //! pairs exactly, `Palette.NS` in `driceroland/Search` `Sources/Search/Design.swift`
 //! (each a white value; hex = round(value x 255)). Written to ~/.config/mp-theme/ as
-//! colours.toml (apps), niri.kdl and foot.ini (included by their configs). Open foot
+//! colours.toml (apps) and foot.ini (included by foot's config). Open foot
 //! windows are recoloured with escape codes, and every M&P program that listens is told
 //! to read colours.toml again (SIGUSR2).
 //!
@@ -154,7 +154,7 @@ impl Colours {
 /// foot.ini(5) defaults for regular0-7 then bright0-7 (starlight theme, V4).
 const FOOT_DEFAULTS: [u32; 16] = [0x242424, 0xf62b5a, 0x47b413, 0xe3c401, 0x24acd4, 0xf2affd, 0x13c299, 0xe6e6e6, 0x616161, 0xff4d51, 0x35d450, 0xe9e836, 0x5dc5f8, 0xfeabf2, 0x24dfc4, 0xffffff];
 
-/// Writes through a temporary file, so niri never reads half a file.
+/// Writes through a temporary file, so no reader sees half a file.
 fn write(path: &Path, text: &str) {
     let tmp = path.with_extension("tmp");
     if let Err(e) = fs::write(&tmp, text).and_then(|()| fs::rename(&tmp, path)) {
@@ -174,13 +174,6 @@ fn colours_toml(mode: &str, dark: &Colours, light: &Colours) -> String {
         }
     }
     s
-}
-
-/// The line round every window, solid: the focused one in `ink`, the others in
-/// `frame`, the top bar's colour (Noctalia Look step 3, his ask 2026-11-09); it goes
-/// in Search Look step 3. niri's config holds the width.
-fn niri_kdl(c: &Colours) -> String {
-    format!("// {HEADER}\nlayout {{\n    border {{\n        active-color \"#{}ff\"\n        inactive-color \"#{}ff\"\n    }}\n}}\n", c.ink.as_hex(), c.frame.as_hex())
 }
 
 fn foot_ini(mode: &str, dark: &Colours, light: &Colours) -> String {
@@ -291,7 +284,6 @@ fn main() {
         exit(1);
     }
     write(Path::new(&list), &colours_toml(&mode, &dark, &light));
-    write(Path::new(&format!("{dir}/niri.kdl")), &niri_kdl(now));
     write(Path::new(&format!("{dir}/foot.ini")), &foot_ini(&mode, &dark, &light));
     let procs = processes();
     recolour_open_foot_windows(now, &procs);

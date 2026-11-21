@@ -163,13 +163,12 @@ impl Music {
         self.0.top.as_ref().is_some_and(|t| t.open(self.0.hold()))
     }
 
-    /// The drawer: `pages` lays the panels out round this box's page (the strip's), in a
-    /// window's wall and title strip, white while it holds the keyboard (`focused`).
-    pub(crate) fn view<'a>(&'a self, id: window::Id, focused: bool, pages: impl FnOnce(Element<'a, crate::Message>) -> Element<'a, crate::Message>) -> Element<'a, crate::Message> {
+    /// The drawer: `pages` lays the panels out round this box's page (the strip's).
+    pub(crate) fn view<'a>(&'a self, id: window::Id, pages: impl FnOnce(Element<'a, crate::Message>) -> Element<'a, crate::Message>) -> Element<'a, crate::Message> {
         let l = &self.0;
         let Some(top) = l.top.as_ref().filter(|t| t.id == id) else { return space().into() };
         let over = Element::from(measured(l.over(), Message::Room)).map(lift);
-        drawer::drawer(pages(l.page().map(lift)), top.open(l.hold()), l.corner, l.colours.ground, |e| lift(Message::Drawer(e))).titled("Music", focused, &l.colours).hung(BAR_GAP).over(over).into()
+        drawer::drawer(pages(l.page().map(lift)), top.open(l.hold()), l.corner, l.colours.ground, |e| lift(Message::Drawer(e))).hung(BAR_GAP).over(over).into()
     }
 
     pub(crate) fn subscription(&self) -> Subscription<crate::Message> {
@@ -1594,13 +1593,12 @@ impl Library {
         Task::done(Message::NewLayerShell { settings, id })
     }
 
-    /// The box's surface: its content, padding, wall and strip (`drawer`'s `titled`: the
-    /// box grows round them, his pick 2026-11-12), and the `BAR_GAP` it hangs under the
+    /// The box's surface: its content and padding, and the `BAR_GAP` it hangs under the
     /// bar (`drawer::hung`): niri's `gaps`, so its top lines up with the windows' (his
     /// ask 2026-11-19: it sat 1 lower, at `GAP_2`, a line of the window under it showing).
     fn surface(&self) -> LayerSize {
         let c = content();
-        let boxed = mp_ui::title_strip::outer(iced::Size::new(c.width + 2.0 * MENU_PAD, c.height + 2.0 * MENU_PAD));
+        let boxed = iced::Size::new(c.width + 2.0 * MENU_PAD, c.height + 2.0 * MENU_PAD);
         LayerSize::px(boxed.width as u32, (boxed.height + BAR_GAP) as u32)
     }
 
@@ -1623,14 +1621,6 @@ impl Library {
             }
             drawer::Event::Closed if !t.open(hold) => return self.drop_top(),
             drawer::Event::Closed => {}
-            // The strip's close square: the box shuts, an open menu and a playlist's name
-            // (it stays as it was) with it, as Esc does in turn.
-            drawer::Event::Close => {
-                t.shut = true;
-                self.open = None;
-                self.naming = None;
-                return self.ask_focus();
-            }
         }
         Task::none()
     }
@@ -1716,9 +1706,9 @@ impl Library {
     /// on-demand layer's keys to whatever the pointer crosses: `handle_focus_follows_
     /// mouse`, niri 26.04) and spans the screen, see-through, so a click outside the box
     /// lands on it and shuts it (with the keys held, niri tells no one of a click on a
-    /// window). Otherwise it holds the keyboard while the pointer is on it, so niri greys
-    /// the windows and its title strip goes white (his ask 2026-11-12, Pop-up Title
-    /// Strips: opened by the shortcut too, Esc then shuts it only while pointed at).
+    /// window). Otherwise it holds the keyboard while the pointer is on it (his ask
+    /// 2026-11-12, Pop-up Title Strips: opened by the shortcut too, Esc then shuts it only
+    /// while pointed at).
     fn settle(&mut self) -> Task<Message> {
         // A menu holds the keys too (Esc) and the whole surface takes the pointer (its
         // rows, a click round the box shuts it), but only your typing spans

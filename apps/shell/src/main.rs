@@ -185,9 +185,6 @@ struct Shell {
     /// the capture pop-up while it shows.
     capture: capture::Capture,
     capturing: Option<Capturing>,
-    /// The shell's surface that holds the keyboard, as niri says (`wl_keyboard`'s enter
-    /// and leave): a pop-up's title strip is white while it does (Pop-up Title Strips).
-    keys: Option<Id>,
     /// The top bar (its surface) the pointer is on: the pop-ups opened from it on its
     /// screen hold the keyboard while it is, as if pointed at (`bar_held`).
     bar_over: Option<Id>,
@@ -321,19 +318,6 @@ enum Pop {
     Sound,
 }
 
-impl Pop {
-    /// Its panel's title, its strip's name: Noctalia's tab names
-    /// (`assets/translations/en.json` `control-center.tabs`).
-    fn title(self) -> &'static str {
-        match self {
-            Pop::Clock => "Calendar",
-            Pop::Power => "Power",
-            Pop::Bluetooth => "Bluetooth",
-            Pop::Sound => "Audio",
-        }
-    }
-}
-
 /// A bar button with no panel of its own: a page button (`PANELS`), the shortcuts, the cog.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Spot {
@@ -462,8 +446,6 @@ enum Message {
     CaptureRun(capture::Kind, String, Option<u64>),
     /// Time to read what the recorder does (`capture::Capture::ticks`).
     CaptureTick,
-    /// A surface got (true) or lost the keyboard.
-    KeyFocus(Id, bool),
     /// The pointer came onto (true) or left a screen's top bar.
     BarOver(Id, bool),
 }
@@ -517,7 +499,6 @@ impl Shell {
             panel,
             capture: capture::Capture::new(),
             capturing: None,
-            keys: None,
             bar_over: None,
         }
     }
@@ -562,12 +543,6 @@ impl Shell {
                 signal::Signal::Colours => Message::Colours,
             }),
             clicks.unwrap_or_else(Subscription::none),
-            // Who holds the keyboard, per surface (the title strips' colour).
-            iced::event::listen_with(|event, _, id| match event {
-                iced::Event::Window(iced::window::Event::Focused) => Some(Message::KeyFocus(id, true)),
-                iced::Event::Window(iced::window::Event::Unfocused) => Some(Message::KeyFocus(id, false)),
-                _ => None,
-            }),
             escape.unwrap_or_else(Subscription::none),
             pop.unwrap_or_else(Subscription::none),
             self.capture.ticks().map(|()| Message::CaptureTick),
@@ -701,10 +676,6 @@ impl Shell {
             Message::Capture(out) => return self.capture_event(out),
             Message::CaptureRun(kind, output, window) => self.capture.act(kind, &output, window, &self.colours),
             Message::CaptureTick => self.capture.tick(),
-            Message::KeyFocus(id, true) => self.keys = Some(id),
-            Message::KeyFocus(id, false) => {
-                self.keys.take_if(|k| *k == id);
-            }
             Message::BarOver(id, on) => {
                 if on {
                     self.bar_over = Some(id);
@@ -1217,20 +1188,15 @@ impl Shell {
         Task::batch(tasks)
     }
 
-    /// Pop-up `id`'s title strip, named `name`: white while it holds the keyboard.
-    fn strip<'a>(&self, id: Id, name: &'a str) -> menu::Strip<'a> {
-        menu::Strip { name, focused: self.keys == Some(id), colours: self.colours }
-    }
-
     fn view(&self, id: Id) -> Element<'_, Message> {
         if let Some(c) = self.capturing.as_ref().filter(|c| c.id == id) {
-            return self.capture.view(c.card, c.settings, self.keys == Some(id), &c.pictures, &self.colours).map(Message::Capture);
+            return self.capture.view(c.card, c.settings, &c.pictures, &self.colours).map(Message::Capture);
         }
         // The top drawer: the panels side by side, the music box's page among them, the
         // view sliding to the one picked (Caelestia's dashboard, Windows' `.dash-row`).
         if let Some(music) = self.music.as_ref().filter(|m| m.shows(id)) {
             let s = music::size();
-            return music.view(id, self.keys == Some(id), |page| {
+            return music.view(id, |page| {
                 let mut pages: Vec<Element<'_, Message>> = (0..PANELS.len()).map(|_| Space::new().width(s.width).height(s.height).into()).collect();
                 pages[MUSIC_PANEL] = page;
                 mp_ui::slide::slide(pages, self.panel).into()
@@ -1238,7 +1204,7 @@ impl Shell {
         }
         if self.screens.values().any(|s| s.notices == Some(id)) {
             let body = popups::Popups { cards: &self.popups, colours: self.colours, pictures: &self.pictures.notices };
-            let menu = Menu::new(vec![(0.0, Box::new(body))], 0, !self.popups.is_empty(), self.corner, self.strip(id, "Notices"), move |e| Message::Menu(id, e));
+            let menu = Menu::new(vec![(0.0, Box::new(body))], 0, !self.popups.is_empty(), self.corner, self.colours.ground, move |e| Message::Menu(id, e));
             return menu.at_corner().into();
         }
         if let Some(p) = self.side.as_ref().filter(|p| p.id == id) {
@@ -1257,7 +1223,7 @@ impl Shell {
                 cards: &self.pictures.notices,
                 pictures: &p.pictures,
             };
-            let menu = Menu::new(vec![(0.0, Box::new(body))], 0, p.open(), self.corner, self.strip(id, "Notifications"), move |e| Message::Menu(id, e));
+            let menu = Menu::new(vec![(0.0, Box::new(body))], 0, p.open(), self.corner, self.colours.ground, move |e| Message::Menu(id, e));
             return menu.at_side().into();
         }
         if self.screens.values().any(|s| s.side_zone == id || s.corner_zone == id) {
@@ -1265,7 +1231,7 @@ impl Shell {
         }
         if let Some(start) = self.start.as_ref().filter(|s| s.id == id) {
             let body = start::Start { apps: &start.apps, width: start.width, colours: self.colours, pictures: &start.pictures };
-            let menu = Menu::new(vec![(0.0, Box::new(body))], 0, start.open, self.corner, self.strip(id, "Start"), move |e| Message::Menu(id, e));
+            let menu = Menu::new(vec![(0.0, Box::new(body))], 0, start.open, self.corner, self.colours.ground, move |e| Message::Menu(id, e));
             return menu.at_bottom().into();
         }
         let Some(s) = self.screens.values().find(|s| s.strip == id || s.menu == Some(id)) else {
@@ -1285,7 +1251,7 @@ impl Shell {
                 Pop::Power => Box::new(menu::Rows { rows: self.pictures.power_rows.clone(), colours: *c }),
             };
             let middle = s.buttons.iter().find(|(p, _)| *p == s.shown).map_or(0.0, |(_, b)| b.at.center_x());
-            return Menu::new(vec![(middle, body)], 0, s.opened, self.corner, self.strip(id, s.shown.title()), move |e| Message::Menu(id, e)).floating(s.strip_at.width, self.struts).into();
+            return Menu::new(vec![(middle, body)], 0, s.opened, self.corner, self.colours.ground, move |e| Message::Menu(id, e)).floating(s.strip_at.width, self.struts).into();
         }
         // A button that opens a floating panel on a press, hovering as its whole room.
         let button = |content: Element<'static, Message>, pop: Pop| {
@@ -1450,8 +1416,8 @@ fn blink(since: iced::time::Instant, now: iced::time::Instant) -> f32 {
 
 /// A pop-up's keyboard while the pointer is on its card (or the gaps joined to it) or,
 /// for one opened from the top bar, on its screen's bar; let go otherwise (his asks
-/// 2026-11-12, Pop-up Title Strips): niri then greys the windows and tells the pop-up
-/// (`Message::KeyFocus`), so its strip is white exactly while it really has the keys.
+/// 2026-11-12, Pop-up Title Strips; the strip that showed it went in Search Look step 3,
+/// the holding stays).
 fn keys(id: Id, want: bool) -> Task<Message> {
     Task::done(Message::KeyboardInteractivityChange { id, keyboard_interactivity: keyboard(want) })
 }

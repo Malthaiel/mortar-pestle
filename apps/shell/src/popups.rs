@@ -26,16 +26,14 @@ use crate::motion::{self, Tween};
 use crate::notices::{self, Notice};
 use crate::{icon, style};
 use mp_ui::pic;
-use mp_ui::title_strip;
 
 /// The box's width: Caelestia's `sizes.notifs.width` (= its sidebar's, and Windows'
 /// `--side-w`); off the rulebook, built to show him.
 pub const WIDTH: f32 = 430.0;
 /// The box's insides (a notice card's width, the side panel's content): `WIDTH` less the
-/// menu's padding and the title strip's walls (Pop-up Title Strips: the box keeps its
-/// outer width, as a window's).
+/// menu's padding.
 pub fn inside() -> f32 {
-    WIDTH - 2.0 * (style::MENU_PAD + title_strip::wall())
+    WIDTH - 2.0 * style::MENU_PAD
 }
 /// A card's padding and the room between cards (Caelestia `padding.medium`,
 /// `spacing.medium`), and between a line's parts (`spacing.small`).

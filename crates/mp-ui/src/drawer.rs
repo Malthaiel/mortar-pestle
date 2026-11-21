@@ -10,11 +10,6 @@
 //! The surface should be as big as the largest box; the box tells where it is (`Event::Hit`) so the program can let the pointer through
 //! everywhere else.
 //!
-//! `.titled(name, focused, colours)`: a window's wall and title strip round the box
-//! (`title_strip`, Pop-up Title Strips 2026-11-12), the box grown round its content by
-//! them (his pick: "keep the insides the same size - just make the overall panel
-//! larger"); its close square sends `Event::Close`.
-//!
 //! `.hung(gap)`: the box `gap` under the surface's top (the bar's edge), the gap
 //! counting as the box for the pointer (his ask 2026-11-12: hovering the gap between the
 //! music box and the top bar "act as though im hovering over the music player").
@@ -33,10 +28,8 @@ use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, overlay, renderer};
 use iced::time::Instant;
 use iced::{Color, Element, Event as IcedEvent, Length, Point, Rectangle, Renderer, Size, Theme, Vector, border, window};
 
-use crate::colours::Colours;
 use crate::motion::{self, Tween};
 use crate::style::MENU_PAD;
-use crate::title_strip;
 
 /// How long a box waits to close once the pointer leaves (Windows' `useHoverIntent`
 /// grace, his pick 2026-10-29), so the pointer can cross the frame to it.
@@ -59,8 +52,6 @@ pub enum Event {
     Hit(Rectangle),
     /// Shut and drawn away: the surface can go.
     Closed,
-    /// The title strip's close square pressed and let go on.
-    Close,
 }
 
 pub struct Drawer<'a, Message> {
@@ -71,8 +62,6 @@ pub struct Drawer<'a, Message> {
     open: bool,
     r: f32,
     frame: Color,
-    /// The title strip: its name, whether the box holds the keyboard, the colours.
-    strip: Option<(&'a str, bool, Colours)>,
     /// The gap over the box, the box's for the pointer.
     hang: f32,
     on_event: Box<dyn Fn(Event) -> Message + 'a>,
@@ -82,7 +71,7 @@ pub struct Drawer<'a, Message> {
 /// `frame` the frame's colour.
 pub fn drawer<'a, Message: 'a>(content: impl Into<Element<'a, Message>>, open: bool, r: f32, frame: Color, on_event: impl Fn(Event) -> Message + 'a) -> Drawer<'a, Message> {
     // A whole-pixel corner keeps every edge on the pixel grid.
-    Drawer { content: content.into(), over: iced::widget::space().into(), open, r: r.round(), frame, strip: None, hang: 0.0, on_event: Box::new(on_event) }
+    Drawer { content: content.into(), over: iced::widget::space().into(), open, r: r.round(), frame, hang: 0.0, on_event: Box::new(on_event) }
 }
 
 impl<'a, Message: 'a> Drawer<'a, Message> {
@@ -93,22 +82,10 @@ impl<'a, Message: 'a> Drawer<'a, Message> {
         self
     }
 
-    /// A window's wall and title strip round the box, named `name`, white while
-    /// `focused` (it holds the keyboard).
-    pub fn titled(mut self, name: &'a str, focused: bool, colours: &Colours) -> Self {
-        self.strip = Some((name, focused, *colours));
-        self
-    }
-
     /// The box `gap` under the surface's top, the gap the box's for the pointer.
     pub fn hung(mut self, gap: f32) -> Self {
         self.hang = gap;
         self
-    }
-
-    /// The inset round the content: at its sides and foot, at its top.
-    fn insets(&self) -> (f32, f32) {
-        if self.strip.is_some() { (MENU_PAD + title_strip::wall(), MENU_PAD + title_strip::top()) } else { (MENU_PAD, MENU_PAD) }
     }
 }
 
@@ -123,8 +100,6 @@ struct State {
     /// When it was asked to close: it closes `GRACE` later.
     left: Option<Instant>,
     over: bool,
-    /// A press began on the close square.
-    pressed: bool,
     /// The region last sent, the box's last size and since when it has held.
     hit: Option<Rectangle>,
     since: (Rectangle, Instant),
@@ -150,7 +125,6 @@ impl<Message> Widget<Message, Theme, Renderer> for Drawer<'_, Message> {
             open: false,
             left: None,
             over: false,
-            pressed: false,
             hit: None,
             since: (Rectangle::default(), now),
             closed: true,
@@ -171,18 +145,17 @@ impl<Message> Widget<Message, Theme, Renderer> for Drawer<'_, Message> {
 
     fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &layout::Limits) -> layout::Node {
         let room = limits.max();
-        let (side, top) = self.insets();
-        let inner = Size::new((room.width - 2.0 * side).max(0.0), (room.height - self.hang - top - side).max(0.0));
+        let inner = Size::new((room.width - 2.0 * MENU_PAD).max(0.0), (room.height - self.hang - 2.0 * MENU_PAD).max(0.0));
         let content = self.content.as_widget_mut().layout(&mut tree.children[0], renderer, &layout::Limits::new(Size::ZERO, inner));
         let c = content.size();
-        let size = Size::new((c.width + 2.0 * side).ceil(), (c.height + top + side).ceil());
+        let size = Size::new((c.width + 2.0 * MENU_PAD).ceil(), (c.height + 2.0 * MENU_PAD).ceil());
         // Floored as the compositor centres a surface (whole halves), so a box in a
         // surface its own size sits where it does in one spanning the
         // screen (the music box's while you type).
         let boxed = Rectangle::new(Point::new(((room.width - size.width) / 2.0).floor(), self.hang), size);
         let s = tree.state.downcast_mut::<State>();
         (s.boxed, s.zone) = (boxed, Rectangle { y: 0.0, height: boxed.y + boxed.height, ..boxed });
-        let corner = Point::new(boxed.x + side, boxed.y + top);
+        let corner = Point::new(boxed.x + MENU_PAD, boxed.y + MENU_PAD);
         let rest = Size::new((room.width - corner.x).max(0.0), (room.height - corner.y).max(0.0));
         let over = self.over.as_widget_mut().layout(&mut tree.children[1], renderer, &layout::Limits::new(Size::ZERO, rest));
         layout::Node::with_children(room, vec![content.move_to(corner), over.move_to(corner)])
@@ -196,7 +169,6 @@ impl<Message> Widget<Message, Theme, Renderer> for Drawer<'_, Message> {
         };
         s.now = now;
         let o = layout.position();
-        let target = s.boxed + Vector::new(o.x, o.y);
         let zone = s.zone + Vector::new(o.x, o.y);
 
         if self.open {
@@ -246,20 +218,6 @@ impl<Message> Widget<Message, Theme, Renderer> for Drawer<'_, Message> {
             s.over = over;
             shell.publish((self.on_event)(Event::Hover(over)));
         }
-        // The close square, a window's: it acts on a let-go on it after a press on it, no
-        // hover; the content never hears either.
-        let square = self.strip.is_some() && open && cursor.is_over(title_strip::close_at(target));
-        let pressed = matches!(event, IcedEvent::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)));
-        let released = matches!(event, IcedEvent::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)));
-        if (pressed && square) || (released && s.pressed) {
-            if released && square {
-                shell.publish((self.on_event)(Event::Close));
-            }
-            s.pressed = pressed;
-            shell.capture_event();
-            return;
-        }
-
         if !open && !s.reveal.moving(now) && !s.closed {
             s.closed = true;
             shell.publish((self.on_event)(Event::Closed));
@@ -297,18 +255,14 @@ impl<Message> Widget<Message, Theme, Renderer> for Drawer<'_, Message> {
         let all = layout.bounds();
         let o = Vector::new(all.x, all.y);
         let card = s.boxed + slide + o;
-        // The box, and round it the wall and strip, quads in one layer.
+        // The box, a quad in a layer of its own.
         renderer.with_layer(all, |renderer| {
             renderer.fill_quad(renderer::Quad { bounds: card, border: border::rounded(self.r), ..Default::default() }, self.frame);
-            if let Some((name, focused, c)) = &self.strip {
-                title_strip::draw(renderer, card, name, *focused, c);
-            }
         });
-        // The content at its place in the box, moving with the slide, cut to the box's
-        // insides (in the wall, under the strip; the layer does the cutting: a text's own
-        // clip only marks what to redraw) and to the surface.
-        let inside = if self.strip.is_some() { title_strip::inner(card) } else { card };
-        let Some(clip) = inside.intersection(&all) else { return };
+        // The content at its place in the box, moving with the slide, cut to the box (the
+        // layer does the cutting: a text's own clip only marks what to redraw) and to the
+        // surface.
+        let Some(clip) = card.intersection(&all) else { return };
         let child = layout.children().next().expect("content");
         renderer.with_layer(clip, |renderer| renderer.with_translation(slide, |renderer| self.content.as_widget().draw(&tree.children[0], renderer, theme, style, child, cursor, &(clip - slide))));
         let over = layout.children().nth(1).expect("over");
