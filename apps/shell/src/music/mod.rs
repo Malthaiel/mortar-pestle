@@ -22,6 +22,7 @@ mod release;
 mod search;
 mod seek;
 mod sliding;
+mod soldier;
 mod stats;
 pub(crate) mod web;
 mod wavy;

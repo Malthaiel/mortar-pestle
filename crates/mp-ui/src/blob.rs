@@ -281,8 +281,8 @@ impl Default for Jelly {
 
 impl Jelly {
     /// Caelestia's spring (`BlobRect` `m_stiffness`, `m_damping`) and its most stretch.
-    const STIFFNESS: f32 = 200.0;
-    const DAMPING: f32 = 16.0;
+    pub const STIFFNESS: f32 = 200.0;
+    pub const DAMPING: f32 = 16.0;
     const MOST: f32 = 0.35;
 
     /// One picture: the panel's centre now. `amount` is Caelestia's `deformAmount`

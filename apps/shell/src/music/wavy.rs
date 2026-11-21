@@ -32,19 +32,19 @@ use crate::music::seek::clock;
 /// The bar's height (`implicitHeight` 12).
 const BAR: f32 = 12.0;
 /// Gaps either side of the handle (`spacing.extraSmall`).
-const GAP: f32 = 4.0;
-const HANDLE: f32 = 4.0;
+pub(super) const GAP: f32 = 4.0;
+pub(super) const HANDLE: f32 = 4.0;
 /// The handle's height: the bar's 3x, held 3.5x (`lerp(3, 1.2)` / `lerp(3.5, 1.5)` at 12).
-const TALL: f32 = BAR * 3.0;
-const HELD: f32 = BAR * 3.5;
+pub(super) const TALL: f32 = BAR * 3.0;
+pub(super) const HELD: f32 = BAR * 3.5;
 /// `lineWidth: root.height * 0.7`, kept whole as Caelestia's `int`.
-const LINE: f32 = 8.0;
+pub(super) const LINE: f32 = 8.0;
 /// `amplitudeMultiplier` 0.5.
-const AMP: f32 = LINE * 0.5;
+pub(super) const AMP: f32 = LINE * 0.5;
 /// `waveFrequency` 5 over the bar's length.
 const WAVES: f32 = 5.0;
 /// `waveDuration` 2000 ms a wave.
-const WAVE: f32 = 2.0;
+pub(super) const WAVE: f32 = 2.0;
 const FRAME: Duration = Duration::from_nanos(1_000_000_000 / 60);
 
 /// The row: the times and the bar between.
@@ -213,7 +213,7 @@ fn rounded(x: f32, y: f32, w: f32, h: f32, left: f32, right: f32) -> Option<Path
 
 /// The bar `w` across, `HELD` tall (room for the held handle), as the window's
 /// premultiplied `0xAARRGGBB`.
-fn paint(w: f32, fill: f32, handle: f32, phase: f32, c: &Colours, can: bool) -> Arc<[u32]> {
+pub(super) fn paint(w: f32, fill: f32, handle: f32, phase: f32, c: &Colours, can: bool) -> Arc<[u32]> {
     let (wide, tall) = (w.round().max(1.0) as u32, HELD as u32);
     let Some(mut px) = Pixmap::new(wide, tall) else { return Arc::from(Vec::new()) };
     let faded = |a: f32| Color { a, ..c.ink };
