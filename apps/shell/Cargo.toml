@@ -9,6 +9,11 @@ publish = false
 # CPU drawing only (tiny-skia): the GPU path measured ~100 MB in the toolkit test.
 [dependencies]
 mp-ui = { path = "../../crates/mp-ui" }
+# The cookie cover's sound bars read the music player's tap (his pick 2026-11-21).
+mp-tap = { path = "../../crates/mp-tap" }
+# The cookie cover and the wavy playback bar drawn as dot pictures: the same tiny-skia
+# iced draws with (already built in, no new download).
+tiny-skia = "0.11"
 iced = { workspace = true, features = ["tiny-skia", "wayland", "thread-pool", "crisp", "advanced", "image-without-codecs", "canvas"] }
 # Both pinned to the exact release our edited copies in patches/ are (Fable Sweep row
 # C7): "0.21.2" alone lets `cargo update` take iced_wayland_subscriber 0.21.4, which

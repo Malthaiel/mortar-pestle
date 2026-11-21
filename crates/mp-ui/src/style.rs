@@ -61,9 +61,6 @@ pub const ROUND_FULL: f32 = f32::MAX;
 /// `plugin/src/Caelestia/Config/borderconfig.hpp` at 0e6da61; Caelestia Menus, his
 /// picks 2026-11-21).
 pub const MELT: f32 = 20.0;
-/// Covers stay square: Caelestia draws its covers in Material's wavy shapes
-/// (`CoverArt.qml`, `M3Shapes`), no corner to copy.
-pub const COVER_CORNER: f32 = 0.0;
 /// Buttons, rows, text boxes: Noctalia's `controlHeight`; its small and large too.
 pub const CONTROL_SM: f32 = 32.0;
 pub const CONTROL: f32 = 38.0;

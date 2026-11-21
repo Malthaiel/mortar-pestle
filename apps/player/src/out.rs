@@ -8,6 +8,7 @@ use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::net::UnixStream;
 use std::time::SystemTime;
 
+use mp_tap::Writer;
 use pulseaudio::protocol::{self as pa, Command, TagStructRead, TagStructReader};
 
 /// How far ahead of the speakers the server keeps sound: what a pause, a seek or a
@@ -57,6 +58,8 @@ pub struct Out {
     /// Streams asked for and no longer wanted (a second `open` came before the answer):
     /// their message numbers, each deleted when its answer comes.
     unwanted: Vec<u32>,
+    /// A copy of the sound sent, for the music box's bars (`mp_tap`).
+    tap: Option<Writer>,
 }
 
 impl Out {
@@ -72,7 +75,7 @@ impl Out {
         props.set(pa::Prop::ApplicationName, c"Music");
         pa::write_command_message(sock.get_mut(), 1, &Command::SetClientName(props), version)?;
         pa::read_reply_message::<pa::SetClientNameReply>(&mut sock, version)?;
-        Ok(Out { sock, version, seq: 2, payload: Vec::new(), stream: None, owed: 0, ahead: 0.0, timing: None, making: None, draining: None, unwanted: Vec::new() })
+        Ok(Out { sock, version, seq: 2, payload: Vec::new(), stream: None, owed: 0, ahead: 0.0, timing: None, making: None, draining: None, unwanted: Vec::new(), tap: Writer::create() })
     }
 
     pub fn fd(&self) -> RawFd {
@@ -120,11 +123,17 @@ impl Out {
         }
         (self.owed, self.ahead, self.timing) = (0, 0.0, None);
         self.draining = None;
+        if let Some(t) = self.tap.as_mut() {
+            t.restart();
+        }
     }
 
     pub fn cork(&mut self, cork: bool) {
         if let Some(s) = self.stream {
             self.send(&Command::CorkPlaybackStream(pa::CorkStreamParams { channel: s.channel, cork }));
+        }
+        if let Some(t) = self.tap.as_mut() {
+            t.pause(cork);
         }
     }
 
@@ -132,6 +141,9 @@ impl Out {
     pub fn flush(&mut self) {
         if let Some(s) = self.stream {
             self.send(&Command::FlushPlaybackStream(s.channel));
+        }
+        if let Some(t) = self.tap.as_mut() {
+            t.restart();
         }
     }
 
@@ -157,6 +169,9 @@ impl Out {
                 eprintln!("mp-player: sound server: {e}");
             }
             self.owed = self.owed.saturating_sub(sound.len());
+            if let Some(t) = self.tap.as_mut() {
+                t.put(sound, s.rate, s.channels, self.ahead);
+            }
         }
     }
 
@@ -195,6 +210,9 @@ impl Out {
                 self.timing = None;
                 let timing = pa::PlaybackLatency::read(&mut TagStructReader::new(&mut r, self.version), self.version).map_err(io::Error::other)?;
                 self.ahead = self.stream.map_or(0.0, |s| s.line) + timing.sink_usec as f64 / 1e6;
+                if let Some(t) = self.tap.as_mut() {
+                    t.ahead(self.ahead);
+                }
                 Heard::Timed
             }
             Ok((seq, Command::Reply)) if self.draining == Some(seq) => {
@@ -219,6 +237,9 @@ impl Out {
                 // A drain in flight will never be answered: what will play has played.
                 let draining = self.draining.is_some();
                 self.stream = None;
+                if let Some(t) = self.tap.as_mut() {
+                    t.restart();
+                }
                 self.close();
                 if draining { Heard::Drained } else { Heard::Killed }
             }

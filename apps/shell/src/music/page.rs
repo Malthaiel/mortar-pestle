@@ -16,7 +16,7 @@ use mp_ui::bar::SLOT;
 use mp_ui::drag::Reorder;
 use mp_ui::pic;
 use mp_ui::pill::Highlight;
-use mp_ui::style::{BODY, GAP_1, GAP_2, GAP_3, ICON, LINE_TIGHT, ROUND_LARGE, SMALL, TITLE};
+use mp_ui::style::{BODY, GAP_1, GAP_2, GAP_3, ICON, LINE_TIGHT, ROUND_LARGE, ROUND_NESTED, SMALL, TITLE};
 
 use crate::music::library::{self, Album};
 use crate::music::playlist::Target;
@@ -25,17 +25,21 @@ use crate::music::web::{Artist, Group};
 use crate::music::{Held, Library, Message};
 use mp_ui::drop::{self, Pair};
 
-/// The main page's cover: the page's height over the playing bar less a gap-3 each
-/// side (his pick 2026-11-04: the cover shrinks rather than the box grows).
-pub const COVER: f32 = crate::music::main_page::PAGE - 2.0 * GAP_3;
+/// The big window's cover in its media band: the band's height less a gap-3 each side
+/// (his pick 2026-11-04: the cover shrinks rather than the box grows).
+pub const COVER: f32 = crate::music::main_page::BAND - 2.0 * GAP_3;
+/// A cover's corner (his ask 2026-11-21, rounded): the box round it (`boxed`,
+/// `ROUND_NESTED`) less the gap from the box's edge, so the gap runs evenly round the
+/// corner (his pick "Even gap, each place", as the boxes in the drawer). The main
+/// page's cover sits a gap-3 in (`record`): 8.
+pub const COVER_CORNER: f32 = ROUND_NESTED - GAP_3;
+/// The wall's and an artist's tiles and the playing song's cover, a gap-2 in: 12.
+pub const TILE_CORNER: f32 = ROUND_NESTED - GAP_2;
 /// The album bar's buttons (the main page's), by kind: where each was laid out is kept
 /// for its menu.
-pub const CELLS: usize = 4;
-pub const RATING: usize = 0;
-pub const STATUS: usize = 1;
-pub const SAVE: usize = 2;
-pub const QUEUE: usize = 3;
-pub const RATINGS: [&str; 10] = ["10", "9", "8", "7", "6", "5", "4", "3", "2", "1"];
+pub const CELLS: usize = 2;
+pub const SAVE: usize = 0;
+pub const QUEUE: usize = 1;
 /// What `Library::hovered` holds over the artist's name (never a tile's key).
 const ARTIST_NAME: &str = "\0artist";
 
@@ -84,9 +88,6 @@ fn number_width() -> f32 {
 /// The pictures the page draws, plain (`ink`, the strip's: his call 2026-11-03) and lit
 /// (`ink` too, under the pill).
 pub struct Pictures {
-    pub star: Pair,
-    pub tag: Pair,
-    pub status: [Pair; 4],
     /// Plays and length in a song row, a found album's year.
     pub ear: Pair,
     pub clock: Pair,
@@ -113,9 +114,6 @@ impl Pictures {
             download: pair(pic!("bx-arrow-big-down", "tb-arrow-big-down")),
             globe: pair(pic!("bx-globe", "tb-world")),
             tabs: [pair(pic!("bx-music", "tb-music")), pair(pic!("bx-microphone-alt", "tb-microphone-2")), pair(pic!("bx-group", "tb-users")), pair(pic!("bx-radio", "tb-radio"))],
-            star: pair(pic!("bx-star", "tb-star")),
-            tag: pair(pic!("bx-tag", "tb-tag")),
-            status: [pair(pic!("bx-clock", "tb-clock")), pair(pic!("bx-rocket", "tb-rocket")), pair(pic!("bx-check", "tb-check")), pair(pic!("bx-x", "tb-x"))],
             ear: pair(pic!("bx-ear-alt", "tb-ear")),
             clock: pair(pic!("bx-clock", "tb-clock")),
         }

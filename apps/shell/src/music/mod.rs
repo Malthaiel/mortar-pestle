@@ -8,6 +8,8 @@
 //! off the internet, each one's address looked up here as it is clicked.
 
 pub(crate) mod bus;
+mod cava;
+mod cookie;
 mod download;
 mod import;
 mod library;
@@ -22,6 +24,7 @@ mod seek;
 mod sliding;
 mod stats;
 pub(crate) mod web;
+mod wavy;
 mod words;
 
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -42,10 +45,10 @@ use mp_ui::measured::measured;
 use mp_ui::pic;
 use mp_ui::scroll::styled;
 pub(crate) use mp_ui::style::MENU_PAD;
-use mp_ui::style::{BAR_GAP, BODY, CONTROL, COVER_CORNER, GAP_1, GAP_2, GAP_3, ICON, ICON_LG, ICON_SM, LINE_TIGHT, ROUND_NESTED, ROUND_XL};
+use mp_ui::style::{BAR_GAP, BODY, CONTROL, GAP_1, GAP_2, GAP_3, ICON, ICON_LG, ICON_SM, LINE_TIGHT, ROUND_NESTED, ROUND_XL};
 use mp_ui::{MEDIUM, cover, turned};
 
-use library::{Album, Playlist, Status};
+use library::{Album, Playlist};
 use mp_ui::drop::{self, Item, Pair};
 use now::Now;
 use playlist::Target;
@@ -319,7 +322,6 @@ impl Top {
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Sort {
     Added,
-    Rating,
     Artist,
     Year,
     Title,
@@ -329,12 +331,11 @@ enum Sort {
 }
 
 impl Sort {
-    const ALL: [Sort; 6] = [Sort::Added, Sort::Rating, Sort::Artist, Sort::Year, Sort::Title, Sort::Custom];
+    const ALL: [Sort; 5] = [Sort::Added, Sort::Artist, Sort::Year, Sort::Title, Sort::Custom];
 
     fn label(self) -> &'static str {
         match self {
             Sort::Added => "Date Added",
-            Sort::Rating => "Your Rating",
             Sort::Artist => "Artist",
             Sort::Year => "Year",
             Sort::Title => "Title",
@@ -342,15 +343,14 @@ impl Sort {
         }
     }
 
-    /// Windows' `defaultDir`: newest, highest and latest first, names A to Z.
+    /// Windows' `defaultDir`: newest and latest first, names A to Z.
     fn descending(self) -> bool {
-        matches!(self, Sort::Added | Sort::Rating | Sort::Year)
+        matches!(self, Sort::Added | Sort::Year)
     }
 
     fn order(self, a: &Album, b: &Album) -> std::cmp::Ordering {
         match self {
             Sort::Added => a.added.cmp(&b.added),
-            Sort::Rating => a.rating.cmp(&b.rating),
             Sort::Artist => a.artist.to_lowercase().cmp(&b.artist.to_lowercase()),
             Sort::Year => a.year.cmp(&b.year),
             Sort::Title => a.title.to_lowercase().cmp(&b.title.to_lowercase()),
@@ -526,8 +526,6 @@ enum Menu {
     Sort,
     Filter,
     New,
-    Rating,
-    Status,
     /// A song's right-click (Windows' `useSongMenu`): Send to Queue, Remove from
     /// Playlist on a playlist's own row, then Save to Playlist's rows; at the pointer.
     Song,
@@ -542,6 +540,8 @@ enum Menu {
 struct Art {
     key: String,
     picture: Option<image::Handle>,
+    /// The playing song's, for the small box's cookie (`cookie::cut`).
+    cookie: Option<std::sync::Arc<tiny_skia::Pixmap>>,
 }
 
 struct Pictures {
@@ -549,18 +549,19 @@ struct Pictures {
     search: Pair,
     /// Albums, Playlists, Both.
     view: [Pair; 3],
-    sort: [Pair; 6],
+    sort: [Pair; 5],
     down: Pair,
     up: Pair,
     /// No filter picked.
     all: Pair,
-    status: [Pair; 4],
     /// Downloaded, Not Downloaded.
     files: [Pair; 2],
     /// New Playlist, Import Playlist.
     new: Pair,
     /// The box's button to the big window (Music Window plan step 2).
     window: Pair,
+    /// The small box's button to the wall (his ask 2026-11-21, at the pill's top).
+    albums: Pair,
     import: Pair,
     /// A song menu's Send to Queue and Remove from Playlist.
     queue: Pair,
@@ -587,10 +588,10 @@ impl Pictures {
             view: [mark(pic!("bx-music", "tb-music")), mark(pic!("bx-file-detail", "tb-file-description")), mark(pic!("bx-grid", "tb-layout-grid"))],
             new: mark(pic!("bx-plus-big", "tb-plus")),
             window: mark(pic!("bx-window", "tb-app-window")),
+            albums: mark(pic!("bx-grid", "tb-layout-grid")),
             import: mark(pic!("bx-list-plus", "tb-playlist-add")),
             sort: [
                 mark(pic!("bx-calendar", "tb-calendar")),
-                mark(pic!("bx-star", "tb-star")),
                 mark(pic!("bx-microphone", "tb-microphone")),
                 mark(pic!("bx-tag", "tb-tag")),
                 mark(pic!("bx-font-family", "tb-typography")),
@@ -599,7 +600,6 @@ impl Pictures {
             down: Pair::new(pic!("bx-arrow-down", "tb-arrow-down"), ICON_SM, c.ink, c.ink),
             up: Pair::new(pic!("bx-arrow-up", "tb-arrow-up"), ICON_SM, c.ink, c.ink),
             all: mark(pic!("bx-layers", "tb-stack-2")),
-            status: [mark(pic!("bx-clock", "tb-clock")), mark(pic!("bx-rocket", "tb-rocket")), mark(pic!("bx-check", "tb-check")), mark(pic!("bx-x", "tb-x"))],
             files: [mark(pic!("bx-arrow-to-bottom", "tb-arrow-bar-to-down")), mark(pic!("bx-globe", "tb-world"))],
             check: Pair::new(pic!("bx-check", "tb-check"), ICON, c.ink, c.ink),
             queue: Pair::new(pic!("bx-paper-plane", "tb-send"), ICON, c.ink, c.ink),
@@ -639,7 +639,6 @@ struct Library {
     view: View,
     sort: Sort,
     descending: bool,
-    status: Option<Status>,
     /// Some(true) = downloaded only, Some(false) = not downloaded only.
     files: Option<bool>,
     open: Option<Menu>,
@@ -844,22 +843,20 @@ enum Message {
     Forward,
     Spots(Vec<(Id, Vector)>),
     Sort(Sort),
-    Status(Status),
     Files(bool),
     Close,
     Hover(String, bool),
     Select(String),
     Play(String),
     Art(String, Option<image::Handle>),
-    SongArt(String, Option<image::Handle>),
+    /// The playing song's picture: cut for the big window's playing bar, and for the
+    /// small box's cookie.
+    SongArt(String, Option<(image::Handle, Option<std::sync::Arc<tiny_skia::Pixmap>>)>),
     Fetched(String, Option<Release>),
     PageCell(Surface, usize, Rectangle),
-    PageBar(usize),
     /// The page scrolled: on which surface, how far, and whether the end of its rows
     /// nears the bottom.
     Scrolled(Surface, Vector, bool),
-    Rate(u8),
-    Mark(Status),
     PlayAlbum,
     /// The Download button: download or repair.
     Download(String),
@@ -1048,7 +1045,6 @@ impl Library {
             view: View::Both,
             sort: Sort::Added,
             descending: Sort::Added.descending(),
-            status: None,
             files: None,
             open: None,
             geo: Default::default(),
@@ -1073,7 +1069,7 @@ impl Library {
         // walk itself; a step to a record since gone (renamed, deleted) is none.
         let walk = !matches!(message, Message::Bus(_) | Message::Back | Message::Forward);
         // A menu opens on the surface the click that opened it was on.
-        if matches!(message, Message::Bar(_) | Message::PageBar(_) | Message::CoverMenu(_) | Message::SongMenu(_) | Message::SaveMenu(..) | Message::Name) {
+        if matches!(message, Message::Bar(_) | Message::CoverMenu(_) | Message::SongMenu(_) | Message::SaveMenu(..) | Message::Name) {
             self.at = here();
         }
         let before = self.spot();
@@ -1134,7 +1130,6 @@ impl Library {
                 return Task::batch([self.cut_art(), self.cut_song_art()]);
             }
             Message::Bar(i) => self.open = Some([Menu::View, Menu::Sort, Menu::Filter, Menu::New][i]),
-            Message::PageBar(i) => self.open = Some(if i == page::RATING { Menu::Rating } else { Menu::Status }),
             Message::PageCell(s, i, at) => self.geo[s as usize].page_cells[i] = at,
             Message::Room(s, at) => self.geo[s as usize].room = at,
             Message::Player(i) => self.press_player(i),
@@ -1166,13 +1161,14 @@ impl Library {
             }
             Message::Art(key, picture) => {
                 self.art_busy = false;
-                self.art = Some(Art { key, picture });
+                self.art = Some(Art { key, picture, cookie: None });
                 // The page may have moved on meanwhile.
                 return self.cut_art();
             }
             Message::SongArt(key, picture) => {
                 self.song_art_busy = false;
-                self.song_art = Some(Art { key, picture });
+                let (picture, cookie) = picture.map_or((None, None), |(p, c)| (Some(p), c));
+                self.song_art = Some(Art { key, picture, cookie });
                 // The song may have moved on meanwhile.
                 return self.cut_song_art();
             }
@@ -1190,21 +1186,6 @@ impl Library {
                 }
                 if self.open_album().is_some_and(|a| a.release == id) {
                     return Task::batch([self.look_album(), self.look_extras(true)]);
-                }
-            }
-            Message::Rate(n) => {
-                self.open = None;
-                if let Some(a) = self.open_album_mut() {
-                    // Picking the current one again clears it (Windows' `clearable`).
-                    a.rating = if a.rating == n { 0 } else { n };
-                    library::save(a);
-                }
-            }
-            Message::Mark(s) => {
-                self.open = None;
-                if let Some(a) = self.open_album_mut() {
-                    a.status = if a.status == Some(s) { None } else { Some(s) };
-                    library::save(a);
                 }
             }
             // Every song in order, those not on this PC off the internet (his pick).
@@ -1602,10 +1583,6 @@ impl Library {
                 // Picking the current one again flips it; Custom has no direction.
                 self.descending = if s == self.sort && s != Sort::Custom { !self.descending } else { s.descending() };
                 self.sort = s;
-                self.open = None;
-            }
-            Message::Status(s) => {
-                self.status = if self.status == Some(s) { None } else { Some(s) };
                 self.open = None;
             }
             Message::Files(on) => {
@@ -2282,7 +2259,7 @@ impl Library {
         if !self.web.contains_key(&key) {
             let kept = web::cover_at(&g.id, 1200);
             let album =
-                Album { key: key.clone(), artist: g.artist, title: g.title, status: None, rating: 0, year: g.year, added: SystemTime::now(), songs: Vec::new(), cover: kept.is_file().then_some(kept), release: String::new(), group: g.id };
+                Album { key: key.clone(), artist: g.artist, title: g.title, year: g.year, added: SystemTime::now(), songs: Vec::new(), cover: kept.is_file().then_some(kept), release: String::new(), group: g.id };
             self.web.insert(key.clone(), album);
         }
         self.go(Place::Album(key))
@@ -2380,7 +2357,7 @@ impl Library {
             return self.arrive();
         }
         let kept = web::cover_at(&a.group, 1200);
-        let album = Album { status: None, rating: 0, songs: Vec::new(), cover: kept.is_file().then_some(kept), ..a };
+        let album = Album { songs: Vec::new(), cover: kept.is_file().then_some(kept), ..a };
         let key = album.key.clone();
         self.web.insert(key.clone(), album);
         if shown { self.load_album(key) } else { Task::none() }
@@ -2432,7 +2409,7 @@ impl Library {
         {
             self.thumbs_busy += 1;
             let ask = id.clone();
-            tasks.push(off(move || cover::square(&std::fs::read(web::cover(&ask, 250)?).ok()?, side), move |cut| Message::Thumb(id.clone(), cut.flatten())));
+            tasks.push(off(move || cover::square(&std::fs::read(web::cover(&ask, 250)?).ok()?, side, page::TILE_CORNER), move |cut| Message::Thumb(id.clone(), cut.flatten())));
         }
         Task::batch(tasks)
     }
@@ -2445,7 +2422,7 @@ impl Library {
             return Task::none();
         }
         self.art_busy = true;
-        off(move || cover::square(&std::fs::read(path).ok()?, page::COVER as u32), move |r| Message::Art(key.clone(), r.flatten()))
+        off(move || cover::square(&std::fs::read(path).ok()?, page::COVER as u32, page::COVER_CORNER), move |r| Message::Art(key.clone(), r.flatten()))
     }
 
     fn selected(&self) -> Option<&String> {
@@ -2466,11 +2443,6 @@ impl Library {
     }
 
     fn album_mut(&mut self, key: &str) -> Option<&mut Album> {
-        self.albums.iter_mut().find(|a| a.key == key)
-    }
-
-    fn open_album_mut(&mut self) -> Option<&mut Album> {
-        let key = self.selected()?.clone();
         self.albums.iter_mut().find(|a| a.key == key)
     }
 
@@ -2542,9 +2514,9 @@ impl Library {
         tiles
     }
 
-    /// An album on the wall: by its name or artist, the status picked, on this PC.
+    /// An album on the wall: by its name or artist, on this PC.
     fn album_shown(&self, a: &Album, q: &str) -> bool {
-        (q.is_empty() || a.title.to_lowercase().contains(q) || a.artist.to_lowercase().contains(q)) && (self.status.is_none() || a.status == self.status) && self.files.is_none_or(|on| !a.songs.is_empty() == on)
+        (q.is_empty() || a.title.to_lowercase().contains(q) || a.artist.to_lowercase().contains(q)) && self.files.is_none_or(|on| !a.songs.is_empty() == on)
     }
 
     /// Every album and playlist in your own order: as saved in `order`, those not in
@@ -2590,10 +2562,9 @@ impl Library {
             _ => row![self.wall_bar(Surface::Drawer), boxed(container(self.tiles(Surface::Drawer)).width(WALL).height(main_page::PAGE).clip(true), c)].spacing(GAP_2).into(),
         };
         // The left page and the main page side by side, the box gliding between them
-        // (his calls: the wall comes in from the left), over the playing bar, which
-        // stays (his ask 2026-11-08, Spotify's bottom bar).
-        let pages = mp_ui::slide::slide(vec![left, self.main_page()], if self.left { 0 } else { 1 });
-        let body = column![pages, self.playing_bar(Surface::Drawer)].spacing(GAP_2);
+        // (his calls: the wall comes in from the left), the whole box tall since the
+        // playing bar left it (his ask 2026-11-21; Spotify's bottom bar from 2026-11-08).
+        let body = mp_ui::slide::slide(vec![left, self.main_page()], if self.left { 0 } else { 1 });
         // `size()` whatever the surface: while a menu shows or you type the surface spans
         // the screen (the box went screen-wide).
         let s = size();
@@ -2625,10 +2596,9 @@ impl Library {
         let c = self.colours;
         let view = &p.view[View::ALL.iter().position(|v| *v == self.view).unwrap_or(2)];
         let sort = &p.sort[Sort::ALL.iter().position(|s| *s == self.sort).unwrap_or(0)];
-        let filter = match (self.status, self.files) {
-            (Some(s), _) => &p.status[Status::ALL.iter().position(|x| *x == s).unwrap_or(0)],
-            (None, Some(on)) => &p.files[usize::from(!on)],
-            (None, None) => &p.all,
+        let filter = match self.files {
+            Some(on) => &p.files[usize::from(!on)],
+            None => &p.all,
         };
         let pictures = [&p.search, view, sort, filter, &p.new];
         let cell = |i: usize, lit: bool| -> Element<'_, Message> {
@@ -2785,7 +2755,7 @@ impl Library {
         }
         let id = lists(s)[1].clone();
         if s == Surface::Window {
-            return styled(scrollable(container(covers).padding(GAP_2)).id(id.clone()).on_scroll(move |v| Message::Spot(id.clone(), spot(v))).width(Length::Fill).height(Length::Fill), c).into();
+            return styled(scrollable(container(covers).padding(GAP_2)).id(id.clone()).on_scroll(move |v| Message::Spot(id.clone(), spot(v))).width(Length::Fill).height(Length::Fill), c);
         }
         let covers = container(covers).padding(GAP_2).height(Length::Fill).align_y(Alignment::Center);
         mp_ui::scroll::sideways(scrollable(covers).id(id).width(Length::Fill).height(Length::Fill), c)
@@ -2833,19 +2803,20 @@ impl Library {
     pub fn face(&self, cover: Option<&image::Handle>, side: f32) -> Element<'_, Message> {
         match cover {
             Some(cover) => image(cover.clone()).width(side).height(side).into(),
-            None => self.square(side, None),
+            None => self.square(side, None, page::TILE_CORNER),
         }
     }
 
     /// A `wash` square: where a cover is missing, and a playlist's face with its
-    /// picture in the middle.
-    pub fn square(&self, side: f32, picture: Option<&image::Handle>) -> Element<'_, Message> {
+    /// picture in the middle; `corner` its place's cover corner (`page::COVER_CORNER`,
+    /// `TILE_CORNER`).
+    pub fn square(&self, side: f32, picture: Option<&image::Handle>, corner: f32) -> Element<'_, Message> {
         let c = self.colours;
         let inside: Element<'_, Message> = match picture {
             Some(p) => image(p.clone()).width(ICON_LG as f32).height(ICON_LG as f32).into(),
             None => space().into(),
         };
-        container(inside).center(side).style(move |_| container::Style { background: Some(c.wash.into()), border: border::rounded(COVER_CORNER), ..Default::default() }).into()
+        container(inside).center(side).style(move |_| container::Style { background: Some(c.wash.into()), border: border::rounded(corner), ..Default::default() }).into()
     }
 
     /// The open drop-down, centred under its cell, and a click-off layer under it.
@@ -2867,9 +2838,7 @@ impl Library {
                 })
                 .collect(),
             Menu::Filter => {
-                let mut items = vec![Item::Header("Status")];
-                items.extend(Status::ALL.iter().zip(&p.status).map(|(&s, mark)| Item::Row(drop::Row { icon: mark.clone(), label: s.label(), after: None, picked: self.status == Some(s), pick: Message::Status(s) })));
-                items.push(Item::Header("Files"));
+                let mut items = vec![Item::Header("Files")];
                 items.extend(
                     [(true, "Downloaded"), (false, "Not Downloaded")]
                         .into_iter()
@@ -2877,16 +2846,6 @@ impl Library {
                         .map(|((on, label), mark)| Item::Row(drop::Row { icon: mark.clone(), label, after: None, picked: self.files == Some(on), pick: Message::Files(on) })),
                 );
                 items
-            }
-            // Windows' `CandySelect` rows: the list's own picture on each (the star),
-            // or each status's own.
-            Menu::Rating => {
-                let rating = self.open_album().map_or(0, |a| a.rating);
-                (1..=10u8).rev().map(|n| Item::Row(drop::Row { icon: p.sort[1].clone(), label: page::RATINGS[10 - n as usize], after: None, picked: rating == n, pick: Message::Rate(n) })).collect()
-            }
-            Menu::Status => {
-                let status = self.open_album().and_then(|a| a.status);
-                Status::ALL.iter().zip(&p.status).map(|(&s, mark)| Item::Row(drop::Row { icon: mark.clone(), label: s.label(), after: None, picked: status == Some(s), pick: Message::Mark(s) })).collect()
             }
             // Windows' song menu, flat (no sub-menu): a check on the playlists holding
             // the songs (his pick), New Playlist last (Windows').
@@ -2923,8 +2882,6 @@ impl Library {
             Menu::Sort => geo.cells[SORT],
             Menu::Filter => geo.cells[FILTER],
             Menu::New => geo.cells[NEW],
-            Menu::Rating => page_cell(page::RATING),
-            Menu::Status => page_cell(page::STATUS),
             Menu::Save(i) => page_cell(i),
             Menu::Song | Menu::Cover => Rectangle::default(),
         };
@@ -2950,7 +2907,7 @@ pub(crate) fn spot(v: scrollable::Viewport) -> Vector {
 
 /// Every cover cut at `side`, off the window's thread.
 fn read_covers(wanted: Vec<(String, std::path::PathBuf)>, side: u32) -> Vec<(String, image::Handle)> {
-    wanted.into_iter().filter_map(|(key, path)| Some((key, cover::square(&std::fs::read(path).ok()?, side)?))).collect()
+    wanted.into_iter().filter_map(|(key, path)| Some((key, cover::square(&std::fs::read(path).ok()?, side, page::TILE_CORNER)?))).collect()
 }
 
 fn off<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static, done: impl Fn(Option<T>) -> Message + Send + 'static) -> Task<Message> {

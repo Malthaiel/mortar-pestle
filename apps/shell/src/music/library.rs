@@ -1,6 +1,6 @@
 //! Your albums, read fresh on each open: one folder per album in
 //! `~/Music/<Artist>/<Album>/` (songs named by their own tags, one `cover.jpg`)
-//! and its line in `~/.local/share/mp-library/albums` (status, rating, year, ...;
+//! and its line in `~/.local/share/mp-library/albums` (year, ...;
 //! the plan's Storage section). `Singles` and `Unsorted` are no albums: their
 //! songs come with the playlists (step 4; `Singles` = Downloaded Songs). Your own
 //! playlists are files in `~/.local/share/mp-library/playlists/`.
@@ -10,56 +10,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Status {
-    Plan,
-    Now,
-    Done,
-    Dropped,
-}
-
-impl Status {
-    pub const ALL: [Status; 4] = [Status::Plan, Status::Now, Status::Done, Status::Dropped];
-
-    /// The stored word (Windows' schema verb).
-    fn word(self) -> &'static str {
-        match self {
-            Status::Plan => "Plan-to-Listen",
-            Status::Now => "Currently-Listening",
-            Status::Done => "Listened",
-            Status::Dropped => "Dropped",
-        }
-    }
-
-    fn parse(word: &str) -> Option<Status> {
-        Some(match word {
-            "Plan-to-Listen" => Status::Plan,
-            "Currently-Listening" => Status::Now,
-            "Listened" => Status::Done,
-            "Dropped" => Status::Dropped,
-            _ => return None,
-        })
-    }
-
-    /// What it shows as (Windows' `statusLabel`).
-    pub fn label(self) -> &'static str {
-        match self {
-            Status::Plan => "Planned",
-            Status::Now => "Currently",
-            Status::Done => "Listened",
-            Status::Dropped => "Dropped",
-        }
-    }
-}
-
 #[derive(Debug, Clone)]
 pub struct Album {
     /// `Artist/Album`: the folder under `~/Music`, the `albums` line's key.
     pub key: String,
     pub artist: String,
     pub title: String,
-    pub status: Option<Status>,
-    pub rating: u8,
     pub year: u32,
     /// When its folder was made.
     pub added: SystemTime,
@@ -100,12 +56,12 @@ pub fn read() -> Vec<Album> {
                 continue;
             }
             let key = format!("{artist_name}/{title}");
-            // folder, status, rating, year, release-group id, release id, notes
+            // folder, two empty fields (status and rating, gone from music and erased
+            // 2026-11-21, his asks; kept so older lines read the same), year,
+            // release-group id, release id, notes
             let line = lines.lines().map(|l| l.split('\t').collect::<Vec<_>>()).find(|f| f[0] == key);
             let field = |i: usize| line.as_ref().and_then(|f| f.get(i).copied()).unwrap_or("");
             albums.push(Album {
-                status: Status::parse(field(1)),
-                rating: field(2).parse().unwrap_or(0),
                 year: field(3).parse().unwrap_or(0),
                 added: fs::metadata(&dir).and_then(|m| m.created()).unwrap_or(SystemTime::UNIX_EPOCH),
                 songs: songs(&dir, &key),
@@ -490,37 +446,6 @@ pub fn link(key: &str, url: &str) {
     write(&path, out);
 }
 
-/// Writes the album's status and rating to its `albums` line (a new line with its
-/// year, release group and release if it had none), the rest of the line kept as
-/// it was.
-pub fn save(album: &Album) {
-    let path = data().join("albums");
-    let old = fs::read_to_string(&path).unwrap_or_default();
-    let status = album.status.map(Status::word).unwrap_or("");
-    let rating = if album.rating == 0 { String::new() } else { album.rating.to_string() };
-    let mut found = false;
-    let mut out = String::new();
-    for line in old.lines() {
-        let mut fields: Vec<&str> = line.split('\t').collect();
-        if fields[0] == album.key {
-            found = true;
-            fields.resize(fields.len().max(7), "");
-            fields[1] = status;
-            fields[2] = &rating;
-            out.push_str(&fields.join("\t"));
-        } else {
-            out.push_str(line);
-        }
-        out.push('\n');
-    }
-    if !found {
-        let year = if album.year == 0 { String::new() } else { album.year.to_string() };
-        out.push_str(&[album.key.as_str(), status, &rating, &year, &album.group, &album.release, ""].join("\t"));
-        out.push('\n');
-    }
-    write(&path, out);
-}
-
 /// A whole new file, then swapped in: a crash mid-write leaves the old one. The new
 /// one is `<name>.new` (a playlist's name may hold dots). Every save in the music box.
 pub fn write(path: &Path, text: String) {
@@ -550,6 +475,20 @@ pub fn add(album: &Album) -> std::io::Result<()> {
     }
     save(album);
     Ok(())
+}
+
+/// The album's `albums` line, if it has none: its year, release group and release, the
+/// two old fields (status, rating) empty.
+fn save(album: &Album) {
+    let path = data().join("albums");
+    let mut out = fs::read_to_string(&path).unwrap_or_default();
+    if out.lines().any(|l| l.split('\t').next() == Some(album.key.as_str())) {
+        return;
+    }
+    let year = if album.year == 0 { String::new() } else { album.year.to_string() };
+    out.push_str(&[album.key.as_str(), "", "", &year, &album.group, &album.release, ""].join("\t"));
+    out.push('\n');
+    write(&path, out);
 }
 
 /// Uninstall (Windows'): the album's songs and their words go to the bin (`gio
@@ -610,7 +549,7 @@ fn restore_where(wanted: impl Fn(&Path) -> bool) -> Vec<String> {
 }
 
 /// Remove from Library (his ask 2026-10-31): the album's folder, songs and cover,
-/// to the bin; its `albums` line (status, rating) deleted; no asking (his pick).
+/// to the bin; its `albums` line deleted; no asking (his pick).
 pub fn remove(album: &Album) -> std::io::Result<()> {
     let dir = music().join(&album.key);
     if !std::process::Command::new("gio").args(["trash", "--"]).arg(&dir).status()?.success() {

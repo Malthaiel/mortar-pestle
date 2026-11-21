@@ -60,7 +60,7 @@ mod tests {
 
     fn album(key: &str) -> Album {
         let (artist, title) = key.split_once('/').unwrap();
-        Album { key: key.into(), artist: artist.into(), title: title.into(), status: None, rating: 0, year: 0, added: SystemTime::UNIX_EPOCH, songs: Vec::new(), cover: None, release: String::new(), group: String::new() }
+        Album { key: key.into(), artist: artist.into(), title: title.into(), year: 0, added: SystemTime::UNIX_EPOCH, songs: Vec::new(), cover: None, release: String::new(), group: String::new() }
     }
 
     fn list(name: &str, link: &str, title: &str, artist: &str) -> Playlist {

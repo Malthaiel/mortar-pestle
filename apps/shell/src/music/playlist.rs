@@ -20,7 +20,7 @@ use iced::widget::{Id, container, image, mouse_area, space, text_input};
 use iced::{Color, Element, Length, Task, border, mouse};
 use mp_ui::MEDIUM;
 
-use mp_ui::style::{COVER_CORNER, LINE_TIGHT, TITLE};
+use mp_ui::style::{LINE_TIGHT, TITLE};
 
 use crate::music::download::{Job, Want};
 use crate::music::library::{self, Album, Playlist, Row};
@@ -174,32 +174,32 @@ impl Library {
     }
 
     /// Whether the wall shows Downloaded Songs' tile: as it would an album of that
-    /// name with no status (his pick 2026-10-31).
+    /// name (his pick 2026-10-31).
     pub fn playlist_shown(&self) -> bool {
         let q = self.query.trim().to_lowercase();
-        (q.is_empty() || NAME.to_lowercase().contains(&q)) && self.status.is_none() && self.files.is_none_or(|on| !self.downloaded.is_empty() == on)
+        (q.is_empty() || NAME.to_lowercase().contains(&q)) && self.files.is_none_or(|on| !self.downloaded.is_empty() == on)
     }
 
-    /// Whether the wall shows one of yours: by its name; a status hides it (a
-    /// playlist has none); Downloaded = a song of it on this PC.
+    /// Whether the wall shows one of yours: by its name; Downloaded = a song of it on
+    /// this PC.
     pub fn own_shown(&self, p: &Playlist) -> bool {
         let q = self.query.trim().to_lowercase();
-        (q.is_empty() || p.name.to_lowercase().contains(&q)) && self.status.is_none() && self.files.is_none_or(|on| p.rows.iter().any(|r| r.here.is_some()) == on)
+        (q.is_empty() || p.name.to_lowercase().contains(&q)) && self.files.is_none_or(|on| p.rows.iter().any(|r| r.here.is_some()) == on)
     }
 
     pub fn playlist_tile(&self) -> Element<'_, Message> {
         let side = self.side;
         let play = (!self.downloaded.is_empty()).then_some(Message::PlayPlaylist(None));
-        self.card(NAME, self.square(side, Some(&self.pictures.youtube)), play, Message::Playlist(None), side)
+        self.card(NAME, self.square(side, Some(&self.pictures.youtube), page::TILE_CORNER), play, Message::Playlist(None), side)
     }
 
     pub fn own_tile<'a>(&'a self, p: &'a Playlist) -> Element<'a, Message> {
         let side = self.side;
         let key = tile_key(&p.name);
         let face = match self.covers.get(&key) {
-            _ if is_saved(p) => self.square(side, Some(&self.pictures.heart)),
+            _ if is_saved(p) => self.square(side, Some(&self.pictures.heart), page::TILE_CORNER),
             Some(cover) => self.face(Some(cover), side),
-            None => self.square(side, None),
+            None => self.square(side, None, page::TILE_CORNER),
         };
         let play = (!p.rows.is_empty()).then(|| Message::PlayPlaylist(Some(p.name.clone())));
         self.card(&key, self.with_bar(face, &key, side), play, Message::Playlist(Some(p.name.clone())), side)
@@ -243,7 +243,7 @@ impl Library {
             return Task::none();
         }
         self.facing.extend(wanted.iter().map(|(key, _)| key.clone()));
-        let cut = move || wanted.into_iter().filter_map(|(key, pic)| Some((key, mp_ui::cover::square(&std::fs::read(pic.fetch()?).ok()?, side as u32)?))).collect();
+        let cut = move || wanted.into_iter().filter_map(|(key, pic)| Some((key, mp_ui::cover::square(&std::fs::read(pic.fetch()?).ok()?, side as u32, page::TILE_CORNER)?))).collect();
         off(cut, |c| Message::Covers(c.unwrap_or_default()))
     }
 
@@ -496,7 +496,7 @@ impl Library {
 
     /// The wall's corner at a row cover's size.
     fn row_corner(&self) -> f32 {
-        COVER_CORNER * page::ROW_COVER / self.side.max(1.0)
+        page::TILE_CORNER * page::ROW_COVER / self.side.max(1.0)
     }
 
     /// Fetches the pictures the playlist shown's built rows lack, four lots at once

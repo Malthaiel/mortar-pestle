@@ -25,11 +25,12 @@ use mp_ui::pic;
 use mp_ui::scroll::styled;
 use mp_ui::style::{BODY, GAP_1, GAP_2, GAP_3, ICON, LINE_TIGHT, SMALL, TITLE};
 
-use crate::music::library::{self, Album, Playlist};
+use crate::music::library::{Album, Playlist};
 use crate::music::now::{self, Command, Repeat};
-use crate::music::page::{self, COVER, QUEUE, RATING, SAVE, STATUS, Tab};
+use crate::music::page::{self, COVER, COVER_CORNER, SAVE, Tab};
 use crate::music::playlist::{self, Pic, Slot, Target, youtube_id};
-use crate::music::sliding::sliding;
+use crate::music::sliding::{centred, sliding};
+use crate::music::{cookie, wavy};
 use crate::music::words::Words;
 use crate::music::{Library, MENU_PAD, Message, Place, Surface, box_scroll, boxed, lists, lyrics, off, seek, spot, words};
 
@@ -46,9 +47,20 @@ const SONG: f32 = bar::SLOT + GAP_1 + seek::ROW;
 /// asks 2026-11-08: "smaller vertically", 85 -> 69; a 77 try put back, the box grown
 /// instead).
 pub const PLAYING: f32 = SONG + 2.0 * GAP_2;
-/// The pages over the playing bar, a gap-2 above it (his ask 2026-11-08: the box keeps
-/// its height, the big box gives up the room).
-pub const PAGE: f32 = H - PLAYING - GAP_2;
+/// The small box's pages: the whole box since its playing bar went (his ask 2026-11-21:
+/// "keep the total height the same").
+pub const PAGE: f32 = H;
+/// The big window's media band: the pages' height over the playing bar as it was, a
+/// gap-2 above it (his ask 2026-11-08), kept there (his pick 2026-11-21: the big window
+/// as it is).
+pub const BAND: f32 = H - PLAYING - GAP_2;
+/// The small box's left box: as wide as its album box was, so the big box keeps its width.
+const NOW: f32 = COVER + GAP_3 + DETAILS + 2.0 * GAP_3;
+/// Caelestia's gaps in its media panel's `Details` (`extraLargeIncreased` 32 over the
+/// playback bar, `largeIncreased` 20 under it), less the room its handle takes over and
+/// under the bar's 12 (`wavy`'s row is the handle's 36 tall).
+const OVER_BAR: f32 = 32.0 - 12.0;
+const UNDER_BAR: f32 = 20.0 - 12.0;
 /// The playing bar's middle (the buttons over the seek bar): Spotify's share of its
 /// bottom bar, 40%; the song and the volume share the rest evenly.
 const MIDDLE: f32 = 0.4;
@@ -180,7 +192,11 @@ impl Library {
             return Task::none();
         }
         self.song_art_busy = true;
-        off(move || mp_ui::cover::square(&std::fs::read(pic.fetch()?).ok()?, SONG as u32), move |r| Message::SongArt(key.clone(), r.flatten()))
+        let cut = move || {
+            let picture = ::image::load_from_memory(&std::fs::read(pic.fetch()?).ok()?).ok()?;
+            Some((mp_ui::cover::square_of(&picture, SONG as u32, page::TILE_CORNER), cookie::cut(&picture)))
+        };
+        off(cut, move |r| Message::SongArt(key.clone(), r.flatten()))
     }
 
     /// The wheel over the media box or the playing bar: 5% a notch (Windows' 0.05); the
@@ -262,7 +278,23 @@ impl Library {
         let shown = self.showing();
         let s = Surface::Drawer;
         let big = boxed(container(self.big_box(&shown, s)).width(Length::Fill).height(PAGE).clip(true), c);
-        row![self.record(&shown, s), big, self.button_column(s)].spacing(GAP_2).width(drawer_width()).height(PAGE).into()
+        row![self.now_box(), big, self.button_column(s)].spacing(GAP_2).width(drawer_width()).height(PAGE).into()
+    }
+
+    /// The small box's left box (his asks 2026-11-21): the playing song's cookie cover
+    /// and its bars, the volume as a clock (`cookie`), beside its name and artist over
+    /// Caelestia's playback bar (`wavy`) and the player's five buttons, all centred (his
+    /// pick). The wheel over it turns the volume; a right-click opens the song's menu.
+    fn now_box(&self) -> Element<'_, Message> {
+        let (c, n) = (self.colours, &self.now);
+        let cover = self.song_picture().and_then(|(key, _)| self.song_art.as_ref().filter(|a| a.key == key)).and_then(|a| a.cookie.clone());
+        let one = |s: &str, none: &str, size: f32, colour: iced::Color| -> Element<'_, Message> { centred(if s.is_empty() { none } else { s }.to_string(), size, colour) };
+        let names: Element<'_, Message> = if n.loaded() { column![one(&n.title, "Unknown title", TITLE, c.ink), one(&n.artist, "Unknown artist", BODY, c.muted)].spacing(GAP_1).into() } else { space().into() };
+        let details = column![names, space().height(OVER_BAR), wavy::playback(n, c), space().height(UNDER_BAR), self.player_bar()].align_x(Alignment::Center);
+        let inside = row![cookie::cookie(cover, n.playing, n.volume, c.accent, c.wash), container(details).width(Length::Fill).height(Length::Fill).align_y(Alignment::Center)].spacing(GAP_3);
+        let card = boxed(container(inside).padding(GAP_3).width(NOW).height(PAGE), c);
+        let area = mouse_area(card).on_scroll(Message::Wheel);
+        if n.loaded() { area.on_right_press(Message::SongMenu(Target::Playing)).into() } else { area.into() }
     }
 
     /// The media box: the shown record's cover | its names, facts and buttons; the
@@ -307,7 +339,7 @@ impl Library {
         let name = text(name).size(TITLE).line_height(LINE_TIGHT).color(c.ink);
         let id = lists(Surface::Window)[3].clone();
         let list = scrollable(container(column![name, covers].spacing(GAP_3)).padding(GAP_3)).id(id.clone()).on_scroll(move |v| Message::Spot(id.clone(), spot(v)));
-        styled(list.width(Length::Fill).height(Length::Fill), c).into()
+        styled(list.width(Length::Fill).height(Length::Fill), c)
     }
 
     /// The playing bar across the box's foot, under both pages (`Library::page`), or
@@ -325,11 +357,11 @@ impl Library {
         let p = &self.pictures;
         let art = self.picture().and_then(|(key, _)| self.art.as_ref().filter(|a| a.key == key)).and_then(|a| a.picture.clone());
         let (face, key): (Element<'_, Message>, Option<String>) = match (shown, art) {
-            (Shown::Playlist(None), _) => (self.square(COVER, Some(&p.youtube)), None),
-            (Shown::Playlist(Some(l)), _) if playlist::is_saved(l) => (self.square(COVER, Some(&p.heart)), Some(playlist::tile_key(&l.name))),
-            (Shown::Playlist(Some(l)), art) => (art.map_or_else(|| self.square(COVER, None), |a| image(a).width(COVER).height(COVER).into()), Some(playlist::tile_key(&l.name))),
-            (Shown::Album(a), art) => (art.map_or_else(|| self.square(COVER, None), |art| image(art).width(COVER).height(COVER).into()), Some(a.key.clone())),
-            (Shown::Nothing, _) => (self.square(COVER, None), None),
+            (Shown::Playlist(None), _) => (self.square(COVER, Some(&p.youtube), COVER_CORNER), None),
+            (Shown::Playlist(Some(l)), _) if playlist::is_saved(l) => (self.square(COVER, Some(&p.heart), COVER_CORNER), Some(playlist::tile_key(&l.name))),
+            (Shown::Playlist(Some(l)), art) => (art.map_or_else(|| self.square(COVER, None, COVER_CORNER), |a| image(a).width(COVER).height(COVER).into()), Some(playlist::tile_key(&l.name))),
+            (Shown::Album(a), art) => (art.map_or_else(|| self.square(COVER, None, COVER_CORNER), |art| image(art).width(COVER).height(COVER).into()), Some(a.key.clone())),
+            (Shown::Nothing, _) => (self.square(COVER, None, COVER_CORNER), None),
         };
         let face = match key {
             Some(k) => self.with_bar(face, &k, COVER),
@@ -447,39 +479,26 @@ impl Library {
         row(buttons).spacing(GAP_1).into()
     }
 
-    /// The shown album's rating (star and number), status, save to playlist and send
-    /// to queue; a playlist's, Saved Tracks', Downloaded Songs' and an internet
-    /// album's save and send only. Each button's place is kept for its menu.
+    /// The shown record's save to playlist and send to queue, in the big window only (his
+    /// ask 2026-11-21: off the small box; the album's rating and status went from music
+    /// entirely, his ask the same day). Each button's place is kept for its menu.
     fn album_bar<'a>(&'a self, shown: &Shown<'a>, s: Surface) -> Option<Element<'a, Message>> {
-        let (kinds, target, album): (&[usize], Target, Option<&Album>) = match shown {
-            Shown::Album(a) if !self.is_web(a) => (&[RATING, STATUS, SAVE, QUEUE], Target::Album, Some(*a)),
-            Shown::Album(_) => (&[SAVE, QUEUE], Target::Album, None),
-            Shown::Playlist(_) => (&[SAVE, QUEUE], Target::Playlist, None),
+        let target = match shown {
+            Shown::Album(_) => Target::Album,
+            Shown::Playlist(_) => Target::Playlist,
             Shown::Nothing => return None,
         };
         let c = self.colours;
         let p = &self.page_pictures;
         let end = page::end_pad();
-        let face = |kind: usize| -> Element<'_, Message> {
-            let rating = album.map_or(0, |a| a.rating);
-            match kind {
-                RATING => page::cell(&p.star, (rating > 0).then(|| (page::RATINGS[10 - rating as usize], GAP_1)), false, c.ink, end),
-                STATUS => {
-                    let status = album.and_then(|a| a.status).map(|s| &p.status[library::Status::ALL.iter().position(|x| *x == s).unwrap_or(0)]);
-                    page::cell(status.unwrap_or(&p.tag), None::<(&str, f32)>, false, c.ink, end)
-                }
-                SAVE => page::cell(&p.save, None::<(&str, f32)>, false, c.ink, end),
-                _ => page::cell(&p.queue, None::<(&str, f32)>, false, c.ink, end),
-            }
-        };
+        let face = |kind: usize| -> Element<'_, Message> { page::cell(if kind == SAVE { &p.save } else { &p.queue }, None::<(&str, f32)>, false, c.ink, end) };
         let press = |kind: usize| match kind {
-            RATING | STATUS => Message::PageBar(kind),
             SAVE => Message::SaveMenu(target.clone(), SAVE),
             _ => Message::Send(target.clone()),
         };
         // Pictures only (his ask 2026-11-08: the pill gone, as the player's), a gap-1 apart
         // as the bar's items; each one's place kept for its menu.
-        let cells = kinds.iter().map(|&k| measured(mouse_area(face(k)).on_press(press(k)).interaction(mouse::Interaction::Pointer), move |at| Message::PageCell(s, k, at)).into());
+        let cells = [SAVE, page::QUEUE].into_iter().map(|k| measured(mouse_area(face(k)).on_press(press(k)).interaction(mouse::Interaction::Pointer), move |at| Message::PageCell(s, k, at)).into());
         Some(row(cells).spacing(GAP_1).into())
     }
 
@@ -505,7 +524,7 @@ impl Library {
             let y = v.absolute_offset().y;
             Message::Scrolled(s, spot(v), v.content_bounds().height - v.bounds().height - y <= playlist::MORE)
         });
-        styled(list.width(Length::Fill).height(Length::Fill), self.colours).into()
+        styled(list.width(Length::Fill).height(Length::Fill), self.colours)
     }
 
     /// Search, then the big box's tabs, in one pill down a column (`bar::Bar`, on the card;
@@ -522,14 +541,19 @@ impl Library {
         let press = |m: Message, face: Element<'static, Message>| -> Element<'static, Message> { mouse_area(face).on_press(m).interaction(mouse::Interaction::Pointer).into() };
         let mut plain: Vec<_> = tabs.iter().map(|&(t, p)| if self.usable(t) { press(Message::Tab(t), bar::icon(p.get(false))) } else { bar::faded(p.get(false)) }).collect();
         let mut lit: Vec<_> = tabs.iter().map(|&(t, p)| if self.usable(t) { bar::icon(p.get(true)) } else { bar::faded(p.get(false)) }).collect();
+        // The small box's ends: the wall's button first (his ask 2026-11-21, his pick "At
+        // the top"; till then a press on the cover went there), the big window's last.
+        let lead = usize::from(s == Surface::Drawer);
         if s == Surface::Drawer {
-            let big = &self.pictures.window;
+            let (albums, big) = (&self.pictures.albums, &self.pictures.window);
+            plain.insert(0, press(Message::ToWall, bar::icon(albums.get(false))));
+            lit.insert(0, bar::icon(albums.get(true)));
             plain.push(press(Message::BigWindow, bar::icon(big.get(false))));
             lit.push(bar::icon(big.get(true)));
         }
-        let skip = (0..tabs.len()).filter(|&i| !self.usable(tabs[i].0)).collect();
+        let skip = (0..tabs.len()).filter(|&i| !self.usable(tabs[i].0)).map(|i| i + lead).collect();
         let artist = s == Surface::Window && self.left && matches!(self.aside, Place::Artist(..));
-        let rest = tabs.iter().position(|(t, _)| *t == self.tab).filter(|_| !artist);
+        let rest = tabs.iter().position(|(t, _)| *t == self.tab).filter(|_| !artist).map(|i| i + lead);
         Bar::new(plain, lit, rest, None, &self.colours).on(self.colours.ground).skip(skip).into()
     }
 }

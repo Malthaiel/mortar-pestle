@@ -34,10 +34,17 @@ pub struct Sliding {
     words: String,
     size: f32,
     colour: Color,
+    /// Words that fit sit in the middle (the small box's song, his pick 2026-11-21).
+    centre: bool,
 }
 
 pub fn sliding<'a, Message: 'a>(words: String, size: f32, colour: Color) -> Element<'a, Message> {
-    Element::new(Sliding { words, size, colour })
+    Element::new(Sliding { words, size, colour, centre: false })
+}
+
+/// `sliding`, words that fit in the middle.
+pub fn centred<'a, Message: 'a>(words: String, size: f32, colour: Color) -> Element<'a, Message> {
+    Element::new(Sliding { words, size, colour, centre: true })
 }
 
 #[derive(Clone, Copy)]
@@ -224,7 +231,11 @@ impl<Message> Widget<Message, Theme, Renderer> for Sliding {
         let b = layout.bounds();
         // Whole pixels, sharp, but for the stop's quarter pixels.
         let slid = if matches!(s.mode, Mode::Stopping { .. }) { s.slid } else { s.slid.round() };
-        let x = if far(s, b) == 0.0 { b.x } else { b.x - slid };
+        let x = match far(s, b) == 0.0 {
+            true if self.centre => (b.x + (b.width - s.line.min_width()) / 2.0).round(),
+            true => b.x,
+            false => b.x - slid,
+        };
         // A paragraph is drawn from its top left (iced's own text widget anchors it).
         let y = b.center_y() - s.line.min_height() / 2.0;
         renderer.fill_paragraph(s.line.raw(), Point::new(x, y), self.colour, b);

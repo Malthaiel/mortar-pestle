@@ -1,25 +1,24 @@
-//! A cover picture as every app shows it: the middle square, the rulebook's corner.
+//! A cover picture as every app shows it: the middle square, its corners cut round.
 
 use iced::widget::image;
 
-use crate::style;
-
 /// `data` (a JPEG or PNG file) as `side` square, as `object-fit: cover`, its corners
-/// cut round: shrunk as read, no full-size copy (a kept copy cost the shell ~6 MB,
-/// measured 2026-10-31).
-pub fn square(data: &[u8], side: u32) -> Option<image::Handle> {
-    Some(square_of(&::image::load_from_memory(data).ok()?, side))
+/// cut round to `corner` (the box round it less the gap to it: the music box's
+/// `page::COVER_CORNER` / `TILE_CORNER`): shrunk as read, no full-size copy (a kept copy
+/// cost the shell ~6 MB, measured 2026-10-31).
+pub fn square(data: &[u8], side: u32, corner: f32) -> Option<image::Handle> {
+    Some(square_of(&::image::load_from_memory(data).ok()?, side, corner))
 }
 
 /// The same, from a picture already read (one read for several sizes).
-pub fn square_of(picture: &::image::DynamicImage, side: u32) -> image::Handle {
-    image::Handle::from_rgba(side, side, rounded(picture, side, style::COVER_CORNER).into_raw())
+pub fn square_of(picture: &::image::DynamicImage, side: u32, corner: f32) -> image::Handle {
+    image::Handle::from_rgba(side, side, rounded(picture, side, corner).into_raw())
 }
 
 /// The same, kept as a small PNG file (see-through corners kept) and unpacked only while
 /// it shows: for pictures held by the hundred (PNG kept 63-67% of
-/// the raw size on cover photos, measured 2026-10-31). `corner` is the cut's radius:
-/// `style::COVER_CORNER`, or half the side for a circle.
+/// the raw size on cover photos, measured 2026-10-31). `corner` is the cut's radius,
+/// or half the side for a circle.
 pub fn square_file(data: &[u8], side: u32, corner: f32) -> Option<image::Handle> {
     Some(image::Handle::from_bytes(square_png(&::image::load_from_memory(data).ok()?, side, corner)?))
 }
@@ -39,7 +38,7 @@ pub fn square_png(picture: &::image::DynamicImage, side: u32, corner: f32) -> Op
 fn rounded(picture: &::image::DynamicImage, side: u32, r: f32) -> ::image::RgbaImage {
     let mut out = picture.resize_to_fill(side, side, ::image::imageops::FilterType::Triangle).into_rgba8();
     let n = side as f32;
-    // Square corners (the rulebook's 0): no pixel to cut.
+    // Square corners: no pixel to cut.
     if r <= 0.0 {
         return out;
     }

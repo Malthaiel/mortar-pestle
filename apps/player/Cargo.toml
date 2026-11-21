@@ -25,6 +25,8 @@ zbus = { workspace = true, features = ["service"] }
 # Change notices from the sound thread to the bus thread (zbus's own runtime, already built in).
 zruntime = { version = "0.2", default-features = false, features = ["mpmc"] }
 libc.workspace = true
+# The sound tap the music box's bars read (his picks 2026-11-09, 2026-11-21).
+mp-tap = { path = "../../crates/mp-tap" }
 
 [lints]
 workspace = true

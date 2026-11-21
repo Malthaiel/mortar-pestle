@@ -1,9 +1,14 @@
 //! A scrolling list: the bar 6 wide, Noctalia's (`lib/ui/controls/scrollbar.cpp`): a
 //! faint groove in `hairline` and a handle in `muted`, both at half, round ends (Caelestia's `StyledScrollBar`),
-//! not widening (his pick 2026-11-09; it was accent), shown whenever the list is
-//! longer than its box (his ask 2026-11-12; till then unseen until pointed at).
+//! not widening (his pick 2026-11-09; it was accent), drawn only while the list is
+//! longer than its box, and fading in only while the pointer is over the list (his ask
+//! 2026-11-21, every app; always shown from 2026-11-12, before that only while the bar
+//! itself was pointed at).
 //! And as Windows moved it: `smooth` round a whole window glides every list in it on
 //! the wheel, as Windows' engine (WebView2, Chromium) does.
+
+use std::cell::Cell;
+use std::rc::Rc;
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Tree, Widget, tree};
@@ -13,27 +18,59 @@ use iced::widget::{Scrollable, container, scrollable};
 use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Shadow, Size, Theme, Vector, border, keyboard, window};
 
 use crate::colours::Colours;
-use crate::motion;
+use crate::motion::{self, Tween};
 use crate::style::{ROUND_FULL, SCROLL_ALPHA, SCROLL_BAR};
 
-/// It sets the bar, which resets where the list is held: call `anchor_bottom` after it.
-pub fn styled<'a, Message>(list: Scrollable<'a, Message>, c: Colours) -> Scrollable<'a, Message> {
-    list.direction(scrollable::Direction::Vertical(scrollable::Scrollbar::new().width(SCROLL_BAR).scroller_width(SCROLL_BAR))).style(look(c))
+/// A list scrolling up and down, its bar shown while the pointer is over it (`Faded`).
+pub fn styled<'a, Message: 'a>(list: Scrollable<'a, Message>, c: Colours) -> Element<'a, Message> {
+    faded(list, scrollable::Direction::Vertical(bar()), c, false)
 }
 
 /// `styled` turned: a list that scrolls sideways, the wheel's up and down moving it
 /// left and right (iced turns them only with Shift held; a mouse wheel has no other).
 /// The music box's cover wall (his ask 2026-11-08: "scroll goes sideways").
 pub fn sideways<'a, Message: 'a>(list: Scrollable<'a, Message>, c: Colours) -> Element<'a, Message> {
-    let list = list.direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::new().width(SCROLL_BAR).scroller_width(SCROLL_BAR))).style(look(c));
-    Element::new(Sideways { content: list.into() })
+    faded(list, scrollable::Direction::Horizontal(bar()), c, true)
 }
 
-struct Sideways<'a, Message> {
+fn bar() -> scrollable::Scrollbar {
+    scrollable::Scrollbar::new().width(SCROLL_BAR).scroller_width(SCROLL_BAR)
+}
+
+fn faded<'a, Message: 'a>(list: Scrollable<'a, Message>, direction: scrollable::Direction, c: Colours, sideways: bool) -> Element<'a, Message> {
+    let shown = Rc::new(Cell::new(0.0));
+    let list = list.direction(direction).style(look(c, shown.clone()));
+    Element::new(Faded { content: list.into(), shown, sideways })
+}
+
+/// A list whose bar fades in while the pointer is anywhere over the list, not only on
+/// the bar (his ask 2026-11-21, every app: "once the mouse is in that section"), or
+/// while a press that began on it is held (the handle dragged past its edge), and back
+/// out once it leaves, on Caelestia's own fade (`StyledScrollBar.qml`: its opacity on
+/// `Anim.DefaultEffects`, our `motion::EFFECTS`; his pick "Fade in and out").
+struct Faded<'a, Message> {
     content: Element<'a, Message>,
+    /// How far the bar shows, 0 to 1, set as it draws and read by `look`.
+    shown: Rc<Cell<f32>>,
+    /// The wheel's up and down turned into left and right.
+    sideways: bool,
 }
 
-impl<Message> Widget<Message, Theme, Renderer> for Sideways<'_, Message> {
+struct Fade {
+    tween: Tween,
+    /// A press that began over the list, still held.
+    held: bool,
+}
+
+impl<Message> Widget<Message, Theme, Renderer> for Faded<'_, Message> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<Fade>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(Fade { tween: Tween::new(0.0, motion::EFFECTS), held: false })
+    }
+
     fn children(&self) -> Vec<Tree> {
         vec![Tree::new(&self.content)]
     }
@@ -55,8 +92,20 @@ impl<Message> Widget<Message, Theme, Renderer> for Sideways<'_, Message> {
     }
 
     fn update(&mut self, tree: &mut Tree, event: &Event, layout: Layout<'_>, cursor: mouse::Cursor, renderer: &Renderer, clipboard: &mut dyn Clipboard, shell: &mut Shell<'_, Message>, viewport: &Rectangle) {
+        let fade = tree.state.downcast_mut::<Fade>();
+        let over = cursor.is_over(layout.bounds());
+        match event {
+            Event::Mouse(mouse::Event::ButtonPressed(_)) if over => fade.held = true,
+            Event::Mouse(mouse::Event::ButtonReleased(_)) => fade.held = false,
+            _ => {}
+        }
+        let now = if let Event::Window(window::Event::RedrawRequested(now)) = event { *now } else { Instant::now() };
+        fade.tween.go(if over || fade.held { 1.0 } else { 0.0 }, now);
+        if fade.tween.moving(now) {
+            shell.request_redraw();
+        }
         let turned = match event {
-            Event::Mouse(mouse::Event::WheelScrolled { delta }) => Event::Mouse(mouse::Event::WheelScrolled {
+            Event::Mouse(mouse::Event::WheelScrolled { delta }) if self.sideways => Event::Mouse(mouse::Event::WheelScrolled {
                 delta: match *delta {
                     mouse::ScrollDelta::Lines { x, y } => mouse::ScrollDelta::Lines { x: x + y, y: 0.0 },
                     mouse::ScrollDelta::Pixels { x, y } => mouse::ScrollDelta::Pixels { x: x + y, y: 0.0 },
@@ -68,6 +117,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Sideways<'_, Message> {
     }
 
     fn draw(&self, tree: &Tree, renderer: &mut Renderer, theme: &Theme, style: &renderer::Style, layout: Layout<'_>, cursor: mouse::Cursor, viewport: &Rectangle) {
+        // Clamped: our renderer stops on a colour outside 0..1.
+        self.shown.set(tree.state.downcast_ref::<Fade>().tween.value(Instant::now()).clamp(0.0, 1.0));
         self.content.as_widget().draw(&tree.children[0], renderer, theme, style, layout, cursor, viewport);
     }
 
@@ -80,9 +131,10 @@ impl<Message> Widget<Message, Theme, Renderer> for Sideways<'_, Message> {
     }
 }
 
-fn look(c: Colours) -> impl Fn(&Theme, scrollable::Status) -> scrollable::Style {
+fn look(c: Colours, shown: Rc<Cell<f32>>) -> impl Fn(&Theme, scrollable::Status) -> scrollable::Style {
     move |_, _| {
-        let shown = |colour: Color| Color { a: colour.a * SCROLL_ALPHA, ..colour };
+        let alpha = SCROLL_ALPHA * shown.get();
+        let shown = |colour: Color| Color { a: colour.a * alpha, ..colour };
         let rail = scrollable::Rail { background: Some(shown(c.hairline).into()), border: border::rounded(ROUND_FULL), scroller: scrollable::Scroller { background: shown(c.muted).into(), border: border::rounded(ROUND_FULL) } };
         scrollable::Style {
             container: container::Style::default(),
