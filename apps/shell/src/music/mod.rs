@@ -605,7 +605,7 @@ impl Pictures {
             queue: Pair::new(pic!("bx-paper-plane", "tb-send"), ICON, c.ink, c.ink),
             unlist: Pair::new(pic!("bx-minus", "tb-minus"), ICON, c.ink, c.ink),
             heart_row: Pair::new(pic!("bx-heart", "tb-heart"), ICON, c.ink, c.ink),
-            play: mp_ui::icon::svg(pic!("bx-play", "tb-player-play-filled"), ICON, c.ground),
+            play: mp_ui::icon::svg(pic!("bx-play", "tb-player-play-filled"), ICON, c.on_accent),
             youtube: mp_ui::icon::svg(pic!("bx-youtube", "tb-brand-youtube"), ICON_LG, c.ink),
             heart: mp_ui::icon::svg(pic!("bx-heart", "tb-heart"), ICON_LG, c.ink),
             download_row: Pair::new(pic!("bx-arrow-big-down", "tb-arrow-big-down"), ICON, c.ink, c.ink),
@@ -2814,7 +2814,7 @@ impl Library {
             && let Some(on) = play
         {
             let play = container(image(self.pictures.play.clone()).width(ICON as f32).height(ICON as f32)).padding(Padding { left: GAP_1, ..Padding::ZERO }).center(PLAY).style(move |_| container::Style {
-                background: Some(c.ink.into()),
+                background: Some(c.accent.into()),
                 border: border::rounded(PLAY / 2.0),
                 ..Default::default()
             });

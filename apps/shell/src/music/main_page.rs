@@ -354,8 +354,8 @@ impl Library {
     fn download_bar(&self, key: &str, side: f32) -> Option<Element<'_, Message>> {
         let c = self.colours;
         let (part, colour) = match &self.loading {
-            Some(f) if f.key == key => (f.done as f32 / f.total.max(1) as f32, c.ink),
-            _ if self.queue.iter().any(|k| k == key) => (0.0, c.ink),
+            Some(f) if f.key == key => (f.done as f32 / f.total.max(1) as f32, c.accent),
+            _ if self.queue.iter().any(|k| k == key) => (0.0, c.accent),
             _ if self.failed.contains(key) => (1.0, c.warn),
             _ => return None,
         };

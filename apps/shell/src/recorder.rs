@@ -376,7 +376,7 @@ impl Recorder<'_> {
         if let Some(i) = pill.at(at, p) {
             return Some(Part::Shot(i));
         }
-        for l in 0..2 {
+        for (l, list) in s.lists.iter().enumerate() {
             let (pill, at) = self.swatch(l, o);
             if pill.at(at, p).is_some() {
                 return Some(Part::Swatch(l));
@@ -385,7 +385,6 @@ impl Recorder<'_> {
             if !rows.contains(p) {
                 continue;
             }
-            let list = &s.lists[l];
             let scroll = list.scroll.value(now);
             let i = ((p.y - rows.y + scroll) / C).floor() as usize;
             if i >= list.saved.len() {

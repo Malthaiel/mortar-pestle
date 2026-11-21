@@ -255,7 +255,7 @@ impl Capture {
                 record::save();
             }
             Kind::Record { region, sound } => {
-                record::start(output, region, sound, c.ink, c.frame);
+                record::start(output, region, sound, c.accent, c.frame);
                 self.wait = Some(Wait::Start(now, now));
             }
             Kind::Stop => {

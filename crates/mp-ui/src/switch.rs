@@ -119,7 +119,7 @@ impl Switch {
         let shade = |colour: Color| Color { a: colour.a * alpha, ..colour };
         let size = size();
         let track = Rectangle::new(at, size);
-        renderer.fill_quad(renderer::Quad { bounds: track, border: border::rounded(size.height / 2.0), ..Default::default() }, shade(mix(c.faint, c.ink, lit)));
+        renderer.fill_quad(renderer::Quad { bounds: track, border: border::rounded(size.height / 2.0), ..Default::default() }, shade(mix(c.faint, c.accent, lit)));
 
         let thumb = Rectangle { x: (at.x + self.x.value(now)).round(), y: at.y + (size.height - THUMB) / 2.0, width: self.w.value(now).round(), height: THUMB };
         let round = border::rounded(THUMB / 2.0);
@@ -138,7 +138,7 @@ impl Switch {
             b.move_to(point(lines[2]));
             b.line_to(point(lines[3]));
         });
-        let stroke = Stroke::default().with_color(shade(mix(c.faint, c.ink, lit))).with_width((MARK * 0.15).round()).with_line_cap(LineCap::Round);
+        let stroke = Stroke::default().with_color(shade(mix(c.faint, c.accent, lit))).with_width((MARK * 0.15).round()).with_line_cap(LineCap::Round);
         let mut frame = Frame::new(renderer, Size::new(MARK, MARK));
         frame.stroke(&path, stroke);
         let o = Vector::new(thumb.center_x() - MARK / 2.0, thumb.center_y() - MARK / 2.0);

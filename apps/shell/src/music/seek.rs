@@ -192,7 +192,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Seek<'_> {
         if self.now.length > 0.0 {
             let fill = (g.width * (pos / self.now.length).clamp(0.0, 1.0) as f32).round();
             if fill > 0.0 {
-                renderer.fill_quad(quad(Rectangle { width: fill, ..g }), c.ink);
+                renderer.fill_quad(quad(Rectangle { width: fill, ..g }), c.accent);
             }
         }
     }
@@ -275,7 +275,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Volume<Message> {
         renderer.fill_quad(quad(g), self.colours.hairline);
         let fill = (g.width * self.volume.clamp(0.0, 1.0) as f32).round();
         if fill > 0.0 {
-            renderer.fill_quad(quad(Rectangle { width: fill, ..g }), self.colours.ink);
+            renderer.fill_quad(quad(Rectangle { width: fill, ..g }), self.colours.accent);
         }
     }
 

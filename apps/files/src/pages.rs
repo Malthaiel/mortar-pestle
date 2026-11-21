@@ -140,7 +140,7 @@ impl Files {
             ]
             .spacing(GAP_3)
             .align_y(Alignment::Center);
-            let thin = progress_bar(0.0..=1.0, share).girth(GAP_1).style(move |_| progress_bar::Style { background: c.wash.into(), bar: c.ink.into(), border: border::rounded(GAP_1 / 2.0) });
+            let thin = progress_bar(0.0..=1.0, share).girth(GAP_1).style(move |_| progress_bar::Style { background: c.wash.into(), bar: c.accent.into(), border: border::rounded(GAP_1 / 2.0) });
             parts.push(container(column![top, thin].spacing(GAP_2)).padding([GAP_2, GAP_3]).into());
         }
         if self.recents.is_empty() {
@@ -305,9 +305,9 @@ impl Files {
     fn main_choice<'a>(&self, words: &'a str, face: Color, ok: bool, on: Message) -> Element<'a, Message> {
         let c = self.colours;
         if ok {
-            return ask::choice(words, face, c.ground, on);
+            return ask::choice(words, face, if face == c.accent { c.on_accent } else { c.ground }, on);
         }
-        container(text(words).size(BODY).line_height(LINE_TIGHT).color(c.ground))
+        container(text(words).size(BODY).line_height(LINE_TIGHT).color(if face == c.accent { c.on_accent } else { c.ground }))
             .padding([0.0, GAP_3])
             .height(CONTROL)
             .align_y(Alignment::Center)
@@ -326,7 +326,7 @@ impl Files {
                 let dir = w.folder.join(old).is_dir();
                 let mut inside = vec![self.field(id, w, typed, "Name")];
                 inside.extend(note(error.clone(), c.warn).or_else(|| note(said, if ok { c.muted } else { c.warn })));
-                let card = ask::card(if dir { "Rename Folder" } else { "Rename File" }, None, Some(column(inside).spacing(GAP_2).into()), vec![self.main_choice("Rename", c.ink, ok, Message::Confirm(id))], &c);
+                let card = ask::card(if dir { "Rename Folder" } else { "Rename File" }, None, Some(column(inside).spacing(GAP_2).into()), vec![self.main_choice("Rename", c.accent, ok, Message::Confirm(id))], &c);
                 // Under the file, as GNOME's: its box in the window.
                 let at = (0..self.count(w)).find(|&i| self.key_at(w, i).as_deref() == Some(old.as_str())).map(|i| self.rect(w, i));
                 let r = at.map(|r| iced::Rectangle { x: r.x + w.area.x, y: r.y + w.area.y - w.offset, ..r }).unwrap_or(iced::Rectangle { x: w.size.width / 2.0, y: w.size.height / 3.0, width: 0.0, height: 0.0 });
@@ -337,7 +337,7 @@ impl Files {
                 let (said, ok) = name_note(typed, &w.folder, None);
                 let mut inside = vec![self.field(id, w, typed, "Folder name")];
                 inside.extend(note(error.clone(), c.warn).or_else(|| note(said, if ok { c.muted } else { c.warn })));
-                let card = ask::card("New Folder", None, Some(column(inside).spacing(GAP_2).into()), vec![cancel(), self.main_choice("Create", c.ink, ok, Message::Confirm(id))], &c);
+                let card = ask::card("New Folder", None, Some(column(inside).spacing(GAP_2).into()), vec![cancel(), self.main_choice("Create", c.accent, ok, Message::Confirm(id))], &c);
                 ask::over(card, Message::Ask(id), &c)
             }
             Ask::Delete(paths) => {
@@ -382,7 +382,7 @@ impl Files {
                     ask::choice("Stop", Color::TRANSPARENT, c.ink, Message::Clash(id, None)),
                     ask::choice("Skip", c.wash, c.ink, Message::Clash(id, Some(Pick::Skip))),
                     ask::choice("Keep Both", c.wash, c.ink, Message::Clash(id, Some(Pick::Both))),
-                    ask::choice(main, c.ink, c.ground, Message::Clash(id, Some(Pick::Replace))),
+                    ask::choice(main, c.accent, c.on_accent, Message::Clash(id, Some(Pick::Replace))),
                 ];
                 ask::over(ask::card(title, Some(words), Some(toggle.into()), choices, &c), Message::Nothing, &c)
             }

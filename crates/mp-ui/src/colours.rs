@@ -8,20 +8,20 @@ use std::{env, fs, path::PathBuf};
 use iced::futures::channel::mpsc;
 use iced::{Color, Subscription};
 
-/// The Search browser's colours (Search Look, 2026-11-20: `Palette` in its
-/// `Design.swift`), each a light / dark pair mp-theme writes. Two grounds, each with
-/// its own greys (Search's `Greys.white` / `Greys.frame`): `ground`, every card (a
+/// The desktop's colours, a light and a dark set mp-theme writes: since 2026-11-21
+/// Caelestia's, made from the wallpaper by its own helper, each place the colour
+/// Caelestia paints its twin with (`crates/mp-theme`); the places and their names are
+/// the Search browser's (Search Look, 2026-11-20). Two grounds: `ground`, every card (a
 /// window, a pop-up, a menu, the music box), and `frame` round them (the top bar, the
-/// gaps); the `side_` greys are for parts lying on the frame. In dark mode
-/// `side_tile` and `ground` are 1 apart: never put a frame grey on a card.
+/// gaps); the `side_` colours are for parts lying on the frame. Never put a frame
+/// colour on a card.
 #[derive(Debug, Clone, Copy)]
 pub struct Colours {
     /// Every card: windows, pop-ups, menus (Search's page and popovers).
     pub ground: Color,
     /// Round the cards: the top bar, the gaps.
     pub frame: Color,
-    /// Text, and a mark that shows where you are (a slider's fill, the current
-    /// workspace, a switch that is on).
+    /// Text.
     pub ink: Color,
     /// Quiet text; the pictures and words not picked.
     pub muted: Color,
@@ -45,8 +45,15 @@ pub struct Colours {
     pub side_pin_live: Color,
     /// Green, Search's only colour but one.
     pub safe: Color,
-    /// Amber, for errors and warnings (Search's `unsafe`).
+    /// Errors and warnings (Caelestia's `error`; Search's amber `unsafe` before).
     pub warn: Color,
+    /// A mark of where you are: a slider's or progress bar's fill, a ring, the current
+    /// workspace, today, a switch that is on (Caelestia's highlight, `primary`; his
+    /// pick 2026-11-21); a main button's face (Rename, Create, Replace, the music
+    /// wall's play, a connected Bluetooth device's button).
+    pub accent: Color,
+    /// Words and pictures on `accent` (Caelestia's `onPrimary`).
+    pub on_accent: Color,
 }
 
 /// `$XDG_CONFIG_HOME`, else `~/.config`.
@@ -78,6 +85,8 @@ pub fn load() -> Colours {
         side_pin_live: get("side-pin-live"),
         safe: get("safe"),
         warn: get("warn"),
+        accent: get("accent"),
+        on_accent: get("on-accent"),
     }
 }
 

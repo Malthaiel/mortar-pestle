@@ -144,7 +144,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Workspaces<'_, Message> {
         renderer.fill_quad(renderer::Quad { bounds: b, border: border::rounded(style::ROUND_FULL), ..Default::default() }, if s.over { c.side_hover } else { c.ground });
         let y = (b.y + (b.height - TALL) / 2.0).round();
         for ((x, w), &(_, current)) in self.spots(s).into_iter().zip(&self.marks) {
-            let colour = if current { c.ink } else { c.ink.scale_alpha(OTHER) };
+            let colour = if current { c.accent } else { c.ink.scale_alpha(OTHER) };
             // Round ends: half the shorter side, as Search's bars (8 tall, corner 4).
             let round = border::rounded(w.min(TALL) / 2.0);
             renderer.fill_quad(renderer::Quad { bounds: Rectangle { x: b.x + x, y, width: w, height: TALL }, border: round, ..Default::default() }, colour);

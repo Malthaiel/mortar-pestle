@@ -91,7 +91,7 @@ impl Pictures {
             devices: set(&devices(), c.ink),
             battery: [set(&battery_pictures(), c.muted), set(&battery_pictures(), c.warn)],
             link: draw(pic!("bx-link", "tb-plug"), c.ink),
-            unlink: draw(pic!("bx-unlink", "tb-plug-off"), c.ink),
+            unlink: draw(pic!("bx-unlink", "tb-plug-off"), c.on_accent),
             trash: draw(pic!("bx-trash", "tb-trash"), c.ink),
         }
     }
@@ -386,12 +386,12 @@ impl Body for Menu<'_> {
                                 renderer.fill_quad(renderer::Quad { bounds: r, border: border::rounded(ROW / 2.0), ..Default::default() }, shade(patch, a * p));
                             }
                         };
-                        let (fill, patch) = if d.connected { (Some(colours.wash), colours.ink) } else { (None, colours.ink) };
+                        let (fill, patch) = if d.connected { (Some(colours.accent), colours.on_accent) } else { (None, colours.ink) };
                         round(renderer, at.connect, fill, patch, Spot::Connect(path.into()));
                         match d.busy {
                             Some(since) => {
                                 let mut frame = Frame::new(renderer, Size::new(ROW, ROW));
-                                ring(&mut frame, ROW, since, now, shade(colours.ink, a), shade(colours.wash, a));
+                                ring(&mut frame, ROW, since, now, shade(colours.accent, a), shade(colours.wash, a));
                                 let o = Vector::new(c.x + at.connect, y);
                                 renderer.with_translation(o, |renderer| renderer.draw_geometry(frame.into_geometry()));
                             }

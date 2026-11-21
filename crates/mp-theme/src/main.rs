@@ -1,15 +1,28 @@
 //! mp-theme: the one colour list (Linux Native Apps plan, Phase 3 step 4). Since
-//! 2026-11-20 the Search browser's greys (his ask, Search Look): its light and dark
-//! pairs exactly, `Palette.NS` in `driceroland/Search` `Sources/Search/Design.swift`
-//! (each a white value; hex = round(value x 255)). Written to ~/.config/mp-theme/ as
-//! colours.toml (apps) and foot.ini (included by foot's config). Open foot
-//! windows are recoloured with escape codes, and every M&P program that listens is told
-//! to read colours.toml again (SIGUSR2).
+//! 2026-11-21 Caelestia's colours made from the wallpaper (his ask: "the color palette
+//! that is currently in the [Caelestia] test window i want to get exactly in our actual
+//! desktop", following the wallpaper, made by Caelestia's own helper): the helper
+//! (caelestia-dots/cli, a separate GPL program in ~/.local/share/caelestia-cli, called,
+//! never copied) makes its Material You colours from the picture, a dark and a light
+//! set, and each of our places takes the colour Caelestia paints its own twin with
+//! (`from_caelestia`). Before: the Search browser's greys (2026-11-20), hooxoo's
+//! (2026-11-09). Written to ~/.config/mp-theme/ as colours.toml (apps) and foot.ini
+//! (included by foot's config). Open foot windows are recoloured with escape codes, and
+//! every M&P program that listens is told to read colours.toml again (SIGUSR2).
 //!
-//!   mp-theme [dark|light|toggle]
+//!   mp-theme wallpaper <picture> [dark|light|toggle]   new colours from the picture
+//!   mp-theme [dark|light|toggle]                       the other mode, same colours
 //!
-//! No mode keeps the current one.
-use std::{collections::HashMap, env, fmt::Write as _, fs, path::Path, process::exit};
+//! No mode keeps the current one: Caelestia's own dark / light pick from the picture's
+//! brightness is not used (his pick 2026-11-21).
+use std::{
+    collections::HashMap,
+    env,
+    fmt::Write as _,
+    fs,
+    path::Path,
+    process::{Command, Stdio, exit},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Rgb(u8, u8, u8);
@@ -23,9 +36,10 @@ impl Rgb {
         format!("{:02x}{:02x}{:02x}", self.0, self.1, self.2)
     }
 
-    /// `NSColor(white:)`: one white value for all three, round(value x 255).
-    const fn white(v: u8) -> Self {
-        Self(v, v, v)
+    /// `rrggbb` or `#rrggbb`, either case.
+    fn parse(s: &str) -> Option<Self> {
+        let s = s.strip_prefix('#').unwrap_or(s);
+        (s.len() == 6).then(|| u32::from_str_radix(s, 16).ok().map(Self::hex))?
     }
 
     /// WCAG relative luminance.
@@ -50,9 +64,10 @@ fn ratio(a: Rgb, b: Rgb) -> f64 {
     (x.max(y) + 0.05) / (x.min(y) + 0.05)
 }
 
-/// Search's colours, every program reads them (`mp_ui::colours`, which says what each
-/// is for). Search's names; `warn` is its `unsafe` (a word Rust keeps for itself).
-#[derive(Clone, Copy)]
+/// The places every program reads (`mp_ui::colours`, which says what each is for).
+/// Search's names (Search Look, 2026-11-20); `accent` / `on_accent` are Caelestia's
+/// highlight and what is drawn on it.
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct Colours {
     ground: Rgb,
     frame: Rgb,
@@ -69,48 +84,122 @@ struct Colours {
     side_pin_live: Rgb,
     safe: Rgb,
     warn: Rgb,
+    accent: Rgb,
+    on_accent: Rgb,
 }
 
-/// `Palette.NS`, the light half of each pair.
-const LIGHT: Colours = Colours {
-    ground: Rgb::white(255),        // 1.0
-    frame: Rgb::white(244),         // 0.955
-    ink: Rgb::white(23),            // 0.09
-    muted: Rgb::white(140),         // 0.55
-    faint: Rgb::white(212),         // 0.83
-    hairline: Rgb::white(232),      // 0.91
-    wash: Rgb::white(239),          // 0.937
-    hover: Rgb::white(246),         // 0.965
-    pin_live: Rgb::white(230),      // 0.90
-    side_wash: Rgb::white(228),     // 0.895
-    side_hover: Rgb::white(233),    // 0.915
-    side_tile: Rgb::white(236),     // 0.925
-    side_pin_live: Rgb::white(219), // 0.86
-    safe: Rgb::hex(0x14803d),       // (0.08, 0.50, 0.24), green-700
-    warn: Rgb::hex(0xb5540a),       // (0.71, 0.33, 0.04), amber-700
-};
+/// Caelestia's hover: its text colour laid at 8% over the part (caelestia-dots/shell
+/// `components/StateLayer.qml` `stateOpacity` at `0e6da61`).
+const HOVER_LAYER: f64 = 0.08;
 
-/// `Palette.NS`, the dark half of each pair.
-const DARK: Colours = Colours {
-    ground: Rgb::white(28),        // 0.11
-    frame: Rgb::white(19),         // 0.075
-    ink: Rgb::white(237),          // 0.93
-    muted: Rgb::white(148),        // 0.58
-    faint: Rgb::white(82),         // 0.32
-    hairline: Rgb::white(51),      // 0.20
-    wash: Rgb::white(45),          // 0.175
-    hover: Rgb::white(38),         // 0.15
-    pin_live: Rgb::white(54),      // 0.21
-    side_wash: Rgb::white(40),     // 0.155
-    side_hover: Rgb::white(33),    // 0.13
-    side_tile: Rgb::white(29),     // 0.115
-    side_pin_live: Rgb::white(48), // 0.19
-    safe: Rgb::hex(0x4ade80),      // (0.29, 0.87, 0.50), green-400
-    warn: Rgb::hex(0xfabf24),      // (0.98, 0.75, 0.14), amber-400
-};
+/// Caelestia's colours (its Material role -> colour) in our places, each the role
+/// Caelestia paints its own twin with (shell `0e6da61`; his pick 2026-11-21): the frame
+/// and bar its `surface` (`ContentWindow.qml`, round frame and panels alike), cards and
+/// the bar's boxes `surfaceContainer`, text `onSurface` / `onSurfaceVariant` /
+/// `outline`, lines `outlineVariant`, a picked block or a track `secondaryContainer`,
+/// hover its state layer over a card, a live one (typing, pinned) that over a picked
+/// block, OK `success`, errors `error`, a mark of where you are or a main button `primary`, the
+/// words and picture on it `onPrimary`. None when a
+/// role is missing.
+fn from_caelestia(role: impl Fn(&str) -> Option<Rgb>) -> Option<Colours> {
+    let (card, text, picked) = (role("surfaceContainer")?, role("onSurface")?, role("secondaryContainer")?);
+    let (hover, live) = (card.mix(text, HOVER_LAYER), picked.mix(role("onSecondaryContainer")?, HOVER_LAYER));
+    Colours::by_name(|place| match place {
+        "frame" => role("surface"),
+        "ground" | "side-tile" => Some(card),
+        "ink" => Some(text),
+        "muted" => role("onSurfaceVariant"),
+        "faint" => role("outline"),
+        "hairline" => role("outlineVariant"),
+        "wash" | "side-wash" => Some(picked),
+        "hover" | "side-hover" => Some(hover),
+        "pin-live" | "side-pin-live" => Some(live),
+        "safe" => role("success"),
+        "warn" => role("error"),
+        "accent" => role("primary"),
+        "on-accent" => role("onPrimary"),
+        _ => None,
+    })
+}
+
+/// Every `"name": "rrggbb"` in Caelestia's scheme.json (Python's `json.dumps`, its
+/// own spacing).
+fn roles(json: &str) -> HashMap<&str, Rgb> {
+    let parts: Vec<&str> = json.split('"').collect();
+    parts.windows(3).filter(|w| w[1].trim() == ":").filter_map(|w| Some((w[0], Rgb::parse(w[2])?))).collect()
+}
+
+/// The dark and the light set Caelestia's colour helper makes from `picture`, as its
+/// test window shows them: the picture set, its colours made "dynamic" (from the
+/// picture; that needs a picture first), the picture again (only then does it pick how
+/// colourful a set to make), then each mode. Its state and cache are our own folders,
+/// so its picture, picks and saved sets stay ours. ~0.5 s the first time, ~0.35 s after
+/// (measured 2026-11-21).
+fn from_picture(picture: &str, state: &str, cache: &str) -> Result<(Colours, Colours), String> {
+    let data = env::var("XDG_DATA_HOME").unwrap_or(format!("{}/.local/share", home()));
+    let helper = format!("{data}/caelestia-cli/bin/caelestia");
+    let run = |args: &[&str]| {
+        let status = Command::new(&helper).args(args).env("XDG_STATE_HOME", state).env("XDG_CACHE_HOME", cache).stdout(Stdio::null()).status();
+        match status {
+            Ok(s) if s.success() => Ok(()),
+            Ok(_) => Err(format!("caelestia {} failed", args.join(" "))),
+            Err(e) => Err(format!("{helper}: {e}")),
+        }
+    };
+    let scheme = format!("{state}/caelestia/scheme.json");
+    let set = |mode: &str| {
+        run(&["scheme", "set", "-m", mode])?;
+        let json = fs::read_to_string(&scheme).map_err(|e| format!("{scheme}: {e}"))?;
+        let found = roles(&json);
+        from_caelestia(|r| found.get(r).copied()).ok_or(format!("{scheme}: a colour is missing"))
+    };
+    run(&["wallpaper", "-f", picture])?;
+    run(&["scheme", "set", "-n", "dynamic"])?;
+    run(&["wallpaper", "-f", picture])?;
+    Ok((set("dark")?, set("light")?))
+}
+
+/// One mode's set back from colours.toml (`[dark]` / `[light]`), as `colours_toml`
+/// wrote it.
+fn read_set(text: &str, mode: &str) -> Option<Colours> {
+    let section = text.split(&format!("[{mode}]")).nth(1)?.split("\n[").next()?;
+    Colours::by_name(|name| section.lines().find_map(|l| l.split_once('=').filter(|(k, _)| k.trim() == name).and_then(|(_, v)| Rgb::parse(v.trim().trim_matches('"')))))
+}
+
+fn home() -> String {
+    env::var("HOME").unwrap_or_default()
+}
+
+fn usage() -> ! {
+    eprintln!("usage: mp-theme [wallpaper <picture>] [dark|light|toggle] | mp-theme tap");
+    exit(2);
+}
 
 impl Colours {
-    fn named(&self) -> [(&'static str, Rgb); 15] {
+    /// Each place from `get`, by its colours.toml name; None when one is missing.
+    fn by_name(get: impl Fn(&str) -> Option<Rgb>) -> Option<Self> {
+        Some(Self {
+            ground: get("ground")?,
+            frame: get("frame")?,
+            ink: get("ink")?,
+            muted: get("muted")?,
+            faint: get("faint")?,
+            hairline: get("hairline")?,
+            wash: get("wash")?,
+            hover: get("hover")?,
+            pin_live: get("pin-live")?,
+            side_wash: get("side-wash")?,
+            side_hover: get("side-hover")?,
+            side_tile: get("side-tile")?,
+            side_pin_live: get("side-pin-live")?,
+            safe: get("safe")?,
+            warn: get("warn")?,
+            accent: get("accent")?,
+            on_accent: get("on-accent")?,
+        })
+    }
+
+    fn named(&self) -> [(&'static str, Rgb); 17] {
         [
             ("ground", self.ground),
             ("frame", self.frame),
@@ -127,6 +216,8 @@ impl Colours {
             ("side-pin-live", self.side_pin_live),
             ("safe", self.safe),
             ("warn", self.warn),
+            ("accent", self.accent),
+            ("on-accent", self.on_accent),
         ]
     }
 
@@ -163,7 +254,7 @@ fn write(path: &Path, text: &str) {
     }
 }
 
-const HEADER: &str = "Made by mp-theme: the Search browser's greys, light and dark. Don't edit: run mp-theme again.";
+const HEADER: &str = "Made by mp-theme: Caelestia's colours from the wallpaper, light and dark. Don't edit: run mp-theme again.";
 
 /// Caelestia's one shadow round the frame, the top bar and its menus (Caelestia Menus
 /// plan, step 1 piece 3): black at this strength, blurred as Qt's MultiEffect blurs
@@ -266,24 +357,32 @@ fn main() {
         recolour_m_and_p_apps(&processes());
         return;
     }
-    let home = env::var("HOME").unwrap_or_default();
-    let dir = env::var("XDG_CONFIG_HOME").unwrap_or(format!("{home}/.config")) + "/mp-theme";
+    let xdg = |name: &str, or: &str| env::var(name).unwrap_or(format!("{}/{or}", home())) + "/mp-theme";
+    let dir = xdg("XDG_CONFIG_HOME", ".config");
     let list = format!("{dir}/colours.toml");
-    let current = fs::read_to_string(&list).ok().and_then(|s| s.lines().find_map(|l| l.strip_prefix("mode = \"")?.strip_suffix('"').map(str::to_owned)));
+    let old = fs::read_to_string(&list).unwrap_or_default();
+    let current = old.lines().find_map(|l| l.strip_prefix("mode = \"")?.strip_suffix('"').map(str::to_owned));
     let current = current.unwrap_or_else(|| "dark".into());
 
     let mut mode = current.clone();
-    for arg in env::args().skip(1) {
+    let mut picture = None;
+    let mut args = env::args().skip(1);
+    while let Some(arg) = args.next() {
         match arg.as_str() {
             "dark" | "light" => mode = arg,
             "toggle" => mode = if current == "dark" { "light".into() } else { "dark".into() },
-            _ => {
-                eprintln!("usage: mp-theme [dark|light|toggle|tap]");
-                exit(2);
-            }
+            "wallpaper" => picture = Some(args.next().unwrap_or_else(|| usage())),
+            _ => usage(),
         }
     }
-    let (dark, light) = (DARK, LIGHT);
+    let sets = match &picture {
+        Some(p) => from_picture(p, &xdg("XDG_STATE_HOME", ".local/state"), &xdg("XDG_CACHE_HOME", ".cache")),
+        None => read_set(&old, "dark").zip(read_set(&old, "light")).ok_or(format!("{list}: no colours yet: run mp-theme wallpaper <picture>")),
+    };
+    let (dark, light) = sets.unwrap_or_else(|e| {
+        eprintln!("mp-theme: {e}");
+        exit(1);
+    });
 
     let now = if mode == "light" { &light } else { &dark };
     if let Err(e) = fs::create_dir_all(&dir) {
@@ -302,27 +401,51 @@ fn main() {
 mod tests {
     use super::*;
 
+    // Caelestia's helper on his wallpaper, 2026-11-21 (its scheme.json, cut to the roles
+    // we use): what its test window showed in each mode.
+    const DARK_JSON: &str = r#"{"name": "dynamic", "mode": "dark", "colours": {"surface": "0e0e0e", "surfaceContainer": "1a1a1a", "onSurface": "e5e5e5", "onSurfaceVariant": "ababab", "outline": "767676", "outlineVariant": "484848", "secondaryContainer": "3b3b3b", "onSecondaryContainer": "bfbfbf", "success": "B5CCBA", "error": "d98883", "primary": "c6c6c6", "onPrimary": "404040"}}"#;
+    const LIGHT_JSON: &str = r#"{"name": "dynamic", "mode": "light", "colours": {"surface": "f9f9f9", "surfaceContainer": "eeeeee", "onSurface": "323232", "onSurfaceVariant": "5f5f5f", "outline": "7b7b7b", "outlineVariant": "b2b2b2", "secondaryContainer": "e3e3e3", "onSecondaryContainer": "515151", "success": "4F6354", "error": "8f4b47", "primary": "5e5e5e", "onPrimary": "f7f7f7"}}"#;
+
+    fn set(json: &str) -> Colours {
+        let found = roles(json);
+        from_caelestia(|r| found.get(r).copied()).unwrap()
+    }
+
     #[test]
-    fn greys_are_search_s_white_values() {
-        // The hex Search's website draws its app with.
-        for (rgb, hex) in [(LIGHT.ink, 0x171717), (LIGHT.muted, 0x8c8c8c), (LIGHT.faint, 0xd4d4d4), (LIGHT.hairline, 0xe8e8e8), (LIGHT.wash, 0xefefef), (LIGHT.hover, 0xf6f6f6)] {
-            assert_eq!(rgb, Rgb::hex(hex));
+    fn caelestia_s_colours_land_in_their_places() {
+        // The table he approved 2026-11-21 (dark): hover and the live one are Caelestia's
+        // 8% state layer worked out (26 + 0.08 x (229 - 26) = 42 = 0x2a).
+        let d = set(DARK_JSON);
+        let want = [("frame", 0x0e0e0e), ("ground", 0x1a1a1a), ("side-tile", 0x1a1a1a), ("ink", 0xe5e5e5), ("muted", 0xababab), ("faint", 0x767676), ("hairline", 0x484848), ("wash", 0x3b3b3b), ("side-wash", 0x3b3b3b), ("hover", 0x2a2a2a), ("side-hover", 0x2a2a2a), ("pin-live", 0x464646), ("side-pin-live", 0x464646), ("safe", 0xb5ccba), ("warn", 0xd98883), ("accent", 0xc6c6c6), ("on-accent", 0x404040)];
+        assert_eq!(d.named().len(), want.len());
+        for (name, hex) in want {
+            assert_eq!(d.named().iter().find(|(n, _)| *n == name).unwrap().1, Rgb::hex(hex), "{name}");
         }
-        assert_eq!(DARK.ground, Rgb::hex(0x1c1c1c));
-        assert_eq!(DARK.side_tile, Rgb::hex(0x1d1d1d));
+        assert_eq!(set(LIGHT_JSON).hover, Rgb::hex(0xdfdfdf));
+        let found = roles(DARK_JSON);
+        assert!(from_caelestia(|r| (r != "primary").then(|| found.get(r).copied()).flatten()).is_none(), "a missing role is no set");
+    }
+
+    #[test]
+    fn colours_toml_reads_back() {
+        let (d, l) = (set(DARK_JSON), set(LIGHT_JSON));
+        let text = colours_toml("dark", &d, &l);
+        assert_eq!(read_set(&text, "dark"), Some(d));
+        assert_eq!(read_set(&text, "light"), Some(l));
+        assert_eq!(read_set("mode = \"dark\"\n[dark]\nground = \"#000000\"\n", "dark"), None);
     }
 
     #[test]
     fn shadow_numbers_come_before_the_first_section() {
         // mp-wallpaper reads them there, outside both modes.
-        let text = colours_toml("dark", &DARK, &LIGHT);
+        let text = colours_toml("dark", &set(DARK_JSON), &set(LIGHT_JSON));
         let top = &text[..text.find('[').unwrap()];
         assert!(top.contains("\nshadow = 0.7\n") && top.contains("\nshadow-blur = 15\n"), "{top}");
     }
 
     #[test]
     fn terminal_colours_are_readable_on_both_sets() {
-        for c in [LIGHT, DARK] {
+        for c in [set(LIGHT_JSON), set(DARK_JSON)] {
             let colours = c.terminal();
             assert_eq!(colours[0], Rgb::hex(FOOT_DEFAULTS[0]));
             for (i, rgb) in colours.iter().enumerate().skip(1) {

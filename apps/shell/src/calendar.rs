@@ -270,7 +270,7 @@ impl Body for Calendar {
             let y = grid_y + (i / 7) as f32 * (column + GAP_1);
             let r = Rectangle { x, y, width: column, height: column } + dx;
             let a = shown_alpha * if month == s.shown { 1.0 } else { style::FADED };
-            renderer.fill_quad(quad(r, today.then_some(shade(colours.ink, a))), shade(colours.ground, a));
+            renderer.fill_quad(quad(r, today.then_some(shade(colours.accent, a))), shade(colours.ground, a));
             let number = Rectangle { x: r.x + GAP_3, y: r.y + DAY_PAD, width: column - 2.0 * GAP_3, height: column - DAY_PAD };
             let colour = colours.ink;
             // Body, as the power menu's names (his call 2026-10-29; Windows: small).
