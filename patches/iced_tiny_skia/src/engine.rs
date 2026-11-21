@@ -688,6 +688,44 @@ impl Engine {
     }
 }
 
+/// M&P: a dot picture (`Renderer::draw_pixels`) drawn as is, its top left on the
+/// nearest whole dot.
+pub fn draw_dots(
+    dots: &crate::layer::Dots,
+    transformation: Transformation,
+    pixels: &mut tiny_skia::PixmapMut<'_>,
+    clip_mask: &mut tiny_skia::Mask,
+    clip_bounds: Rectangle,
+) {
+    let physical_bounds = dots.bounds * transformation;
+
+    if !clip_bounds.intersects(&physical_bounds) || dots.width == 0 {
+        return;
+    }
+
+    let height = dots.data.len() as u32 / dots.width;
+
+    let Some(picture) = tiny_skia::PixmapRef::from_bytes(
+        bytemuck::cast_slice(&dots.data[..(dots.width * height) as usize]),
+        dots.width,
+        height,
+    ) else {
+        return;
+    };
+
+    let clip_mask = (!physical_bounds.is_within(&clip_bounds))
+        .then_some(clip_mask as &_);
+
+    pixels.draw_pixmap(
+        physical_bounds.x.round() as i32,
+        physical_bounds.y.round() as i32,
+        picture,
+        &tiny_skia::PixmapPaint::default(),
+        tiny_skia::Transform::identity(),
+        clip_mask,
+    );
+}
+
 pub fn into_color(color: Color) -> tiny_skia::Color {
     tiny_skia::Color::from_rgba(color.b, color.g, color.r, color.a)
         .expect("Convert color from iced to tiny_skia")

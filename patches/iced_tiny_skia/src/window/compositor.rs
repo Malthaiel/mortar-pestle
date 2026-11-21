@@ -179,7 +179,8 @@ pub fn present(
                 damage::diff(
                     last_layers,
                     renderer.layers(),
-                    |layer| vec![layer.bounds],
+                    // M&P: a stretched layer reaches past its bounds.
+                    Layer::footprint,
                     Layer::damage,
                 )
             })

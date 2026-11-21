@@ -1,5 +1,6 @@
 use crate::Primitive;
 use crate::core::renderer::Quad;
+use crate::stretch::Stretch;
 use crate::core::{
     self, Background, Color, Point, Rectangle, Svg, Transformation,
 };
@@ -8,6 +9,7 @@ use crate::graphics::layer;
 use crate::graphics::text::{Editor, Paragraph, Text};
 use crate::graphics::{self, Image};
 
+use std::fmt;
 use std::sync::Arc;
 
 pub type Stack = layer::Stack<Layer>;
@@ -19,9 +21,45 @@ pub struct Layer {
     pub primitives: Vec<Item<Primitive>>,
     pub images: Vec<Image>,
     pub text: Vec<Item<Text>>,
+    // M&P: pictures worked out dot by dot (`Renderer::draw_pixels`), and the
+    // stretch this layer is drawn through (`Renderer::with_stretch`).
+    pub dots: Vec<Dots>,
+    pub stretch: Option<Stretch>,
+}
+
+/// M&P: a picture worked out dot by dot: premultiplied `0xAARRGGBB`, `width`
+/// dots a row, its top left at `bounds`'s.
+#[derive(Clone)]
+pub struct Dots {
+    pub bounds: Rectangle,
+    pub width: u32,
+    pub data: Arc<[u32]>,
+}
+
+impl fmt::Debug for Dots {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Dots")
+            .field("bounds", &self.bounds)
+            .field("width", &self.width)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Layer {
+    pub fn draw_dots(
+        &mut self,
+        bounds: Rectangle,
+        width: u32,
+        data: Arc<[u32]>,
+        transformation: Transformation,
+    ) {
+        self.dots.push(Dots {
+            bounds: bounds * transformation,
+            width,
+            data,
+        });
+    }
+
     pub fn draw_quad(
         &mut self,
         mut quad: Quad,
@@ -216,7 +254,37 @@ impl Layer {
         ));
     }
 
+    /// M&P: where this layer can reach on the window: a stretched layer's
+    /// bounds go where its stretch puts them.
+    pub fn footprint(&self) -> Vec<Rectangle> {
+        match self.stretch {
+            Some(stretch) => stretch.reach(self.bounds).into_iter().collect(),
+            None => vec![self.bounds],
+        }
+    }
+
+    /// M&P: a stretched layer's changes land where its stretch puts them; a new
+    /// stretch repaints all it reached and reaches.
     pub fn damage(previous: &Self, current: &Self) -> Vec<Rectangle> {
+        match (previous.stretch, current.stretch) {
+            (None, None) => Self::changes(previous, current),
+            (Some(before), Some(now))
+                if before == now && previous.bounds == current.bounds =>
+            {
+                Self::changes(previous, current)
+                    .into_iter()
+                    .filter_map(|bounds| now.reach(bounds))
+                    .collect()
+            }
+            _ => {
+                let mut damage = previous.footprint();
+                damage.extend(current.footprint());
+                damage
+            }
+        }
+    }
+
+    fn changes(previous: &Self, current: &Self) -> Vec<Rectangle> {
         if previous.bounds != current.bounds {
             return vec![previous.bounds, current.bounds];
         }
@@ -306,9 +374,21 @@ impl Layer {
             Image::eq,
         );
 
+        let dots = damage::list(
+            &previous.dots,
+            &current.dots,
+            |dots| vec![dots.bounds.expand(1.0)],
+            |a, b| {
+                a.bounds == b.bounds
+                    && a.width == b.width
+                    && Arc::ptr_eq(&a.data, &b.data)
+            },
+        );
+
         damage.extend(text);
         damage.extend(primitives);
         damage.extend(images);
+        damage.extend(dots);
         damage
     }
 }
@@ -321,6 +401,8 @@ impl Default for Layer {
             primitives: Vec::new(),
             text: Vec::new(),
             images: Vec::new(),
+            dots: Vec::new(),
+            stretch: None,
         }
     }
 }
@@ -350,23 +432,30 @@ impl graphics::Layer for Layer {
         self.primitives.clear();
         self.text.clear();
         self.images.clear();
+        self.dots.clear();
+        self.stretch = None;
     }
 
+    // M&P: dots are drawn first, so they are the first level.
     fn start(&self) -> usize {
-        if !self.quads.is_empty() {
+        if !self.dots.is_empty() {
             return 1;
         }
 
-        if !self.primitives.is_empty() {
+        if !self.quads.is_empty() {
             return 2;
         }
 
-        if !self.images.is_empty() {
+        if !self.primitives.is_empty() {
             return 3;
         }
 
-        if !self.text.is_empty() {
+        if !self.images.is_empty() {
             return 4;
+        }
+
+        if !self.text.is_empty() {
+            return 5;
         }
 
         usize::MAX
@@ -374,18 +463,22 @@ impl graphics::Layer for Layer {
 
     fn end(&self) -> usize {
         if !self.text.is_empty() {
-            return 4;
+            return 5;
         }
 
         if !self.images.is_empty() {
-            return 3;
+            return 4;
         }
 
         if !self.primitives.is_empty() {
-            return 2;
+            return 3;
         }
 
         if !self.quads.is_empty() {
+            return 2;
+        }
+
+        if !self.dots.is_empty() {
             return 1;
         }
 
@@ -393,6 +486,7 @@ impl graphics::Layer for Layer {
     }
 
     fn merge(&mut self, layer: &mut Self) {
+        self.dots.append(&mut layer.dots);
         self.quads.append(&mut layer.quads);
         self.primitives.append(&mut layer.primitives);
         self.text.append(&mut layer.text);

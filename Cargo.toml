@@ -113,6 +113,15 @@ codegen-units = 16
 # iced master's `Text::visible_bounds` is unchanged (graphics/src/text.rs:99-103,
 # 2026-11-10).
 #
+# And two pieces of our own, not fixes (2026-11-21, Caelestia Menus step 1 piece 4,
+# src/stretch.rs): `Renderer::with_stretch` draws the layers made inside it onto a
+# scratch picture, then onto the window through a 2 x 2 stretch about a centre,
+# smoothed (Caelestia's jelly on a moving menu's insides; the identity draws
+# straight, sharp at rest), and `Renderer::draw_pixels` draws a picture worked out
+# dot by dot as it is (the melting menu shape). The paint loop's per-layer part
+# moved into `draw_layer` so the scratch picture shares it. KEEP: iced 0.14 has
+# neither; ours alone, never sent upstream, carried onto any newer copy.
+#
 # exwlshellev (2026-11-03, Music Tab Redesign chat 57): a layer surface's size change
 # is held and sent with the next frame's picture instead of committed alone
 # (`commit_layout`, `send_layout`). Committed alone, niri drew the old picture at the

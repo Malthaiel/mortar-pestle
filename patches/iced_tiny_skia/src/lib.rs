@@ -6,6 +6,7 @@ mod engine;
 mod layer;
 mod primitive;
 mod settings;
+mod stretch;
 mod text;
 
 #[cfg(feature = "image")]
@@ -47,6 +48,10 @@ pub struct Renderer {
     default_text_size: Pixels,
     layers: layer::Stack,
     engine: Engine, // TODO: Shared engine
+    // M&P: the stretch the layers opened now take (`with_stretch`), and the
+    // picture they are drawn onto.
+    stretch: Option<stretch::Stretch>,
+    scratch: stretch::Scratch,
 }
 
 impl Renderer {
@@ -56,6 +61,8 @@ impl Renderer {
             default_text_size,
             layers: layer::Stack::new(),
             engine: Engine::new(),
+            stretch: None,
+            scratch: stretch::Scratch::default(),
         }
     }
 
@@ -73,6 +80,7 @@ impl Renderer {
         background_color: Color,
     ) {
         let scale_factor = viewport.scale_factor();
+        let mut stretched = false;
 
         self.layers.flush();
 
@@ -104,7 +112,36 @@ impl Renderer {
                 None,
             );
 
-            for layer in self.layers.iter() {
+            let layers = self.layers.as_slice();
+            let mut index = 0;
+
+            while index < layers.len() {
+                let layer = &layers[index];
+
+                // M&P: the layers drawn inside one `with_stretch` go through
+                // its scratch picture together.
+                if let Some(stretch) = layer.stretch {
+                    let group = layers[index..]
+                        .iter()
+                        .take_while(|layer| layer.stretch == Some(stretch))
+                        .count();
+
+                    self.scratch.draw(
+                        &mut self.engine,
+                        &layers[index..index + group],
+                        stretch,
+                        scale_factor,
+                        pixels,
+                        clip_mask,
+                        damage_bounds,
+                    );
+                    stretched = true;
+                    index += group;
+                    continue;
+                }
+
+                index += 1;
+
                 let Some(layer_bounds) =
                     damage_bounds.intersection(&(layer.bounds * scale_factor))
                 else {
@@ -113,95 +150,161 @@ impl Renderer {
 
                 engine::adjust_clip_mask(clip_mask, layer_bounds);
 
-                if !layer.quads.is_empty() {
-                    let render_span = debug::render(debug::Primitive::Quad);
-                    for (quad, background) in &layer.quads {
-                        self.engine.draw_quad(
-                            quad,
-                            background,
-                            Transformation::scale(scale_factor),
-                            pixels,
-                            clip_mask,
-                            layer_bounds,
-                        );
-                    }
-                    render_span.finish();
-                }
-
-                if !layer.primitives.is_empty() {
-                    let render_span = debug::render(debug::Primitive::Triangle);
-
-                    for group in &layer.primitives {
-                        let Some(group_bounds) = (group.clip_bounds()
-                            * scale_factor)
-                            .intersection(&layer_bounds)
-                        else {
-                            continue;
-                        };
-
-                        engine::adjust_clip_mask(clip_mask, group_bounds);
-
-                        for primitive in group.as_slice() {
-                            self.engine.draw_primitive(
-                                primitive,
-                                Transformation::scale(scale_factor)
-                                    * group.transformation(),
-                                pixels,
-                                clip_mask,
-                                group_bounds,
-                            );
-                        }
-
-                        engine::adjust_clip_mask(clip_mask, layer_bounds);
-                    }
-
-                    render_span.finish();
-                }
-
-                if !layer.images.is_empty() {
-                    let render_span = debug::render(debug::Primitive::Image);
-
-                    for image in &layer.images {
-                        self.engine.draw_image(
-                            image,
-                            Transformation::scale(scale_factor),
-                            pixels,
-                            clip_mask,
-                            layer_bounds,
-                        );
-                    }
-
-                    render_span.finish();
-                }
-
-                if !layer.text.is_empty() {
-                    let render_span = debug::render(debug::Primitive::Image);
-
-                    for group in &layer.text {
-                        for text in group.as_slice() {
-                            self.engine.draw_text(
-                                text,
-                                Transformation::scale(scale_factor)
-                                    * group.transformation(),
-                                pixels,
-                                clip_mask,
-                                layer_bounds,
-                            );
-                        }
-                    }
-
-                    render_span.finish();
-                }
+                draw_layer(
+                    &mut self.engine,
+                    layer,
+                    Transformation::scale(scale_factor),
+                    pixels,
+                    clip_mask,
+                    layer_bounds,
+                );
             }
         }
 
+        // M&P: the scratch picture is kept only while something is stretched.
+        if !stretched {
+            self.scratch = stretch::Scratch::default();
+        }
+
         self.engine.trim();
+    }
+
+    /// M&P: draws what `draw` draws onto a scratch picture of `bounds`, then onto
+    /// the window through `matrix` (`[m00, m01, m11]` of a symmetric 2 x 2) about
+    /// `centre`, smoothed (bilinear). Caelestia's jelly
+    /// (`BlobRect::updatePhysics`) stretches a moving menu's insides this way.
+    /// The identity draws straight, so it is sharp at rest; either way `bounds`
+    /// clips. A stretch inside a stretch is a plain layer (the outer one moves it).
+    pub fn with_stretch(
+        &mut self,
+        bounds: Rectangle,
+        centre: Point,
+        matrix: [f32; 3],
+        draw: impl FnOnce(&mut Self),
+    ) {
+        use crate::core::Renderer as _;
+
+        if self.stretch.is_some() || matrix == [1.0, 0.0, 1.0] {
+            self.with_layer(bounds, draw);
+            return;
+        }
+
+        let transformation = self.layers.transformation();
+
+        self.stretch = Some(stretch::Stretch {
+            bounds: bounds * transformation,
+            centre: centre * transformation,
+            matrix,
+        });
+        self.with_layer(bounds, draw);
+        self.stretch = None;
+    }
+
+    /// M&P: a picture worked out dot by dot, drawn as is (no cache, no
+    /// smoothing) with its top left on the nearest whole dot to `bounds`'s.
+    /// `data` is premultiplied `0xAARRGGBB` (the window's own order), `width`
+    /// dots a row. Within a layer it is drawn first, under its boxes.
+    pub fn draw_pixels(
+        &mut self,
+        bounds: Rectangle,
+        width: u32,
+        data: std::sync::Arc<[u32]>,
+    ) {
+        let (layer, transformation) = self.layers.current_mut();
+        layer.draw_dots(bounds, width, data, transformation);
+    }
+}
+
+/// One layer's contents onto `pixels`, `base` taking them to its dots.
+fn draw_layer(
+    engine: &mut Engine,
+    layer: &Layer,
+    base: Transformation,
+    pixels: &mut tiny_skia::PixmapMut<'_>,
+    clip_mask: &mut tiny_skia::Mask,
+    layer_bounds: Rectangle,
+) {
+    for dots in &layer.dots {
+        engine::draw_dots(dots, base, pixels, clip_mask, layer_bounds);
+    }
+
+    if !layer.quads.is_empty() {
+        let render_span = debug::render(debug::Primitive::Quad);
+        for (quad, background) in &layer.quads {
+            engine.draw_quad(
+                quad,
+                background,
+                base,
+                pixels,
+                clip_mask,
+                layer_bounds,
+            );
+        }
+        render_span.finish();
+    }
+
+    if !layer.primitives.is_empty() {
+        let render_span = debug::render(debug::Primitive::Triangle);
+
+        for group in &layer.primitives {
+            let Some(group_bounds) =
+                (group.clip_bounds() * base).intersection(&layer_bounds)
+            else {
+                continue;
+            };
+
+            engine::adjust_clip_mask(clip_mask, group_bounds);
+
+            for primitive in group.as_slice() {
+                engine.draw_primitive(
+                    primitive,
+                    base * group.transformation(),
+                    pixels,
+                    clip_mask,
+                    group_bounds,
+                );
+            }
+
+            engine::adjust_clip_mask(clip_mask, layer_bounds);
+        }
+
+        render_span.finish();
+    }
+
+    if !layer.images.is_empty() {
+        let render_span = debug::render(debug::Primitive::Image);
+
+        for image in &layer.images {
+            engine.draw_image(image, base, pixels, clip_mask, layer_bounds);
+        }
+
+        render_span.finish();
+    }
+
+    if !layer.text.is_empty() {
+        let render_span = debug::render(debug::Primitive::Image);
+
+        for group in &layer.text {
+            for text in group.as_slice() {
+                engine.draw_text(
+                    text,
+                    base * group.transformation(),
+                    pixels,
+                    clip_mask,
+                    layer_bounds,
+                );
+            }
+        }
+
+        render_span.finish();
     }
 }
 
 impl core::Renderer for Renderer {
     fn start_layer(&mut self, bounds: Rectangle) {
         self.layers.push_clip(bounds);
+        // M&P: a layer opened inside `with_stretch` is stretched with it.
+        self.layers.current_mut().0.stretch = self.stretch;
     }
 
     fn end_layer(&mut self) {
