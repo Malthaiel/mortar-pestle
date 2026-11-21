@@ -35,6 +35,8 @@ const MOST: usize = 16;
 /// Tiles of 8 x 8 dots (Caelestia Menus plan: whole-inside filled flat, whole-outside
 /// skipped, only edge tiles per dot).
 const TILE: usize = 8;
+/// The most cores one picture is painted on.
+const CORES: usize = 4;
 
 /// The frame round the screen, Caelestia's `BlobInvertedRect`: all but the window room,
 /// whose corners are `radius` round.
@@ -190,7 +192,9 @@ impl Blur {
 /// the frame alone decides stays clear. Premultiplied `0xAARRGGBB`, `area.width` dots a
 /// row, for `Renderer::draw_pixels`. Painted in 8 x 8 tiles: one out of every panel's
 /// reach or wholly frame skipped, one wholly inside a panel filled flat, the rest dot
-/// by dot.
+/// by dot. The rows of tiles are shared out over up to `CORES` cores, taking turns (a
+/// body's middle is cheap and its edges dear, so turns even the load): on one core the
+/// bar's clock menu took 2.3 ms a picture, over half of the big screen's 4.2.
 pub fn paint(frame: &Frame, panels: &[Panel], area: Rectangle, colour: Color, shadow: &Shadow) -> Arc<[u32]> {
     let scene = Scene::new(frame, panels);
     let blur = Blur::new(shadow);
@@ -199,17 +203,22 @@ pub fn paint(frame: &Frame, panels: &[Panel], area: Rectangle, colour: Color, sh
     let rgb = [colour.r, colour.g, colour.b].map(|v| v.clamp(0.0, 1.0) * 255.0);
     let solid = dot(1.0, 1.0, rgb);
     let mut out = vec![0u32; w * h];
-    let mut grid = [0.0f32; (TILE + 1) * (TILE + 1)];
-    for ty in (0..h).step_by(TILE) {
+    if w == 0 || h == 0 {
+        return Arc::from(out);
+    }
+    // One row of tiles: `band` holds its dots, from row `ty` of the picture.
+    let row_of_tiles = |ty: usize, band: &mut [u32]| {
+        let th = TILE.min(h - ty);
+        let mut grid = [0.0f32; (TILE + 1) * (TILE + 1)];
         for tx in (0..w).step_by(TILE) {
-            let (tw, th) = (TILE.min(w - tx), TILE.min(h - ty));
+            let tw = TILE.min(w - tx);
             // The tile's first and last dot centres on the screen.
             let (left, top) = (x0 + tx as f32 + 0.5, y0 + ty as f32 + 0.5);
             let (right, bottom) = (left + (tw - 1) as f32, top + (th - 1) as f32);
             match scene.tile(left, top, right, bottom, shadow) {
                 Tile::Clear => {}
                 Tile::Solid => {
-                    for row in out[ty * w..].chunks_mut(w).take(th) {
+                    for row in band.chunks_mut(w) {
                         row[tx..tx + tw].fill(solid);
                     }
                 }
@@ -226,13 +235,27 @@ pub fn paint(frame: &Frame, panels: &[Panel], area: Rectangle, colour: Color, sh
                         for i in 0..tw {
                             let d = grid[j * (TILE + 1) + i];
                             let slope = (grid[j * (TILE + 1) + i + 1] - d).hypot(grid[(j + 1) * (TILE + 1) + i] - d);
-                            out[(ty + j) * w + tx + i] = scene.dot(left + i as f32, top + j as f32, d, slope, &blur, rgb);
+                            band[j * w + tx + i] = scene.dot(left + i as f32, top + j as f32, d, slope, &blur, rgb);
                         }
                     }
                 }
             }
         }
+    };
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get()).min(CORES);
+    let mut shares: Vec<Vec<(usize, &mut [u32])>> = (0..cores).map(|_| Vec::new()).collect();
+    for (i, band) in out.chunks_mut(TILE * w).enumerate() {
+        shares[i % cores].push((i * TILE, band));
     }
+    let row_of_tiles = &row_of_tiles;
+    std::thread::scope(|s| {
+        let mut shares = shares.into_iter();
+        let mine = shares.next().unwrap_or_default();
+        for share in shares {
+            s.spawn(move || share.into_iter().for_each(|(ty, band)| row_of_tiles(ty, band)));
+        }
+        mine.into_iter().for_each(|(ty, band)| row_of_tiles(ty, band));
+    });
     Arc::from(out)
 }
 
