@@ -1,10 +1,9 @@
 //! What niri's config says about the screen's shape, which the shell's boxes share:
 //! the frame round the screen (niri's `struts`, which mp-wallpaper draws the frame in;
-//! Search Look step 2). The windows' corner reader (`corner_radius`) went in Search
-//! Look step 5 with its last user, the side panel's corner hover strip; mp-wallpaper
-//! reads that corner itself. The box grown out of a frame edge and the inward curves
-//! joining it there (Caelestia's, @b51fdb3) went 2026-11-19, when the music box took
-//! the side panel's slide.
+//! Search Look step 2) and its inside corner (`corner`, back for the melting menus,
+//! `blob`). The box grown out of a frame edge and the inward curves joining it there
+//! (Caelestia's, @b51fdb3) went 2026-11-19, when the music box took the side panel's
+//! slide.
 
 fn niri_config() -> String {
     std::fs::read_to_string(crate::colours::config_dir().join("niri/config.kdl")).unwrap_or_default()
@@ -18,6 +17,18 @@ pub struct Struts {
     pub right: f32,
     pub top: f32,
     pub bottom: f32,
+}
+
+/// The frame's inside corner as mp-wallpaper draws it (its `read_niri`): niri's first
+/// `geometry-corner-radius` (the windows' corner) plus its first `gaps`, so the gap
+/// runs evenly round each screen corner. 0 for one unset.
+pub fn corner() -> f32 {
+    let file = niri_config();
+    let first = |key: &str| {
+        let rest = file.lines().find_map(|l| l.trim_start().strip_prefix(key)?.strip_prefix(' '))?;
+        rest.split(|c: char| !c.is_ascii_digit()).find(|w| !w.is_empty())?.parse::<f32>().ok()
+    };
+    first("geometry-corner-radius").unwrap_or(0.0) + first("gaps").unwrap_or(0.0)
 }
 
 /// The first `struts { left N; right N; ... }` block in niri's config, on one line or

@@ -56,6 +56,11 @@ pub const ROUND_XL: f32 = 28.0;
 /// round each corner stays even (his pick 2026-11-20, "Sections 20, even gap").
 pub const ROUND_NESTED: f32 = ROUND_XL - MENU_PAD;
 pub const ROUND_FULL: f32 = f32::MAX;
+/// How far a menu melts into the frame it grows out of: the radius of the round fillet
+/// joining them (`blob`), Caelestia's `border.smoothing` (caelestia-dots/shell
+/// `plugin/src/Caelestia/Config/borderconfig.hpp` at 0e6da61; Caelestia Menus, his
+/// picks 2026-11-21).
+pub const MELT: f32 = 20.0;
 /// Covers stay square: Caelestia draws its covers in Material's wavy shapes
 /// (`CoverArt.qml`, `M3Shapes`), no corner to copy.
 pub const COVER_CORNER: f32 = 0.0;

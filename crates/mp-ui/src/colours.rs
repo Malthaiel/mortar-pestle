@@ -54,6 +54,11 @@ pub struct Colours {
     pub accent: Color,
     /// Words and pictures on `accent` (Caelestia's `onPrimary`).
     pub on_accent: Color,
+    /// Caelestia's one shadow under the frame, the top bar and its menus: black at
+    /// this strength, blurred as Qt's `blurMax` (`shadow`, `shadow-blur`, before the
+    /// first section; the frame's own in mp-wallpaper reads the same two). 0 = none.
+    pub shadow: f32,
+    pub shadow_blur: f32,
 }
 
 /// `$XDG_CONFIG_HOME`, else `~/.config`.
@@ -69,6 +74,7 @@ pub fn load() -> Colours {
     });
     let mode = value(&file, None, "mode").unwrap_or("dark");
     let get = |name| value(&file, Some(mode), name).and_then(hex).unwrap_or(Color::from_rgb8(0x80, 0x80, 0x80));
+    let number = |name| value(&file, None, name).and_then(|v| v.parse().ok()).unwrap_or(0.0);
     Colours {
         ground: get("ground"),
         frame: get("frame"),
@@ -87,6 +93,8 @@ pub fn load() -> Colours {
         warn: get("warn"),
         accent: get("accent"),
         on_accent: get("on-accent"),
+        shadow: number("shadow"),
+        shadow_blur: number("shadow-blur"),
     }
 }
 
