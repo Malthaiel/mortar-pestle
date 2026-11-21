@@ -20,7 +20,7 @@ use crate::icon;
 use crate::menu::{Body, Reply};
 use crate::motion::{self, Tween};
 use crate::popups::width_in as width;
-use crate::style::{BODY, CONTROL, CONTROL_SM, CORNER, GAP_1, GAP_2, GAP_3, HOVER, ICON, ICON_LG, ICON_SM, LINE_TIGHT, SMALL};
+use crate::style::{BODY, CONTROL, CONTROL_SM, GAP_1, GAP_2, GAP_3, HOVER, ICON, ICON_LG, ICON_SM, LINE_TIGHT, ROUND_FULL, ROUND_LARGE, SMALL};
 use crate::{BOLD, MEDIUM};
 
 /// Rows shown before the wheel scrolls (Windows' `maxShown`).
@@ -287,7 +287,7 @@ impl Body for Start<'_> {
             // No layer of its own: a layer's clip replaces the card's sliding one
             // (iced_graphics `push_clip`), and the content would show outside the card.
             let pill = Rectangle { y: (list.y + s.pill.value(now)).round(), height: row, ..list };
-            renderer.fill_quad(quad(pill, CORNER), Color { a: alpha, ..colours.wash });
+            renderer.fill_quad(quad(pill, ROUND_LARGE), Color { a: alpha, ..colours.wash });
             for k in 0..shown {
                 let app = &self.apps[s.results[s.top + k]];
                 let y = list.y + k as f32 * pitch;
@@ -325,9 +325,9 @@ impl Body for Start<'_> {
         // gap-1 in from the left, accent while typing in it (always, here); the
         // magnifier centred in a control-sized spot, gap-2, the words. Then the cog.
         let (field, cog) = search_row(c, list.height);
-        renderer.fill_quad(quad(cog, 0.0), Color { a: alpha, ..colours.wash });
+        renderer.fill_quad(quad(cog, ROUND_FULL), Color { a: alpha, ..colours.wash });
         if s.cog_over {
-            renderer.fill_quad(quad(cog, 0.0), colours.ink.scale_alpha(HOVER * alpha));
+            renderer.fill_quad(quad(cog, ROUND_FULL), colours.ink.scale_alpha(HOVER * alpha));
         }
         let side = ICON_SM as f32;
         let spot = Rectangle { x: cog.center_x() - side / 2.0, y: cog.center_y() - side / 2.0, width: side, height: side };

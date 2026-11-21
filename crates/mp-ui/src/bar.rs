@@ -1,6 +1,6 @@
 //! The default button bar, used wherever buttons sit in a pill (his call
 //! 2026-10-31: one component copied everywhere, the strip's size): a track 40 thick
-//! (`STRIP_PILL`), square since Noctalia Look step 6, its items a gap-1 apart and a
+//! (`STRIP_PILL`), fully round (Caelestia's tabs, `style::ROUND_FULL`), its items a gap-1 apart and a
 //! gap-1 in from each end, the accent pill 32 thick (`SLOT`: the track less a gap-1 each
 //! side) resting on one item or none, the hovered one under Noctalia's patch
 //! (`pill::Highlight`). Down a column (the strip) or across a row (the music
@@ -22,7 +22,7 @@ use iced::{Alignment, Color, Element, Padding, border};
 
 use crate::colours::Colours;
 use crate::pill::Highlight;
-use crate::style::{CORNER, FADED, GAP_1, ICON, STRIP_PILL};
+use crate::style::{FADED, GAP_1, ICON, ROUND_FULL, STRIP_PILL};
 
 /// The track's thickness.
 pub const THICK: f32 = STRIP_PILL;
@@ -114,7 +114,7 @@ impl<'a, Message: 'a> From<Bar<'a, Message>> for Element<'a, Message> {
             None => content,
         };
         let track = b.track;
-        let bar = container(content).style(move |_| container::Style { background: Some(track.into()), border: border::rounded(CORNER), ..Default::default() });
+        let bar = container(content).style(move |_| container::Style { background: Some(track.into()), border: border::rounded(ROUND_FULL), ..Default::default() });
         if across { bar.height(THICK).align_y(Alignment::Center).into() } else { bar.width(THICK).align_x(Alignment::Center).into() }
     }
 }

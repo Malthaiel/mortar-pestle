@@ -282,7 +282,7 @@ impl Body for Audio {
                     // Windows' `FlatSlider`: the filled bar, 4 gap, a 4 line handle, 4
                     // gap, the rest of the track with a 4 dot at its end; the track
                     // fades and thins over its last 12. Whole pixels throughout.
-                    let (w, mid, r) = (c.width, y + h / 2.0, style::CORNER);
+                    let (w, mid, r) = (c.width, y + h / 2.0, style::ROUND_MEDIUM);
                     let fill = ((w - 8.0) * s.fill.value(now).clamp(0.0, 1.0)).max(0.0).round();
                     let rest = (w - fill - 12.0).max(0.0);
                     let fade = rest.min(12.0) / 12.0;

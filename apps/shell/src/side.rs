@@ -910,7 +910,7 @@ impl Side<'_> {
         };
 
         let dock = at(Rectangle { x: 0.0, y: 0.0, width: inside(), height: self.dock_h(s, now) });
-        renderer.fill_quad(quad(dock, style::CORNER), fade(col.ground, 1.0));
+        renderer.fill_quad(quad(dock, style::ROUND_LARGE), fade(col.ground, 1.0));
         // Caelestia's title: the count, then "notifications".
         let title = match self.list.len() {
             0 => "Notifications".to_string(),
@@ -964,7 +964,7 @@ impl Side<'_> {
         let at = |r: Rectangle| Rectangle { x: (c.x + r.x).round(), y: (c.y + r.y).round(), width: r.width.round(), height: r.height.round() };
         let fade = |colour: Color| Color { a: colour.a * alpha, ..colour };
         let card = at(Rectangle { x: 0.0, y: self.switches_y(), width: inside(), height: switches_h() });
-        renderer.fill_quad(quad(card, style::CORNER), fade(col.ground));
+        renderer.fill_quad(quad(card, style::ROUND_LARGE), fade(col.ground));
         let [p, rec, shot] = self.pills_at();
         let on = |p: Point| Point::new(c.x + p.x, c.y + p.y);
         self.switches().draw(renderer, on(p), &s.switches, col, alpha, clip, now);
@@ -991,7 +991,7 @@ impl Side<'_> {
         let by = (1.0 - s.gx.get(g.app).map_or(0.0, |t| t.value(now)).abs() / gw()).clamp(0.0, 1.0);
         let fade = |colour: Color, f: f32| Color { a: colour.a * alpha * by * f, ..colour };
         let quad = |b: Rectangle, radius: f32| renderer::Quad { bounds: b, border: border::rounded(radius), ..Default::default() };
-        renderer.fill_quad(quad(card, style::CORNER), fade(col.wash, 1.0));
+        renderer.fill_quad(quad(card, style::ROUND_LARGE), fade(col.wash, 1.0));
 
         let spot = Rectangle { x: card.x + PAD, y: card.y + PAD, width: PICTURE, height: PICTURE };
         let (face, badge) = self.faces.get(g.app).map_or((None, None), |(f, b)| (f.as_ref(), b.as_ref()));
@@ -1034,7 +1034,7 @@ impl Side<'_> {
                 continue;
             }
             // Opened: its own box, the whole title beside its age, the body, the buttons.
-            renderer.fill_quad(quad(b, style::CORNER), fade(col.ground));
+            renderer.fill_quad(quad(b, style::ROUND_MEDIUM), fade(col.ground));
             let inner = col_w() - 2.0 * PAD;
             say(renderer, words(&n.summary, style::BODY, inner - l.age_w - SMALL, true), Point::new(b.x + PAD, b.y + PAD), fade(col.ink), card, shown);
             let age = notices::age(n.at);

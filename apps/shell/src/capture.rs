@@ -32,7 +32,7 @@ use iced::widget::{column, container, image, row, space, text};
 use iced::{Alignment, Element, Length, Subscription, border};
 use mp_ui::pic;
 use mp_ui::drop::{self, Item, Pair};
-use mp_ui::style::{BODY, CONTROL, CORNER, GAP_1, GAP_2, GAP_3, ICON, ICON_LG, LINE_TIGHT};
+use mp_ui::style::{BODY, CONTROL, GAP_1, GAP_2, GAP_3, ICON, ICON_LG, LINE_TIGHT, ROUND_LARGE};
 use mp_ui::{ask, slide, switch};
 use serde_json::json;
 
@@ -348,7 +348,7 @@ fn tile<'a>(picture: &image::Handle, on: Option<Out>, c: &Colours) -> Element<'a
         Some(on) => ask::press(inside, TILE, GAP_3, c.wash, c.ink, on),
         None => {
             let face = c.wash;
-            container(container(inside).center_y(Length::Fill)).height(TILE).padding([0.0, GAP_3]).style(move |_| container::Style { background: Some(face.into()), border: border::rounded(CORNER), ..Default::default() }).into()
+            container(container(inside).center_y(Length::Fill)).height(TILE).padding([0.0, GAP_3]).style(move |_| container::Style { background: Some(face.into()), border: border::rounded(ROUND_LARGE), ..Default::default() }).into()
         }
     }
 }

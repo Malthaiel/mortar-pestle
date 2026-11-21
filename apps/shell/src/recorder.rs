@@ -482,7 +482,7 @@ impl Recorder<'_> {
         };
         let p = &self.pictures;
         let o = s.shown(now);
-        renderer.fill_quad(quad(at(Rectangle { x: 0.0, y: 0.0, width: inside(), height: card.height }), style::CORNER.into()), fade(col.ground));
+        renderer.fill_quad(quad(at(Rectangle { x: 0.0, y: 0.0, width: inside(), height: card.height }), style::ROUND_LARGE.into()), fade(col.ground));
 
         // The head: the camcorder, the title over its state, then pause and stop while
         // recording, else the record pill (out of reach while a start is awaited).
@@ -507,7 +507,7 @@ impl Recorder<'_> {
             let paused = l.paused();
             if self.pauses() {
                 let pb = at(self.pause_rect());
-                let r: Radius = if paused { style::CORNER } else { half }.into();
+                let r: Radius = if paused { style::ROUND_MEDIUM } else { half }.into();
                 renderer.fill_quad(quad(pb, r), if paused { fade(col.ink) } else { patch(col.ink) });
                 if over == Some(Part::Pause) {
                     renderer.fill_quad(quad(pb, r), patch(if paused { col.ground } else { col.ink }));

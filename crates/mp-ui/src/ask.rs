@@ -9,7 +9,7 @@ use iced::widget::{button, column, container, mouse_area, opaque, row, space, st
 use iced::{Color, Element, Length, Padding, Point, Size, border};
 
 use crate::colours::Colours;
-use crate::style::{BODY, CONTROL, CORNER, FADED, GAP_1, GAP_2, GAP_3, HOVER, LINE, LINE_TIGHT, TITLE};
+use crate::style::{BODY, CONTROL, FADED, GAP_1, GAP_2, GAP_3, HOVER, LINE, LINE_TIGHT, ROUND_LARGE, ROUND_XL, TITLE};
 
 pub const WIDTH: f32 = 440.0;
 
@@ -18,10 +18,10 @@ pub const WIDTH: f32 = 440.0;
 pub fn press<'a, Message: Clone + 'a>(inside: impl Into<Element<'a, Message>>, high: f32, pad: f32, face: Color, words: Color, on: Message) -> Element<'a, Message> {
     let pill = button(container(inside).center_y(Length::Fill)).height(high).padding(Padding { left: pad, right: pad, ..Padding::ZERO }).on_press(on).style(move |_, s| button::Style {
         background: matches!(s, button::Status::Hovered | button::Status::Pressed).then(|| words.scale_alpha(HOVER).into()),
-        border: border::rounded(CORNER),
+        border: border::rounded(ROUND_LARGE),
         ..Default::default()
     });
-    container(pill).style(move |_| container::Style { background: Some(face.into()), border: border::rounded(CORNER), ..Default::default() }).into()
+    container(pill).style(move |_| container::Style { background: Some(face.into()), border: border::rounded(ROUND_LARGE), ..Default::default() }).into()
 }
 
 /// A box's choice: its words on `face` (clear for Cancel), control height.
@@ -56,7 +56,7 @@ pub fn bare<'a, Message: 'a>(inside: impl Into<Element<'a, Message>>, c: &Colour
 
 /// A card, `ground` (Search's popovers).
 fn card_look(c: Colours) -> container::Style {
-    container::Style { background: Some(c.ground.into()), border: border::rounded(CORNER), ..Default::default() }
+    container::Style { background: Some(c.ground.into()), border: border::rounded(ROUND_XL), ..Default::default() }
 }
 
 /// The card centred over the window, faded to the frame colour; a click off it is `close`.

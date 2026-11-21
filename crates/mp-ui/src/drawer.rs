@@ -1,6 +1,6 @@
 //! The top box, holding any widgets (Music Tab Redesign step 1): the music box, in the
 //! middle of its surface under the top bar, as tall and wide as its content and the
-//! menu's padding round it, its corners the windows' (niri's). Opening, it slides in
+//! menu's padding round it, its corners the caller's (the music box: `style::ROUND_XL`). Opening, it slides in
 //! whole from behind the bar (`motion::SPATIAL`), its content riding with it, and back
 //! up behind it on Noctalia's close ease-in (`motion::CLOSE`): the shell's side panel's
 //! slide (`menu.rs` `Edge::Side`), his ask 2026-11-19 ("the same slide out/in animation

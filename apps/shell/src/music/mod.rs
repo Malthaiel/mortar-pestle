@@ -42,7 +42,7 @@ use mp_ui::measured::measured;
 use mp_ui::pic;
 use mp_ui::scroll::styled;
 pub(crate) use mp_ui::style::MENU_PAD;
-use mp_ui::style::{BAR_GAP, BODY, CONTROL, CORNER, GAP_1, GAP_2, GAP_3, ICON, ICON_LG, ICON_SM, LINE_TIGHT};
+use mp_ui::style::{BAR_GAP, BODY, CONTROL, COVER_CORNER, GAP_1, GAP_2, GAP_3, ICON, ICON_LG, ICON_SM, LINE_TIGHT, ROUND_NESTED, ROUND_XL};
 use mp_ui::{MEDIUM, cover, turned};
 
 use library::{Album, Playlist, Status};
@@ -124,11 +124,11 @@ pub(crate) fn size() -> iced::Size {
 }
 
 /// One of the music box's boxes (the album, the songs, the playing bar, the wall, an
-/// artist's page): `ground`, the drawer's own colour, no line (his ask 2026-11-09, like
-/// hooxoo's yazi: nothing sets the parts apart, the gaps the boxes' colour; Search
-/// Look step 4 makes them cards on `frame`).
+/// artist's page): a flat `ground` card on the drawer's `frame`, no line, no shadow
+/// (Search Look step 4, his pick 10: Search's page on its frame), corner
+/// `ROUND_NESTED`: the drawer's 28 less its padding, the gap even round it.
 fn boxed<'a>(inside: container::Container<'a, Message>, c: Colours) -> Element<'a, Message> {
-    let fill = move |_: &iced::Theme| container::Style { background: Some(c.ground.into()), border: border::rounded(CORNER), ..Default::default() };
+    let fill = move |_: &iced::Theme| container::Style { background: Some(c.ground.into()), border: border::rounded(ROUND_NESTED), ..Default::default() };
     inside.style(fill).into()
 }
 
@@ -195,7 +195,7 @@ impl Music {
         let l = &self.0;
         let Some(top) = l.top.as_ref().filter(|t| t.id == id) else { return space().into() };
         let over = Element::from(measured(l.over(Surface::Drawer), |at| Message::Room(Surface::Drawer, at))).map(lift);
-        drawer::drawer(pages(l.page().map(lift)), top.open(l.hold()), l.corner, l.colours.ground, |e| lift(Message::Drawer(e))).hung(BAR_GAP).over(over).into()
+        drawer::drawer(pages(l.page().map(lift)), top.open(l.hold()), ROUND_XL, l.colours.frame, |e| lift(Message::Drawer(e))).hung(BAR_GAP).over(over).into()
     }
 
     /// The big window's surface, while it shows.
@@ -624,9 +624,8 @@ struct Library {
     covers: HashMap<String, image::Handle>,
     /// The covers' side on the wall and an artist's page (`grid`), set once.
     side: f32,
-    /// The open box, while it shows; the windows' corner (niri's), which its corners take.
+    /// The open box, while it shows.
     top: Option<Top>,
-    corner: f32,
     /// The screen whose top bar the pointer is on (`Message::TopBar`).
     top_bar: Option<String>,
     /// The wall's search words, and the internet's; the wall's as drawn in its bar,
@@ -1040,7 +1039,6 @@ impl Library {
             covers: HashMap::new(),
             side: wall().1,
             top: None,
-            corner: mp_ui::shape::corner_radius(),
             top_bar: None,
             query: String::new(),
             web_query: String::new(),
@@ -2847,7 +2845,7 @@ impl Library {
             Some(p) => image(p.clone()).width(ICON_LG as f32).height(ICON_LG as f32).into(),
             None => space().into(),
         };
-        container(inside).center(side).style(move |_| container::Style { background: Some(c.wash.into()), border: border::rounded(CORNER), ..Default::default() }).into()
+        container(inside).center(side).style(move |_| container::Style { background: Some(c.wash.into()), border: border::rounded(COVER_CORNER), ..Default::default() }).into()
     }
 
     /// The open drop-down, centred under its cell, and a click-off layer under it.

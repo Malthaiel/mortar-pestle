@@ -28,7 +28,7 @@ use mp_ui::icon::Pair;
 use mp_ui::pic;
 use mp_ui::measured::measured;
 use mp_ui::seam::{self, Seam};
-use mp_ui::style::{BODY, CONTROL, CORNER, FADED, GAP_1, GAP_2, GAP_3, HOVER, ICON, LINE_TIGHT, SMALL};
+use mp_ui::style::{BODY, CONTROL, FADED, GAP_1, GAP_2, GAP_3, HOVER, ICON, LINE_TIGHT, ROUND_LARGE, SMALL};
 use mp_ui::{FONT_TTF, MEDIUM};
 
 use folder::{Entry, Sort};
@@ -1290,7 +1290,7 @@ fn grid_cells(width: f32, side: u32) -> (usize, f32, f32) {
 /// The corner, with an `ink` line round it where a drag would land (GTK's drop
 /// look, 2 px).
 fn landing(on: bool, c: Colours) -> iced::Border {
-    border::rounded(CORNER).width(if on { 2.0 } else { 0.0 }).color(c.ink)
+    border::rounded(ROUND_LARGE).width(if on { 2.0 } else { 0.0 }).color(c.ink)
 }
 
 /// A row: the control height, or the picture's when it's taller (GNOME's 32 and 64).

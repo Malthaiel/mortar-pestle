@@ -20,7 +20,7 @@ use iced::widget::{Id, container, image, mouse_area, space, text_input};
 use iced::{Color, Element, Length, Task, border, mouse};
 use mp_ui::MEDIUM;
 
-use mp_ui::style::{CORNER, LINE_TIGHT, TITLE};
+use mp_ui::style::{COVER_CORNER, LINE_TIGHT, TITLE};
 
 use crate::music::download::{Job, Want};
 use crate::music::library::{self, Album, Playlist, Row};
@@ -496,7 +496,7 @@ impl Library {
 
     /// The wall's corner at a row cover's size.
     fn row_corner(&self) -> f32 {
-        CORNER * page::ROW_COVER / self.side.max(1.0)
+        COVER_CORNER * page::ROW_COVER / self.side.max(1.0)
     }
 
     /// Fetches the pictures the playlist shown's built rows lack, four lots at once

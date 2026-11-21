@@ -1,5 +1,5 @@
 //! A scrolling list: the bar 6 wide, Noctalia's (`lib/ui/controls/scrollbar.cpp`): a
-//! faint groove in `hairline` and a handle in `muted`, both at half, square ends,
+//! faint groove in `hairline` and a handle in `muted`, both at half, round ends (Caelestia's `StyledScrollBar`),
 //! not widening (his pick 2026-11-09; it was accent), shown whenever the list is
 //! longer than its box (his ask 2026-11-12; till then unseen until pointed at).
 //! And as Windows moved it: `smooth` round a whole window glides every list in it on
@@ -14,7 +14,7 @@ use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Shadow, Si
 
 use crate::colours::Colours;
 use crate::motion;
-use crate::style::{CORNER, SCROLL_ALPHA, SCROLL_BAR};
+use crate::style::{ROUND_FULL, SCROLL_ALPHA, SCROLL_BAR};
 
 /// It sets the bar, which resets where the list is held: call `anchor_bottom` after it.
 pub fn styled<'a, Message>(list: Scrollable<'a, Message>, c: Colours) -> Scrollable<'a, Message> {
@@ -83,7 +83,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Sideways<'_, Message> {
 fn look(c: Colours) -> impl Fn(&Theme, scrollable::Status) -> scrollable::Style {
     move |_, _| {
         let shown = |colour: Color| Color { a: colour.a * SCROLL_ALPHA, ..colour };
-        let rail = scrollable::Rail { background: Some(shown(c.hairline).into()), border: border::rounded(CORNER), scroller: scrollable::Scroller { background: shown(c.muted).into(), border: border::rounded(CORNER) } };
+        let rail = scrollable::Rail { background: Some(shown(c.hairline).into()), border: border::rounded(ROUND_FULL), scroller: scrollable::Scroller { background: shown(c.muted).into(), border: border::rounded(ROUND_FULL) } };
         scrollable::Style {
             container: container::Style::default(),
             vertical_rail: rail,

@@ -636,7 +636,7 @@ impl Body for Rows {
         let pill_alpha = s.pill_alpha.value(now).clamp(0.0, 1.0) * alpha;
         let pill = Rectangle { x: c.x, y: c.y + s.pill_y.value(now), width: c.width, height: ROW };
         if pill_alpha > 0.0 {
-            let quad = renderer::Quad { bounds: pill, border: border::rounded(style::CORNER), ..Default::default() };
+            let quad = renderer::Quad { bounds: pill, border: border::rounded(style::ROUND_FULL), ..Default::default() };
             renderer.fill_quad(quad, Color { a: pill_alpha, ..colours.wash });
         }
         for (i, row) in self.rows.iter().enumerate() {

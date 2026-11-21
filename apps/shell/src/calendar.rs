@@ -118,7 +118,7 @@ fn weekday((y, m): (i32, u32), d: u32) -> u32 {
 }
 
 fn quad(bounds: Rectangle, ring: Option<Color>) -> renderer::Quad {
-    let border = Border { color: ring.unwrap_or(Color::TRANSPARENT), width: if ring.is_some() { RING } else { 0.0 }, radius: style::CORNER.into() };
+    let border = Border { color: ring.unwrap_or(Color::TRANSPARENT), width: if ring.is_some() { RING } else { 0.0 }, radius: style::ROUND_FULL.into() };
     renderer::Quad { bounds, border, ..Default::default() }
 }
 

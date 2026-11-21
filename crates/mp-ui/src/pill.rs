@@ -20,7 +20,7 @@ use iced::{Color, Element, Event, Length, Rectangle, Renderer, Size, Theme, bord
 
 use crate::colours::Colours;
 use crate::motion::{self, Tween};
-use crate::style::CORNER;
+use crate::style::ROUND_FULL;
 
 pub struct Highlight<'a, Message> {
     /// A column of items, plain, taking the pointer.
@@ -38,7 +38,7 @@ pub struct Highlight<'a, Message> {
     across: bool,
     /// The pill's thickness, centred on the items; none = each item's own.
     thick: Option<f32>,
-    /// Its corner (and the patch's); none = the rulebook's `CORNER`.
+    /// Its corner (and the patch's); none = fully round (`style::ROUND_FULL`, Caelestia's tab pill).
     corner: Option<f32>,
     /// Standing down: no pill (an item held to drag wears the accent itself, as
     /// Windows' `TrackList` `hold`).
@@ -177,7 +177,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Highlight<'_, Message> {
         let (plain, lit) = (children.next().expect("plain"), children.next());
         let s = tree.state.downcast_ref::<State>();
         let b = layout.bounds();
-        let corner = self.corner.unwrap_or(CORNER);
+        let corner = self.corner.unwrap_or(ROUND_FULL);
         // Noctalia's hover, under the items: the item's square, the pill's thickness across.
         let picked = self.held.or(self.rest);
         let hovered = s.hover.filter(|&i| !self.off && Some(i) != picked).and_then(|i| plain.children().nth(i));

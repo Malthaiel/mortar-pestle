@@ -1,5 +1,5 @@
 //! The rulebook: since 2026-11-20 the Search browser's look (Search Look, his picks:
-//! its colours, Rubik, its corners as each step reaches them); the sizes still those
+//! its colours, Rubik; the corners Caelestia's since step 4); the sizes still those
 //! of hooxoo's Noctalia setup (Noctalia Look, his picks 2026-11-08), measured on its
 //! picture (2560x1440 at 1:1) and Noctalia's own code numbers (`noctalia-dev/noctalia`
 //! at `2f3e3c4f`, `lib/ui/style.h`), as the repo's CLAUDE.md § Native UI rulebook
@@ -37,18 +37,28 @@ pub const GAP_4: f32 = 16.0;
 pub const ICON_SM: u32 = 14;
 pub const ICON: u32 = 16;
 pub const ICON_LG: u32 = 20;
-/// The corner of every part not yet redone: none (Noctalia's `corner_radius_scale` 0).
-/// Search's corners come in one step at a time, each with its part: 9 rows, tabs and
-/// the top bar's boxes, 10 cards and the frame round the screen (mp-wallpaper's own
-/// `ROUND`), pills half their height.
-pub const CORNER: f32 = 0.0;
-/// The top bar's boxes (Search Look step 2): Search's 9 (tabs, rows and pins,
-/// `TabBar.swift` / `Side.swift`) made rounder, his ask 2026-11-20 ("can you increase
-/// the roundness?"): 11, one short of a fully round end (12, which he turned down in
-/// planning); a hover patch or picked block inside a box concentric, less
-/// `BAR_INSET` (9), and the bare pictures' rooms the same.
-pub const BAR_CORNER: f32 = 11.0;
-pub const BAR_PATCH_CORNER: f32 = BAR_CORNER - BAR_INSET;
+/// Corners: Caelestia's ladder (caelestia-dots/shell `plugin/src/Caelestia/Config/
+/// tokens.hpp` `RoundingTokens` at 0e6da61, read 2026-11-20; his pick "Everywhere, now
+/// and later"), each part the step its Caelestia twin uses (the rulebook's Corner row
+/// names them), drawn as plain circle arcs. The steps in use: `medium` 12 (a menu's
+/// hovered row, an opened notice, the File Explorer's count badge, a button that is
+/// on, the volume slider's ends: `StyledSlider`), `large` 16 (cards inside a pop-up,
+/// list rows, buttons, a drop menu, text boxes), `extraLarge` 28 (every pop-up and the
+/// music box's drawer: `PanelBg`), and `full`: our renderer cuts a corner to half the
+/// box's shorter side (`iced_tiny_skia`), so `ROUND_FULL` is as round as each box
+/// allows (Caelestia's `INT_MAX`): the top bar's boxes and patches, button bars and
+/// their pills, a bar panel's rows, scroll bars, a calendar's days.
+pub const ROUND_MEDIUM: f32 = 12.0;
+pub const ROUND_LARGE: f32 = 16.0;
+pub const ROUND_XL: f32 = 28.0;
+/// A card inside a 28 drawer (the music box's sections): concentric with it, the
+/// drawer's corner less its padding (20, Caelestia's `largeIncreased`), so the gap
+/// round each corner stays even (his pick 2026-11-20, "Sections 20, even gap").
+pub const ROUND_NESTED: f32 = ROUND_XL - MENU_PAD;
+pub const ROUND_FULL: f32 = f32::MAX;
+/// Covers stay square: Caelestia draws its covers in Material's wavy shapes
+/// (`CoverArt.qml`, `M3Shapes`), no corner to copy.
+pub const COVER_CORNER: f32 = 0.0;
 /// Buttons, rows, text boxes: Noctalia's `controlHeight`; its small and large too.
 pub const CONTROL_SM: f32 = 32.0;
 pub const CONTROL: f32 = 38.0;

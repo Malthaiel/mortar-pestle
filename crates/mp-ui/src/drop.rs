@@ -19,7 +19,7 @@ use iced::{Alignment, Color, Element, Length, Padding, Pixels, Point, Renderer, 
 
 use crate::colours::Colours;
 use crate::pill::Highlight;
-use crate::style::{BODY, CONTROL_SM, CORNER, GAP_1, GAP_2, GAP_3, ICON, ICON_SM, LINE_TIGHT, MENU_INSET, MENU_RULE, SHADOW_ALPHA, SHADOW_BLUR, SHADOW_DROP, SMALL, STROKE};
+use crate::style::{BODY, CONTROL_SM, GAP_1, GAP_2, GAP_3, ICON, ICON_SM, LINE_TIGHT, MENU_INSET, MENU_RULE, ROUND_LARGE, ROUND_MEDIUM, SHADOW_ALPHA, SHADOW_BLUR, SHADOW_DROP, SMALL, STROKE};
 use crate::{BOLD, MEDIUM};
 
 pub use crate::icon::Pair;
@@ -54,7 +54,7 @@ pub fn layer<'a, M: Clone + 'a>(items: Vec<Item<'a, M>>, check: Option<&Pair>, c
     let y = at.y.max(0.0).round();
     let chrome = move |_: &iced::Theme| container::Style {
         background: Some(c.ground.into()),
-        border: border::rounded(CORNER),
+        border: border::rounded(ROUND_LARGE),
         shadow: Shadow { color: Color { a: SHADOW_ALPHA, ..Color::BLACK }, offset: Vector::new(0.0, SHADOW_DROP), blur_radius: SHADOW_BLUR },
         ..Default::default()
     };
@@ -144,7 +144,7 @@ pub fn menu<'a, M: Clone + 'a>(items: Vec<Item<'a, M>>, check: Option<&Pair>, c:
             mouse_area(cell).on_press(r.pick.clone()).interaction(iced::mouse::Interaction::Pointer).into()
         }))
         .into();
-        parts.push(Highlight::hover(plain, &c).corner(CORNER).into());
+        parts.push(Highlight::hover(plain, &c).corner(ROUND_MEDIUM).into());
     };
     for item in items {
         match item {
@@ -164,7 +164,7 @@ pub fn menu<'a, M: Clone + 'a>(items: Vec<Item<'a, M>>, check: Option<&Pair>, c:
         }
     }
     flush(&mut group, &mut parts);
-    container(column(parts)).padding(MENU_INSET).style(move |_| container::Style { background: Some(c.ground.into()), border: border::rounded(CORNER), ..Default::default() }).into()
+    container(column(parts)).padding(MENU_INSET).style(move |_| container::Style { background: Some(c.ground.into()), border: border::rounded(ROUND_LARGE), ..Default::default() }).into()
 }
 
 #[cfg(test)]

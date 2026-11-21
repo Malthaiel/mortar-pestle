@@ -6,7 +6,7 @@
 //! its `animNormal`). Each mark one of Search's "this is me" bars (Search Look step 2,
 //! his pick; the website's `.bar__track i`): round ends, the current one `ink`, all the
 //! others `ink` at 13% (the website's `#17171721`), so one with windows looks as an
-//! empty one. The box is the bar's (`side_tile`, Search's 9 corner, `BAR_BOX` tall,
+//! empty one. The box is the bar's (`ground`, fully round, `BAR_BOX` tall,
 //! padded `BAR_PAD`), `side_hover` while the pointer is over it (Noctalia's
 //! single-widget capsule); a click on a mark goes to its workspace.
 
@@ -141,7 +141,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Workspaces<'_, Message> {
         let s = tree.state.downcast_ref::<State>();
         let b = layout.bounds();
         let c = &self.colours;
-        renderer.fill_quad(renderer::Quad { bounds: b, border: border::rounded(style::BAR_CORNER), ..Default::default() }, if s.over { c.side_hover } else { c.side_tile });
+        renderer.fill_quad(renderer::Quad { bounds: b, border: border::rounded(style::ROUND_FULL), ..Default::default() }, if s.over { c.side_hover } else { c.ground });
         let y = (b.y + (b.height - TALL) / 2.0).round();
         for ((x, w), &(_, current)) in self.spots(s).into_iter().zip(&self.marks) {
             let colour = if current { c.ink } else { c.ink.scale_alpha(OTHER) };

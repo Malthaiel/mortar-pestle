@@ -1209,7 +1209,7 @@ impl Shell {
         }
         if self.screens.values().any(|s| s.notices == Some(id)) {
             let body = popups::Popups { cards: &self.popups, colours: self.colours, pictures: &self.pictures.notices };
-            let menu = Menu::new(vec![(0.0, Box::new(body))], 0, !self.popups.is_empty(), self.corner, self.colours.ground, move |e| Message::Menu(id, e));
+            let menu = Menu::new(vec![(0.0, Box::new(body))], 0, !self.popups.is_empty(), style::ROUND_XL, self.colours.ground, move |e| Message::Menu(id, e));
             return menu.at_corner().into();
         }
         if let Some(p) = self.side.as_ref().filter(|p| p.id == id) {
@@ -1228,7 +1228,7 @@ impl Shell {
                 cards: &self.pictures.notices,
                 pictures: &p.pictures,
             };
-            let menu = Menu::new(vec![(0.0, Box::new(body))], 0, p.open(), self.corner, self.colours.ground, move |e| Message::Menu(id, e));
+            let menu = Menu::new(vec![(0.0, Box::new(body))], 0, p.open(), style::ROUND_XL, self.colours.ground, move |e| Message::Menu(id, e));
             return menu.at_side().into();
         }
         if self.screens.values().any(|s| s.side_zone == id || s.corner_zone == id) {
@@ -1236,7 +1236,7 @@ impl Shell {
         }
         if let Some(start) = self.start.as_ref().filter(|s| s.id == id) {
             let body = start::Start { apps: &start.apps, width: start.width, colours: self.colours, pictures: &start.pictures };
-            let menu = Menu::new(vec![(0.0, Box::new(body))], 0, start.open, self.corner, self.colours.ground, move |e| Message::Menu(id, e));
+            let menu = Menu::new(vec![(0.0, Box::new(body))], 0, start.open, style::ROUND_XL, self.colours.ground, move |e| Message::Menu(id, e));
             return menu.at_bottom().into();
         }
         let Some(s) = self.screens.values().find(|s| s.strip == id || s.menu == Some(id)) else {
@@ -1256,7 +1256,7 @@ impl Shell {
                 Pop::Power => Box::new(menu::Rows { rows: self.pictures.power_rows.clone(), colours: *c }),
             };
             let middle = s.buttons.iter().find(|(p, _)| *p == s.shown).map_or(0.0, |(_, b)| b.at.center_x());
-            return Menu::new(vec![(middle, body)], 0, s.opened, self.corner, self.colours.ground, move |e| Message::Menu(id, e)).floating(s.strip_at.width, self.struts).into();
+            return Menu::new(vec![(middle, body)], 0, s.opened, style::ROUND_XL, self.colours.ground, move |e| Message::Menu(id, e)).floating(s.strip_at.width, self.struts).into();
         }
         // A button that opens a floating panel on a press, hovering as its whole room.
         let button = |content: Element<'static, Message>, pop: Pop| {
@@ -1280,13 +1280,14 @@ impl Shell {
         let pad = style::BAR_PAD;
         let pic = |h: &image::Handle| image(h.clone()).width(style::ICON).height(style::ICON);
         // Search's hover on the frame (Search Look step 2): a `side_hover` patch over what
-        // the pointer is on, its corner concentric inside a box (`BAR_PATCH_CORNER`).
+        // the pointer is on, fully round as its box (Caelestia's bar, `style::ROUND_FULL`).
         let patch = c.side_hover;
-        let lit = move |on: bool| move |_: &Theme| container::Style { background: on.then(|| patch.into()), border: border::rounded(style::BAR_PATCH_CORNER), ..Default::default() };
-        // A box: `side_tile` (Search's tile on the frame), Search's 9 corner, no line
+        let lit = move |on: bool| move |_: &Theme| container::Style { background: on.then(|| patch.into()), border: border::rounded(style::ROUND_FULL), ..Default::default() };
+        // A box: `ground`, the grey of Search's page under "Enter a web address" (his pick
+        // 2026-11-20; Search's sidebar squares' `side_tile` before), fully round, no line
         // round it (his ask 2026-11-09, late: the line went).
-        let raised = c.side_tile;
-        let boxed = move |_: &Theme| container::Style { background: Some(raised.into()), border: border::rounded(style::BAR_CORNER), ..Default::default() };
+        let raised = c.ground;
+        let boxed = move |_: &Theme| container::Style { background: Some(raised.into()), border: border::rounded(style::ROUND_FULL), ..Default::default() };
 
         // Left: the workspace marks, this screen's workspaces in niri's order.
         let marks = d
@@ -1340,7 +1341,7 @@ impl Shell {
                 _ if s.spot_over == Some(Spot::Page(i)) => Some(patch),
                 _ => None,
             };
-            let room = container(pic(&picture.get(fill.is_some()))).center_x(style::ICON as f32 + pad).center_y(style::BAR_BOX - 2.0 * style::BAR_INSET).style(move |_: &Theme| container::Style { background: fill.map(Into::into), border: border::rounded(style::BAR_PATCH_CORNER), ..Default::default() });
+            let room = container(pic(&picture.get(fill.is_some()))).center_x(style::ICON as f32 + pad).center_y(style::BAR_BOX - 2.0 * style::BAR_INSET).style(move |_: &Theme| container::Style { background: fill.map(Into::into), border: border::rounded(style::ROUND_FULL), ..Default::default() });
             let spot = Spot::Page(i);
             mouse_area(container(room).padding([style::BAR_INSET, 0.0])).on_press(Message::Page(id, i)).on_enter(Message::SpotHover(id, spot, true)).on_exit(Message::SpotHover(id, spot, false)).interaction(mouse::Interaction::Pointer).into()
         });

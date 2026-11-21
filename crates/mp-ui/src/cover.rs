@@ -13,13 +13,13 @@ pub fn square(data: &[u8], side: u32) -> Option<image::Handle> {
 
 /// The same, from a picture already read (one read for several sizes).
 pub fn square_of(picture: &::image::DynamicImage, side: u32) -> image::Handle {
-    image::Handle::from_rgba(side, side, rounded(picture, side, style::CORNER).into_raw())
+    image::Handle::from_rgba(side, side, rounded(picture, side, style::COVER_CORNER).into_raw())
 }
 
 /// The same, kept as a small PNG file (see-through corners kept) and unpacked only while
 /// it shows: for pictures held by the hundred (PNG kept 63-67% of
 /// the raw size on cover photos, measured 2026-10-31). `corner` is the cut's radius:
-/// `style::CORNER`, or half the side for a circle.
+/// `style::COVER_CORNER`, or half the side for a circle.
 pub fn square_file(data: &[u8], side: u32, corner: f32) -> Option<image::Handle> {
     Some(image::Handle::from_bytes(square_png(&::image::load_from_memory(data).ok()?, side, corner)?))
 }

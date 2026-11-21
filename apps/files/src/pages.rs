@@ -13,7 +13,7 @@ use mp_ui::drag::Reorder;
 use mp_ui::drop::{self, Item};
 use mp_ui::icon::Pair;
 use mp_ui::pill::Highlight;
-use mp_ui::style::{BODY, CONTROL, CORNER, FADED, GAP_1, GAP_2, GAP_3, ICON, LINE, LINE_TIGHT, SMALL, TITLE};
+use mp_ui::style::{BODY, CONTROL, FADED, GAP_1, GAP_2, GAP_3, ICON, LINE, LINE_TIGHT, ROUND_LARGE, ROUND_MEDIUM, SMALL, TITLE};
 
 use crate::acts::{key, name_note};
 use crate::ops::{Kind, Pick};
@@ -75,7 +75,7 @@ impl Files {
         };
         let plain = Reorder::new(draw(false)).pinned(fixed).on_drag(move |i| Message::Lift(id, i), move |from, to| Message::MovePin(id, from.saturating_sub(fixed), to.saturating_sub(fixed)));
         let title = container(text("File Explorer").size(BODY).color(c.ink)).height(bar::THICK).padding([0.0, GAP_3]).align_y(Alignment::Center);
-        column![title, Highlight::new(plain, Reorder::new(draw(true)), here, None, &c).corner(CORNER).off(w.lifted.is_some())].spacing(GAP_2).into()
+        column![title, Highlight::new(plain, Reorder::new(draw(true)), here, None, &c).off(w.lifted.is_some())].spacing(GAP_2).into()
     }
 
     /// The dragged things under the pointer (GNOME Files' pile): up to four pictures,
@@ -99,7 +99,7 @@ impl Files {
             let count = if d.paths.len() > 9999 { "9999+".to_string() } else { d.paths.len().to_string() };
             let badge = container(text(count).size(SMALL).line_height(LINE_TIGHT).color(c.ground)).padding([GAP_1, GAP_2]).style(move |_| container::Style {
                 background: Some(c.ink.into()),
-                border: border::rounded(SMALL),
+                border: border::rounded(ROUND_MEDIUM),
                 ..Default::default()
             });
             pile.push(container(badge).width(width).height(height).align_x(Alignment::End).align_y(Alignment::End).into());
@@ -297,7 +297,7 @@ impl Files {
             .height(CONTROL)
             .width(Length::Fill)
             .align_y(Alignment::Center)
-            .style(move |_| container::Style { background: Some(c.wash.into()), border: border::rounded(CORNER), ..Default::default() })
+            .style(move |_| container::Style { background: Some(c.wash.into()), border: border::rounded(ROUND_LARGE), ..Default::default() })
             .into()
     }
 
@@ -311,7 +311,7 @@ impl Files {
             .padding([0.0, GAP_3])
             .height(CONTROL)
             .align_y(Alignment::Center)
-            .style(move |_| container::Style { background: Some(face.scale_alpha(FADED).into()), border: border::rounded(CORNER), ..Default::default() })
+            .style(move |_| container::Style { background: Some(face.scale_alpha(FADED).into()), border: border::rounded(ROUND_LARGE), ..Default::default() })
             .into()
     }
 

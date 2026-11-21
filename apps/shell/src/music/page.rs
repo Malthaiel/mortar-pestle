@@ -16,7 +16,7 @@ use mp_ui::bar::SLOT;
 use mp_ui::drag::Reorder;
 use mp_ui::pic;
 use mp_ui::pill::Highlight;
-use mp_ui::style::{BODY, CORNER, GAP_1, GAP_2, GAP_3, ICON, LINE_TIGHT, SMALL, TITLE};
+use mp_ui::style::{BODY, GAP_1, GAP_2, GAP_3, ICON, LINE_TIGHT, ROUND_LARGE, SMALL, TITLE};
 
 use crate::music::library::{self, Album};
 use crate::music::playlist::Target;
@@ -279,7 +279,7 @@ impl Library {
             (0..n)
                 .map(|i| {
                     if !lit && held == Some(i) {
-                        return container(face(i, true)).style(move |_| container::Style { background: Some(c.wash.into()), border: border::rounded(CORNER), ..Default::default() }).into();
+                        return container(face(i, true)).style(move |_| container::Style { background: Some(c.wash.into()), border: border::rounded(ROUND_LARGE), ..Default::default() }).into();
                     }
                     let (on, right) = if lit { (None, None) } else { (press(i), menu(i)) };
                     if on.is_none() && right.is_none() {
@@ -299,7 +299,7 @@ impl Library {
         let plain: Element<'a, Message> = if drag { Reorder::new(rows(false)).spacing(GAP_1).on_drag(|i| Message::Lift(Held::Row(i)), Message::MoveRow).into() } else { column(rows(false)).spacing(GAP_1).into() };
         // The lit copy placed as the plain one: a `Reorder` draws on whole pixels.
         let lit: Element<'a, Message> = if drag { Reorder::new(rows(true)).spacing(GAP_1).into() } else { column(rows(true)).spacing(GAP_1).into() };
-        Highlight::new(plain, lit, rest, None, &c).corner(CORNER).off(held.is_some()).into()
+        Highlight::new(plain, lit, rest, None, &c).corner(ROUND_LARGE).off(held.is_some()).into()
     }
 
     /// One row (Windows' `TrackRow`): a number if it has one, a playlist song's cover
