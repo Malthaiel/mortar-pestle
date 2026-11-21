@@ -1,20 +1,13 @@
 //! What niri's config says about the screen's shape, which the shell's boxes share:
-//! the windows' corner (niri's `geometry-corner-radius`; moved out of the shell's
-//! `menu.rs` once a second program drew one, the music box) and the frame round the
-//! screen (niri's `struts`, which mp-wallpaper draws the frame in; Search Look step 2).
-//! The box grown out of a frame edge and the inward curves joining it there
-//! (Caelestia's, @b51fdb3) went 2026-11-19, when the music box took the side panel's
-//! slide.
+//! the frame round the screen (niri's `struts`, which mp-wallpaper draws the frame in;
+//! Search Look step 2). The windows' corner reader (`corner_radius`) went in Search
+//! Look step 5 with its last user, the side panel's corner hover strip; mp-wallpaper
+//! reads that corner itself. The box grown out of a frame edge and the inward curves
+//! joining it there (Caelestia's, @b51fdb3) went 2026-11-19, when the music box took
+//! the side panel's slide.
 
 fn niri_config() -> String {
     std::fs::read_to_string(crate::colours::config_dir().join("niri/config.kdl")).unwrap_or_default()
-}
-
-/// The first `geometry-corner-radius` in niri's config (its window rule): the
-/// windows' corner, which the frame's boxes share. 0 when unset, niri's own default.
-/// Moved out of the shell once the music box drew one too.
-pub fn corner_radius() -> f32 {
-    niri_config().lines().find_map(|l| l.trim().strip_prefix("geometry-corner-radius ")?.trim().parse().ok()).unwrap_or(0.0)
 }
 
 /// niri's `struts`: the room it keeps windows out of at each screen edge, where

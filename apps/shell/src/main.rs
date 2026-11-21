@@ -161,8 +161,6 @@ struct Shell {
     weather: weather::Weather,
     /// A device's picture blinks in the bar (a call to it waits): drawn every frame.
     blinking: bool,
-    /// The windows' corner, which the menus share.
-    corner: f32,
     /// niri's struts, the frame round the screen (mp-wallpaper draws it in them): the
     /// bar's end boxes and the pop-ups at the edges keep `BAR_GAP` from its inner line,
     /// level with the windows (Search Look step 2, his pick "Level with the windows").
@@ -490,7 +488,6 @@ impl Shell {
             now: clock::now(),
             weather: weather::Weather::new(),
             blinking: false,
-            corner: mp_ui::shape::corner_radius(),
             struts: mp_ui::shape::struts(),
             screens: HashMap::new(),
             shell_events,
@@ -977,10 +974,10 @@ impl Shell {
 
     /// A screen's two side-panel hover zones, empty surfaces over the frame and niri's gap
     /// at the screen's edge (the struts and `BAR_GAP`, so never over a window): the right
-    /// edge under the bar, and the bottom edge's right end under the panel's bottom, plus a
-    /// window's round corner when niri rounds them, kept off the right edge.
+    /// edge under the bar, and the bottom edge's right end under the panel's bottom. Neither
+    /// reaches into a window's round corner: a box that did would lie over the window's
+    /// bottom rows too (Search Look step 5, his pick "Fix in this chat").
     fn side_zones(&self, s: &Screen) -> Task<Message> {
-        let round = self.corner.round();
         let (right, bottom) = (self.struts.right + style::BAR_GAP, self.struts.bottom + style::BAR_GAP);
         let zone = |anchor, size, margin, namespace: &str| NewLayerShellSettings {
             anchor,
@@ -994,7 +991,7 @@ impl Shell {
             ..Default::default()
         };
         let band = zone(Anchor::Top | Anchor::Bottom | Anchor::Right, LayerSize::fill_height(right as u32), Margin::default(), "mp-shell-side-zone");
-        let size = LayerSize::px((popups::WIDTH + round) as u32, (bottom + round) as u32);
+        let size = LayerSize::px(popups::WIDTH as u32, bottom as u32);
         let corner = zone(Anchor::Bottom | Anchor::Right, size, Margin { right: right as i32, ..Default::default() }, "mp-shell-switches-zone");
         Task::batch([Task::done(Message::NewLayerShell { settings: band, id: s.side_zone }), Task::done(Message::NewLayerShell { settings: corner, id: s.corner_zone })])
     }
