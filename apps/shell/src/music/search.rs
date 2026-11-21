@@ -20,7 +20,7 @@ use mp_ui::style::{BODY, GAP_1, GAP_2, GAP_3, ICON, LINE_TIGHT, TITLE};
 use crate::music::page;
 use crate::music::playlist::Target;
 use crate::music::web::{self, Group, Video};
-use crate::music::{Field, Found, Library, Message, Results, download, off, styled};
+use crate::music::{Field, Found, Library, Message, Results, Surface, download, off, styled};
 
 /// How long typing pauses before YouTube is asked (his pick).
 const PAUSE: Duration = Duration::from_millis(500);
@@ -48,11 +48,16 @@ impl Results {
 impl Library {
     /// The Search page: the search box as it was at the top (`Bar` round the box,
     /// across the big box), a gap-2, then the three lists scrolling, a gap-3 in.
-    pub fn search_page(&self) -> Element<'_, Message> {
+    pub fn search_page(&self, s: Surface) -> Element<'_, Message> {
         let c = self.colours;
-        let bar = Bar::new(Vec::new(), Vec::new(), None, None, &c).across().lead(self.field(Field::Web));
+        let bar = Bar::new(Vec::new(), Vec::new(), None, None, &c).across().lead(self.field(Field::Web, s));
         let bar = container(bar).padding(iced::Padding { top: GAP_3, right: GAP_3, bottom: 0.0, left: GAP_3 });
-        let lists = styled(scrollable(container(self.found_lists()).padding([GAP_2, GAP_3])).id(crate::music::lists()[2].clone()).width(Length::Fill).height(Length::Fill), c);
+        let id = crate::music::lists(s)[2].clone();
+        let mut list = scrollable(container(self.found_lists()).padding([GAP_2, GAP_3])).id(id.clone());
+        if s == Surface::Window {
+            list = list.on_scroll(move |v| Message::Spot(id.clone(), crate::music::spot(v)));
+        }
+        let lists = styled(list.width(Length::Fill).height(Length::Fill), c);
         column![bar, lists].into()
     }
 
@@ -207,7 +212,7 @@ impl Library {
         let covers = self.found(&artist.groups, "MusicBrainz", "No albums found.", |list| {
             let columns = list.chunks(rows).map(|col| column(col.iter().map(|g| self.cover_tile(g, side))).spacing(GAP_2).into());
             let covers = container(row(columns).spacing(GAP_2)).padding(iced::Padding { top: 0.0, right: GAP_2, bottom: GAP_2, left: GAP_2 }).height(Length::Fill).align_y(Alignment::Center);
-            mp_ui::scroll::sideways(scrollable(covers).id(crate::music::lists()[3].clone()).width(Length::Fill).height(Length::Fill), c)
+            mp_ui::scroll::sideways(scrollable(covers).id(crate::music::lists(Surface::Drawer)[3].clone()).width(Length::Fill).height(Length::Fill), c)
         });
         let name = container(text(name).size(TITLE).line_height(LINE_TIGHT).color(c.ink)).padding(iced::Padding { top: GAP_2, right: GAP_2, bottom: 0.0, left: GAP_2 });
         column![name, covers].spacing(GAP_3).into()

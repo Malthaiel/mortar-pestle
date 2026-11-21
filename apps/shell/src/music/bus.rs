@@ -1,5 +1,6 @@
 //! The music box's name on the session bus: niri's Mod+Shift+D calls `Key` (the box
-//! holds the whole top drawer). The strip serves it from its start.
+//! holds the whole top drawer), Mod+M and the Start menu's Music row `Window` (the big
+//! window). The strip serves it from its start.
 //!
 //! ```text
 //! busctl --user call dev.malthaiel.MortarPestle.Music /dev/malthaiel/MortarPestle/Music dev.malthaiel.MortarPestle.Music Key
@@ -20,6 +21,9 @@ pub enum Call {
     /// A page button on this screen's bar (niri's name, `DP-1`): the box opens there as
     /// by the shortcut (the strip picks the page and shuts it by `Key`; never on the bus).
     Open(String),
+    /// Super+M and the Start menu's Music row: the big window opens, comes forward, or
+    /// closes when in front (Music Window plan step 2).
+    Window,
 }
 
 struct Music(UnboundedSender<Call>);
@@ -28,6 +32,10 @@ struct Music(UnboundedSender<Call>);
 impl Music {
     fn key(&self) {
         let _ = self.0.unbounded_send(Call::Key);
+    }
+
+    fn window(&self) {
+        let _ = self.0.unbounded_send(Call::Window);
     }
 }
 

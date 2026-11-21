@@ -31,7 +31,7 @@ use crate::music::page::{self, COVER, QUEUE, RATING, SAVE, STATUS, Tab};
 use crate::music::playlist::{self, Pic, Slot, Target, youtube_id};
 use crate::music::sliding::sliding;
 use crate::music::words::Words;
-use crate::music::{Library, Message, Place, box_scroll, boxed, lyrics, off, seek, words};
+use crate::music::{Library, MENU_PAD, Message, Place, Surface, box_scroll, boxed, lists, lyrics, off, seek, spot, words};
 
 /// The box's height (chat 55's call, his look decides): 300, then "just a pinch" more
 /// for the pages over the playing bar (his ask 2026-11-09), a gap-2.
@@ -260,22 +260,68 @@ impl Library {
     pub fn main_page(&self) -> Element<'_, Message> {
         let c = self.colours;
         let shown = self.showing();
-        let record = boxed(container(row![self.cover(&shown), self.details(&shown)].spacing(GAP_3)).padding(GAP_3), c);
-        let wheel = mouse_area(record).on_scroll(Message::Wheel);
-        let big = boxed(container(self.big_box(&shown)).width(Length::Fill).height(PAGE).clip(true), c);
-        row![wheel, big, self.button_column()].spacing(GAP_2).width(drawer_width()).height(PAGE).into()
+        let s = Surface::Drawer;
+        let big = boxed(container(self.big_box(&shown, s)).width(Length::Fill).height(PAGE).clip(true), c);
+        row![self.record(&shown, s), big, self.button_column(s)].spacing(GAP_2).width(drawer_width()).height(PAGE).into()
     }
 
-    /// The playing bar across the box's foot, under both pages (`Library::page`).
-    pub fn playing_bar(&self) -> Element<'_, Message> {
+    /// The media box: the shown record's cover | its names, facts and buttons; the
+    /// wheel over it is the volume.
+    fn record<'a>(&'a self, shown: &Shown<'a>, s: Surface) -> Element<'a, Message> {
+        let record = boxed(container(row![self.cover(shown, s), self.details(shown, s)].spacing(GAP_3)).padding(GAP_3), self.colours);
+        mouse_area(record).on_scroll(Message::Wheel).into()
+    }
+
+    /// The big window (Music Window plan step 2, his picks: Spotify's arrangement): the
+    /// left column, the wall's bar across over its covers 2 across, scrolling up and
+    /// down; beside it the media box as a band over the big box, the button column at
+    /// its side; the playing bar across the whole foot. Everything but the column's
+    /// width (its covers') and the band's (the cover's) follows the window's size as
+    /// niri gives it. An artist's albums show in the big box (his pick).
+    pub fn window_view(&self) -> Element<'_, Message> {
+        let (c, s) = (self.colours, Surface::Window);
+        let shown = self.showing();
+        let column_w = super::WINDOW_ACROSS as f32 * (self.side + GAP_2) + GAP_2;
+        let tiles = boxed(container(self.tiles(s)).width(column_w).height(Length::Fill).clip(true), c);
+        let left = column![self.wall_bar(s), tiles].spacing(GAP_2).width(column_w);
+        let big: Element<'_, Message> = match &self.aside {
+            Place::Artist(_, name) if self.left => self.artist_list(name),
+            _ => self.big_box(&shown, s),
+        };
+        let big = boxed(container(big).width(Length::Fill).height(Length::Fill).clip(true), c);
+        let right = column![self.record(&shown, s), row![big, self.button_column(s)].spacing(GAP_2).height(Length::Fill)].spacing(GAP_2);
+        let body = column![row![left, right].spacing(GAP_2).height(Length::Fill), self.playing_bar(s)].spacing(GAP_2);
+        let panel = c.ground;
+        let content = container(body).padding(MENU_PAD).width(Length::Fill).height(Length::Fill).style(move |_| container::background(panel));
+        let content = measured(content, |at| Message::Window(Surface::Window, at));
+        let over = measured(self.over(s), |at| Message::Room(Surface::Window, at));
+        mp_ui::scroll::smooth(stack![content, over])
+    }
+
+    /// An artist's albums and EPs in the big window's big box: the name over the covers,
+    /// wrapping as the Discography tab's, scrolling up and down.
+    fn artist_list<'a>(&'a self, name: &'a str) -> Element<'a, Message> {
+        let c = self.colours;
+        let Some(artist) = &self.artist else { return self.note("Loading") };
+        let covers = self.found(&artist.groups, "MusicBrainz", "No albums found.", |list| self.cover_grid(list.iter().collect()));
+        let name = text(name).size(TITLE).line_height(LINE_TIGHT).color(c.ink);
+        let id = lists(Surface::Window)[3].clone();
+        let list = scrollable(container(column![name, covers].spacing(GAP_3)).padding(GAP_3)).id(id.clone()).on_scroll(move |v| Message::Spot(id.clone(), spot(v)));
+        styled(list.width(Length::Fill).height(Length::Fill), c).into()
+    }
+
+    /// The playing bar across the box's foot, under both pages (`Library::page`), or
+    /// the big window's.
+    pub fn playing_bar(&self, s: Surface) -> Element<'_, Message> {
         // The times' blank under their numbers comes off the bottom pad (playing_box).
         let pad = Padding { bottom: GAP_2 - seek::below(), ..Padding::new(GAP_2) };
-        let bar = boxed(container(self.playing_box()).padding(pad).width(drawer_width()).height(PLAYING), self.colours);
+        let width = if s == Surface::Drawer { Length::Fixed(drawer_width()) } else { Length::Fill };
+        let bar = boxed(container(self.playing_box(s)).padding(pad).width(width).height(PLAYING), self.colours);
         mouse_area(bar).on_scroll(Message::Wheel).into()
     }
 
     /// The cover, the download bar across its bottom while it downloads, waits or failed.
-    fn cover<'a>(&'a self, shown: &Shown<'a>) -> Element<'a, Message> {
+    fn cover<'a>(&'a self, shown: &Shown<'a>, s: Surface) -> Element<'a, Message> {
         let p = &self.pictures;
         let art = self.picture().and_then(|(key, _)| self.art.as_ref().filter(|a| a.key == key)).and_then(|a| a.picture.clone());
         let (face, key): (Element<'_, Message>, Option<String>) = match (shown, art) {
@@ -289,7 +335,9 @@ impl Library {
             Some(k) => self.with_bar(face, &k, COVER),
             None => face,
         };
-        mouse_area(face).on_press(Message::ToWall).on_right_press(Message::CoverMenu(self.place.clone())).interaction(mouse::Interaction::Pointer).into()
+        // In the big window a click does nothing (his pick): its covers are always there.
+        let area = mouse_area(face).on_right_press(Message::CoverMenu(self.place.clone()));
+        if s == Surface::Window { area.into() } else { area.on_press(Message::ToWall).interaction(mouse::Interaction::Pointer).into() }
     }
 
     /// A cover `side` square with the download bar across its bottom (the main page's
@@ -317,7 +365,7 @@ impl Library {
 
     /// The record's names (title, artist, facts) over its buttons, centred both ways
     /// (his ask 2026-11-04). A name too long for the box starts at its left and is cut.
-    fn details<'a>(&'a self, shown: &Shown<'a>) -> Element<'a, Message> {
+    fn details<'a>(&'a self, shown: &Shown<'a>, s: Surface) -> Element<'a, Message> {
         let c = self.colours;
         let middle = |e: Element<'a, Message>| -> Element<'a, Message> { container(e).width(Length::Fill).align_x(Horizontal::Center).clip(true).into() };
         let one = |s: String, size: f32, colour: iced::Color| middle(text(s).size(size).line_height(LINE_TIGHT).color(colour).wrapping(text::Wrapping::None).into());
@@ -328,7 +376,7 @@ impl Library {
             }
             Shown::Playlist(_) => {
                 let (artists, facts) = self.playlist_facts();
-                vec![middle(self.playlist_title()), one(artists, BODY, c.ink), one(facts, BODY, c.muted)]
+                vec![middle(self.playlist_title(s)), one(artists, BODY, c.ink), one(facts, BODY, c.muted)]
             }
             Shown::Nothing => Vec::new(),
         };
@@ -337,11 +385,13 @@ impl Library {
         // the facts and the pictures are as far under them as the facts are under the
         // artist (his ask 2026-11-08, the pill gone: "the same").
         let names = column(names).spacing(GAP_2).align_x(Alignment::Center);
-        let middle: Element<'_, Message> = match self.album_bar(shown) {
+        let middle: Element<'_, Message> = match self.album_bar(shown, s) {
             Some(album) => column![names, album].align_x(Alignment::Center).into(),
             None => names.into(),
         };
-        container(middle).width(DETAILS).height(COVER).align_y(Alignment::Center).into()
+        // The big window's take the band's width (narrower or wider than the box's).
+        let width = if s == Surface::Drawer { Length::Fixed(DETAILS) } else { Length::Fill };
+        container(middle).width(width).height(COVER).align_y(Alignment::Center).into()
     }
 
     /// Spotify's bottom bar (his ask 2026-11-08; its parts his asks since 2026-11-04):
@@ -349,7 +399,7 @@ impl Library {
     /// buttons over the seek bar in the middle (`MIDDLE`), the speaker and the volume
     /// line at the far right. A right-click on the song opens its menu (his ask
     /// 2026-11-06). Nothing playing: an empty square.
-    fn playing_box(&self) -> Element<'_, Message> {
+    fn playing_box(&self, s: Surface) -> Element<'_, Message> {
         let c = self.colours;
         let n = &self.now;
         let art = self.song_picture().and_then(|(key, _)| self.song_art.as_ref().filter(|a| a.key == key)).and_then(|a| a.picture.as_ref());
@@ -357,17 +407,23 @@ impl Library {
         let one = |s: &str, none: &str, size: f32, colour: iced::Color| -> Element<'_, Message> { sliding(if s.is_empty() { none } else { s }.to_string(), size, colour) };
         let names: Element<'_, Message> = if n.loaded() { column![one(&n.title, "Unknown title", BODY, c.ink), one(&n.artist, "Unknown artist", SMALL, c.muted)].spacing(GAP_1).into() } else { space().into() };
         let names = container(names).width(Length::Fill).height(SONG).align_y(Alignment::Center);
-        let song = row![self.face(art, SONG), names].spacing(GAP_3);
+        // The middle `MIDDLE` of the box's width, the song and the volume the rest
+        // evenly; in the big window the same shares of its width.
+        let (side, middle) = match s {
+            Surface::Drawer => (Length::Fill, Length::Fixed(drawer_width() * MIDDLE)),
+            Surface::Window => (Length::FillPortion(((1.0 - MIDDLE) * 5.0).round() as u16), Length::FillPortion((MIDDLE * 10.0).round() as u16)),
+        };
+        let song = container(row![self.face(art, SONG), names].spacing(GAP_3)).width(side);
         let song: Element<'_, Message> = if n.loaded() { mouse_area(song).on_right_press(Message::SongMenu(Target::Playing)).into() } else { song.into() };
         // The times' numbers' ink as far off the box's bottom as the buttons' track is off
         // its top (his ask 2026-11-04): the row goes down by the blank under them.
         let below = seek::below();
-        let controls = column![self.player_bar(), seek::seek(n, c)].spacing(GAP_1 + below).align_x(Alignment::Center).width(drawer_width() * MIDDLE);
+        let controls = column![self.player_bar(), seek::seek(n, c)].spacing(GAP_1 + below).align_x(Alignment::Center).width(middle);
         // The speaker's picture a bar button's: its blank is the gap to the line.
         let speaker = self.pictures.player.1[crate::speaker(n.volume, false)].clone();
         let speaker = mouse_area(bar::icon(speaker)).on_press(Message::Mute).interaction(mouse::Interaction::Pointer);
         let volume = row![speaker, seek::volume(n.volume, c, Message::Volume)].align_y(Alignment::Center);
-        let volume = container(volume).width(Length::Fill).height(SONG).align_x(Horizontal::Right).align_y(Alignment::Center);
+        let volume = container(volume).width(side).height(SONG).align_x(Horizontal::Right).align_y(Alignment::Center);
         row![song, controls, volume].spacing(GAP_3).height(SONG + below).into()
     }
 
@@ -394,7 +450,7 @@ impl Library {
     /// The shown album's rating (star and number), status, save to playlist and send
     /// to queue; a playlist's, Saved Tracks', Downloaded Songs' and an internet
     /// album's save and send only. Each button's place is kept for its menu.
-    fn album_bar<'a>(&'a self, shown: &Shown<'a>) -> Option<Element<'a, Message>> {
+    fn album_bar<'a>(&'a self, shown: &Shown<'a>, s: Surface) -> Option<Element<'a, Message>> {
         let (kinds, target, album): (&[usize], Target, Option<&Album>) = match shown {
             Shown::Album(a) if !self.is_web(a) => (&[RATING, STATUS, SAVE, QUEUE], Target::Album, Some(*a)),
             Shown::Album(_) => (&[SAVE, QUEUE], Target::Album, None),
@@ -423,31 +479,31 @@ impl Library {
         };
         // Pictures only (his ask 2026-11-08: the pill gone, as the player's), a gap-1 apart
         // as the bar's items; each one's place kept for its menu.
-        let cells = kinds.iter().map(|&k| measured(mouse_area(face(k)).on_press(press(k)).interaction(mouse::Interaction::Pointer), move |at| Message::PageCell(k, at)).into());
+        let cells = kinds.iter().map(|&k| measured(mouse_area(face(k)).on_press(press(k)).interaction(mouse::Interaction::Pointer), move |at| Message::PageCell(s, k, at)).into());
         Some(row(cells).spacing(GAP_1).into())
     }
 
     /// The picked tab: a list scrolling on its own, or the playing song's words.
-    fn big_box<'a>(&'a self, shown: &Shown<'a>) -> Element<'a, Message> {
+    fn big_box<'a>(&'a self, shown: &Shown<'a>, s: Surface) -> Element<'a, Message> {
         let c = self.colours;
         match (self.tab, shown) {
             (Tab::Lyrics, _) => {
                 let words = self.words.get(&words::key(&self.now));
                 container(lyrics::lyrics(words, self.now.loaded().then_some(&self.now), c)).padding([0.0, GAP_3]).into()
             }
-            (Tab::Search, _) => self.search_page(),
-            (Tab::Tracks, Shown::Album(a)) => self.scrolled(self.songs(a, self.release(a))),
-            (Tab::Credits, Shown::Album(a)) => self.scrolled(self.credits(a, self.release(a))),
-            (Tab::Discography, Shown::Album(a)) => self.scrolled(self.discography(a, self.release(a))),
-            (_, Shown::Playlist(_)) => self.scrolled(self.playlist_rows()),
+            (Tab::Search, _) => self.search_page(s),
+            (Tab::Tracks, Shown::Album(a)) => self.scrolled(self.songs(a, self.release(a)), s),
+            (Tab::Credits, Shown::Album(a)) => self.scrolled(self.credits(a, self.release(a)), s),
+            (Tab::Discography, Shown::Album(a)) => self.scrolled(self.discography(a, self.release(a)), s),
+            (_, Shown::Playlist(_)) => self.scrolled(self.playlist_rows(), s),
             _ => space().into(),
         }
     }
 
-    fn scrolled<'a>(&self, content: Element<'a, Message>) -> Element<'a, Message> {
-        let list = scrollable(container(content).padding(GAP_3)).id(box_scroll()).on_scroll(|v| {
+    fn scrolled<'a>(&self, content: Element<'a, Message>, s: Surface) -> Element<'a, Message> {
+        let list = scrollable(container(content).padding(GAP_3)).id(box_scroll(s)).on_scroll(move |v| {
             let y = v.absolute_offset().y;
-            Message::Scrolled(y, v.content_bounds().height - v.bounds().height - y <= playlist::MORE)
+            Message::Scrolled(s, spot(v), v.content_bounds().height - v.bounds().height - y <= playlist::MORE)
         });
         styled(list.width(Length::Fill).height(Length::Fill), self.colours).into()
     }
@@ -456,14 +512,25 @@ impl Library {
     /// his ask 2026-11-08: the search pill joined to the tabs' pill), its accent resting
     /// on the shown tab; a tab out of reach greyed out, taking no click and no accent
     /// (his ask 2026-11-06).
-    fn button_column(&self) -> Element<'_, Message> {
+    ///
+    /// The box's column ends in the big window's button (Music Window plan step 2): the
+    /// box slides away and the window opens, comes forward or, in front, closes. In the
+    /// big window no tab is lit while an artist's albums fill the big box.
+    fn button_column(&self, s: Surface) -> Element<'_, Message> {
         let glass = &self.pictures.search;
         let tabs: Vec<_> = std::iter::once((Tab::Search, glass)).chain(Tab::ALL.into_iter().zip(&self.page_pictures.tabs)).collect();
-        let press = |t: Tab, face: Element<'static, Message>| -> Element<'static, Message> { mouse_area(face).on_press(Message::Tab(t)).interaction(mouse::Interaction::Pointer).into() };
-        let plain = tabs.iter().map(|&(t, p)| if self.usable(t) { press(t, bar::icon(p.get(false))) } else { bar::faded(p.get(false)) }).collect();
-        let lit = tabs.iter().map(|&(t, p)| if self.usable(t) { bar::icon(p.get(true)) } else { bar::faded(p.get(false)) }).collect();
+        let press = |m: Message, face: Element<'static, Message>| -> Element<'static, Message> { mouse_area(face).on_press(m).interaction(mouse::Interaction::Pointer).into() };
+        let mut plain: Vec<_> = tabs.iter().map(|&(t, p)| if self.usable(t) { press(Message::Tab(t), bar::icon(p.get(false))) } else { bar::faded(p.get(false)) }).collect();
+        let mut lit: Vec<_> = tabs.iter().map(|&(t, p)| if self.usable(t) { bar::icon(p.get(true)) } else { bar::faded(p.get(false)) }).collect();
+        if s == Surface::Drawer {
+            let big = &self.pictures.window;
+            plain.push(press(Message::BigWindow, bar::icon(big.get(false))));
+            lit.push(bar::icon(big.get(true)));
+        }
         let skip = (0..tabs.len()).filter(|&i| !self.usable(tabs[i].0)).collect();
-        Bar::new(plain, lit, tabs.iter().position(|(t, _)| *t == self.tab), None, &self.colours).on(self.colours.ground).skip(skip).into()
+        let artist = s == Surface::Window && self.left && matches!(self.aside, Place::Artist(..));
+        let rest = tabs.iter().position(|(t, _)| *t == self.tab).filter(|_| !artist);
+        Bar::new(plain, lit, rest, None, &self.colours).on(self.colours.ground).skip(skip).into()
     }
 }
 

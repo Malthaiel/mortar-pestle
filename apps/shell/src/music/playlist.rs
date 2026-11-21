@@ -111,8 +111,8 @@ pub fn youtube_id(link: &str) -> Option<&str> {
     id.split(['&', '?', '#']).next().filter(|id| !id.is_empty())
 }
 
-pub fn name_id() -> Id {
-    Id::new("playlist-name")
+pub fn name_id(s: crate::music::Surface) -> Id {
+    Id::new(if s == crate::music::Surface::Drawer { "playlist-name" } else { "window-playlist-name" })
 }
 
 /// Where a playlist's picture comes from: a file here, or a YouTube song's picture.
@@ -947,11 +947,11 @@ impl Library {
 
     /// The playlist shown's name: Saved Tracks and Downloaded Songs as they are; yours
     /// typed in place on a click (approved: no pop-up).
-    pub fn playlist_title(&self) -> Element<'_, Message> {
+    pub fn playlist_title(&self, s: crate::music::Surface) -> Element<'_, Message> {
         match self.open_playlist() {
             None => self.title(NAME),
             Some(l) if is_saved(l) => self.title(&l.name),
-            Some(_) if self.naming.is_some() => self.name_field(),
+            Some(_) if self.naming.is_some() && self.at == s => self.name_field(s),
             Some(l) => mouse_area(self.title(&l.name)).on_press(Message::Name).interaction(mouse::Interaction::Text).into(),
         }
     }
@@ -984,10 +984,10 @@ impl Library {
 
     /// The name being typed, at the title's size in its place (approved new part):
     /// Enter keeps it, Esc or a click off leaves it as it was.
-    fn name_field(&self) -> Element<'_, Message> {
+    fn name_field(&self, s: crate::music::Surface) -> Element<'_, Message> {
         let c = self.colours;
         text_input("Name", self.naming.as_deref().unwrap_or_default())
-            .id(name_id())
+            .id(name_id(s))
             .on_input(Message::Naming)
             .on_submit(Message::Rename)
             .size(TITLE)

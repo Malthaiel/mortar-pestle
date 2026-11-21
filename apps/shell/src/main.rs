@@ -465,6 +465,8 @@ fn main() -> Result<(), iced_exwlshell::Error> {
     let (shell_broadcast, shell_events) = iced_wayland_subscriber::shell::channel();
     daemon(move || Shell::new(shell_events.clone()), || "mp-shell".to_string(), Shell::update, Shell::view)
         .subscription(Shell::subscription)
+        // The big music window's name in its title strip (Music Window plan step 2).
+        .title(|shell: &Shell, id| shell.music.as_ref().and_then(|m| m.title(id)))
         // See-through unless painted: the menus' curves need it; the strip paints itself.
         .style(|shell: &Shell, _: &Theme| theme::Style { background_color: Color::TRANSPARENT, text_color: shell.colours.ink })
         .wl_settings(ExWlSettings { layer_settings: LayerShellSettings { start_mode: StartMode::Background, ..Default::default() }, shell_broadcast, ..Default::default() })
@@ -1191,6 +1193,9 @@ impl Shell {
     fn view(&self, id: Id) -> Element<'_, Message> {
         if let Some(c) = self.capturing.as_ref().filter(|c| c.id == id) {
             return self.capture.view(c.card, c.settings, &c.pictures, &self.colours).map(Message::Capture);
+        }
+        if let Some(music) = self.music.as_ref().filter(|m| m.shows_window(id)) {
+            return music.window_view();
         }
         // The top drawer: the panels side by side, the music box's page among them, the
         // view sliding to the one picked (Caelestia's dashboard, Windows' `.dash-row`).

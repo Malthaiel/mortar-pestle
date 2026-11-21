@@ -140,6 +140,15 @@ pub fn focused_window() -> Option<u64> {
     ask("FocusedWindow")?["id"].as_u64()
 }
 
+/// The shell's own window named `app_id` (the big music window): niri's id for it, and
+/// whether it has the keyboard. Asked on the caller's thread.
+pub fn own_window(app_id: &str) -> Option<(u64, bool)> {
+    let pid = u64::from(std::process::id());
+    let Value::Array(windows) = ask("Windows")? else { return None };
+    let w = windows.iter().find(|w| w["app_id"] == app_id && w["pid"].as_u64() == Some(pid))?;
+    Some((w["id"].as_u64()?, w["is_focused"].as_bool().unwrap_or(false)))
+}
+
 /// One request (`"Outputs"`) on a connection of its own, on the caller's thread.
 fn ask(what: &str) -> Option<Value> {
     let mut s = connect().ok()?;

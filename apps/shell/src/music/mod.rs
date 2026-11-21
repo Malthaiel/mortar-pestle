@@ -31,7 +31,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use iced::widget::{Id, column, container, image, mouse_area, operation, row, scrollable, space, stack, text, text_input};
 use iced::{Alignment, Color, Element, Event, Length, Padding, Point, Rectangle, Subscription, Task, Vector, border, event, keyboard, mouse, window};
-use iced_exwlshell::actions::RegionActionCB;
+use iced_exwlshell::actions::{IcedXdgWindowSettings, RegionActionCB};
 use iced_exwlshell::reexport::{Anchor, KeyboardInteractivity, Layer, LayerSize, NewLayerShellSettings, OutputOption};
 use iced_exwlshell::to_layer_message;
 use mp_ui::bar::{self, Bar, SLOT};
@@ -41,7 +41,8 @@ use mp_ui::drawer::{self, MUSIC};
 use mp_ui::measured::measured;
 use mp_ui::pic;
 use mp_ui::scroll::styled;
-use mp_ui::style::{BAR_GAP, BODY, CONTROL, CORNER, GAP_1, GAP_2, GAP_3, ICON, ICON_LG, ICON_SM, LINE_TIGHT, MENU_PAD};
+pub(crate) use mp_ui::style::MENU_PAD;
+use mp_ui::style::{BAR_GAP, BODY, CONTROL, CORNER, GAP_1, GAP_2, GAP_3, ICON, ICON_LG, ICON_SM, LINE_TIGHT};
 use mp_ui::{MEDIUM, cover, turned};
 
 use library::{Album, Playlist, Status};
@@ -50,6 +51,32 @@ use now::Now;
 use playlist::Target;
 use release::Release;
 use web::{Artist, Group, Video};
+
+/// The big window's name to niri (Music Window plan step 2), and to his window rules.
+const APP_ID: &str = "mp-music";
+
+/// Which of music's two surfaces a part is drawn on: the top drawer's box, or the big
+/// window niri tiles (Music Window plan step 2). Both draw the one `Library`: what each
+/// lays out (its buttons' places for their menus, its lists, its text boxes) is kept
+/// apart; a menu or your typing shows on the one surface it began on (`Library::at`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Surface {
+    Drawer,
+    Window,
+}
+
+/// Where a surface's parts were laid out: the wall bar's cells, the content's top left,
+/// the album bar's cells, the room its menus have.
+#[derive(Default)]
+struct Geo {
+    cells: [Rectangle; CELLS],
+    window: Rectangle,
+    page_cells: [Rectangle; page::CELLS],
+    room: Rectangle,
+}
+
+/// The big window's cover column: covers across (his pick).
+pub(crate) const WINDOW_ACROSS: usize = 2;
 
 /// A cover on the wall: Windows' smallest tile (`TILE_MIN` 93 -> 100, his call
 /// 2026-10-31).
@@ -167,8 +194,22 @@ impl Music {
     pub(crate) fn view<'a>(&'a self, id: window::Id, pages: impl FnOnce(Element<'a, crate::Message>) -> Element<'a, crate::Message>) -> Element<'a, crate::Message> {
         let l = &self.0;
         let Some(top) = l.top.as_ref().filter(|t| t.id == id) else { return space().into() };
-        let over = Element::from(measured(l.over(), Message::Room)).map(lift);
+        let over = Element::from(measured(l.over(Surface::Drawer), |at| Message::Room(Surface::Drawer, at))).map(lift);
         drawer::drawer(pages(l.page().map(lift)), top.open(l.hold()), l.corner, l.colours.ground, |e| lift(Message::Drawer(e))).hung(BAR_GAP).over(over).into()
+    }
+
+    /// The big window's surface, while it shows.
+    pub(crate) fn shows_window(&self, id: window::Id) -> bool {
+        self.0.big == Some(id)
+    }
+
+    /// The big window's name in its title strip (his pick: "Music").
+    pub(crate) fn title(&self, id: window::Id) -> Option<String> {
+        self.shows_window(id).then(|| "Music".into())
+    }
+
+    pub(crate) fn window_view(&self) -> Element<'_, crate::Message> {
+        self.0.window_view().map(lift)
     }
 
     pub(crate) fn subscription(&self) -> Subscription<crate::Message> {
@@ -210,13 +251,32 @@ fn lift(message: Message) -> crate::Message {
         Message::LayoutChange { id, anchor, size } => crate::Message::LayoutChange { id, anchor, size },
         Message::KeyboardInteractivityChange { id, keyboard_interactivity } => crate::Message::KeyboardInteractivityChange { id, keyboard_interactivity },
         Message::SetInputRegion { id, callback } => crate::Message::SetInputRegion { id, callback },
+        Message::NewBaseWindow { settings, id } => crate::Message::NewBaseWindow { settings, id },
         message => crate::Message::Music(Msg(message)),
     }
 }
 
-/// The box's surface while it shows: the strip's other surfaces' clicks, keys and
-/// pointer moves are not the box's.
+/// The box's surface while it shows, and the big window's: the strip's other surfaces'
+/// clicks, keys and pointer moves are not music's. The surface the pointer moved on
+/// last: a menu opens on it (a click there opened it).
 static OPEN: Mutex<Option<window::Id>> = Mutex::new(None);
+static BIG: Mutex<Option<window::Id>> = Mutex::new(None);
+static HERE: Mutex<Surface> = Mutex::new(Surface::Drawer);
+
+/// Which of music's surfaces `id` is.
+fn surface_of(id: window::Id) -> Option<Surface> {
+    if *OPEN.lock().unwrap() == Some(id) {
+        Some(Surface::Drawer)
+    } else if *BIG.lock().unwrap() == Some(id) {
+        Some(Surface::Window)
+    } else {
+        None
+    }
+}
+
+fn here() -> Surface {
+    *HERE.lock().unwrap()
+}
 
 /// The surface's room: the pages (`main_page::H` tall) over the room
 /// for their menus (a song's with your playlists outruns the page), which fit the
@@ -382,9 +442,12 @@ struct Spot {
     tab: page::Tab,
 }
 
-/// The box's own lists (the big box's, the wall, the search's, an artist's).
-pub(crate) fn lists() -> [Id; 4] {
-    [box_scroll(), Id::new("music-wall"), Id::new("music-found"), Id::new("music-artist")]
+/// A surface's own lists (the big box's, the wall, the search's, an artist's).
+pub(crate) fn lists(s: Surface) -> [Id; 4] {
+    match s {
+        Surface::Drawer => [box_scroll(s), Id::new("music-wall"), Id::new("music-found"), Id::new("music-artist")],
+        Surface::Window => [box_scroll(s), Id::new("window-wall"), Id::new("window-found"), Id::new("window-artist")],
+    }
 }
 
 /// Reads where each of the box's lists is scrolled, off the live surface as it shuts;
@@ -397,7 +460,7 @@ impl iced::advanced::widget::Operation<Vec<(Id, Vector)>> for Spots {
     }
 
     fn scrollable(&mut self, id: Option<&Id>, _: Rectangle, _: Rectangle, at: Vector, _: &mut dyn iced::advanced::widget::operation::Scrollable) {
-        if let Some(id) = id.filter(|id| lists().contains(id)) {
+        if let Some(id) = id.filter(|id| lists(Surface::Drawer).contains(id)) {
             self.0.push((id.clone(), at));
         }
     }
@@ -496,6 +559,8 @@ struct Pictures {
     files: [Pair; 2],
     /// New Playlist, Import Playlist.
     new: Pair,
+    /// The box's button to the big window (Music Window plan step 2).
+    window: Pair,
     import: Pair,
     /// A song menu's Send to Queue and Remove from Playlist.
     queue: Pair,
@@ -521,6 +586,7 @@ impl Pictures {
             search: Pair::new(pic!("bx-search", "tb-search"), ICON, c.ink, c.ink),
             view: [mark(pic!("bx-music", "tb-music")), mark(pic!("bx-file-detail", "tb-file-description")), mark(pic!("bx-grid", "tb-layout-grid"))],
             new: mark(pic!("bx-plus-big", "tb-plus")),
+            window: mark(pic!("bx-window", "tb-app-window")),
             import: mark(pic!("bx-list-plus", "tb-playlist-add")),
             sort: [
                 mark(pic!("bx-calendar", "tb-calendar")),
@@ -578,9 +644,16 @@ struct Library {
     /// Some(true) = downloaded only, Some(false) = not downloaded only.
     files: Option<bool>,
     open: Option<Menu>,
-    /// Where the bar's cells and the window sit, read off the live layout.
-    cells: [Rectangle; CELLS],
-    window: Rectangle,
+    /// Where each surface's parts sit, read off its live layout (`Surface as usize`).
+    geo: [Geo; 2],
+    /// The surface the open menu, your typing and a playlist's name being typed are on.
+    at: Surface,
+    /// The big window while it shows, not laid out yet (its lists' spots go back on its
+    /// first layout), and its lists' spots as last scrolled: niri's close takes it at
+    /// once, with no last look (Music Window plan step 2).
+    big: Option<window::Id>,
+    big_fresh: bool,
+    big_spots: Vec<(Id, Vector)>,
     hovered: Option<String>,
     /// The record the main page shows (Album, Playlist, Downloaded; Home = none), and
     /// what the left page shows (Home = the wall, Artist); `left`: the left
@@ -593,9 +666,6 @@ struct Library {
     ahead: Vec<Spot>,
     /// The box's lists' scroll spots as it last shut, put back as it opens.
     spots: Vec<(Id, Vector)>,
-    /// The room menus have over the box: from the content's top left to the surface's
-    /// far corner (`Drawer::over`).
-    room: Rectangle,
     /// Songs' words by `words::key`, fetched while the box is open.
     words: HashMap<String, words::Words>,
     /// Albums opened off the internet, by key (`Artist/Title`, as a folder).
@@ -636,9 +706,7 @@ struct Library {
     song_art_busy: bool,
     /// The volume the speaker goes back to (the playing bar's, Spotify's mute).
     unmuted: f64,
-    /// The album bar's cells by kind (`page::RATING`..), and how far the big box's
-    /// list is scrolled.
-    page_cells: [Rectangle; page::CELLS],
+    /// How far the big box's list is scrolled.
     scrolled: f32,
     /// The open album's plays a song, by place.
     plays: HashMap<(u32, u32), u32>,
@@ -730,19 +798,26 @@ enum Message {
     TopBar(Option<String>),
     /// The box: the pointer on it, its part of the surface, shut.
     Drawer(drawer::Event),
-    Cell(usize, Rectangle),
-    Window(Rectangle),
+    /// A surface's parts laid out: a wall bar's cell, its content, an album bar's cell,
+    /// its menus' room.
+    Cell(Surface, usize, Rectangle),
+    Window(Surface, Rectangle),
     Covers(Vec<(String, image::Handle)>),
     Bar(usize),
     Query(Field, String),
-    /// Any left click anywhere (whether a widget took it), and whether a search box has
-    /// the keys after it.
-    Pressed(bool),
+    /// Any left click anywhere on a surface (whether a widget took it), and whether a
+    /// search box has the keys after it.
+    Pressed(Surface, bool),
     /// The wall's glass: its box opens over the bar; the bar laid out.
-    OpenSearch,
+    OpenSearch(Surface),
     WallBar(Rectangle),
-    Focused(Field, bool),
-    Escape,
+    Focused(Field, Surface, bool),
+    Escape(Surface),
+    /// The big window: Super+M or the box's button opens, raises or closes it; niri
+    /// closed a surface; a window list scrolled.
+    BigWindow,
+    Gone(window::Id),
+    Spot(Id, Vector),
     /// Typing in the internet's box paused on search n.
     Paused(u64),
     Albums(u64, Option<Vec<Group>>),
@@ -779,10 +854,11 @@ enum Message {
     Art(String, Option<image::Handle>),
     SongArt(String, Option<image::Handle>),
     Fetched(String, Option<Release>),
-    PageCell(usize, Rectangle),
+    PageCell(Surface, usize, Rectangle),
     PageBar(usize),
-    /// The page scrolled: how far, and whether the end of its rows nears the bottom.
-    Scrolled(f32, bool),
+    /// The page scrolled: on which surface, how far, and whether the end of its rows
+    /// nears the bottom.
+    Scrolled(Surface, Vector, bool),
     Rate(u8),
     Mark(Status),
     PlayAlbum,
@@ -816,7 +892,7 @@ enum Message {
     Name,
     Naming(String),
     Rename,
-    NameFocused(bool),
+    NameFocused(Surface, bool),
     /// Your own picture: the Open window, and the file picked in it.
     Picture(String),
     Pictured(String, Option<PathBuf>),
@@ -856,7 +932,7 @@ enum Message {
     Mute,
     ToWall,
     CoverMenu(Place),
-    Room(Rectangle),
+    Room(Surface, Rectangle),
     Words(String, words::Words),
     RowPics(Vec<(String, Option<image::Handle>)>),
 }
@@ -871,16 +947,23 @@ fn place_of(key: &str) -> Place {
     }
 }
 
-fn field_id(f: Field) -> Id {
-    Id::new(match f {
-        Field::Wall => "search",
-        Field::Web => "web",
+fn field_id(f: Field, s: Surface) -> Id {
+    Id::new(match (f, s) {
+        (Field::Wall, Surface::Drawer) => "search",
+        (Field::Web, Surface::Drawer) => "web",
+        (Field::Wall, Surface::Window) => "window-search",
+        (Field::Web, Surface::Window) => "window-web",
     })
 }
 
 /// The main page's big box's list.
-fn box_scroll() -> Id {
-    Id::new("box")
+fn box_scroll(s: Surface) -> Id {
+    Id::new(if s == Surface::Drawer { "box" } else { "window-box" })
+}
+
+/// Both surfaces' big lists back to their tops.
+fn snap_both() -> Task<Message> {
+    Task::batch([Surface::Drawer, Surface::Window].map(|s| operation::snap_to(box_scroll(s), scrollable::RelativeOffset::START)))
 }
 
 impl Library {
@@ -902,7 +985,6 @@ impl Library {
             back: Vec::new(),
             ahead: Vec::new(),
             spots: Vec::new(),
-            room: Rectangle::default(),
             words: HashMap::new(),
             stats: stats::Stats::default(),
             web: HashMap::new(),
@@ -922,7 +1004,6 @@ impl Library {
             song_art: None,
             song_art_busy: false,
             unmuted: 1.0,
-            page_cells: [Rectangle::default(); page::CELLS],
             scrolled: 0.0,
             plays: HashMap::new(),
             now: Now::default(),
@@ -972,8 +1053,11 @@ impl Library {
             status: None,
             files: None,
             open: None,
-            cells: [Rectangle::default(); CELLS],
-            window: Rectangle::default(),
+            geo: Default::default(),
+            at: Surface::Drawer,
+            big: None,
+            big_fresh: false,
+            big_spots: Vec::new(),
             hovered: None,
         };
         let bare: Vec<(String, String)> = library.albums.iter().filter(|a| a.cover.is_none() && !a.group.is_empty()).map(|a| (a.key.clone(), a.group.clone())).collect();
@@ -990,6 +1074,10 @@ impl Library {
         // Any move to another page or tab is a step, but the box's opening and the
         // walk itself; a step to a record since gone (renamed, deleted) is none.
         let walk = !matches!(message, Message::Bus(_) | Message::Back | Message::Forward);
+        // A menu opens on the surface the click that opened it was on.
+        if matches!(message, Message::Bar(_) | Message::PageBar(_) | Message::CoverMenu(_) | Message::SongMenu(_) | Message::SaveMenu(..) | Message::Name) {
+            self.at = here();
+        }
         let before = self.spot();
         let task = self.handle(message);
         if walk && self.spot() != before && self.still_there(&before) {
@@ -1012,19 +1100,36 @@ impl Library {
                 }
                 self.top_bar = screen;
             }
+            Message::Away if self.at == Surface::Window => {}
             Message::Away => {
                 (self.open, self.naming) = (None, None);
                 let unfocus = iced::advanced::widget::operate(iced::advanced::widget::operation::focusable::unfocus());
                 return unfocus.chain(self.ask_focus());
             }
             Message::Drawer(event) => return self.drawer_event(event),
-            Message::Cell(i, at) => self.cells[i] = at,
-            Message::Window(at) => self.window = at,
-            Message::WallBar(at) => self.wall_bar = at.height,
-            Message::OpenSearch => {
-                let id = field_id(Field::Wall);
-                return operation::focus(id.clone()).chain(operation::is_focused(id).map(|on| Message::Focused(Field::Wall, on)));
+            Message::Cell(s, i, at) => self.geo[s as usize].cells[i] = at,
+            Message::Window(s, at) => {
+                self.geo[s as usize].window = at;
+                // The big window's first layout: its lists back where they were.
+                if s == Surface::Window && std::mem::take(&mut self.big_fresh) {
+                    return Task::batch(self.big_spots.iter().map(|(id, at)| operation::scroll_to(id.clone(), scrollable::AbsoluteOffset { x: Some(at.x), y: Some(at.y) })));
+                }
             }
+            Message::WallBar(at) => self.wall_bar = at.height,
+            Message::OpenSearch(s) => {
+                let id = field_id(Field::Wall, s);
+                return operation::focus(id.clone()).chain(operation::is_focused(id).map(move |on| Message::Focused(Field::Wall, s, on)));
+            }
+            // The box's button: the box slides away (his pick) as the window comes.
+            Message::BigWindow => {
+                if let Some(t) = &mut self.top {
+                    t.shut = true;
+                }
+                return self.big_window();
+            }
+            Message::Gone(id) if self.big == Some(id) => self.window_gone(),
+            Message::Gone(_) => {}
+            Message::Spot(id, at) => self.keep_spot(id, at),
             Message::Covers(covers) => {
                 self.covers.extend(covers);
                 // A playlist's first song's picture may have just come.
@@ -1032,8 +1137,8 @@ impl Library {
             }
             Message::Bar(i) => self.open = Some([Menu::View, Menu::Sort, Menu::Filter, Menu::New][i]),
             Message::PageBar(i) => self.open = Some(if i == page::RATING { Menu::Rating } else { Menu::Status }),
-            Message::PageCell(i, at) => self.page_cells[i] = at,
-            Message::Room(at) => self.room = at,
+            Message::PageCell(s, i, at) => self.geo[s as usize].page_cells[i] = at,
+            Message::Room(s, at) => self.geo[s as usize].room = at,
             Message::Player(i) => self.press_player(i),
             Message::Wheel(delta) => self.wheel(delta),
             Message::Volume(v) => self.set_volume(v),
@@ -1045,14 +1150,17 @@ impl Library {
             // A record with no rows (Downloaded Songs) opens nothing.
             Message::CoverMenu(place) => {
                 if !self.cover_items(self.shown_of(&place)).is_empty() {
-                    self.menu_at = drop::pointer() - Vector::new(self.window.x, self.window.y);
+                    self.menu_at = drop::pointer() - self.origin();
                     (self.menu_on, self.open) = (place, Some(Menu::Cover));
                 }
             }
             Message::Words(key, words) => _ = self.words.insert(key, words),
             Message::RowPics(pics) => self.row_pics.extend(pics),
-            Message::Scrolled(y, end) => {
-                self.scrolled = y;
+            Message::Scrolled(s, at, end) => {
+                self.scrolled = at.y;
+                if s == Surface::Window {
+                    self.keep_spot(box_scroll(s), at);
+                }
                 if end {
                     self.more_rows();
                     return self.want_row_pics();
@@ -1196,7 +1304,7 @@ impl Library {
             }
             Message::SongMenu(t) => {
                 self.target = Some(t);
-                self.menu_at = drop::pointer() - Vector::new(self.window.x, self.window.y);
+                self.menu_at = drop::pointer() - self.origin();
                 self.open = Some(Menu::Song);
             }
             Message::SaveMenu(t, cell) => {
@@ -1249,10 +1357,10 @@ impl Library {
                 }
             }
             Message::Naming(typed) => self.naming = Some(typed),
-            Message::NameFocused(on) => {
+            Message::NameFocused(s, on) => {
                 if on {
-                    self.naming_seen = true;
-                } else if self.naming_seen {
+                    (self.naming_seen, self.at) = (true, s);
+                } else if self.naming_seen && self.at == s {
                     // A click off the box: the name stays as it was.
                     self.naming = None;
                 }
@@ -1353,32 +1461,34 @@ impl Library {
             Message::Query(Field::Web, q) => return self.typed(q),
             // A click off a box lets go of the keys (the box does that itself) and
             // keeps its words: with none, the same as Esc (his call 2026-10-31).
-            Message::Pressed(captured) => {
+            Message::Pressed(s, captured) => {
                 // While you type the surface spans the screen, while a menu shows the whole
                 // surface takes the pointer: a click on nothing there shuts the menu, else
                 // (typing, off the box) the box (a press on a menu row or its click-off
                 // layer is taken by them).
                 if !captured
                     && self.open.take().is_none()
+                    && s == Surface::Drawer
                     && let Some(t) = self.top.as_mut().filter(|t| t.full && !t.over)
                 {
                     t.shut = true;
                 }
                 return self.ask_focus();
             }
-            Message::Focused(f, on) => {
+            Message::Focused(f, s, on) => {
                 if on {
-                    self.typing = Some(f);
-                } else if self.typing == Some(f) {
+                    (self.typing, self.at) = (Some(f), s);
+                } else if self.typing == Some(f) && self.at == s {
                     self.typing = None;
                 }
             }
-            Message::Escape => {
+            Message::Escape(s) => {
                 // Esc shuts an open menu, then a playlist's name (it stays as it was), then
-                // the box (his pick), what you typed with it. A text box lets go of the keys
-                // on Esc itself.
+                // the box (his pick), what you typed with it; the big window stays (niri's
+                // close shuts it). A text box lets go of the keys on Esc itself.
                 if self.open.take().is_none()
                     && self.naming.take().is_none()
+                    && s == Surface::Drawer
                     && let Some(t) = &mut self.top
                 {
                     t.shut = true;
@@ -1404,16 +1514,15 @@ impl Library {
                 return self.thumbs();
             }
             Message::Tab(tab) => {
-                self.tab = tab;
-                self.open = None;
-                self.scrolled = 0.0;
+                // The big window's big box shows the tab over an artist's albums.
+                (self.tab, self.open, self.scrolled, self.left) = (tab, None, 0.0, false);
                 // The search pill: its box takes the keys at once.
                 if tab == page::Tab::Search {
-                    let id = field_id(Field::Web);
-                    return operation::focus(id.clone()).chain(operation::is_focused(id).map(|on| Message::Focused(Field::Web, on)));
+                    let s = here();
+                    let id = field_id(Field::Web, s);
+                    return operation::focus(id.clone()).chain(operation::is_focused(id).map(move |on| Message::Focused(Field::Web, s, on)));
                 }
-                let snap = operation::snap_to(box_scroll(), scrollable::RelativeOffset::START);
-                return Task::batch([snap, if tab == page::Tab::Discography { self.look_discography() } else { self.want_covers() }]);
+                return Task::batch([snap_both(), if tab == page::Tab::Discography { self.look_discography() } else { self.want_covers() }]);
             }
             Message::Discography(id, found) => {
                 self.asking.remove(&format!("{DISCOGRAPHY}{id}"));
@@ -1548,6 +1657,7 @@ impl Library {
                 Some(t) => (t.key, t.entered, t.shut) = (true, false, false),
                 None => return Task::batch([self.open_top(Some(output), true), self.open_on()]),
             },
+            bus::Call::Window => return self.big_window(),
         }
         Task::none()
     }
@@ -1642,8 +1752,54 @@ impl Library {
         if let Some(key) = shown {
             library::save_shown(&key, &format!("{:?}", self.tab));
         }
-        (self.open, self.typing, self.naming, self.hovered) = (None, None, None, None);
+        if self.at == Surface::Drawer {
+            (self.open, self.typing, self.naming, self.hovered) = (None, None, None, None);
+        }
         iced::advanced::widget::operate(Spots(Vec::new())).map(Message::Spots).chain(window::close(t.id))
+    }
+
+    /// Super+M, the Start menu's Music row and the box's button (his picks, Music Window
+    /// plan): the big window opens (niri tiles it); open behind another, niri brings it
+    /// forward; in front, it closes, all kept for the next open (reopen-as-shut).
+    fn big_window(&mut self) -> Task<Message> {
+        let Some(id) = self.big else {
+            let (id, open) = Message::base_window_open(IcedXdgWindowSettings { app_id: Some(APP_ID.into()), ..Default::default() });
+            (self.big, self.big_fresh) = (Some(id), true);
+            *BIG.lock().unwrap() = Some(id);
+            // Nothing is loaded while the box is shut: as its open.
+            let load = if self.top.is_none() { self.open_on() } else { Task::none() };
+            return Task::batch([open, load]);
+        };
+        match crate::niri::own_window(APP_ID) {
+            Some((niri, false)) => crate::niri::act(serde_json::json!({ "FocusWindow": { "id": niri } })),
+            _ => {
+                self.window_gone();
+                return window::close(id);
+            }
+        }
+        Task::none()
+    }
+
+    /// The big window went (niri's close, or ours): its menu, typing and name being
+    /// typed with it; the rest stays.
+    fn window_gone(&mut self) {
+        self.big = None;
+        *BIG.lock().unwrap() = None;
+        if std::mem::replace(&mut self.at, Surface::Drawer) == Surface::Window {
+            (self.open, self.typing, self.naming, self.hovered) = (None, None, None, None);
+        }
+    }
+
+    /// A big window list's spot as it scrolled, for its next open.
+    fn keep_spot(&mut self, id: Id, at: Vector) {
+        self.big_spots.retain(|(i, _)| *i != id);
+        self.big_spots.push((id, at));
+    }
+
+    /// The top left of the content of the surface menus show on.
+    fn origin(&self) -> Vector {
+        let w = self.geo[self.at as usize].window;
+        Vector::new(w.x, w.y)
     }
 
     /// Where the box is: a step of Back and Forward.
@@ -1675,7 +1831,7 @@ impl Library {
                 tasks.push(self.arrive());
             }
             (self.left, self.open, self.tab, self.scrolled) = (s.left, None, s.tab, 0.0);
-            tasks.push(operation::snap_to(box_scroll(), scrollable::RelativeOffset::START));
+            tasks.push(snap_both());
             tasks.push(if s.tab == page::Tab::Discography { self.look_discography() } else { self.want_covers() });
             return Task::batch(tasks);
         }
@@ -1684,20 +1840,21 @@ impl Library {
 
     /// A text box has your typing (the desktop's Open window over it lets go).
     fn typing_held(&self) -> bool {
-        (self.typing.is_some() || self.naming.is_some()) && !self.picking
+        self.at == Surface::Drawer && (self.typing.is_some() || self.naming.is_some()) && !self.picking
     }
 
     /// What keeps the box open whatever the pointer does: your typing, the desktop's
     /// Open window, which sits over the screen while you pick, a menu.
     fn hold(&self) -> bool {
-        self.typing_held() || self.picking || self.open.is_some()
+        self.at == Surface::Drawer && (self.typing_held() || self.picking || self.open.is_some())
     }
 
     /// Asks which text box has the keys (after a click or Esc).
     fn ask_focus(&self) -> Task<Message> {
-        let mut asks: Vec<Task<Message>> = [Field::Wall, Field::Web].into_iter().map(|f| operation::is_focused(field_id(f)).map(move |on| Message::Focused(f, on))).collect();
+        let both = [Surface::Drawer, Surface::Window];
+        let mut asks: Vec<Task<Message>> = [Field::Wall, Field::Web].into_iter().flat_map(|f| both.map(|s| operation::is_focused(field_id(f, s)).map(move |on| Message::Focused(f, s, on)))).collect();
         if self.naming.is_some() {
-            asks.push(operation::is_focused(playlist::name_id()).map(Message::NameFocused));
+            asks.extend(both.map(|s| operation::is_focused(playlist::name_id(s)).map(move |on| Message::NameFocused(s, on))));
         }
         Task::batch(asks)
     }
@@ -1715,7 +1872,7 @@ impl Library {
         // the screen: a menu fits the surface and stays while the pointer is away (his call
         // 2026-11-03), and a size change that moves the surface's corner flashes the old
         // picture there.
-        let keys = self.typing_held() || self.open.is_some();
+        let keys = self.typing_held() || (self.at == Surface::Drawer && self.open.is_some());
         let (typing, surface, picking) = (self.typing_held(), self.surface(), self.picking);
         let Some(t) = &mut self.top else { return Task::none() };
         let mut tasks = Vec::new();
@@ -1767,7 +1924,7 @@ impl Library {
     /// The playing song's words, once per song while the box is open, whatever the tab:
     /// whether it has any greys Lyrics out (his ask 2026-11-06).
     fn want_words(&mut self) -> Task<Message> {
-        if self.top.is_none() || !self.now.loaded() {
+        if (self.top.is_none() && self.big.is_none()) || !self.now.loaded() {
             return Task::none();
         }
         let key = words::key(&self.now);
@@ -1805,7 +1962,7 @@ impl Library {
         self.naming = None;
         self.scrolled = 0.0;
         self.built = playlist::ROWS;
-        let snap = operation::snap_to(box_scroll(), scrollable::RelativeOffset::START);
+        let snap = snap_both();
         let load = self.load_place();
         self.tab = if self.shows_playing() { page::Tab::Lyrics } else { page::Tab::Tracks };
         Task::batch([snap, load, self.want_words(), self.want_covers()])
@@ -1952,7 +2109,8 @@ impl Library {
     fn start_naming(&mut self, name: String) -> Task<Message> {
         self.naming = Some(name);
         self.naming_seen = false;
-        Task::batch([operation::focus(playlist::name_id()), operation::select_all(playlist::name_id())])
+        let id = playlist::name_id(self.at);
+        Task::batch([operation::focus(id.clone()), operation::select_all(id)])
     }
 
     /// Enter in a playlist's name: renamed, file and picture (the page and Back
@@ -2327,19 +2485,23 @@ impl Library {
     /// keys and pointer.
     fn subscription(&self) -> Subscription<Message> {
         Subscription::batch([
-            event::listen_with(|event, status, id| match event {
-                _ if *OPEN.lock().unwrap() != Some(id) => None,
-                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => Some(Message::Pressed(status == event::Status::Captured)),
-                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Back)) => Some(Message::Back),
-                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Forward)) => Some(Message::Forward),
-                Event::Mouse(mouse::Event::CursorMoved { position }) => {
-                    drop::keep_pointer(position);
-                    None
+            event::listen_with(|event, status, id| {
+                let s = surface_of(id)?;
+                match event {
+                    Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => Some(Message::Pressed(s, status == event::Status::Captured)),
+                    Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Back)) => Some(Message::Back),
+                    Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Forward)) => Some(Message::Forward),
+                    Event::Mouse(mouse::Event::CursorMoved { position }) => {
+                        drop::keep_pointer(position);
+                        *HERE.lock().unwrap() = s;
+                        None
+                    }
+                    Event::Keyboard(keyboard::Event::KeyPressed { key: keyboard::Key::Named(keyboard::key::Named::Escape), .. }) => Some(Message::Escape(s)),
+                    _ => None,
                 }
-                Event::Keyboard(keyboard::Event::KeyPressed { key: keyboard::Key::Named(keyboard::key::Named::Escape), .. }) => Some(Message::Escape),
-                _ => None,
             }),
             now::events().map(Message::Now),
+            window::close_events().map(Message::Gone),
         ])
     }
 
@@ -2427,17 +2589,17 @@ impl Library {
         // pill up and down): the wall or an artist's albums.
         let left: Element<'_, Message> = match &self.aside {
             Place::Artist(_, name) => boxed(container(self.artist_view(name)).width(MUSIC).height(main_page::PAGE).clip(true), c),
-            _ => row![self.wall_bar(), boxed(container(self.tiles()).width(WALL).height(main_page::PAGE).clip(true), c)].spacing(GAP_2).into(),
+            _ => row![self.wall_bar(Surface::Drawer), boxed(container(self.tiles(Surface::Drawer)).width(WALL).height(main_page::PAGE).clip(true), c)].spacing(GAP_2).into(),
         };
         // The left page and the main page side by side, the box gliding between them
         // (his calls: the wall comes in from the left), over the playing bar, which
         // stays (his ask 2026-11-08, Spotify's bottom bar).
         let pages = mp_ui::slide::slide(vec![left, self.main_page()], if self.left { 0 } else { 1 });
-        let body = column![pages, self.playing_bar()].spacing(GAP_2);
+        let body = column![pages, self.playing_bar(Surface::Drawer)].spacing(GAP_2);
         // `size()` whatever the surface: while a menu shows or you type the surface spans
         // the screen (the box went screen-wide).
         let s = size();
-        let content = measured(container(body).width(s.width).height(s.height), Message::Window);
+        let content = measured(container(body).width(s.width).height(s.height), |at| Message::Window(Surface::Drawer, at));
         // Always a stack, its layers over the window only while wanted: a new kind of
         // widget at the top would start everything inside afresh (iced's `Tree::diff`),
         // the lists' scroll among it.
@@ -2446,10 +2608,10 @@ impl Library {
 
     /// Menus over the box, never cut to it (a song's with your playlists outruns the
     /// main page), in the room measured there.
-    fn over(&self) -> Element<'_, Message> {
+    fn over(&self, s: Surface) -> Element<'_, Message> {
         match self.open {
-            Some(menu) => self.menu(menu),
-            None => space().width(Length::Fill).height(Length::Fill).into(),
+            Some(menu) if self.at == s => self.menu(menu),
+            _ => space().width(Length::Fill).height(Length::Fill).into(),
         }
     }
 
@@ -2460,7 +2622,7 @@ impl Library {
     /// glass's box has the keys or words it lies over the whole bar (Windows'
     /// `.icon-bar.is-typing`). Its text box is kept at no width: it holds the keys and
     /// the words, and the glass hands it the keys.
-    fn wall_bar(&self) -> Element<'_, Message> {
+    fn wall_bar(&self, s: Surface) -> Element<'_, Message> {
         let p = &self.pictures;
         let c = self.colours;
         let view = &p.view[View::ALL.iter().position(|v| *v == self.view).unwrap_or(2)];
@@ -2475,8 +2637,8 @@ impl Library {
             let face = bar::icon(pictures[i].get(lit));
             match i {
                 _ if lit => face,
-                0 => mouse_area(face).on_press(Message::OpenSearch).interaction(mouse::Interaction::Pointer).into(),
-                _ => measured(mouse_area(face).on_press(Message::Bar(i - 1)).interaction(mouse::Interaction::Pointer), move |at| Message::Cell(i - 1, at)).into(),
+                0 => mouse_area(face).on_press(Message::OpenSearch(s)).interaction(mouse::Interaction::Pointer).into(),
+                _ => measured(mouse_area(face).on_press(Message::Bar(i - 1)).interaction(mouse::Interaction::Pointer), move |at| Message::Cell(s, i - 1, at)).into(),
             }
         };
         let held = self.open.and_then(|m| match m {
@@ -2488,10 +2650,19 @@ impl Library {
         });
         let plain = (0..=CELLS).map(|i| cell(i, false)).collect();
         let lit = (0..=CELLS).map(|i| cell(i, true)).collect();
-        let bar = measured(Bar::new(plain, lit, None, held.map(|i| i + 1), &c).on(c.ground), Message::WallBar);
-        let keys = container(self.field(Field::Wall)).width(0.0).clip(true);
+        let held = held.filter(|_| self.at == s);
+        let bar = Bar::new(plain, lit, None, held.map(|i| i + 1), &c).on(c.ground);
+        // The big window's bar lies across its column, the words read across in its box
+        // over the bar (the box's own, at no width till then, holds the keys).
+        if s == Surface::Window {
+            let shown = self.typing_in(Field::Wall, s) || !self.query.is_empty();
+            let keys = container(self.field(Field::Wall, s)).padding(GAP_1).width(if shown { Length::Fill } else { Length::Fixed(0.0) }).clip(true);
+            return stack![bar.across(), keys].into();
+        }
+        let bar = measured(bar, Message::WallBar);
+        let keys = container(self.field(Field::Wall, s)).width(0.0).clip(true);
         let mut layers = stack![bar, keys];
-        if self.typing == Some(Field::Wall) || !self.query.is_empty() {
+        if self.typing_in(Field::Wall, s) || !self.query.is_empty() {
             layers = layers.push(self.wall_field());
         }
         layers.into()
@@ -2504,7 +2675,7 @@ impl Library {
     /// the keys. A click on it keeps the keys there.
     fn wall_field(&self) -> Element<'_, Message> {
         let c = self.colours;
-        let typing = self.typing == Some(Field::Wall);
+        let typing = self.typing_in(Field::Wall, Surface::Drawer);
         let caret = || container(space()).width((BODY * LINE_TIGHT).round()).height(1.0).style(move |_| container::background(c.ink));
         let mut inside = column![image(self.pictures.search.get(typing)).width(ICON as f32).height(ICON as f32), space().height(GAP_2)].align_x(Alignment::Center);
         if typing && self.query.is_empty() {
@@ -2521,7 +2692,7 @@ impl Library {
             border: border::rounded(SLOT / 2.0),
             ..Default::default()
         });
-        container(mouse_area(field).on_press(Message::OpenSearch).interaction(mouse::Interaction::Text)).padding(GAP_1).into()
+        container(mouse_area(field).on_press(Message::OpenSearch(Surface::Drawer)).interaction(mouse::Interaction::Text)).padding(GAP_1).into()
     }
 
     /// The wall's words drawn turned for the bar's box (`wall_field`), made again when
@@ -2529,7 +2700,7 @@ impl Library {
     /// `ink`, typing or not; too long for the box, their end shows, as a
     /// text box keeps its caret in view.
     fn turn_words(&mut self) {
-        let typing = self.typing == Some(Field::Wall);
+        let typing = self.typing_in(Field::Wall, Surface::Drawer);
         // The bar's box less the glass at its top and the gap-2 after it, the caret, and
         // a gap-3 end (Windows' word end, near enough).
         let room = (self.wall_bar - 2.0 * GAP_1 - (SLOT - ICON as f32) / 2.0 - ICON as f32 - GAP_2 - 1.0 - GAP_3).floor();
@@ -2556,19 +2727,24 @@ impl Library {
     /// across the Search page, 2026-11-06), as tall as a bar's items (`bar::SLOT`), its
     /// picture where theirs sit. `wash`, the whole of it `pin_live` while typing. The wall's
     /// is kept at no width (`wall_bar`).
-    fn field(&self, f: Field) -> Element<'_, Message> {
+    /// Your typing is in search box `f` on surface `s`.
+    fn typing_in(&self, f: Field, s: Surface) -> bool {
+        self.typing == Some(f) && self.at == s
+    }
+
+    pub fn field(&self, f: Field, s: Surface) -> Element<'_, Message> {
         let c = self.colours;
-        let typing = self.typing == Some(f);
+        let typing = self.typing_in(f, s);
         let (placeholder, value) = match f {
             Field::Wall => ("Search", &self.query),
             Field::Web => ("Search", &self.web_query),
         };
         let input = text_input(placeholder, value)
-            .id(field_id(f))
+            .id(field_id(f, s))
             .on_input(move |q| Message::Query(f, q))
             // Measured as a text box draws: kerning made "Search" wider than plain
             // shaping measured it, and cut its last letter.
-            .width(if f == Field::Web { Length::Fill } else { search_width().into() })
+            .width(if f == Field::Web || s == Surface::Window { Length::Fill } else { search_width().into() })
             .size(BODY)
             .font(MEDIUM)
             .line_height(LINE_TIGHT)
@@ -2592,24 +2768,29 @@ impl Library {
 
     /// The cover wall: the tiles shown, `grid`'s count a row, the gap between them all
     /// round (the part pixel left at the row's two ends).
-    fn tiles<'a>(&'a self) -> Element<'a, Message> {
+    fn tiles<'a>(&'a self, s: Surface) -> Element<'a, Message> {
         let c = self.colours;
         let shown = self.shown();
         if shown.is_empty() {
             let words = if self.view == View::Albums && self.albums.is_empty() { "No albums yet." } else { "Nothing matches." };
             return container(text(words).size(BODY).color(c.faint)).padding(GAP_2 + 2.0).width(Length::Fill).align_x(Alignment::Center).into();
         }
-        let rows = wall().0;
         let tile = |t: &Tile<'a>| self.any_tile(t);
         // Under Custom any tile but Saved Tracks and Downloaded Songs (first, outside
         // the order: his picks) lifts to be dragged.
         let pinned = shown.iter().take_while(|t| matches!(t, Tile::Downloaded) || matches!(t, Tile::Playlist(p) if playlist::is_saved(p))).count();
-        let mut covers = Reorder::new(shown.iter().map(tile).collect()).sideways(rows).spacing(GAP_2).pinned(pinned);
+        let covers = Reorder::new(shown.iter().map(tile).collect()).spacing(GAP_2).pinned(pinned);
+        // The big window's column: 2 across, scrolling up and down (his picks).
+        let mut covers = if s == Surface::Window { covers.across(WINDOW_ACROSS) } else { covers.sideways(wall().0) };
         if self.sort == Sort::Custom {
             covers = covers.on_drag(|_| Message::Lift(Held::Tile), Message::MoveTile);
         }
+        let id = lists(s)[1].clone();
+        if s == Surface::Window {
+            return styled(scrollable(container(covers).padding(GAP_2)).id(id.clone()).on_scroll(move |v| Message::Spot(id.clone(), spot(v))).width(Length::Fill).height(Length::Fill), c).into();
+        }
         let covers = container(covers).padding(GAP_2).height(Length::Fill).align_y(Alignment::Center);
-        mp_ui::scroll::sideways(scrollable(covers).id(lists()[1].clone()).width(Length::Fill).height(Length::Fill), c)
+        mp_ui::scroll::sideways(scrollable(covers).id(id).width(Length::Fill).height(Length::Fill), c)
     }
 
     /// A tile on the wall, its download bar on it.
@@ -2737,29 +2918,36 @@ impl Library {
             }
         };
         let width = drop::width(&items);
-        let page_cell = |i: usize| self.page_cells[i];
+        let geo = &self.geo[self.at as usize];
+        let page_cell = |i: usize| geo.page_cells[i];
         let trigger = match menu {
-            Menu::View => self.cells[VIEW],
-            Menu::Sort => self.cells[SORT],
-            Menu::Filter => self.cells[FILTER],
-            Menu::New => self.cells[NEW],
+            Menu::View => geo.cells[VIEW],
+            Menu::Sort => geo.cells[SORT],
+            Menu::Filter => geo.cells[FILTER],
+            Menu::New => geo.cells[NEW],
             Menu::Rating => page_cell(page::RATING),
             Menu::Status => page_cell(page::STATUS),
             Menu::Save(i) => page_cell(i),
             Menu::Song | Menu::Cover => Rectangle::default(),
         };
         // Places are read in the box's surface; the menu's layer starts at the content.
-        let origin = Vector::new(self.window.x, self.window.y);
-        let room = self.room.size();
-        // The wall bar's menus open beside it, level with their button, as the strip's;
-        // the album bar's centred under theirs.
+        let origin = self.origin();
+        let room = geo.room.size();
+        // The box's wall bar's menus open beside it, level with their button, as the
+        // strip's; the album bar's and the big window's wall bar's centred under theirs.
         let at = match menu {
             Menu::Song | Menu::Cover => drop::at_pointer(&items, self.menu_at, room),
-            Menu::View | Menu::Sort | Menu::Filter | Menu::New => Point::new(trigger.x + trigger.width + GAP_1 + GAP_2, trigger.y) - origin,
+            Menu::View | Menu::Sort | Menu::Filter | Menu::New if self.at == Surface::Drawer => Point::new(trigger.x + trigger.width + GAP_1 + GAP_2, trigger.y) - origin,
             _ => Point::new(trigger.center_x() - width / 2.0, trigger.y + trigger.height + GAP_1) - origin,
         };
         drop::layer(items, Some(&p.check), self.colours, at, room, Message::Close)
     }
+}
+
+/// Where a list stands, for its next open.
+pub(crate) fn spot(v: scrollable::Viewport) -> Vector {
+    let at = v.absolute_offset();
+    Vector::new(at.x, at.y)
 }
 
 /// Every cover cut at `side`, off the window's thread.
