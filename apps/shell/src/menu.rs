@@ -411,6 +411,83 @@ impl<'a, Message: 'a> From<Menu<'a, Message>> for Element<'a, Message> {
     }
 }
 
+/// A body as a widget of its own, for a box that holds widgets (the left panel's month,
+/// `mp_ui::drawer`): as big as the body, on whole dots; the pointer from its top left
+/// while over it; a pick sent as `on_pick` makes it.
+pub struct Embed<'a, B, Message> {
+    body: B,
+    on_pick: Box<dyn Fn(usize) -> Message + 'a>,
+}
+
+pub fn embed<'a, B: Body, Message>(body: B, on_pick: impl Fn(usize) -> Message + 'a) -> Embed<'a, B, Message> {
+    Embed { body, on_pick: Box::new(on_pick) }
+}
+
+/// The body's state and the time of the last picture.
+struct Held<S> {
+    body: S,
+    now: Instant,
+}
+
+impl<B: Body, Message> Widget<Message, Theme, Renderer> for Embed<'_, B, Message> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<Held<B::State>>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(Held { body: self.body.state(), now: Instant::now() })
+    }
+
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Shrink, Length::Shrink)
+    }
+
+    fn layout(&mut self, tree: &mut Tree, _renderer: &Renderer, _limits: &layout::Limits) -> layout::Node {
+        layout::Node::new(self.body.size(&mut tree.state.downcast_mut::<Held<B::State>>().body))
+    }
+
+    fn update(&mut self, tree: &mut Tree, event: &Event, layout: Layout<'_>, cursor: mouse::Cursor, _renderer: &Renderer, _clipboard: &mut dyn Clipboard, shell: &mut Shell<'_, Message>, _viewport: &Rectangle) {
+        let s = tree.state.downcast_mut::<Held<B::State>>();
+        s.now = match event {
+            Event::Window(window::Event::RedrawRequested(now)) => *now,
+            _ => Instant::now(),
+        };
+        let b = layout.bounds();
+        let at = cursor.position().filter(|p| b.contains(*p)).map(|p| Point::new(p.x - b.x.round(), p.y - b.y.round()));
+        match self.body.update(&mut s.body, event, at, s.now) {
+            Reply::Used => {
+                shell.capture_event();
+                shell.invalidate_layout();
+                shell.request_redraw();
+            }
+            Reply::Pick(i) => {
+                shell.publish((self.on_pick)(i));
+                shell.capture_event();
+            }
+            Reply::None | Reply::Close => {}
+        }
+        if self.body.moving(&s.body, s.now) {
+            shell.request_redraw();
+        }
+    }
+
+    fn draw(&self, tree: &Tree, renderer: &mut Renderer, _theme: &Theme, _style: &renderer::Style, layout: Layout<'_>, _cursor: mouse::Cursor, _viewport: &Rectangle) {
+        let s = tree.state.downcast_ref::<Held<B::State>>();
+        let b = layout.bounds();
+        self.body.draw(&s.body, renderer, Rectangle { x: b.x.round(), y: b.y.round(), ..b }, 1.0, s.now);
+    }
+
+    fn mouse_interaction(&self, tree: &Tree, _layout: Layout<'_>, _cursor: mouse::Cursor, _viewport: &Rectangle, _renderer: &Renderer) -> mouse::Interaction {
+        if self.body.clickable(&tree.state.downcast_ref::<Held<B::State>>().body) { mouse::Interaction::Pointer } else { mouse::Interaction::default() }
+    }
+}
+
+impl<'a, B: Body + 'a, Message: 'a> From<Embed<'a, B, Message>> for Element<'a, Message> {
+    fn from(e: Embed<'a, B, Message>) -> Self {
+        Element::new(e)
+    }
+}
+
 /// The power menu's buttons (his ask 2026-11-21): Caelestia's session buttons
 /// (caelestia-dots/shell @0e6da61 `modules/session/Content.qml` `SessionButton`, a
 /// column of 80 squares there) side by side, pictures only (`style::ICON_XL`, drawn 33

@@ -5,9 +5,12 @@
 //! weeks of day boxes, today ringed in the accent. His picks 2026-10-29: the
 //! arrows, the scroll wheel or the month name (back to this month) change the
 //! month, which slides out and fades while the next slides in (Caelestia's
-//! dashboard calendar, @b51fdb3 `modules/dashboard/dash/Calendar.qml`); days do
-//! nothing until the left panel (Calendar Panel plan, step 2); the strip's menus
-//! in bold. Its day maths are `ics.rs`'s, the one copy.
+//! dashboard calendar, @b51fdb3 `modules/dashboard/dash/Calendar.qml`); the strip's
+//! menus in bold. Its day maths are `ics.rs`'s, the one copy. Since the left panel
+//! (Calendar Panel plan step 2) a day takes a click (`Reply::Pick`, its `ics::serial`):
+//! in the clock menu it opens the left panel on that day; in the panel, as wide as its
+//! box, it picks the day (an accent pill, its number `on_accent`; today keeps its ring)
+//! and a picked day of another month brings that month in.
 
 use iced::advanced::image::{self, Renderer as _};
 use iced::advanced::text::{self, Renderer as _};
@@ -42,6 +45,10 @@ const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 pub struct Calendar {
     /// Today: year, month 0-11, day.
     pub today: Day,
+    /// The day picked (the left panel's): its month comes in. None in the clock menu.
+    pub picked: Option<Day>,
+    /// As wide as this, its days as big as fit (the left panel's box); none: its own size.
+    pub width: Option<f32>,
     pub colours: Colours,
     pub prev: image::Handle,
     pub next: image::Handle,
@@ -69,6 +76,10 @@ pub struct State {
     fade: Tween,
     hovered: Option<Spot>,
     tints: [Tween; 3],
+    /// The day box under the pointer (0..42 from the grid's top left), and the pick last
+    /// seen, so a new one brings its month.
+    day: Option<usize>,
+    picked: Option<Day>,
     /// The content's width, set by `size`.
     width: f32,
 }
@@ -87,9 +98,14 @@ fn side(year: i32) -> f32 {
     ((wide - 6.0 * GAP_1) / 7.0).ceil()
 }
 
-/// The calendar's height inside the menu's box: header, weekday row, six weeks.
-pub fn height(year: i32) -> f32 {
-    CONTROL + GAP_2 + week_row() + GAP_2 + 6.0 * side(year) + 5.0 * GAP_1
+/// The calendar's height, its day boxes `side`: header, weekday row, six weeks.
+fn height(side: f32) -> f32 {
+    CONTROL + GAP_2 + week_row() + GAP_2 + 6.0 * side + 5.0 * GAP_1
+}
+
+/// The first day in a month's grid: the Monday on or before the 1st.
+fn first((y, m): (i32, u32)) -> i64 {
+    ics::serial((y, m, 1)) - ics::weekday((y, m, 1)) as i64
 }
 
 fn words<T>(content: T, size: f32, bounds: Size, align_x: text::Alignment, align_y: Vertical) -> text::Text<T> {
@@ -110,6 +126,23 @@ fn quad(bounds: Rectangle, ring: Option<Color>) -> renderer::Quad {
 impl Calendar {
     fn this_month(&self) -> (i32, u32) {
         (self.today.0, self.today.1)
+    }
+
+    /// The month it opens on: the picked day's, else this one.
+    fn start(&self) -> (i32, u32) {
+        self.picked.map_or(self.this_month(), |d| (d.0, d.1))
+    }
+
+    /// A day box's side: as many as fit `width` on whole dots, else its own.
+    fn side(&self) -> f32 {
+        self.width.map_or(side(self.today.0), |w| ((w - 6.0 * GAP_1) / 7.0).floor())
+    }
+
+    /// Day box `i` of the grid, from the content's top left.
+    fn day_box(&self, s: &State, i: usize) -> Rectangle {
+        let column = (s.width - 6.0 * GAP_1) / 7.0;
+        let grid_y = CONTROL + GAP_2 + week_row() + GAP_2;
+        Rectangle { x: (i % 7) as f32 * (column + GAP_1), y: grid_y + (i / 7) as f32 * (column + GAP_1), width: column, height: column }
     }
 
     /// Where a spot sits, from the content's top left.
@@ -144,21 +177,24 @@ impl Body for Calendar {
 
     fn state(&self) -> State {
         State {
-            target: self.this_month(),
-            shown: self.this_month(),
+            target: self.start(),
+            shown: self.start(),
             leaving: false,
             dir: -1.0,
             slide: Tween::new(0.0, motion::SPATIAL),
             fade: Tween::new(1.0, motion::EFFECTS),
             hovered: None,
             tints: [Tween::new(0.0, motion::EFFECTS); 3],
+            day: None,
+            picked: self.picked,
             width: 0.0,
         }
     }
 
     fn size(&self, s: &mut State) -> Size {
-        s.width = 7.0 * side(self.today.0) + 6.0 * GAP_1;
-        Size::new(s.width, height(self.today.0))
+        let side = self.side();
+        s.width = 7.0 * side + 6.0 * GAP_1;
+        Size::new(s.width, height(side))
     }
 
     fn update(&self, s: &mut State, event: &Event, at: Option<Point>, now: Instant) -> Reply {
@@ -170,7 +206,15 @@ impl Body for Calendar {
             s.slide.go_with(0.0, now, motion::SPATIAL);
             s.fade.go_with(1.0, now, motion::EFFECTS);
         }
+        // A new pick (a clock day, or one clicked here): its month comes in.
+        if self.picked != s.picked {
+            s.picked = self.picked;
+            if let Some(d) = self.picked {
+                self.change(s, (d.0, d.1), now);
+            }
+        }
         let hovered = at.and_then(|p| SPOTS.into_iter().find(|&k| self.live(s, k) && self.spot(s, k).contains(p)));
+        s.day = at.filter(|_| hovered.is_none()).and_then(|p| (0..42).find(|&i| self.day_box(s, i).contains(p)));
         if hovered != s.hovered {
             s.hovered = hovered;
             for (tint, spot) in s.tints.iter_mut().zip(SPOTS) {
@@ -178,6 +222,8 @@ impl Body for Calendar {
             }
         }
         match event {
+            // A day: its serial (`as usize` and back is exact, days before 1970 too).
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) if s.day.is_some() => Reply::Pick((first(s.shown) + s.day.unwrap_or(0) as i64) as usize),
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 let to = match s.hovered {
                     Some(Spot::Prev) => add(s.target, -1),
@@ -238,21 +284,23 @@ impl Body for Calendar {
         }
 
         // Six weeks of day boxes: Card, the one corner, the number top left;
-        // today in the accent with its ring; other months' days at 40%.
-        let grid_y = week_y + week_row() + GAP_2;
-        let column = (s.width - 6.0 * GAP_1) / 7.0;
-        // The Monday on or before the 1st.
-        let first = (s.shown.0, s.shown.1, 1);
-        let start = ics::serial(first) - ics::weekday(first) as i64;
+        // today in the accent with its ring; the picked one an accent pill, its number
+        // `on_accent`; the hovered one under a patch, as the arrows; other months' days
+        // at 40%.
+        let start = first(s.shown);
         for i in 0..42 {
             let day = ics::day_of(start + i as i64);
-            let x = c.x + (i % 7) as f32 * (column + GAP_1);
-            let y = grid_y + (i / 7) as f32 * (column + GAP_1);
-            let r = Rectangle { x, y, width: column, height: column } + dx;
+            let r = at(self.day_box(s, i)) + dx;
+            let column = r.width;
             let a = shown_alpha * if (day.0, day.1) == s.shown { 1.0 } else { style::FADED };
-            renderer.fill_quad(quad(r, (day == self.today).then_some(shade(colours.accent, a))), shade(colours.ground, a));
+            let picked = self.picked == Some(day);
+            let face = if picked { colours.accent } else { colours.ground };
+            renderer.fill_quad(quad(r, (day == self.today).then_some(shade(colours.accent, a))), shade(face, a));
+            if s.day == Some(i) && !s.leaving {
+                renderer.fill_quad(quad(r, None), shade(colours.ink, style::HOVER * a));
+            }
             let number = Rectangle { x: r.x + GAP_3, y: r.y + DAY_PAD, width: column - 2.0 * GAP_3, height: column - DAY_PAD };
-            let colour = colours.ink;
+            let colour = if picked { colours.on_accent } else { colours.ink };
             // Body, as the power menu's names (his call 2026-10-29; Windows: small).
             let digits = words(day.2.to_string(), style::BODY, number.size(), text::Alignment::Left, Vertical::Top);
             renderer.fill_text(digits, number.position(), shade(colour, a), r);
@@ -264,7 +312,7 @@ impl Body for Calendar {
     }
 
     fn clickable(&self, s: &State) -> bool {
-        s.hovered.is_some()
+        s.hovered.is_some() || s.day.is_some()
     }
 }
 

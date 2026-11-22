@@ -177,6 +177,8 @@ struct Shell {
     popups: Vec<notices::Notice>,
     /// The side panel (or the switches alone) while it shows.
     side: Option<Panel>,
+    /// The left panel, the calendar, while it shows (Calendar Panel plan step 2).
+    calendar: Option<calendar::Panel>,
     /// The music box: made on its first open, kept after it shuts (as mp-library ran on).
     /// It holds the top drawer (`Music::view`).
     music: Option<music::Music>,
@@ -372,6 +374,8 @@ struct Screen {
     /// his picks 2026-11-03 and 2026-11-08, Noctalia Look step 3).
     side_zone: Id,
     corner_zone: Id,
+    /// The left panel's: the left edge, the same way (Calendar Panel step 2).
+    calendar_zone: Id,
 }
 
 impl Screen {
@@ -435,6 +439,10 @@ enum Message {
     Menu(Id, MenuEvent),
     /// The side panel's own (on its screen's sheet, `Popout::side`).
     Side(MenuEvent),
+    /// The left panel's own (its sheet, `mp_ui::drawer`), a day picked in it, Super+C.
+    Left(mp_ui::drawer::Event),
+    Day(calendar::Day),
+    CalendarKey,
     /// niri's windows or workspaces changed.
     Niri,
     /// The sound server's state changed.
@@ -520,6 +528,7 @@ impl Shell {
             start: None,
             popups: Vec::new(),
             side: None,
+            calendar: None,
             music: None,
             panel,
             capture: capture::Capture::new(),
@@ -532,7 +541,7 @@ impl Shell {
     fn subscription(&self) -> Subscription<Message> {
         // While the Start menu shows: a click on the shell's own surfaces closes it (a
         // click on a window never reaches it, see `open_start`).
-        let popped = self.side.is_some() || self.screens.values().any(|s| s.menu.is_some() && s.opened);
+        let popped = self.side.is_some() || self.calendar.is_some() || self.screens.values().any(|s| s.menu.is_some() && s.opened);
         let clicks = self.start.is_some().then(|| {
             iced::event::listen_with(|event, _, id| match event {
                 iced::Event::Mouse(mouse::Event::ButtonPressed(_)) => Some(Message::Clicked(id)),
@@ -566,6 +575,7 @@ impl Shell {
             signal::events().map(|s| match s {
                 signal::Signal::Start => Message::Start,
                 signal::Signal::Colours => Message::Colours,
+                signal::Signal::Calendar => Message::CalendarKey,
             }),
             clicks.unwrap_or_else(Subscription::none),
             escape.unwrap_or_else(Subscription::none),
@@ -591,24 +601,30 @@ impl Shell {
         self.screens.values_mut().find(|s| s.strip == id || s.menu == Some(id))
     }
 
-    /// Every message, then the music box and the side panel kept apart where they would
-    /// overlap (the smaller screen; his pick 7, Caelestia Menus step 3): the one opened
-    /// last shuts the other, even pinned.
+    /// Every message, then the music box and each side's panel (the right, the left)
+    /// kept apart where they would overlap (the smaller screen; his pick 7, Caelestia
+    /// Menus step 3, the left panel the same): the one opened last shuts the other, even
+    /// pinned.
     fn update(&mut self, message: Message) -> Task<Message> {
         let before = self.opened();
         let task = self.handle(message);
         let after = self.opened();
-        let (Some(music), Some(side)) = &after else { return task };
-        if after == before || music.as_ref().is_some_and(|o| o != side) || !self.crowded(side) {
-            return task;
-        }
-        if after.0 != before.0 {
-            if let Some(p) = &mut self.side {
-                p.shut = true;
+        let Some(music) = &after.0 else { return task };
+        let mut shut = Task::none();
+        for left in [false, true] {
+            let (was, now) = if left { (&before.2, &after.2) } else { (&before.1, &after.1) };
+            let Some(output) = now else { continue };
+            if (after.0 == before.0 && was == now) || music.as_ref().is_some_and(|o| o != output) || !self.crowded(output, left) {
+                continue;
             }
-            return task;
+            if after.0 == before.0 {
+                shut = self.music.as_mut().map_or_else(Task::none, |m| m.update(music::Msg::shut()));
+            } else if left {
+                self.calendar.iter_mut().for_each(|p| p.shut = true);
+            } else {
+                self.side.iter_mut().for_each(|p| p.shut = true);
+            }
         }
-        let shut = self.music.as_mut().map_or_else(Task::none, |m| m.update(music::Msg::shut()));
         Task::batch([task, shut])
     }
 
@@ -627,19 +643,20 @@ impl Shell {
         }
     }
 
-    /// The screens the music box and the side panel are open on (the box's none: niri's
-    /// active one).
-    fn opened(&self) -> (Option<Option<String>>, Option<String>) {
+    /// The screens the music box, the side panel and the left panel are open on (the
+    /// box's none: niri's active one).
+    fn opened(&self) -> (Option<Option<String>>, Option<String>, Option<String>) {
         let music = self.music.as_ref().filter(|m| m.open()).map(|m| m.screen().map(str::to_string));
-        (music, self.side.as_ref().filter(|p| p.open()).map(|p| p.output.clone()))
+        (music, self.side.as_ref().filter(|p| p.open()).map(|p| p.output.clone()), self.calendar.as_ref().filter(|p| p.open()).map(|p| p.output.clone()))
     }
 
-    /// Whether the music box and the side panel's column overlap on screen `output`, each
-    /// where its own code places it.
-    fn crowded(&self, output: &str) -> bool {
+    /// Whether the music box and the side panel's column (the left panel's: `left`)
+    /// overlap on screen `output`, each where its own code places it.
+    fn crowded(&self, output: &str, left: bool) -> bool {
         let Some(s) = self.screens.values().find(|s| s.output() == output) else { return false };
         let screen = s.size();
-        let (b, c) = (mp_ui::drawer::rest(screen.width, music::size()), popout::column(&mp_ui::blob::Frame::read(screen)));
+        let frame = mp_ui::blob::Frame::read(screen);
+        let (b, c) = (mp_ui::drawer::rest(screen.width, music::size()), if left { calendar::column(&frame) } else { popout::column(&frame) });
         b.x < c.x + c.width && c.x < b.x + b.width
     }
 
@@ -683,6 +700,7 @@ impl Shell {
                     notices: None,
                     side_zone: Id::unique(),
                     corner_zone: Id::unique(),
+                    calendar_zone: Id::unique(),
                 };
                 let zones = self.side_zones(&screen);
                 self.screens.insert(OutputId::from(&info), screen);
@@ -697,7 +715,8 @@ impl Shell {
                     if self.side.take_if(|p| p.output == s.output()).is_some() {
                         notices::panel(false);
                     }
-                    return Task::batch([s.strip, s.side_zone, s.corner_zone].into_iter().chain(s.menu).chain(s.notices).chain(popup).map(iced::window::close));
+                    let left = self.calendar.take_if(|p| p.output == s.output()).map(|p| p.id);
+                    return Task::batch([s.strip, s.side_zone, s.corner_zone, s.calendar_zone].into_iter().chain(s.menu).chain(s.notices).chain(popup).chain(left).map(iced::window::close));
                 }
             }
             Message::MiddleAt(id, at) => {
@@ -753,6 +772,9 @@ impl Shell {
             Message::Menu(id, event) if self.start.as_ref().is_some_and(|s| s.id == id) => return self.start_event(event),
             Message::Menu(id, event) if self.screens.values().any(|s| s.notices == Some(id)) => return self.notices_event(id, event),
             Message::Side(event) => return self.side_event(event),
+            Message::Left(event) => return self.left_event(event),
+            Message::Day(day) => self.calendar.iter_mut().for_each(|p| p.picked = day),
+            Message::CalendarKey => return self.calendar_key(),
             Message::Notices => {
                 self.popups = notices::popups();
                 if let Some(p) = self.side.as_mut() {
@@ -761,6 +783,7 @@ impl Shell {
                 }
                 return self.show_notices(None);
             }
+            Message::Zone(id, on) if self.screens.values().any(|s| s.calendar_zone == id) => return self.left_hover(id, on),
             Message::Zone(id, on) => return self.side_hover(id, on),
             Message::MusicCall(call) => return self.music_call(call),
             Message::Music(m) => return self.music.as_mut().map_or_else(Task::none, |music| music.update(m)),
@@ -943,6 +966,10 @@ impl Shell {
     /// Esc on surface `id`: on a sheet, the bar's menu and the side panel there shut, a
     /// pinned one too (his pick 6, Caelestia Menus step 3).
     fn esc(&mut self, id: Id) {
+        if let Some(p) = self.calendar.as_mut().filter(|p| p.id == id) {
+            p.shut = true;
+            return;
+        }
         let Some(s) = self.screens.values_mut().find(|s| s.menu == Some(id)) else { return };
         s.opened = false;
         let output = s.output().to_string();
@@ -955,10 +982,15 @@ impl Shell {
         let Some(s) = self.screens.values_mut().find(|s| s.menu == Some(id)) else { return Task::none() };
         match event {
             MenuEvent::Pick(row) => {
+                // A clock day: the left panel opens on it (Calendar Panel step 2).
+                let clock = (s.shown == Pop::Clock).then(|| s.output().to_string());
                 if s.shown == Pop::Power {
                     self.run(row);
                 }
                 self.pop_shut();
+                if let Some(output) = clock {
+                    return self.left_day(output, calendar::day_of(row as i64));
+                }
             }
             MenuEvent::Dismiss => self.pop_shut(),
             // Its sheet's size, held to land with its next picture (our exwlshellev).
@@ -1141,7 +1173,99 @@ impl Shell {
         let band = zone(Anchor::Top | Anchor::Bottom | Anchor::Right, LayerSize::fill_height(right as u32), Margin::default(), "mp-shell-side-zone");
         let size = LayerSize::px(popups::WIDTH as u32, bottom as u32);
         let corner = zone(Anchor::Bottom | Anchor::Right, size, Margin { right: right as i32, ..Default::default() }, "mp-shell-switches-zone");
-        Task::batch([Task::done(Message::NewLayerShell { settings: band, id: s.side_zone }), Task::done(Message::NewLayerShell { settings: corner, id: s.corner_zone })])
+        // The left panel's: the left edge, mirrored (Calendar Panel step 2).
+        let left = zone(Anchor::Top | Anchor::Bottom | Anchor::Left, LayerSize::fill_height((self.struts.left + style::BAR_GAP) as u32), Margin::default(), "mp-shell-calendar-zone");
+        Task::batch([(band, s.side_zone), (corner, s.corner_zone), (left, s.calendar_zone)].map(|(settings, id)| Task::done(Message::NewLayerShell { settings, id })))
+    }
+
+    /// The pointer came onto or left a left edge's strip: the left panel opens there when
+    /// none shows (another screen's is left as it is).
+    fn left_hover(&mut self, id: Id, on: bool) -> Task<Message> {
+        let Some(s) = self.screens.values().find(|s| s.calendar_zone == id) else { return Task::none() };
+        let output = s.output().to_string();
+        match &mut self.calendar {
+            Some(p) if p.output == output => p.edge = on,
+            Some(_) => {}
+            None if on => return self.open_left(output, false, self.now.date()),
+            None => {}
+        }
+        Task::none()
+    }
+
+    /// The left panel on screen `output`, on picked day `day` (`key`: by Super+C or a
+    /// clock day, held), its own sheet: from the screen's left edge under the bar, as
+    /// wide as the panel's melt, shadow and any jelly need (`drawer::left_room`), over
+    /// the frame and a full-screen window as the right panel's (`Overlay`).
+    fn open_left(&mut self, output: String, key: bool, day: calendar::Day) -> Task<Message> {
+        let Some(s) = self.screens.values().find(|s| s.output() == output) else { return Task::none() };
+        let id = Id::unique();
+        let width = mp_ui::drawer::left_room(side::WIDTH, s.size(), &self.colours);
+        let settings = NewLayerShellSettings {
+            anchor: Anchor::Top | Anchor::Bottom | Anchor::Left,
+            layer: Layer::Overlay,
+            exclusive_zone: Some(-1),
+            size: LayerSize::fill_height(width as u32),
+            margin: Some(Margin { top: style::BAR as i32, ..Default::default() }),
+            // Its keys (Esc) only while the pointer is on it.
+            keyboard_interactivity: KeyboardInteractivity::None,
+            output_option: OutputOption::Output(s.info.wl_output()),
+            namespace: Some("mp-shell-calendar".into()),
+            ..Default::default()
+        };
+        self.calendar = Some(calendar::Panel::new(id, output, key, day));
+        Task::done(Message::NewLayerShell { settings, id })
+    }
+
+    /// A clock day on screen `output`: the left panel there on that day, held as by
+    /// Super+C (one on another screen goes at once).
+    fn left_day(&mut self, output: String, day: calendar::Day) -> Task<Message> {
+        match &mut self.calendar {
+            Some(p) if p.output == output => {
+                p.picked = day;
+                p.again();
+                Task::none()
+            }
+            Some(p) => {
+                let old = p.id;
+                self.calendar = None;
+                Task::batch([iced::window::close(old), self.open_left(output, true, day)])
+            }
+            None => self.open_left(output, true, day),
+        }
+    }
+
+    /// Super+C: the left panel on niri's focused screen (the pointer's), held, or shut
+    /// when it shows.
+    fn calendar_key(&mut self) -> Task<Message> {
+        match &mut self.calendar {
+            Some(p) if p.open() => p.shut = true,
+            Some(p) => p.again(),
+            None => {
+                if let Some(output) = niri::focused_output() {
+                    return self.open_left(output, true, self.now.date());
+                }
+            }
+        }
+        Task::none()
+    }
+
+    fn left_event(&mut self, event: mp_ui::drawer::Event) -> Task<Message> {
+        let Some(p) = &mut self.calendar else { return Task::none() };
+        match event {
+            mp_ui::drawer::Event::Hover(on) => {
+                p.over = on;
+                p.entered |= on;
+                return keys(p.id, on);
+            }
+            mp_ui::drawer::Event::Hit(hit) => return input_region(p.id, vec![hit]),
+            mp_ui::drawer::Event::Closed if !p.open() => {
+                let id = p.id;
+                self.calendar = None;
+                return iced::window::close(id);
+            }
+            mp_ui::drawer::Event::Closed => {}
+        }
+        Task::none()
     }
 
     /// The pointer came onto or left a side-panel zone: opens the panel when none shows,
@@ -1348,7 +1472,11 @@ impl Shell {
             let menu = Menu::new(vec![(0.0, Box::new(body))], 0, !self.popups.is_empty(), style::ROUND_XL, self.colours.ground, move |e| Message::Menu(id, e));
             return menu.at_corner().into();
         }
-        if self.screens.values().any(|s| s.side_zone == id || s.corner_zone == id) {
+        if let Some(p) = self.calendar.as_ref().filter(|p| p.id == id) {
+            let screen = self.screens.values().find(|s| s.output() == p.output).map_or(Size::ZERO, Screen::size);
+            return calendar::view(p, self.now.date(), self.colours, &self.pictures.arrows, screen, Message::Left, Message::Day);
+        }
+        if self.screens.values().any(|s| s.side_zone == id || s.corner_zone == id || s.calendar_zone == id) {
             return mouse_area(Space::new().width(Fill).height(Fill)).on_enter(Message::Zone(id, true)).on_exit(Message::Zone(id, false)).into();
         }
         if let Some(start) = self.start.as_ref().filter(|s| s.id == id) {
@@ -1372,7 +1500,7 @@ impl Shell {
                 .iter()
                 .map(|(pop, b)| {
                     let body: Box<dyn menu::Page> = match pop {
-                        Pop::Clock => Box::new(calendar::Calendar { today: self.now.date(), colours: *c, prev: prev.clone(), next: next.clone() }),
+                        Pop::Clock => Box::new(calendar::Calendar { today: self.now.date(), picked: None, width: None, colours: *c, prev: prev.clone(), next: next.clone() }),
                         Pop::Bluetooth => Box::new(bluetooth_menu::Menu { bt: bt.clone(), colours: *c, pictures: &self.pictures.bt_menu }),
                         Pop::Sound => Box::new(audio::Audio { sound: sound.clone(), colours: *c }),
                         Pop::Power => Box::new(menu::Buttons { pictures: self.pictures.power_buttons.clone(), colours: *c }),

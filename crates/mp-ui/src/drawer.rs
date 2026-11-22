@@ -28,6 +28,15 @@
 //! The box tells where it is (`Event::Hit`) so the program lets the pointer through
 //! everywhere else.
 //!
+//! `.left()`: out of the frame's left side instead, Caelestia's sidebar mirrored
+//! (`modules/sidebar/Wrapper.qml`, `drawers/ContentWindow.qml` `sidebarBg`, as the
+//! shell's side panel ports it on the right, `popout.rs`): the left panel (Calendar Panel
+//! plan step 2). A column as wide as its content and `PAD`, from the bar to the frame's
+//! bottom side; slid `(w + 5) x (1 - out)` behind the frame; its body as tall as the
+//! column over the jelly's squeeze, plus 2 (`panel.height / m22 + 2`), about its middle;
+//! the jelly 0.03; shown from the frame's inner line, the column's height. Its surface
+//! runs from the screen's left edge (`left_room`).
+//!
 //! `.over(layer)`: a layer from the content's top left to the surface's far corner,
 //! drawn over the content and never cut to the box, for menus taller than the box
 //! (the music box's main page is about 300 tall; a song's menu with your playlists
@@ -58,8 +67,18 @@ pub const MUSIC: f32 = 1440.0;
 
 /// How far behind the bar's edge it hides when shut (Wrapper's `- 5`).
 const TUCK: f32 = 5.0;
-/// Caelestia's `deformAmount` for the dashboard, opening and closing.
+/// Caelestia's `deformAmount` for the dashboard, opening and closing, and the sidebar's.
 const JELLY: f32 = 0.1;
+const JELLY_SIDE: f32 = 0.03;
+
+/// Where the box grows out of.
+#[derive(Clone, Copy, PartialEq)]
+enum Edge {
+    /// Down out of the bar's middle (the music box).
+    Top,
+    /// Out of the frame's left side (the left panel).
+    Left,
+}
 
 #[derive(Debug, Clone, Copy)]
 pub enum Event {
@@ -81,11 +100,12 @@ pub struct Drawer<'a, Message> {
     screen: Size,
     colours: Colours,
     on_event: Box<dyn Fn(Event) -> Message + 'a>,
+    edge: Edge,
 }
 
 /// `content` in the top box, `open` or closing, on a screen `screen` big.
 pub fn drawer<'a, Message: 'a>(content: impl Into<Element<'a, Message>>, open: bool, screen: Size, colours: Colours, on_event: impl Fn(Event) -> Message + 'a) -> Drawer<'a, Message> {
-    Drawer { content: content.into(), over: iced::widget::space().into(), open, screen, colours, on_event: Box::new(on_event) }
+    Drawer { content: content.into(), over: iced::widget::space().into(), open, screen, colours, on_event: Box::new(on_event), edge: Edge::Top }
 }
 
 impl<'a, Message: 'a> Drawer<'a, Message> {
@@ -93,6 +113,12 @@ impl<'a, Message: 'a> Drawer<'a, Message> {
     /// cut to the box: menus.
     pub fn over(mut self, layer: impl Into<Element<'a, Message>>) -> Self {
         self.over = layer.into();
+        self
+    }
+
+    /// Out of the frame's left side, a column the room's height (see the top).
+    pub fn left(mut self) -> Self {
+        self.edge = Edge::Left;
         self
     }
 }
@@ -118,6 +144,16 @@ pub fn room(content: Size, colours: &Colours) -> Size {
     Size::new((reach.width / 2.0).ceil() * 2.0, (reach.y + reach.height - style::BAR).ceil())
 }
 
+/// The least surface a box `width` wide out of the frame's left side needs, across from
+/// the screen's left edge: its body at rest with room for any jelly, the melt and the
+/// shadow (`Panel::reach_any`), whole dots. Its height is the screen's under the bar.
+pub fn left_room(width: f32, screen: Size, colours: &Colours) -> f32 {
+    let room = Frame::read(screen).room;
+    let panel = Panel { bounds: Rectangle { width, ..room }, radius: style::ROUND_XL, jelly: blob::REST };
+    let reach = panel.reach_any(&Shadow::of(colours));
+    (reach.x + reach.width).ceil()
+}
+
 /// Out to whole dots.
 fn whole(r: Rectangle) -> Rectangle {
     let (x, y) = (r.x.floor(), r.y.floor());
@@ -128,9 +164,10 @@ fn whole(r: Rectangle) -> Rectangle {
 #[derive(Clone, Copy)]
 struct Look {
     /// The body; the content's slide from rest (whole dots); the part shown, below the
-    /// bar's edge; the jelly; the content's strength.
+    /// bar's edge (from the frame's inner line, out of the left side); the jelly; the
+    /// content's strength.
     body: Rectangle,
-    slide: f32,
+    slide: Vector,
     shown: Option<Rectangle>,
     matrix: [f32; 3],
     alpha: f32,
@@ -139,8 +176,8 @@ struct Look {
 struct State {
     now: Instant,
     frame: Frame,
-    /// The box at rest on the screen (its top on the bar's edge), and where the surface
-    /// starts on it.
+    /// The box at rest on the screen (its top on the bar's edge; out of the left side, the
+    /// column), and where the surface starts on it.
     rest: Rectangle,
     left: f32,
     /// 0 in the bar .. 1 out (1 - `offsetScale`).
@@ -167,13 +204,29 @@ impl<Message> Drawer<'_, Message> {
             s.out.go(if self.open { 1.0 } else { 0.0 }, now);
         }
         let out = s.out.value(now);
-        let dy = (-s.rest.height - TUCK) * (1.0 - out);
-        let body = s.rest + Vector::new(0.0, dy);
-        s.jelly.step(body.center(), now, JELLY);
-        let matrix = s.jelly.matrix();
         let surface = Rectangle { x: s.left, y: style::BAR, width: room.width, height: room.height };
-        let shown = (body + Vector::new(0.0, dy.round() - dy)).intersection(&surface);
-        s.look = Some(Look { body, slide: dy.round(), shown, matrix, alpha: out.clamp(0.0, 1.0) });
+        let (body, slide, matrix, cut) = match self.edge {
+            Edge::Top => {
+                let dy = (-s.rest.height - TUCK) * (1.0 - out);
+                let body = s.rest + Vector::new(0.0, dy);
+                s.jelly.step(body.center(), now, JELLY);
+                (body, Vector::new(0.0, dy), s.jelly.matrix(), surface)
+            }
+            Edge::Left => {
+                let dx = -(s.rest.width + TUCK) * (1.0 - out);
+                let centre = s.rest.center() + Vector::new(dx, 0.0);
+                s.jelly.step(centre, now, JELLY_SIDE);
+                let matrix = s.jelly.matrix();
+                let h = s.rest.height / matrix[2].max(0.01) + 2.0;
+                let body = Rectangle { x: s.rest.x + dx, y: centre.y - h / 2.0, width: s.rest.width, height: h };
+                // Cut at the frame's inner line and to the column's height.
+                let cut = Rectangle { x: s.rest.x, y: s.rest.y, width: (surface.x + surface.width - s.rest.x).max(0.0), height: s.rest.height };
+                (body, Vector::new(dx, 0.0), matrix, cut)
+            }
+        };
+        let whole_slide = Vector::new(slide.x.round(), slide.y.round());
+        let shown = (body + (whole_slide - slide)).intersection(&cut);
+        s.look = Some(Look { body, slide: whole_slide, shown, matrix, alpha: out.clamp(0.0, 1.0) });
 
         // The body's picture: painted again only when something in it changed.
         let moving = s.out.moving(now) || s.jelly.moving();
@@ -237,12 +290,25 @@ impl<Message> Widget<Message, Theme, Renderer> for Drawer<'_, Message> {
 
     fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &layout::Limits) -> layout::Node {
         let room = limits.max();
-        let inner = Size::new((room.width - 2.0 * PAD).max(0.0), (room.height - 2.0 * PAD).max(0.0));
+        let column = tree.state.downcast_ref::<State>().frame.room;
+        let inner = match self.edge {
+            Edge::Top => Size::new(room.width - 2.0 * PAD, room.height - 2.0 * PAD),
+            Edge::Left => Size::new(room.width - column.x - 2.0 * PAD, column.height - 2.0 * PAD),
+        };
+        let inner = Size::new(inner.width.max(0.0), inner.height.max(0.0));
         let content = self.content.as_widget_mut().layout(&mut tree.children[0], renderer, &layout::Limits::new(Size::ZERO, inner));
         let s = tree.state.downcast_mut::<State>();
-        s.left = (self.across(room) / 2.0).floor() - (room.width / 2.0).floor();
-        s.rest = rest(self.across(room), content.size());
-        let corner = Point::new(s.rest.x - s.left + PAD, PAD);
+        match self.edge {
+            Edge::Top => {
+                s.left = (self.across(room) / 2.0).floor() - (room.width / 2.0).floor();
+                s.rest = rest(self.across(room), content.size());
+            }
+            Edge::Left => {
+                s.left = 0.0;
+                s.rest = Rectangle { width: (content.size().width + 2.0 * PAD).ceil(), ..column };
+            }
+        }
+        let corner = Point::new(s.rest.x - s.left + PAD, s.rest.y - style::BAR + PAD);
         let rest = Size::new((room.width - corner.x).max(0.0), (room.height - corner.y).max(0.0));
         let over = self.over.as_widget_mut().layout(&mut tree.children[1], renderer, &layout::Limits::new(Size::ZERO, rest));
         layout::Node::with_children(room, vec![content.move_to(corner), over.move_to(corner)])
@@ -292,7 +358,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Drawer<'_, Message> {
         // The content at its place in the box, moving with the slide, cut to the shown
         // part (the layer does the cutting: a text's own clip only marks what to redraw),
         // faded and stretched with the body.
-        let slide = Vector::new(0.0, look.slide);
+        let slide = look.slide;
         let clip = shown + o;
         let child = layout.children().next().expect("content");
         renderer.with_stretch(clip, look.body.center() + o, look.matrix, look.alpha, |renderer| {

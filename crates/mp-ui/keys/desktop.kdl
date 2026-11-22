@@ -16,6 +16,8 @@ Mod hotkey-overlay-title="Start menu" { spawn "pkill" "-USR1" "-x" "mp-shell"; }
 Mod+Shift+D hotkey-overlay-title="Music box" { spawn "busctl" "--user" "call" "dev.malthaiel.MortarPestle.Music" "/dev/malthaiel/MortarPestle/Music" "dev.malthaiel.MortarPestle.Music" "Key"; }
 // The big music window (mp-shell draws it too): opens, comes forward, or closes when in front.
 Mod+M hotkey-overlay-title="Music window" { spawn "busctl" "--user" "call" "dev.malthaiel.MortarPestle.Music" "/dev/malthaiel/MortarPestle/Music" "dev.malthaiel.MortarPestle.Music" "Window"; }
+// The left panel's calendar lives in mp-shell: the first spare real-time signal opens or shuts it.
+Mod+C hotkey-overlay-title="Calendar" { spawn "pkill" "-RTMIN+1" "-x" "mp-shell"; }
 // The File Explorer (mp-files): a second start hands its folder to the one running.
 Mod+E hotkey-overlay-title="File Explorer" { spawn "mp-files"; }
 Mod+I hotkey-overlay-title="Settings" { spawn "mp-settings"; }
