@@ -2,7 +2,8 @@
 //! demand (the Start menu's list, the bar's cog, Super+I) and gone when its window closes
 //! (Super+Q, or Esc: windows have no title strip since Search Look step 1). A second start
 //! brings the open window forward and ends. A side list picks the page: Look (the icon
-//! set) or Keybinds (every desktop shortcut, changed by recording new keys).
+//! set), Keybinds (every desktop shortcut, changed by recording new keys) or Display (the
+//! main screen games measure, read by our X bridge).
 //! `mp-settings keybinds` opens on Keybinds (with one open, it is told to switch: SIGUSR1);
 //! `mp-settings --write-binds` writes niri's shortcut file and ends (at install).
 
@@ -10,6 +11,7 @@ mod inhibit;
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
 use std::process::Command;
 use std::sync::Arc;
 
@@ -113,9 +115,64 @@ fn show_keys() -> Subscription<Message> {
 enum Tab {
     Look,
     Keybinds,
+    Display,
 }
 
-const TABS: [(Tab, &str); 2] = [(Tab::Look, "Look"), (Tab::Keybinds, "Keybinds")];
+const TABS: [(Tab, &str); 3] = [(Tab::Look, "Look"), (Tab::Keybinds, "Keybinds"), (Tab::Display, "Display")];
+
+/// A screen on the Display page.
+struct Screen {
+    /// Its plug name as niri and the X bridge know it (`DP-1`).
+    name: String,
+    /// Its button's words.
+    words: String,
+}
+
+/// The screens niri shows, by plug name, each worded "3440 x 1440, 240 Hz" (two worded
+/// alike: their model names instead).
+fn screens() -> Vec<Screen> {
+    let outputs = niri(json!("Outputs"));
+    let Some(outputs) = outputs.as_ref().and_then(|o| o["Outputs"].as_object()) else { return Vec::new() };
+    let mut screens: Vec<(Screen, String)> = outputs
+        .iter()
+        .filter_map(|(name, o)| {
+            let mode = &o["modes"][o["current_mode"].as_u64()? as usize];
+            let hz = (mode["refresh_rate"].as_u64()? + 500) / 1000;
+            let words = format!("{} x {}, {hz} Hz", mode["width"].as_u64()?, mode["height"].as_u64()?);
+            Some((Screen { name: name.clone(), words }, o["model"].as_str().unwrap_or(name).to_owned()))
+        })
+        .collect();
+    screens.sort_by(|a, b| a.0.name.cmp(&b.0.name));
+    let alike: Vec<bool> = screens.iter().map(|(s, _)| screens.iter().filter(|(t, _)| t.words == s.words).count() > 1).collect();
+    screens.into_iter().zip(alike).map(|((s, model), alike)| if alike { Screen { words: model, ..s } } else { s }).collect()
+}
+
+/// The main screen pick: one plug name (`DP-2`); no file = the fastest screen. Our X bridge
+/// (`~/Code/xwayland-satellite`, `RunData::main_screen_file`) reads it and watches it.
+fn main_screen_file() -> PathBuf {
+    colours::config_dir().join("mp-ui/main-screen")
+}
+
+fn main_screen() -> Option<String> {
+    let name = std::fs::read_to_string(main_screen_file()).ok()?;
+    Some(name.trim().to_owned()).filter(|name| !name.is_empty())
+}
+
+fn save_main_screen(name: Option<&str>) -> std::io::Result<()> {
+    let file = main_screen_file();
+    match name {
+        Some(name) => {
+            if let Some(folder) = file.parent() {
+                std::fs::create_dir_all(folder)?;
+            }
+            std::fs::write(file, format!("{name}\n"))
+        }
+        None => match std::fs::remove_file(file) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            done => done,
+        },
+    }
+}
 
 /// A row taking new keys: the modifiers held so far, and the one held alone (a lone
 /// modifier let go by itself is the shortcut, as niri's `release`).
@@ -149,11 +206,16 @@ struct Settings {
     hold: Option<inhibit::Hold>,
     glass: Pair,
     reset: Pair,
+    /// The Display page's screens and saved pick, read each time it is picked.
+    screens: Vec<Screen>,
+    main: Option<String>,
 }
 
 #[derive(Debug, Clone)]
 enum Message {
     Pick(Set),
+    /// A main screen picked by plug name; `None` = Fastest.
+    MainScreen(Option<String>),
     Tab(Tab),
     Query(String),
     Record(usize),
@@ -190,6 +252,8 @@ impl Settings {
             hold: None,
             glass: search::glass(&c),
             reset: reset_arrow(&c),
+            screens: Vec::new(),
+            main: None,
         };
         (settings, open.discard())
     }
@@ -203,9 +267,18 @@ impl Settings {
                 Err(e) => eprintln!("mp-settings: saving the icon pick: {e}"),
             },
             Message::Pick(_) => {}
+            Message::MainScreen(name) if name != self.main => match save_main_screen(name.as_deref()) {
+                Ok(()) => self.main = name,
+                Err(e) => eprintln!("mp-settings: saving the main screen pick: {e}"),
+            },
+            Message::MainScreen(_) => {}
             Message::Tab(tab) => {
                 self.stop();
                 self.tab = tab;
+                if tab == Tab::Display {
+                    self.screens = screens();
+                    self.main = main_screen();
+                }
             }
             Message::Query(q) => self.query = q,
             Message::Record(row) => {
@@ -394,6 +467,7 @@ impl Settings {
         let page = match self.tab {
             Tab::Look => self.look(),
             Tab::Keybinds => self.keybinds(),
+            Tab::Display => self.display(),
         };
         let both = row![self.side(), container(page).width(Length::Fill).height(Length::Fill)].spacing(PANEL_PAD);
         let both: Element<'_, Message> = container(both).padding(PANEL_PAD).width(Length::Fill).height(Length::Fill).into();
@@ -403,7 +477,7 @@ impl Settings {
         }
     }
 
-    /// Look and Keybinds on the sliding pill (`pill::Highlight`, the File Explorer side
+    /// Look, Keybinds and Display on the sliding pill (`pill::Highlight`, the File Explorer side
     /// list's), as wide as the longer word and its padding.
     fn side(&self) -> Element<'_, Message> {
         let c = self.colours;
@@ -422,15 +496,33 @@ impl Settings {
     /// The Look page: its title, then one row, the name and its note on the left, the
     /// two sets on the default button bar on the right, its accent on the saved one.
     fn look(&self) -> Element<'_, Message> {
-        let c = self.colours;
-        let word = |words: &'static str, colour: Color| container(text(words).size(BODY).line_height(LINE_TIGHT).color(colour)).padding([0.0, GAP_2]).height(bar::SLOT).align_y(Alignment::Center);
         let sets = [(Set::Boxicons, "Boxicons"), (Set::Tabler, "Tabler")];
-        let plain = sets.iter().map(|&(set, words)| mouse_area(word(words, c.ink)).on_press(Message::Pick(set)).interaction(mouse::Interaction::Pointer).into()).collect();
-        let lit = sets.iter().map(|&(_, words)| word(words, c.ink).into()).collect();
-        let switch = Bar::new(plain, lit, sets.iter().position(|&(set, _)| set == self.set), None, &c).across();
-        let name = column![text("Icons").size(BODY).line_height(LINE_TIGHT).color(c.ink), text("The pictures on the bar, in the menus and in the apps").size(SMALL).line_height(LINE_TIGHT).color(c.muted),].spacing(GAP_1);
-        let icons = row![container(name).width(Length::Fill), switch].align_y(Alignment::Center);
-        column![text("Look").size(HEADER).line_height(LINE_TIGHT).color(c.ink), icons].spacing(GAP_2).into()
+        let choices = sets.iter().map(|&(set, words)| (words, Message::Pick(set))).collect();
+        let icons = self.choice_row("Icons", "The pictures on the bar, in the menus and in the apps", choices, sets.iter().position(|&(set, _)| set == self.set));
+        column![text("Look").size(HEADER).line_height(LINE_TIGHT).color(self.colours.ink), icons].spacing(GAP_2).into()
+    }
+
+    /// The Display page: its title, then the main screen row, Fastest then each screen, its
+    /// accent on the pick (on Fastest while the picked screen is not plugged in: the bridge
+    /// uses the fastest then).
+    fn display(&self) -> Element<'_, Message> {
+        let mut choices = vec![("Fastest", Message::MainScreen(None))];
+        choices.extend(self.screens.iter().map(|s| (s.words.as_str(), Message::MainScreen(Some(s.name.clone())))));
+        let lit = self.main.as_ref().and_then(|main| self.screens.iter().position(|s| &s.name == main)).map_or(0, |i| i + 1);
+        let main = self.choice_row("Main screen", "Games open at this screen's size", choices, Some(lit));
+        column![text("Display").size(HEADER).line_height(LINE_TIGHT).color(self.colours.ink), main].spacing(GAP_2).into()
+    }
+
+    /// One setting: its name and note on the left, its choices on the default button bar on
+    /// the right, the accent on `lit` (the saved one).
+    fn choice_row<'a>(&self, name: &'a str, note: &'a str, choices: Vec<(&'a str, Message)>, lit: Option<usize>) -> Element<'a, Message> {
+        let c = self.colours;
+        let word = |words: &'a str| container(text(words).size(BODY).line_height(LINE_TIGHT).color(c.ink)).padding([0.0, GAP_2]).height(bar::SLOT).align_y(Alignment::Center);
+        let shown = choices.iter().map(|&(words, _)| word(words).into()).collect();
+        let plain = choices.into_iter().map(|(words, pick)| mouse_area(word(words)).on_press(pick).interaction(mouse::Interaction::Pointer).into()).collect();
+        let switch = Bar::new(plain, shown, lit, None, &c).across();
+        let name = column![text(name).size(BODY).line_height(LINE_TIGHT).color(c.ink), text(note).size(SMALL).line_height(LINE_TIGHT).color(c.muted)].spacing(GAP_1);
+        row![container(name).width(Length::Fill), switch].align_y(Alignment::Center).into()
     }
 
     /// The Keybinds page: its title, the search field, the shortcuts in their groups
