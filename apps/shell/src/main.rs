@@ -1,15 +1,16 @@
 //! mp-shell: the desktop's always-on parts (M&P Shell plan,
 //! `Knowledge/Mortar & Pestle/Plans/M&P Shell.md`). So far: a bar across the top of
 //! every screen (Noctalia Look step 2, 2026-11-08: hooxoo's Noctalia picture) holding,
-//! left, the workspace marks (`workspaces.rs`) and a box of the top drawer's page
+//! left, Caelestia's workspaces (`workspaces.rs`) and a box of the top drawer's page
 //! buttons (Dashboard, Performance); in the middle, Music's page button (in search's
 //! place, his ask 2026-11-19: "just delete the search button"; Mod+D still opens the
 //! Start menu), the clock's box (the clock, the weather) and the shortcuts button (niri's own list); right,
 //! a box of the bell (the side panel), network, Bluetooth and the speaker, then power. The
 //! pointer resting on the clock, power, Bluetooth or the speaker grows Caelestia's bar
-//! menu down out of the bar (`popout.rs`: a month calendar, the power rows, the Bluetooth
-//! box, the sound box), gliding between them; the pointer elsewhere on the bar, off bar
-//! and menu, or Esc shuts it (Caelestia Menus step 1).
+//! menu down out of the bar (`popout.rs`: a month calendar, the power buttons, the
+//! Bluetooth box, the sound box), gliding between them; the pointer elsewhere on the bar,
+//! off bar and menu, or Esc shuts it (Caelestia Menus step 1). The side panel grows out of
+//! the frame's right side on the same sheet, one blob with that menu (step 3).
 //! niri's Mod+D opens the Start menu (`start.rs`) at the bottom of the mouse's screen;
 //! Mod+Shift+D opens the top drawer on Music, its three panels side by side (Dashboard,
 //! Music, Performance), sliding to the one picked last (`music/`). Only Music has

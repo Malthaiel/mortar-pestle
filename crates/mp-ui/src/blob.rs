@@ -16,7 +16,10 @@
 //! sheet can't take the bar's dots away; steps 2-5 settle it); no outer box (Caelestia's
 //! sits 50 past the screen, so on screen its frame is the room's outside alone); no
 //! exclude lists or per-corner radii (no user); the jelly on the exact time between
-//! pictures (Caelestia's clock counts whole milliseconds).
+//! pictures (Caelestia's clock counts whole milliseconds); two panels' fillet kept inside
+//! the box round the pair, so two whose sides lie in one line keep that side straight
+//! (Caelestia's smooth-min bulges it ~5 out: the speaker menu over the side panel,
+//! Caelestia Menus step 3, his photo 2026-11-21).
 
 use std::f32::consts::SQRT_2;
 use std::sync::Arc;
