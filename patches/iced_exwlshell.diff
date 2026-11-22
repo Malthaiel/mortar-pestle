@@ -38,6 +38,22 @@
 +LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 +OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 +SOFTWARE.
+--- a/src/actions.rs
++++ b/src/actions.rs
+@@ -20,8 +20,11 @@
+ }
+ 
+ impl InputRegion {
+-    pub(crate) fn region(&self) -> Option<&WlRegion> {
+-        self.region.as_ref()
++    /// mortar-pestle patch: the region itself, handed on whole: dropping this no longer
++    /// destroys it (a clone kept past the drop is a dead object, and wayland-rs silently
++    /// sends nothing that names one).
++    pub(crate) fn into_region(mut self) -> Option<WlRegion> {
++        self.region.take()
+     }
+     pub(crate) fn new(region: WlRegion, width: u32, height: u32) -> Self {
+         Self {
 --- a/src/event.rs
 +++ b/src/event.rs
 @@ -10,11 +10,17 @@
@@ -83,3 +99,22 @@
          }
      }
  
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -1055,10 +1055,12 @@
+                     InputRegion::new(region, window_size.width, window_size.height);
+                 set_region(&mut input_region);
+ 
+-                exshell_window
+-                    .get_wlsurface()
+-                    .set_input_region(input_region.region());
+-                exshell_window.get_wlsurface().commit();
++                // mortar-pestle patch: set with the next frame's picture, as its size is
++                // (exwlshellev `hold_input_region`): committed alone, a region laid for a
++                // new size landed a frame before that size did.
++                if let Some(region) = input_region.into_region() {
++                    exshell_window.hold_input_region(region);
++                }
+             }
+             ExWlShellCustomAction::VirtualKeyboardPressed { key } => {
+                 use exwlshellev::reexport::wayland_client::KeyState;

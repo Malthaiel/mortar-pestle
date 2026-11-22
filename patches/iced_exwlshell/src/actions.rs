@@ -20,8 +20,11 @@ pub struct InputRegion {
 }
 
 impl InputRegion {
-    pub(crate) fn region(&self) -> Option<&WlRegion> {
-        self.region.as_ref()
+    /// mortar-pestle patch: the region itself, handed on whole: dropping this no longer
+    /// destroys it (a clone kept past the drop is a dead object, and wayland-rs silently
+    /// sends nothing that names one).
+    pub(crate) fn into_region(mut self) -> Option<WlRegion> {
+        self.region.take()
     }
     pub(crate) fn new(region: WlRegion, width: u32, height: u32) -> Self {
         Self {

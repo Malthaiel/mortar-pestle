@@ -522,6 +522,7 @@ impl<T> ExWlShellStateBuilder<T> {
                 present_available_state: Default::default(),
                 frame_callback: None,
                 pending_layout: None,
+                pending_region: None,
                 layer_spec: None,
                 probe: None,
             },
@@ -655,6 +656,10 @@ pub struct ExWlShellState<T> {
     /// picture, so niri never shows the old picture at the new place (a size change
     /// committed alone flashed the old picture at the new corner for a frame or two).
     pending_layout: Option<(Anchor, LayerSize)>,
+    /// mortar-pestle patch: an input region held for the next frame and set with that
+    /// frame's picture, as the layout: a region laid for a new size committed alone sat
+    /// beside what it covers on the old size for a frame, and niri sent the pointer away.
+    pending_region: Option<WlRegion>,
     /// The layer shell, layer and margin this layer surface was made with: a size niri
     /// picks is measured first on a sheet of the same kind that is never drawn.
     layer_spec: Option<(ZwlrLayerShellV1, Layer, Option<Margin>)>,
@@ -674,6 +679,9 @@ impl<T> Drop for ExWlShellState<T> {
             let _ = backend.destroy_object(&callback.id());
         }
         self.drop_probe();
+        if let Some(region) = self.pending_region.take() {
+            region.destroy();
+        }
         self.shell.destroy();
 
         if let Some(scale) = &self.fractional_scale {
@@ -937,9 +945,22 @@ impl<T> ExWlShellState<T> {
         self.request_refresh(RefreshRequest::NextFrame);
     }
 
-    /// mortar-pestle patch: the held layout, sent just before the frame's picture
-    /// commits it (never committed here).
+    /// mortar-pestle patch: an input region for the next frame, set with its picture.
+    /// This unit owns it from here and destroys it once set.
+    pub fn hold_input_region(&mut self, region: WlRegion) {
+        if let Some(old) = self.pending_region.replace(region) {
+            old.destroy();
+        }
+        self.request_refresh(RefreshRequest::NextFrame);
+    }
+
+    /// mortar-pestle patch: the held region and layout, sent just before the frame's
+    /// picture commits them (never committed here).
     fn send_layout(&mut self) {
+        if let Some(region) = self.pending_region.take() {
+            self.window.wl_surface.set_input_region(Some(&region));
+            region.destroy();
+        }
         let (Some((anchor, size)), Shell::LayerShell(layer_shell)) = (self.pending_layout.take(), &self.shell) else {
             return;
         };

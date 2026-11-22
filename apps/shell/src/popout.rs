@@ -123,12 +123,14 @@ impl<'a, Message> Popout<'a, Message> {
     }
 
     /// Where a menu `w` wide rests: centred on its button, kept inside the frame's room
-    /// (ClipWrapper's `y`).
+    /// (ClipWrapper's `y`). Ours: kept in, it is flush with the room's edge (Caelestia's
+    /// floors only its far end, so a button whose middle fell on half a dot left the
+    /// speaker's menu half a dot off the side panel under it, a step where they meet:
+    /// photographed 2026-11-22).
     fn place(&self, frame: &Frame, w: f32) -> f32 {
         let room = frame.room;
         let off = self.pages[self.current].0 - room.x - w / 2.0;
-        let diff = room.width - (off + w).floor();
-        room.x + if diff < 0.0 { off + diff } else { off.max(0.0) }
+        room.x + off.min(room.width - w).max(0.0)
     }
 
     /// The screen under the bar: all a sheet can hold.
@@ -381,6 +383,11 @@ impl<Message> Popout<'_, Message> {
         {
             if part.open && side.out.value(now) <= 0.0 {
                 side.grow = live.y > column.y + 0.5;
+                // Fed afresh from here, all the way in where nothing shows: while it waited
+                // for the sheet it heard where a slide out of the frame starts, 435 off a
+                // panel growing out of a menu, and that one jump kicked it ~2 dots wide
+                // (filmed 2026-11-22).
+                side.jelly = Jelly::default();
             }
             // Grown out of a menu it slides smooth, out and back (his pick 2026-11-21).
             side.out.go_with(if part.open { 1.0 } else { 0.0 }, now, if side.grow { motion::EFFECTS_SLOW } else { motion::SPATIAL });
@@ -455,21 +462,14 @@ impl<Message> Popout<'_, Message> {
         s.picture = (!areas.is_empty()).then(|| Picture::keep(s.picture.take(), &s.frame, &panels, &areas, self.colours.frame, &shadow));
 
         // The parts that take the pointer: what shows of each, while open (Caelestia's mask).
-        // The sheet is pinned right, so a change of width moves its left edge, and its new
-        // size lands with a picture while the region lands on its own: for a picture either
-        // may meet the other, and a pointer on a part would fall off it (the compositor
-        // sends it away). So while the width changes the region is laid for the old width,
-        // this one and the one asked; the exact one follows once it has held a picture.
+        // The sheet is pinned right, so a change of width moves its left edge. The region
+        // lands with the next picture, as the size asked now does (our exwlshellev holds
+        // both for it), so it is laid from where that picture starts: never beside what it
+        // covers, never over the edge strips under the sheet.
         let side_shown = self.side.as_ref().zip(s.side.as_ref()).filter(|(part, _)| part.open).and_then(|(_, side)| side.look).map(|l| l.shown);
         let parts: Vec<Rectangle> = [self.open.then_some(hit), side_shown].into_iter().flatten().map(whole).filter(|r| r.width > 0.0 && r.height > 0.0).collect();
-        let mut lefts = vec![s.left];
-        for left in [was_left, self.screen.width - ask.width] {
-            if !lefts.contains(&left) {
-                lefts.push(left);
-            }
-        }
-        let settling = lefts.len() > 1;
-        let zones: Vec<Rectangle> = lefts.iter().flat_map(|&left| parts.iter().map(move |&r| r + Vector::new(-left, -style::BAR))).collect();
+        let left = self.screen.width - ask.width;
+        let zones: Vec<Rectangle> = parts.iter().map(|&r| r + Vector::new(-left, -style::BAR)).collect();
         if s.hit.as_ref() != Some(&zones) {
             s.hit = Some(zones.clone());
             shell.publish((self.on_event)(MenuEvent::Hit(zones)));
@@ -492,7 +492,7 @@ impl<Message> Popout<'_, Message> {
             side_wake = part.page.wake(&*side.page, now).filter(|_| part.open);
         }
         let pages = self.pages.iter().zip(&s.pages).any(|((_, page), state)| page.moving(&**state, now));
-        if pending || moving(s) || pages || side_moving || settling {
+        if pending || moving(s) || pages || side_moving {
             shell.request_redraw();
         } else if let Some(at) = self.pages[s.current].1.wake(&*s.pages[s.current], now).filter(|_| self.open).into_iter().chain(side_wake).min() {
             shell.request_redraw_at(at);

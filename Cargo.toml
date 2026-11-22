@@ -132,6 +132,15 @@ codegen-units = 16
 # costs no memory. KEEP: upstream still commits at once in 0.21.4 (lib.rs:958-968,
 # 2026-11-10).
 #
+# And an input region is held and set with the next frame's picture too
+# (`hold_input_region`, `send_layout`; 2026-11-22, Caelestia Menus step 3): committed
+# alone, a region laid for a pinned-right sheet's new width landed a frame before that
+# width did, so for a frame it sat beside what it covers, niri sent the pointer away
+# and the side panel shut under a still pointer or the speaker menu dipped. MAYBE GOES at
+# 0.21.4: its exwlshellev sets a region without committing
+# (`stage_input_region_if_changed`, lib.rs:837); check its iced_exwlshell's
+# `SetInputRegion` before dropping ours.
+#
 # And a normal window (xdg toplevel) is drawn again at the size niri gives it (2026-11-19,
 # Music Window plan step 1, toplevel.rs): 0.21.2 stored the configure's size but never
 # marked the window resized, so it kept its first picture size (WAYLAND_DEBUG: niri asked
@@ -149,6 +158,11 @@ codegen-units = 16
 # (2026-11-19, Music Window plan step 1, window/state.rs): upstream starts it empty and
 # writes it only after the program's next message, so niri's title strip stood blank.
 # KEEP: 0.21.4 still starts it empty (window/state.rs:88, 2026-11-19).
+# And `SetInputRegion` hands its region to exwlshellev's `hold_input_region` instead of
+# committing it (2026-11-22, see exwlshellev above): `InputRegion::into_region` takes
+# it out whole, since dropping an `InputRegion` destroys its region and wayland-rs
+# silently sends nothing that names a destroyed one (the first try kept a clone, every
+# sheet kept the default region, the whole sheet).
 [patch.crates-io]
 softbuffer = { path = "patches/softbuffer" }
 iced_tiny_skia = { path = "patches/iced_tiny_skia" }

@@ -1055,10 +1055,12 @@ where
                     InputRegion::new(region, window_size.width, window_size.height);
                 set_region(&mut input_region);
 
-                exshell_window
-                    .get_wlsurface()
-                    .set_input_region(input_region.region());
-                exshell_window.get_wlsurface().commit();
+                // mortar-pestle patch: set with the next frame's picture, as its size is
+                // (exwlshellev `hold_input_region`): committed alone, a region laid for a
+                // new size landed a frame before that size did.
+                if let Some(region) = input_region.into_region() {
+                    exshell_window.hold_input_region(region);
+                }
             }
             ExWlShellCustomAction::VirtualKeyboardPressed { key } => {
                 use exwlshellev::reexport::wayland_client::KeyState;
