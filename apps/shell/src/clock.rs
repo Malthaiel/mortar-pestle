@@ -43,6 +43,11 @@ impl Now {
     pub fn date(&self) -> (i32, u32, u32) {
         (self.0.tm_year + 1900, self.0.tm_mon as u32, self.0.tm_mday as u32)
     }
+
+    /// Minutes since midnight (the calendar's line at the time now).
+    pub fn minute(&self) -> u32 {
+        (self.0.tm_hour * 60 + self.0.tm_min) as u32
+    }
 }
 
 /// Fires as each new minute starts. A plain thread sleeps until then, so nothing

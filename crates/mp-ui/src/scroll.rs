@@ -19,7 +19,7 @@ use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Shadow, Si
 
 use crate::colours::Colours;
 use crate::motion::{self, Tween};
-use crate::style::{ROUND_FULL, SCROLL_ALPHA, SCROLL_BAR};
+use crate::style::{CONTROL, ROUND_FULL, SCROLL_ALPHA, SCROLL_BAR};
 
 /// A list scrolling up and down, its bar shown while the pointer is over it (`Faded`).
 pub fn styled<'a, Message: 'a>(list: Scrollable<'a, Message>, c: Colours) -> Element<'a, Message> {
@@ -60,6 +60,36 @@ struct Fade {
     tween: Tween,
     /// A press that began over the list, still held.
     held: bool,
+    /// Where that press began (not on the bar), and the last picture it spent at an edge.
+    from: Option<Point>,
+    edge: Option<Instant>,
+}
+
+/// A press dragged this far is a drag (`drag::Reorder`'s slip).
+const SLIP: f32 = 10.0;
+
+impl Fade {
+    /// A press dragged within a row of the list's start or end (or past it) scrolls it
+    /// that way, twice the wheel's pace (his checks 2026-11-22 on the calendar's hours:
+    /// four hours a second, then the wheel's own pace, were too slow): the list handed
+    /// a wheel move, then the pointer, kept inside it, so what follows the press (a
+    /// `drag::Reorder`'s held item, the calendar's held block) follows it on. The way
+    /// (1 back, -1 on) and this picture's move, while it scrolls.
+    fn edge(&mut self, b: Rectangle, p: Point, sideways: bool, now: Instant) -> Option<(f32, f32)> {
+        self.from.filter(|f| f.distance(p) > SLIP)?;
+        let (at, start, length) = if sideways { (p.x, b.x, b.width) } else { (p.y, b.y, b.height) };
+        let way = if at < start + CONTROL {
+            1.0
+        } else if at > start + length - CONTROL {
+            -1.0
+        } else {
+            self.edge = None;
+            return None;
+        };
+        let dt = self.edge.map_or(0.0, |t| now.saturating_duration_since(t).as_secs_f32());
+        self.edge = Some(now);
+        Some((way, way * 2.0 * pace() * dt))
+    }
 }
 
 impl<Message> Widget<Message, Theme, Renderer> for Faded<'_, Message> {
@@ -68,7 +98,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Faded<'_, Message> {
     }
 
     fn state(&self) -> tree::State {
-        tree::State::new(Fade { tween: Tween::new(0.0, motion::EFFECTS), held: false })
+        tree::State::new(Fade { tween: Tween::new(0.0, motion::EFFECTS), held: false, from: None, edge: None })
     }
 
     fn children(&self) -> Vec<Tree> {
@@ -95,8 +125,13 @@ impl<Message> Widget<Message, Theme, Renderer> for Faded<'_, Message> {
         let fade = tree.state.downcast_mut::<Fade>();
         let over = cursor.is_over(layout.bounds());
         match event {
-            Event::Mouse(mouse::Event::ButtonPressed(_)) if over => fade.held = true,
-            Event::Mouse(mouse::Event::ButtonReleased(_)) => fade.held = false,
+            Event::Mouse(mouse::Event::ButtonPressed(_)) if over => {
+                fade.held = true;
+                // Not on the bar: dragging the handle scrolls it already.
+                let b = layout.bounds();
+                fade.from = cursor.position().filter(|p| if self.sideways { p.y < b.y + b.height - SCROLL_BAR } else { p.x < b.x + b.width - SCROLL_BAR });
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(_)) => (fade.held, fade.from, fade.edge) = (false, None, None),
             _ => {}
         }
         let now = if let Event::Window(window::Event::RedrawRequested(now)) = event { *now } else { Instant::now() };
@@ -114,6 +149,17 @@ impl<Message> Widget<Message, Theme, Renderer> for Faded<'_, Message> {
             _ => event.clone(),
         };
         self.content.as_widget_mut().update(&mut tree.children[0], &turned, layout, cursor, renderer, clipboard, shell, viewport);
+        let b = layout.bounds();
+        let (Event::Window(window::Event::RedrawRequested(now)), Some(p)) = (event, cursor.position()) else { return };
+        let Some((_, by)) = tree.state.downcast_mut::<Fade>().edge(b, p, self.sideways, *now) else { return };
+        shell.request_redraw();
+        let inside = mouse::Cursor::Available(Point::new(p.x.clamp(b.x + 1.0, b.x + b.width - 1.0), p.y.clamp(b.y + 1.0, b.y + b.height - 1.0)));
+        let delta = if self.sideways { mouse::ScrollDelta::Pixels { x: by, y: 0.0 } } else { mouse::ScrollDelta::Pixels { x: 0.0, y: by } };
+        if by != 0.0 {
+            self.content.as_widget_mut().update(&mut tree.children[0], &Event::Mouse(mouse::Event::WheelScrolled { delta }), layout, inside, renderer, clipboard, shell, viewport);
+        }
+        let moved = Event::Mouse(mouse::Event::CursorMoved { position: inside.position().unwrap_or(p) });
+        self.content.as_widget_mut().update(&mut tree.children[0], &moved, layout, inside, renderer, clipboard, shell, viewport);
     }
 
     fn draw(&self, tree: &Tree, renderer: &mut Renderer, theme: &Theme, style: &renderer::Style, layout: Layout<'_>, cursor: mouse::Cursor, viewport: &Rectangle) {
@@ -216,6 +262,13 @@ fn duration(d: f32) -> f32 {
     (14.0 - d.abs() / 60.0).clamp(6.0, 12.0) * 1000.0 / 60.0
 }
 
+/// The wheel's pace in dots a second: a notch for each glide ("the speed is good", his
+/// check 2026-11-22). A list scrolling by itself under a press held at its edge goes at
+/// twice it (`Fade::edge`).
+pub fn pace() -> f32 {
+    NOTCH / duration(NOTCH) * 1000.0
+}
+
 /// A notch moving `step` with the pointer at `at`. During a glide it adds to where the
 /// glide heads and keeps its speed, never taking longer than that speed needs (Chromium's
 /// `UpdateTarget`); turned the other way it sets off fresh from where the list is
@@ -279,7 +332,9 @@ impl<Message> Widget<Message, Theme, Renderer> for Smooth<'_, Message> {
         match event {
             Event::Keyboard(keyboard::Event::ModifiersChanged(m)) => s.shift = m.shift(),
             Event::Mouse(mouse::Event::WheelScrolled { delta: mouse::ScrollDelta::Lines { x, y } }) => {
-                if let Some(at) = cursor.position() {
+                // Only over itself: round one list (the left panel's tasks, its hours) it
+                // leaves the wheel to its neighbours (the month changes month on it).
+                if let Some(at) = cursor.position_over(layout.bounds()) {
                     let (x, y) = if s.shift { (*y, *x) } else { (*x, *y) };
                     s.glide = Some(notch(s.glide, Vector::new(x, y) * NOTCH, at, Instant::now()));
                     shell.request_redraw();

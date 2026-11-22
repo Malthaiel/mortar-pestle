@@ -38,8 +38,14 @@ pub fn field_id() -> Id {
     Id::new("calendar-add-task")
 }
 
+/// The box's insides at their tallest (step 4, his pick "Tasks up to 3, hours fill"):
+/// the field and three rows; more scroll inside it.
+pub fn tallest() -> f32 {
+    CONTROL + GAP_2 + 3.0 * CONTROL
+}
+
 /// A clock time as the top bar's clock menu writes it: "9 AM", "9:30 AM".
-fn clock(min: u32) -> String {
+pub(super) fn clock(min: u32) -> String {
     let (h, m) = (min / 60, min % 60);
     let half = if h < 12 { "AM" } else { "PM" };
     let h = if h % 12 == 0 { 12 } else { h % 12 };
@@ -79,8 +85,8 @@ fn tick<'a>(done: bool, check: &Pair, c: Colours) -> Element<'a, Act> {
         .into()
 }
 
-/// The box's insides, `width` across: the field, then the rows (scrolling once they
-/// outgrow the panel).
+/// The box's insides, `width` across: the field, then the rows (past three they scroll,
+/// gliding on the wheel: the box is held to `tallest`).
 pub fn view<'a>(rows: Vec<Row>, draft: &'a str, typing: bool, plus: &Pair, check: &Pair, c: Colours, width: f32) -> Element<'a, Act> {
     let field = mp_ui::search::field(field_id(), "Add a task", draft, Act::Draft, Some(Act::Submit), typing, Length::Fill, plus, &c);
     let list = rows.into_iter().map(|r| {
@@ -97,7 +103,7 @@ pub fn view<'a>(rows: Vec<Row>, draft: &'a str, typing: bool, plus: &Pair, check
         let line = row![ticker, name, space::horizontal()].push(when).spacing(GAP_2).align_y(Alignment::Center).height(CONTROL);
         mouse_area(line).on_right_press(Act::Menu(r.at, r.day)).into()
     });
-    let list = mp_ui::scroll::styled(scrollable(column(list)), c);
+    let list = mp_ui::scroll::smooth(mp_ui::scroll::styled(scrollable(column(list)), c));
     column![field, list].spacing(GAP_2).into()
 }
 

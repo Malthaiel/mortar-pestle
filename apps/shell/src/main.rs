@@ -1262,7 +1262,7 @@ impl Shell {
             mp_ui::drawer::Event::Hover(on) => {
                 p.over = on;
                 p.entered |= on;
-                return keys(p.id, on || p.typing);
+                return keys(p.id, on || p.typing());
             }
             mp_ui::drawer::Event::Hit(hit) => {
                 p.hit = hit;
@@ -1293,10 +1293,10 @@ impl Shell {
     /// held niri tells no one of a click on a window); after, back to its column.
     fn settle_left(&mut self) -> Task<Message> {
         let Some(p) = &mut self.calendar else { return Task::none() };
-        if p.typing == p.full {
+        if p.typing() == p.full {
             return Task::none();
         }
-        p.full = p.typing;
+        p.full = p.typing();
         let Some(s) = self.screens.values().find(|s| s.output() == p.output) else { return Task::none() };
         let (anchor, size) = if p.full {
             (Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right, LayerSize::FILL)
@@ -1514,7 +1514,7 @@ impl Shell {
         }
         if let Some(p) = self.calendar.as_ref().filter(|p| p.id == id) {
             let screen = self.screens.values().find(|s| s.output() == p.output).map_or(Size::ZERO, Screen::size);
-            return calendar::view(p, &self.calendar_file, self.now.date(), self.colours, &self.pictures.arrows, &self.pictures.calendar, screen, Message::Left, Message::Cal);
+            return calendar::view(p, &self.calendar_file, (self.now.date(), self.now.minute()), self.colours, &self.pictures.arrows, &self.pictures.calendar, screen, Message::Left, Message::Cal);
         }
         if self.screens.values().any(|s| s.side_zone == id || s.corner_zone == id || s.calendar_zone == id) {
             return mouse_area(Space::new().width(Fill).height(Fill)).on_enter(Message::Zone(id, true)).on_exit(Message::Zone(id, false)).into();
