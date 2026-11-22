@@ -9,7 +9,7 @@
 //! bottom. A right-click on a row opens Delete / Duplicate (`mp_ui::drop`).
 
 use iced::widget::text::{Rich, Span};
-use iced::widget::{Id, column, container, mouse_area, row, scrollable, space, text};
+use iced::widget::{Id, column, container, mouse_area, row, space, text};
 use iced::{Alignment, Element, Length, border, mouse};
 
 use super::Act;
@@ -103,7 +103,7 @@ pub fn view<'a>(rows: Vec<Row>, draft: &'a str, typing: bool, plus: &Pair, check
         let line = row![ticker, name, space::horizontal()].push(when).spacing(GAP_2).align_y(Alignment::Center).height(CONTROL);
         mouse_area(line).on_right_press(Act::Menu(r.at, r.day)).into()
     });
-    let list = mp_ui::scroll::smooth(mp_ui::scroll::styled(scrollable(column(list)), c));
+    let list = mp_ui::scroll::list(column(list), c);
     column![field, list].spacing(GAP_2).into()
 }
 

@@ -35,8 +35,9 @@ const DOT: f32 = 10.0;
 const HALO: f32 = 12.0;
 /// The slider's height: a control's (Windows' 36, now the rulebook's too).
 const BAR: f32 = style::CONTROL;
-/// The wheel's step (Caelestia's `audioIncrement`).
-pub const WHEEL: f32 = 0.1;
+/// The wheel's step, a notch: 5% everywhere (his pick 2026-11-22, Default Components
+/// plan; Caelestia's `audioIncrement` 10% here before, the music box's 5% as Windows').
+pub const WHEEL: f32 = 0.05;
 
 /// The flat slider's handle stands taller than its bar, more while held: Caelestia's
 /// formula on the bar's height, as Windows' `FlatSlider`.
@@ -229,8 +230,8 @@ impl Body for Audio {
                 s.handle.go(handle(false), now);
                 Reply::Used
             }
-            Event::Mouse(mouse::Event::WheelScrolled { delta: mouse::ScrollDelta::Lines { y, .. } | mouse::ScrollDelta::Pixels { y, .. } }) if s.hovered == Some(Part::Bar) && *y != 0.0 => {
-                sound::step(WHEEL.copysign(*y));
+            Event::Mouse(mouse::Event::WheelScrolled { delta }) if s.hovered == Some(Part::Bar) => {
+                sound::step(WHEEL * mp_ui::scroll::notches(*delta));
                 Reply::Used
             }
             _ => Reply::None,

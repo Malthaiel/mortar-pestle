@@ -43,7 +43,6 @@ use mp_ui::drag::Reorder;
 use mp_ui::drawer::{self, MUSIC};
 use mp_ui::measured::measured;
 use mp_ui::pic;
-use mp_ui::scroll::styled;
 use mp_ui::style::{BODY, CONTROL, GAP_1, GAP_2, GAP_3, ICON, ICON_LG, ICON_SM, LINE_TIGHT, ROUND_XL};
 use mp_ui::{MEDIUM, cover, turned};
 
@@ -949,7 +948,8 @@ enum Message {
     /// page) or right-clicked, or a wall tile right-clicked (the record's place); the
     /// room menus have; a song's words; playlist rows' pictures.
     Player(usize),
-    Wheel(mouse::ScrollDelta),
+    /// The wheel over the media box or the playing bar, in notches (`scroll::notches`).
+    Wheel(f32),
     Volume(f64),
     Mute,
     ToWall,
@@ -1181,7 +1181,7 @@ impl Library {
             Message::PageCell(s, i, at) => self.geo[s as usize].page_cells[i] = at,
             Message::Room(s, at) => self.geo[s as usize].room = at,
             Message::Player(i) => self.press_player(i),
-            Message::Wheel(delta) => self.wheel(delta),
+            Message::Wheel(notches) => self.wheel(notches),
             Message::Volume(v) => self.set_volume(v),
             Message::Mute => self.mute(),
             Message::ToWall => {
@@ -2797,10 +2797,10 @@ impl Library {
         }
         let id = lists(s)[1].clone();
         if s == Surface::Window {
-            return styled(scrollable(container(covers).padding(GAP_2)).id(id.clone()).on_scroll(move |v| Message::Spot(id.clone(), spot(v))).width(Length::Fill).height(Length::Fill), c);
+            return mp_ui::scroll::list(container(covers).padding(GAP_2), c).id(id.clone()).on_scroll(move |v| Message::Spot(id.clone(), spot(v))).width(Length::Fill).height(Length::Fill).into();
         }
         let covers = container(covers).padding(GAP_2).height(Length::Fill).align_y(Alignment::Center);
-        mp_ui::scroll::sideways(scrollable(covers).id(id).width(Length::Fill).height(Length::Fill), c)
+        mp_ui::scroll::sideways(covers, c).id(id).width(Length::Fill).height(Length::Fill).into()
     }
 
     /// A tile on the wall, its download bar on it.

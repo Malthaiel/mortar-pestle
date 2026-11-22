@@ -91,6 +91,8 @@ pub struct State {
     picked: Option<Day>,
     /// The content's width, set by `size`.
     width: f32,
+    /// The wheel's part of a notch not yet a month (`scroll::steps`).
+    wheel: f32,
 }
 
 /// A day box's side. Windows sizes the box to its content (`width: max-content`):
@@ -197,6 +199,7 @@ impl Body for Calendar {
             day: None,
             picked: self.picked,
             width: 0.0,
+            wheel: 0.0,
         }
     }
 
@@ -243,10 +246,13 @@ impl Body for Calendar {
                 self.change(s, to, now);
                 Reply::Used
             }
-            Event::Mouse(mouse::Event::WheelScrolled { delta: mouse::ScrollDelta::Lines { y, .. } | mouse::ScrollDelta::Pixels { y, .. } }) if at.is_some() && *y != 0.0 => {
+            Event::Mouse(mouse::Event::WheelScrolled { delta }) if at.is_some() => {
                 // Caelestia: wheel up = the month before.
-                let to = add(s.target, if *y > 0.0 { -1 } else { 1 });
-                self.change(s, to, now);
+                let by = mp_ui::scroll::steps(&mut s.wheel, *delta);
+                if by != 0 {
+                    let to = add(s.target, -by);
+                    self.change(s, to, now);
+                }
                 Reply::Used
             }
             _ => Reply::None,

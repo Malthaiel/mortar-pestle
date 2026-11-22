@@ -101,7 +101,7 @@ pub fn set_volume(volume: f32) {
     }
 }
 
-/// The volume up or down by `by` from where it is (the wheel's 10%).
+/// The volume up or down by `by` from where it is (the wheel's 5% a notch).
 pub fn step(by: f32) {
     let volume = SOUND.lock().unwrap().volume;
     set_volume(volume + by);

@@ -23,7 +23,7 @@ use iced::advanced::text::{self, Renderer as _};
 use iced::advanced::widget::{Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
 use iced::alignment::Vertical;
-use iced::widget::{Id, column, container, mouse_area, pin, row, scrollable, space, stack, text_input};
+use iced::widget::{Id, column, container, mouse_area, pin, row, space, stack, text_input};
 use iced::{Color, Element, Event, Length, Pixels, Point, Rectangle, Renderer, Size, Theme, border, window};
 
 use super::Act;
@@ -402,8 +402,8 @@ pub fn view<'a>(items: &[Item], day: Day, now: Option<u32>, new: Option<(u32, u3
         Some((start, _)) => pin(container(name_box(name, c)).width(width - gutter - STROKE)).x(gutter).y(y(start)).into(),
         None => space().into(),
     };
-    let list = scrollable(stack![hours, field]).id(scroll_id()).height(Length::Fill);
-    column![top, mp_ui::scroll::smooth(mp_ui::scroll::styled(list, c))].into()
+    let list = mp_ui::scroll::list(stack![hours, field], c).id(scroll_id()).height(Length::Fill);
+    column![top, list].into()
 }
 
 #[cfg(test)]

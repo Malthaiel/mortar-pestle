@@ -18,7 +18,7 @@ use std::process::Command;
 use std::sync::Arc;
 
 use iced::futures::channel::mpsc;
-use iced::widget::{Column, Id, column, container, image, mouse_area, row, scrollable, space, stack, text};
+use iced::widget::{Column, Id, column, container, image, mouse_area, row, space, stack, text};
 use iced::{Alignment, Color, Element, Length, Size, Subscription, Task, keyboard, mouse, window};
 use mp_ui::bar::{self, Bar};
 use mp_ui::colours::{self, Colours};
@@ -496,7 +496,7 @@ impl Settings {
         ];
         if self.recording.is_some() {
             all.push(iced::event::listen_with(|event, _, _| match event {
-                iced::Event::Mouse(mouse::Event::WheelScrolled { delta: mouse::ScrollDelta::Lines { y, .. } | mouse::ScrollDelta::Pixels { y, .. } }) if y != 0.0 => Some(Message::Wheel(y < 0.0)),
+                iced::Event::Mouse(mouse::Event::WheelScrolled { delta }) if scroll::notches(delta) != 0.0 => Some(Message::Wheel(scroll::notches(delta) < 0.0)),
                 _ => None,
             }));
         }
@@ -593,7 +593,7 @@ impl Settings {
             .into()
         };
         let field = search::field(Id::new("keybinds-search"), "Search", &self.query, Message::Query, None, !self.query.is_empty(), Length::Fill, &self.glass, &c);
-        let mut page = column![text("Keybinds").size(HEADER).line_height(LINE_TIGHT).color(c.ink), field, scroll::styled(scrollable(list).height(Length::Fill), c)].spacing(GAP_2);
+        let mut page = column![text("Keybinds").size(HEADER).line_height(LINE_TIGHT).color(c.ink), field, scroll::list(list, c).height(Length::Fill)].spacing(GAP_2);
         if self.binds.iter().any(Bind::changed) {
             page = page.push(row![space::horizontal(), ask::choice("Reset all", c.wash, c.ink, Message::AskResetAll)]);
         }

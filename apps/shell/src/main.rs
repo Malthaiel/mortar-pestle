@@ -1576,10 +1576,7 @@ impl Shell {
                 // His picks 2026-10-30: the wheel turns the volume (Caelestia's bar),
                 // a middle-click mutes.
                 Pop::Sound => area
-                    .on_scroll(|delta| {
-                        let (mouse::ScrollDelta::Lines { y, .. } | mouse::ScrollDelta::Pixels { y, .. }) = delta;
-                        Message::Volume(if y == 0.0 { 0.0 } else { audio::WHEEL.copysign(y) })
-                    })
+                    .on_scroll(|delta| Message::Volume(audio::WHEEL * mp_ui::scroll::notches(delta)))
                     .on_middle_press(Message::Mute),
                 _ => area,
             };

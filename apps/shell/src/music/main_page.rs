@@ -16,13 +16,12 @@
 //! media box or the playing bar is the volume.
 
 use iced::alignment::Horizontal;
-use iced::widget::{column, container, image, mouse_area, row, scrollable, space, stack, text};
+use iced::widget::{column, container, image, mouse_area, row, space, stack, text};
 use iced::{Alignment, Element, Length, Padding, Task, mouse};
 use mp_ui::bar::{self, Bar};
 use mp_ui::drop::{self, Item, Pair};
 use mp_ui::measured::measured;
 use mp_ui::pic;
-use mp_ui::scroll::styled;
 use mp_ui::style::{BODY, GAP_1, GAP_2, GAP_3, ICON, LINE_TIGHT, SMALL, TITLE};
 
 use crate::music::library::{Album, Playlist};
@@ -199,13 +198,10 @@ impl Library {
         off(cut, move |r| Message::SongArt(key.clone(), r.flatten()))
     }
 
-    /// The wheel over the media box or the playing bar: 5% a notch (Windows' 0.05); the
-    /// box's smooth wheel hands a notch over as 100 pixels.
-    pub fn wheel(&mut self, delta: mouse::ScrollDelta) {
-        let step = match delta {
-            mouse::ScrollDelta::Lines { y, .. } => 0.05 * y as f64,
-            mouse::ScrollDelta::Pixels { y, .. } => 0.05 * y as f64 / 100.0,
-        };
+    /// The wheel over the media box or the playing bar: the top bar's step a notch
+    /// (`audio::WHEEL`, 5%); the box's glide hands a notch over in small shares.
+    pub fn wheel(&mut self, notches: f32) {
+        let step = f64::from(crate::audio::WHEEL * notches);
         if step != 0.0 {
             self.set_volume(self.now.volume + step);
         }
@@ -293,7 +289,7 @@ impl Library {
         let details = column![names, space().height(OVER_BAR), wavy::playback(n, c), space().height(UNDER_BAR), self.player_bar()].align_x(Alignment::Center);
         let inside = row![cookie::cookie(cover, n.playing, n.volume, c.accent, c.wash), container(details).width(Length::Fill).height(Length::Fill).align_y(Alignment::Center)].spacing(GAP_3);
         let card = boxed(container(inside).padding(GAP_3).width(NOW).height(PAGE), c);
-        let area = mouse_area(card).on_scroll(Message::Wheel);
+        let area = mouse_area(card).on_scroll(|d| Message::Wheel(mp_ui::scroll::notches(d)));
         if n.loaded() { area.on_right_press(Message::SongMenu(Target::Playing)).into() } else { area.into() }
     }
 
@@ -301,7 +297,7 @@ impl Library {
     /// wheel over it is the volume.
     fn record<'a>(&'a self, shown: &Shown<'a>, s: Surface) -> Element<'a, Message> {
         let record = boxed(container(row![self.cover(shown, s), self.details(shown, s)].spacing(GAP_3)).padding(GAP_3), self.colours);
-        mouse_area(record).on_scroll(Message::Wheel).into()
+        mouse_area(record).on_scroll(|d| Message::Wheel(mp_ui::scroll::notches(d))).into()
     }
 
     /// The big window (Music Window plan step 2, his picks: Spotify's arrangement): the
@@ -338,8 +334,8 @@ impl Library {
         let covers = self.found(&artist.groups, "MusicBrainz", "No albums found.", |list| self.cover_grid(list.iter().collect()));
         let name = text(name).size(TITLE).line_height(LINE_TIGHT).color(c.ink);
         let id = lists(Surface::Window)[3].clone();
-        let list = scrollable(container(column![name, covers].spacing(GAP_3)).padding(GAP_3)).id(id.clone()).on_scroll(move |v| Message::Spot(id.clone(), spot(v)));
-        styled(list.width(Length::Fill).height(Length::Fill), c)
+        let list = mp_ui::scroll::list(container(column![name, covers].spacing(GAP_3)).padding(GAP_3), c).id(id.clone()).on_scroll(move |v| Message::Spot(id.clone(), spot(v)));
+        list.width(Length::Fill).height(Length::Fill).into()
     }
 
     /// The playing bar across the box's foot, under both pages (`Library::page`), or
@@ -349,7 +345,7 @@ impl Library {
         let pad = Padding { bottom: GAP_2 - seek::below(), ..Padding::new(GAP_2) };
         let width = if s == Surface::Drawer { Length::Fixed(drawer_width()) } else { Length::Fill };
         let bar = boxed(container(self.playing_box(s)).padding(pad).width(width).height(PLAYING), self.colours);
-        mouse_area(bar).on_scroll(Message::Wheel).into()
+        mouse_area(bar).on_scroll(|d| Message::Wheel(mp_ui::scroll::notches(d))).into()
     }
 
     /// The cover, the download bar across its bottom while it downloads, waits or failed.
@@ -520,11 +516,11 @@ impl Library {
     }
 
     fn scrolled<'a>(&self, content: Element<'a, Message>, s: Surface) -> Element<'a, Message> {
-        let list = scrollable(container(content).padding(GAP_3)).id(box_scroll(s)).on_scroll(move |v| {
+        let list = mp_ui::scroll::list(container(content).padding(GAP_3), self.colours).id(box_scroll(s)).on_scroll(move |v| {
             let y = v.absolute_offset().y;
             Message::Scrolled(s, spot(v), v.content_bounds().height - v.bounds().height - y <= playlist::MORE)
         });
-        styled(list.width(Length::Fill).height(Length::Fill), self.colours)
+        list.width(Length::Fill).height(Length::Fill).into()
     }
 
     /// Search, then the big box's tabs, in one pill down a column (`bar::Bar`, on the card;

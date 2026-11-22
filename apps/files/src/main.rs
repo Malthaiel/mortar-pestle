@@ -1039,7 +1039,7 @@ impl Files {
         if let Some(l) = w.seam.layer() {
             layers.push(l.map(move |m| Message::Seam(id, m)));
         }
-        mp_ui::scroll::smooth(stack(layers).width(Length::Fill).height(Length::Fill))
+        stack(layers).width(Length::Fill).height(Length::Fill).into()
     }
 
     /// The top bar: back and forward, the path as pieces, the view button.
@@ -1187,8 +1187,8 @@ impl Files {
         let mut parts: Vec<Element<'a, Message>> = vec![space().height(first as f32 * line).into()];
         parts.extend((first..first + seen).map(draw));
         parts.push(space().height((lines - first - seen) as f32 * line).into());
-        let list = scrollable(column(parts).width(Length::Fill)).id(w.list.clone()).on_scroll(move |v| Message::Scrolled(id, v.absolute_offset().y)).width(Length::Fill).height(Length::Fill);
-        measured(mp_ui::scroll::styled(list, self.colours), move |r| Message::Area(id, r)).into()
+        let list = mp_ui::scroll::list(column(parts).width(Length::Fill), self.colours).id(w.list.clone()).on_scroll(move |v| Message::Scrolled(id, v.absolute_offset().y)).width(Length::Fill).height(Length::Fill);
+        measured(list, move |r| Message::Area(id, r)).into()
     }
 
     /// A cut thing's picture fades till it's pasted (GNOME's).

@@ -145,6 +145,8 @@ pub struct State {
     pill: Tween,
     /// The pointer on the cog.
     cog_over: bool,
+    /// The wheel's part of a notch not yet a row (`scroll::steps`).
+    wheel: f32,
 }
 
 impl Start<'_> {
@@ -211,7 +213,7 @@ impl Body for Start<'_> {
 
     fn state(&self) -> State {
         let pill = Tween::new(0.0, motion::SPATIAL_FAST);
-        State { query: String::new(), results: (0..self.apps.len()).collect(), cursor: 0, top: 0, hovered: None, pill, cog_over: false }
+        State { query: String::new(), results: (0..self.apps.len()).collect(), cursor: 0, top: 0, hovered: None, pill, cog_over: false, wheel: 0.0 }
     }
 
     fn size(&self, s: &mut State) -> Size {
@@ -243,9 +245,13 @@ impl Body for Start<'_> {
             }
             // The keyboard went elsewhere (the other screen, the lock screen): Windows' blur.
             Event::Window(window::Event::Unfocused) => Reply::Close,
-            Event::Mouse(mouse::Event::WheelScrolled { delta: mouse::ScrollDelta::Lines { y, .. } | mouse::ScrollDelta::Pixels { y, .. } }) if at.is_some() && *y != 0.0 => {
+            Event::Mouse(mouse::Event::WheelScrolled { delta }) if at.is_some() => {
+                let by = mp_ui::scroll::steps(&mut s.wheel, *delta);
+                if by == 0 {
+                    return Reply::Used;
+                }
                 let last = s.results.len().saturating_sub(ROWS);
-                let top = if *y > 0.0 { s.top.saturating_sub(1) } else { (s.top + 1).min(last) };
+                let top = s.top.saturating_add_signed(-by as isize).min(last);
                 // The pill rides the list a row, then goes to the row now under the pointer.
                 s.pill.set((s.pill.value(now) - (top as f32 - s.top as f32) * pitch()).clamp(0.0, (ROWS - 1) as f32 * pitch()));
                 s.top = top;

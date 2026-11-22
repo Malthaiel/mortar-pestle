@@ -222,12 +222,9 @@ impl<Message> Widget<Message, Theme, Renderer> for Lyrics<'_> {
                 }
             }
             // Words that overflow scroll (Windows' `onWheel`); the next sung line takes
-            // them back. The wheel comes in pixels (`mp_ui::scroll::smooth`).
+            // them back. The wheel comes as the box's glide hands it on (`scroll::smooth`).
             Event::Mouse(mouse::Event::WheelScrolled { delta }) if cursor.is_over(b) && s.laid.3 > b.height => {
-                let step = match *delta {
-                    mouse::ScrollDelta::Lines { y, .. } => y * (BODY * LINE + 2.0 * PAD.height),
-                    mouse::ScrollDelta::Pixels { y, .. } => y,
-                };
+                let step = mp_ui::scroll::notches(*delta) * mp_ui::scroll::NOTCH;
                 let to = (s.scroll.value(Instant::now()) - step).clamp(0.0, s.laid.3 - b.height);
                 s.scroll.set(to);
                 shell.capture_event();

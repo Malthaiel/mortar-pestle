@@ -11,7 +11,7 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
-use iced::widget::{column, container, image, mouse_area, row, scrollable, space, text};
+use iced::widget::{column, container, image, mouse_area, row, space, text};
 use iced::{Alignment, Element, Length, Task, mouse};
 use mp_ui::colours::{self, Colours};
 use mp_ui::style::{BODY, GAP_2, GAP_3, GAP_4, HEADER, LINE_TIGHT, ROUND_LARGE, ROUND_LARGER, SMALL};
@@ -243,7 +243,7 @@ impl Page {
         };
         let body = column![centred(big), centred(add), container(tiles).width(Length::Fill).align_x(Alignment::Center)].spacing(GAP_4);
         let title = text("Wallpaper").size(HEADER).line_height(LINE_TIGHT).color(c.ink);
-        column![title, scroll::smooth(scroll::styled(scrollable(body).height(Length::Fill), *c))].spacing(GAP_2).into()
+        column![title, scroll::list(body, *c).height(Length::Fill)].spacing(GAP_2).into()
     }
 
     /// One tile: the picture (its room kept while it is read), its name under it.

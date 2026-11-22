@@ -9,7 +9,7 @@
 # (`ScrollDelta::Lines { .. }`, `WheelScrolled`) are not, so step 6 adds a text check
 # for those two beside this list.
 disallowed-methods = [
-    { path = "iced::widget::scrollable", reason = "every list scrolls one way: the shared bar and glide", replacement = "mp_ui::scroll::styled inside mp_ui::scroll::smooth" },
+    { path = "iced::widget::scrollable", reason = "every list scrolls one way: the shared bar and glide", replacement = "mp_ui::scroll::list (or scroll::sideways)" },
     { path = "iced::widget::text_input", reason = "every typing box is the shared one", replacement = "mp_ui::search::field" },
     { path = "iced::theme::palette::is_dark", reason = "dark or light is mp-theme's `mode`, read, never guessed from a colour", replacement = "mp_ui::colours" },
     { path = "libc::sigwait", reason = "mp-theme's tap and the other signals come through the shared listener", replacement = "mp_ui::colours::changes" },
@@ -18,5 +18,5 @@ disallowed-methods = [
 ]
 disallowed-types = [
     { path = "iced_core::shadow::Shadow", reason = "one popup shadow, from the rulebook", replacement = "mp_ui::style SHADOW_* (drop::layer)" },
-    { path = "iced_core::mouse::ScrollDelta", reason = "the wheel is read one shared way: same notch, same glide", replacement = "mp_ui::scroll::smooth" },
+    { path = "iced_core::mouse::ScrollDelta", reason = "the wheel is read one shared way: same notch, same glide", replacement = "mp_ui::scroll::notches / steps / Glide" },
 ]
