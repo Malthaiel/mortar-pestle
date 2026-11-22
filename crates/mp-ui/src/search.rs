@@ -18,11 +18,12 @@ pub fn glass(c: &Colours) -> Pair {
     Pair::new(pic!("bx-search", "tb-search"), ICON, c.ink, c.ink)
 }
 
-/// The field: `placeholder` while empty, `typing` lighting it, `width` its words' room.
+/// The field: `placeholder` while empty, `typing` lighting it, `width` its words' room,
+/// `on_submit` sent on Enter (the calendar's "Add a task").
 #[allow(clippy::too_many_arguments)]
-pub fn field<'a, Message: Clone + 'a>(id: Id, placeholder: &'a str, value: &'a str, on_input: impl Fn(String) -> Message + 'a, typing: bool, width: Length, glass: &Pair, c: &Colours) -> Element<'a, Message> {
+pub fn field<'a, Message: Clone + 'a>(id: Id, placeholder: &'a str, value: &'a str, on_input: impl Fn(String) -> Message + 'a, on_submit: Option<Message>, typing: bool, width: Length, glass: &Pair, c: &Colours) -> Element<'a, Message> {
     let c = *c;
-    let input = text_input(placeholder, value).id(id).on_input(on_input).width(width).size(BODY).font(MEDIUM).line_height(LINE_TIGHT).padding(0).style(move |_, _| text_input::Style {
+    let input = text_input(placeholder, value).id(id).on_input(on_input).on_submit_maybe(on_submit).width(width).size(BODY).font(MEDIUM).line_height(LINE_TIGHT).padding(0).style(move |_, _| text_input::Style {
         background: Color::TRANSPARENT.into(),
         border: border::rounded(0),
         icon: Color::TRANSPARENT,

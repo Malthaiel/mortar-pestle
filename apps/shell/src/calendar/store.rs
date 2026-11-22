@@ -39,7 +39,8 @@ pub struct Item {
     pub at: usize,
     pub task: bool,
     pub name: String,
-    pub start: When,
+    /// None: a task with no day.
+    pub start: Option<When>,
     pub end: Option<When>,
     pub done: bool,
     /// One day of a repeating run: a change asks the three choices.
@@ -127,6 +128,40 @@ fn end_run(p: &mut Part, day: Day) {
     p.set("RRULE", Some(keys.join(";").as_str()));
 }
 
+/// The days a run leaves out on purpose: deleted (`EXDATE`).
+fn deleted(p: &Part) -> impl Iterator<Item = Day> + '_ {
+    p.all("EXDATE").flat_map(|v| v.split(',')).filter_map(|v| Some(ics::when(v)?.day))
+}
+
+/// Block `at` as shown `by` days after its own first day.
+fn item(at: usize, p: &Part, first: Option<When>, by: i64, repeats: bool) -> Item {
+    let shift = |w: When| When { day: ics::plus(w.day, by), ..w };
+    Item {
+        at,
+        task: p.kind == "VTODO",
+        name: p.text("SUMMARY").unwrap_or_default(),
+        start: first.map(shift),
+        end: p.get("DTEND").and_then(ics::when).map(shift),
+        done: p.get("STATUS") == Some("COMPLETED"),
+        repeats,
+    }
+}
+
+/// The days that hold something (the month's dots), worked out once per change, so a
+/// month asks 42 days a picture cheaply: one-time days, and each run with the days it
+/// leaves out (deleted, or changed on their own: those count on their own day).
+#[derive(Default)]
+pub struct Marks {
+    days: Vec<i64>,
+    runs: Vec<(Day, Rule, Vec<Day>)>,
+}
+
+impl Marks {
+    pub fn has(&self, day: Day) -> bool {
+        self.days.binary_search(&ics::serial(day)).is_ok() || self.runs.iter().any(|(first, rule, out)| rule.falls_on(*first, day) && !out.contains(&day))
+    }
+}
+
 fn apply(p: &mut Part, set: &Set) {
     for (key, to) in set {
         p.set(key, to.as_deref());
@@ -168,9 +203,14 @@ impl Store {
         Ok(())
     }
 
+    /// Each run's days changed on their own: (the run's `UID`, the day).
+    fn changed(&self) -> Vec<(&str, Day)> {
+        self.cal.parts.iter().filter_map(|p| Some((p.get("UID")?, stands_for(p)?))).collect()
+    }
+
     /// Everything on a day, in file order.
     pub fn on(&self, day: Day) -> Vec<Item> {
-        let changed: Vec<(&str, Day)> = self.cal.parts.iter().filter_map(|p| Some((p.get("UID")?, stands_for(p)?))).collect();
+        let changed = self.changed();
         let mut items = Vec::new();
         for (at, p) in self.cal.parts.iter().enumerate() {
             let task = p.kind == "VTODO";
@@ -178,28 +218,48 @@ impl Store {
             let rule = run(p);
             let here = match rule {
                 Some(rule) => {
-                    rule.falls_on(first.day, day)
-                        && !p.all("EXDATE").flat_map(|v| v.split(',')).any(|v| ics::when(v).is_some_and(|w| w.day == day))
-                        && !changed.contains(&(p.get("UID").unwrap_or_default(), day))
+                    rule.falls_on(first.day, day) && !deleted(p).any(|d| d == day) && !changed.contains(&(p.get("UID").unwrap_or_default(), day))
                 }
                 None => first.day == day,
             };
             if !here {
                 continue;
             }
-            let by = ics::serial(day) - ics::serial(first.day);
-            let shift = |w: When| When { day: ics::plus(w.day, by), ..w };
-            items.push(Item {
-                at,
-                task,
-                name: p.text("SUMMARY").unwrap_or_default(),
-                start: shift(first),
-                end: p.get("DTEND").and_then(ics::when).map(shift),
-                done: p.get("STATUS") == Some("COMPLETED"),
-                repeats: rule.is_some() || stands_for(p).is_some(),
-            });
+            items.push(item(at, p, Some(first), ics::serial(day) - ics::serial(first.day), rule.is_some() || stands_for(p).is_some()));
         }
         items
+    }
+
+    /// The tasks today carries (his pick 14): unticked ones with no day, and unticked
+    /// one-time ones from before today. A repeating task's missed day stays on its own
+    /// day (his pick 19), as does one from another app's fancier repeat.
+    pub fn loose(&self, today: Day) -> Vec<Item> {
+        let late = |p: &Part, first: Option<When>| first.is_none_or(|w| w.day < today && p.get("RRULE").is_none() && stands_for(p).is_none());
+        let carried = |(at, p): (usize, &Part)| {
+            let first = start(p);
+            (p.kind == "VTODO" && p.get("STATUS") != Some("COMPLETED") && late(p, first)).then(|| item(at, p, first, 0, false))
+        };
+        self.cal.parts.iter().enumerate().filter_map(carried).collect()
+    }
+
+    /// The days that hold something, for the month's dots.
+    pub fn marks(&self) -> Marks {
+        let changed = self.changed();
+        let mut m = Marks::default();
+        for p in self.cal.parts.iter().filter(|p| p.kind == "VTODO" || p.kind == "VEVENT") {
+            let Some(first) = start(p) else { continue };
+            match run(p) {
+                Some(rule) => {
+                    let uid = p.get("UID").unwrap_or_default();
+                    let out = deleted(p).chain(changed.iter().filter(|(u, _)| *u == uid).map(|(_, d)| *d)).collect();
+                    m.runs.push((first.day, rule, out));
+                }
+                None => m.days.push(ics::serial(first.day)),
+            }
+        }
+        m.days.sort_unstable();
+        m.days.dedup();
+        m
     }
 
     /// A new event or task with these lines; returns its block.
@@ -208,6 +268,24 @@ impl Store {
         let mut p = Part { kind: kind.into(), lines: vec![format!("UID:{}", uid()), format!("DTSTAMP:{}", stamp())], parts: Vec::new() };
         apply(&mut p, set);
         self.cal.parts.push(p);
+        self.cal.parts.len() - 1
+    }
+
+    /// Ticks a task shown on `day` done or not; one day of a repeating task alone.
+    pub fn tick(&mut self, at: usize, day: Day, done: bool) {
+        self.change(at, day, Scope::One, &[("STATUS", done.then(|| "COMPLETED".into())), ("COMPLETED", done.then(stamp))]);
+    }
+
+    /// A one-time copy of the item at block `at` on the day it shows (his pick: one copy
+    /// on that day, even of a repeating one); returns its block.
+    pub fn duplicate(&mut self, at: usize, day: Day) -> usize {
+        let mut copy = moved(&self.cal.parts[at], day);
+        for key in ["RRULE", "EXDATE", "RECURRENCE-ID"] {
+            copy.set(key, None);
+        }
+        copy.set("UID", Some(uid().as_str()));
+        copy.set("DTSTAMP", Some(stamp().as_str()));
+        self.cal.parts.push(copy);
         self.cal.parts.len() - 1
     }
 
@@ -323,7 +401,7 @@ mod tests {
 
     /// What a day shows: (name, start minute).
     fn shows(s: &Store, day: Day) -> Vec<(String, Option<u32>)> {
-        s.on(day).into_iter().map(|i| (i.name, i.start.min)).collect()
+        s.on(day).into_iter().map(|i| (i.name, i.start.and_then(|s| s.min))).collect()
     }
 
     fn one(name: &str, min: u32) -> Vec<(String, Option<u32>)> {
@@ -394,10 +472,53 @@ mod tests {
         let day = When { day: nov(23), min: None };
         s.add(true, &[("SUMMARY", Some("Water plants".into())), (day.key("DTSTART").as_str(), Some(day.text())), ("RRULE", Some("FREQ=DAILY".into()))]);
         s.change(at(&s, nov(24)), nov(24), Scope::One, &lines(&[("STATUS", "COMPLETED")]));
-        let done = |d| s.on(nov(d)).iter().map(|i| (i.task, i.done, i.start.min)).collect::<Vec<_>>();
+        let done = |d| s.on(nov(d)).iter().map(|i| (i.task, i.done, i.start.and_then(|s| s.min))).collect::<Vec<_>>();
         assert_eq!([done(23), done(24), done(25)], [[(true, false, None)], [(true, true, None)], [(true, false, None)]]);
         assert!(ics::write(&s.cal).contains("DTSTART;VALUE=DATE:20261123\r\n"));
         assert!(ics::write(&s.cal).contains("RECURRENCE-ID;VALUE=DATE:20261124\r\n"));
+    }
+
+    #[test]
+    fn today_carries_loose_and_late_tasks() {
+        let mut s = Store::load(temp("loose"));
+        s.add(true, &lines(&[("SUMMARY", "Someday")]));
+        let late = s.add(true, &lines(&[("SUMMARY", "Late"), ("DUE;VALUE=DATE", "20261120")]));
+        s.add(true, &lines(&[("SUMMARY", "Today"), ("DUE;VALUE=DATE", "20261124")]));
+        let done = s.add(true, &lines(&[("SUMMARY", "Done late"), ("DUE;VALUE=DATE", "20261119")]));
+        s.tick(done, nov(19), true);
+        // A repeating task's missed days stay on their own days.
+        s.add(true, &lines(&[("SUMMARY", "Daily"), ("DUE;VALUE=DATE", "20261101"), ("RRULE", "FREQ=DAILY")]));
+        let carried = |s: &Store| s.loose(nov(24)).into_iter().map(|i| (i.name, i.start.map(|w| w.day))).collect::<Vec<_>>();
+        assert_eq!(carried(&s), [("Someday".to_string(), None), ("Late".to_string(), Some(nov(20)))]);
+        s.tick(late, nov(20), true);
+        assert_eq!(carried(&s), [("Someday".to_string(), None)]);
+        // Unticked again: back, its done time gone.
+        s.tick(late, nov(20), false);
+        assert_eq!(carried(&s).len(), 2);
+        assert_eq!(s.cal.parts[late].get("COMPLETED"), None);
+    }
+
+    #[test]
+    fn the_month_marks_busy_days() {
+        let mut s = walk("marks");
+        s.add(true, &lines(&[("SUMMARY", "Post"), ("DUE;VALUE=DATE", "20261119")]));
+        s.delete(at(&s, nov(25)), nov(25), Scope::One);
+        // Friday's walk moved by hand to the Saturday before the run: marked there, not on Friday.
+        s.change(at(&s, nov(27)), nov(27), Scope::One, &lines(&[("DTSTART", "20261121T100000")]));
+        let m = s.marks();
+        assert_eq!([19, 20, 21, 22, 23, 25, 26, 27].map(|d| m.has(nov(d))), [true, false, true, false, true, false, true, false]);
+        // The same as asking each day.
+        assert!((1..=30).map(nov).chain((1..=31).map(|d| (2026, 11, d))).all(|d| m.has(d) == !s.on(d).is_empty()));
+    }
+
+    #[test]
+    fn a_copy_is_one_time_on_its_day() {
+        let mut s = walk("copy");
+        let copy = s.duplicate(at(&s, nov(25)), nov(25));
+        assert_eq!(shows(&s, nov(25)), [one("Walk", 540), one("Walk", 540)].concat());
+        assert_eq!(shows(&s, nov(26)), one("Walk", 540));
+        assert_ne!(s.cal.parts[copy].get("UID"), s.cal.parts[0].get("UID"));
+        assert_eq!(s.cal.parts[copy].get("RRULE"), None);
     }
 
     /// Shaped as Google Calendar exports, made by hand (no Google account here).
@@ -418,7 +539,7 @@ mod tests {
         assert_eq!(names(10), ["Team call", "Book club"]);
         assert!(!names(17).contains(&"Book club".to_string()));
         assert!(!s.on((2026, 11, 8)).iter().any(|i| i.name == "Book club"), "nor the 2nd Tuesday after");
-        assert_eq!(s.on(nov(26)).iter().map(|i| (i.name.as_str(), i.start.min)).collect::<Vec<_>>(), [("Thanksgiving", None)]);
+        assert_eq!(s.on(nov(26)).iter().map(|i| (i.name.as_str(), i.start.and_then(|s| s.min))).collect::<Vec<_>>(), [("Thanksgiving", None)]);
         // A change keeps every other line of the file as it was.
         s.change(at(&s, nov(26)), nov(26), Scope::One, &lines(&[("SUMMARY", "Thanksgiving dinner")]));
         s.save().unwrap();

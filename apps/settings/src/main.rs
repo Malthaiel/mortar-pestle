@@ -458,7 +458,7 @@ impl Settings {
             .spacing(GAP_3)
             .into()
         };
-        let field = search::field(Id::new("keybinds-search"), "Search", &self.query, Message::Query, !self.query.is_empty(), Length::Fill, &self.glass, &c);
+        let field = search::field(Id::new("keybinds-search"), "Search", &self.query, Message::Query, None, !self.query.is_empty(), Length::Fill, &self.glass, &c);
         let mut page = column![text("Keybinds").size(HEADER).line_height(LINE_TIGHT).color(c.ink), field, scroll::styled(scrollable(list).height(Length::Fill), c)].spacing(GAP_2);
         if self.binds.iter().any(Bind::changed) {
             page = page.push(row![space::horizontal(), ask::choice("Reset all", c.wash, c.ink, Message::AskResetAll)]);

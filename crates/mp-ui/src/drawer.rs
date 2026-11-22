@@ -31,11 +31,14 @@
 //! `.left()`: out of the frame's left side instead, Caelestia's sidebar mirrored
 //! (`modules/sidebar/Wrapper.qml`, `drawers/ContentWindow.qml` `sidebarBg`, as the
 //! shell's side panel ports it on the right, `popout.rs`): the left panel (Calendar Panel
-//! plan step 2). A column as wide as its content and `PAD`, from the bar to the frame's
-//! bottom side; slid `(w + 5) x (1 - out)` behind the frame; its body as tall as the
-//! column over the jelly's squeeze, plus 2 (`panel.height / m22 + 2`), about its middle;
-//! the jelly 0.03; shown from the frame's inner line, the column's height. Its surface
-//! runs from the screen's left edge (`left_room`).
+//! plan step 2). A column as wide as its content and `PAD` (`left_column`): against the
+//! screen's left edge and down to its bottom, over the frame's sides there (the same grey,
+//! so its boxes sit `PAD` from what shows, the right panel's fix: his ask 2026-11-22),
+//! from under the bar's boxes (`style::BAR_HANG`); slid `(w + 5) x (1 - out)` behind the
+//! screen's edge; its body as tall as the column over the jelly's squeeze, plus 2
+//! (`panel.height / m22 + 2`), about its middle; the jelly 0.03. It takes the pointer only
+//! inside the room, so the left edge's strip keeps working. Its surface runs from the
+//! screen's left edge (`left_room`).
 //!
 //! `.over(layer)`: a layer from the content's top left to the surface's far corner,
 //! drawn over the content and never cut to the box, for menus taller than the box
@@ -110,13 +113,16 @@ pub fn drawer<'a, Message: 'a>(content: impl Into<Element<'a, Message>>, open: b
 
 impl<'a, Message: 'a> Drawer<'a, Message> {
     /// A layer over the content, from its top left to the surface's far corner, not
-    /// cut to the box: menus.
+    /// cut to the box: menus. Put a menu here, never in a `stack` over the drawer: iced's
+    /// `Stack` tells a lower layer the pointer has gone while it is over an upper one, so
+    /// the drawer would think the pointer left and shut (the left panel's task menu,
+    /// 2026-11-22); this layer is judged with the uncovered pointer.
     pub fn over(mut self, layer: impl Into<Element<'a, Message>>) -> Self {
         self.over = layer.into();
         self
     }
 
-    /// Out of the frame's left side, a column the room's height (see the top).
+    /// Out of the frame's left side, a column down the screen's left edge (see the top).
     pub fn left(mut self) -> Self {
         self.edge = Edge::Left;
         self
@@ -145,12 +151,25 @@ pub fn room(content: Size, colours: &Colours) -> Size {
     Size::new((reach.width / 2.0).ceil() * 2.0, (reach.y + reach.height - style::BAR).ceil())
 }
 
+/// Where `.left()`'s box `width` wide rests: against the screen's left edge and down to
+/// its bottom, from under the bar's boxes (the right panel's `popout::column`, mirrored).
+pub fn left_column(frame: &Frame, width: f32) -> Rectangle {
+    let y = style::BAR_HANG.min(frame.room.y);
+    Rectangle { x: 0.0, y, width, height: (frame.screen.height - y).max(0.0) }
+}
+
+/// Where `.left()`'s content, and `.over`'s layer, start on its surface: a menu set at
+/// the pointer is placed from here.
+pub fn left_corner(frame: &Frame) -> Vector {
+    let column = left_column(frame, 0.0);
+    Vector::new(column.x + PAD, column.y - style::BAR + PAD)
+}
+
 /// The least surface a box `width` wide out of the frame's left side needs, across from
 /// the screen's left edge: its body at rest with room for any jelly, the melt and the
 /// shadow (`Panel::reach_any`), whole dots. Its height is the screen's under the bar.
 pub fn left_room(width: f32, screen: Size, colours: &Colours) -> f32 {
-    let room = Frame::read(screen).room;
-    let panel = Panel { bounds: Rectangle { width, ..room }, radius: style::ROUND_XL, jelly: blob::REST };
+    let panel = Panel { bounds: left_column(&Frame::read(screen), width), radius: style::ROUND_XL, jelly: blob::REST };
     let reach = panel.reach_any(&Shadow::of(colours));
     (reach.x + reach.width).ceil()
 }
@@ -165,11 +184,12 @@ fn whole(r: Rectangle) -> Rectangle {
 #[derive(Clone, Copy)]
 struct Look {
     /// The body; the content's slide from rest (whole dots); the part shown, below the
-    /// bar's edge (from the frame's inner line, out of the left side); the jelly; the
-    /// content's strength.
+    /// bar's edge; the part that takes the pointer (out of the left side: inside the
+    /// room); the jelly; the content's strength.
     body: Rectangle,
     slide: Vector,
     shown: Option<Rectangle>,
+    pointer: Option<Rectangle>,
     matrix: [f32; 3],
     alpha: f32,
 }
@@ -220,14 +240,15 @@ impl<Message> Drawer<'_, Message> {
                 let matrix = s.jelly.matrix();
                 let h = s.rest.height / matrix[2].max(0.01) + 2.0;
                 let body = Rectangle { x: s.rest.x + dx, y: centre.y - h / 2.0, width: s.rest.width, height: h };
-                // Cut at the frame's inner line and to the column's height.
+                // Cut at the screen's edge and to the column's height.
                 let cut = Rectangle { x: s.rest.x, y: s.rest.y, width: (surface.x + surface.width - s.rest.x).max(0.0), height: s.rest.height };
                 (body, Vector::new(dx, 0.0), matrix, cut)
             }
         };
         let whole_slide = Vector::new(slide.x.round(), slide.y.round());
         let shown = (body + (whole_slide - slide)).intersection(&cut);
-        s.look = Some(Look { body, slide: whole_slide, shown, matrix, alpha: out.clamp(0.0, 1.0) });
+        let pointer = if self.edge == Edge::Left { shown.and_then(|r| r.intersection(&s.frame.room)) } else { shown };
+        s.look = Some(Look { body, slide: whole_slide, shown, pointer, matrix, alpha: out.clamp(0.0, 1.0) });
 
         // The body's picture: painted again only when something in it changed.
         let moving = s.out.moving(now) || s.jelly.moving();
@@ -238,7 +259,7 @@ impl<Message> Drawer<'_, Message> {
         s.picture = area.map(|area| Picture::keep(s.picture.take(), &s.frame, &[panel], &[area], colour, &shadow));
 
         // The part that takes the pointer: what shows, while open (Caelestia's mask).
-        let zone = shown.filter(|_| self.open).map_or(Rectangle::default(), |r| whole(r) + Vector::new(-s.left, -style::BAR));
+        let zone = pointer.filter(|_| self.open).map_or(Rectangle::default(), |r| whole(r) + Vector::new(-s.left, -style::BAR));
         if s.hit != Some(zone) {
             s.hit = Some(zone);
             shell.publish((self.on_event)(Event::Hit(zone)));
@@ -291,7 +312,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Drawer<'_, Message> {
 
     fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &layout::Limits) -> layout::Node {
         let room = limits.max();
-        let column = tree.state.downcast_ref::<State>().frame.room;
+        let frame = tree.state.downcast_ref::<State>().frame;
+        let column = left_column(&frame, 0.0);
         let inner = match self.edge {
             Edge::Top => Size::new(room.width - 2.0 * PAD, room.height - 2.0 * PAD),
             Edge::Left => Size::new(room.width - column.x - 2.0 * PAD, column.height - 2.0 * PAD),
@@ -309,7 +331,10 @@ impl<Message> Widget<Message, Theme, Renderer> for Drawer<'_, Message> {
                 s.rest = Rectangle { width: (content.size().width + 2.0 * PAD).ceil(), ..column };
             }
         }
-        let corner = Point::new(s.rest.x - s.left + PAD, s.rest.y - style::BAR + PAD);
+        let corner = match self.edge {
+            Edge::Top => Point::new(s.rest.x - s.left + PAD, s.rest.y - style::BAR + PAD),
+            Edge::Left => Point::ORIGIN + left_corner(&frame),
+        };
         let rest = Size::new((room.width - corner.x).max(0.0), (room.height - corner.y).max(0.0));
         let over = self.over.as_widget_mut().layout(&mut tree.children[1], renderer, &layout::Limits::new(Size::ZERO, rest));
         layout::Node::with_children(room, vec![content.move_to(corner), over.move_to(corner)])
@@ -325,7 +350,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Drawer<'_, Message> {
             _ => Instant::now(),
         };
         let o = Vector::new(layout.position().x - s.left, layout.position().y - style::BAR);
-        let over = self.open && s.look.and_then(|l| l.shown).is_some_and(|r| cursor.is_over(r + o));
+        let over = self.open && s.look.and_then(|l| l.pointer).is_some_and(|r| cursor.is_over(r + o));
         if over != s.over {
             s.over = over;
             shell.publish((self.on_event)(Event::Hover(over)));

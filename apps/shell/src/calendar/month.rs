@@ -10,7 +10,10 @@
 //! (Calendar Panel plan step 2) a day takes a click (`Reply::Pick`, its `ics::serial`):
 //! in the clock menu it opens the left panel on that day; in the panel, as wide as its
 //! box, it picks the day (an accent pill, its number `on_accent`; today keeps its ring)
-//! and a picked day of another month brings that month in.
+//! and a picked day of another month brings that month in. Since step 3 a day that
+//! holds something wears a small dot under its number (`store::Marks`).
+
+use std::rc::Rc;
 
 use iced::advanced::image::{self, Renderer as _};
 use iced::advanced::text::{self, Renderer as _};
@@ -20,6 +23,7 @@ use iced::time::Instant;
 use iced::{Border, Color, Event, Pixels, Point, Rectangle, Renderer, Size, Vector};
 
 use super::ics::{self, Day};
+use super::store::Marks;
 use crate::colours::Colours;
 use crate::menu::{Body, Reply};
 use crate::motion::{self, Tween};
@@ -38,6 +42,9 @@ const DAY_PAD: f32 = GAP_2;
 const RING: f32 = 2.0;
 /// How far a month slides (asked 2026-10-29: the 3s have no slide distance).
 const SLIDE: f32 = GAP_3;
+/// A busy day's dot (his pick 2026-11-22: soft grey, 4 round), under its number, gap-2
+/// above the box's bottom.
+const DOT: f32 = GAP_1;
 
 const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -49,6 +56,8 @@ pub struct Calendar {
     pub picked: Option<Day>,
     /// As wide as this, its days as big as fit (the left panel's box); none: its own size.
     pub width: Option<f32>,
+    /// The days that hold something (the left panel's); none in the clock menu.
+    pub marks: Option<Rc<Marks>>,
     pub colours: Colours,
     pub prev: image::Handle,
     pub next: image::Handle,
@@ -304,6 +313,11 @@ impl Body for Calendar {
             // Body, as the power menu's names (his call 2026-10-29; Windows: small).
             let digits = words(day.2.to_string(), style::BODY, number.size(), text::Alignment::Left, Vertical::Top);
             renderer.fill_text(digits, number.position(), shade(colour, a), r);
+            if self.marks.as_ref().is_some_and(|m| m.has(day)) {
+                let under = number.x + width_in(&day.2.to_string(), style::BODY, crate::BOLD) / 2.0;
+                let dot = Rectangle { x: (under - DOT / 2.0).round(), y: r.y + column - GAP_2 - DOT, width: DOT, height: DOT };
+                renderer.fill_quad(quad(dot, None), shade(if picked { colours.on_accent } else { colours.muted }, a));
+            }
         }
     }
 
