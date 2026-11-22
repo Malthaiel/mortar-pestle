@@ -21,7 +21,6 @@ mod playlist;
 mod release;
 mod search;
 mod seek;
-mod knight;
 mod sliding;
 mod stats;
 pub(crate) mod web;

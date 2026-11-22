@@ -40,5 +40,3 @@ The folders in [`patches/`](./patches/README.md) are edited copies of other peop
 ## Credits
 
 The Mortar & Pestle logo is "Pestle mortar" by Skoll from [game-icons.net](https://game-icons.net), under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
-
-The music box's playback knight (`apps/shell/src/music/knight.rs`) is drawn after the ["Knight"](https://www.flaticon.com/free-icon/knight_3943784) icon by [Maxicons](https://www.flaticon.com/authors/maxicons) from [Flaticon](https://www.flaticon.com), under Flaticon's free licence (credit required).

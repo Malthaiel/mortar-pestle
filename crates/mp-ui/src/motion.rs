@@ -36,12 +36,6 @@ impl Motion {
     pub fn duration(self) -> Duration {
         Duration::from_millis(self.ms)
     }
-
-    /// Where the curve is `p` (0 to 1) through its time: for a part that runs on its own
-    /// clock (the playback knight's steps).
-    pub fn at(self, p: f32) -> f32 {
-        bezier(self.curve, p.clamp(0.0, 1.0))
-    }
 }
 
 /// One coordinate of a cubic-bezier from 0 to 1 at `t`, and its rate of change.
