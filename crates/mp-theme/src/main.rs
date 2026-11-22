@@ -329,10 +329,13 @@ fn recolour_open_foot_windows(c: &Colours, procs: &HashMap<String, (String, Stri
 
 /// Tells every M&P program that listens to read colours.toml and its other settings
 /// (the icon set, `mp-ui/icons`) again (SIGUSR2): its name starts with `mp-` and it holds the signal (blocked or caught), so programs
-/// that don't listen (mp-player) aren't ended by it.
+/// that don't listen (mp-player) aren't ended by it. A program's own helpers (a child
+/// under its name: the browser's Chromium processes re-run mp-browser) are skipped:
+/// they catch the signal for their own ends, and a Chromium page worker ends on it.
 fn recolour_m_and_p_apps(procs: &HashMap<String, (String, String)>) {
-    for (pid, (name, _)) in procs {
+    for (pid, (name, ppid)) in procs {
         if name.starts_with("mp-")
+            && procs.get(ppid).is_none_or(|(parent, _)| parent != name)
             && holds_usr2(pid)
             && let Ok(pid) = pid.parse()
         {

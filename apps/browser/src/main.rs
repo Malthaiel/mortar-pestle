@@ -11,18 +11,21 @@
 mod engine;
 mod keys;
 mod page;
+mod tap;
 
 use std::time::Instant;
 
 use iced::advanced::graphics::core::border;
 use iced::keyboard::{self, Key, key::Named};
 use iced::mouse::{self, Button, ScrollDelta};
-use iced::widget::{Id, canvas, column, container, mouse_area, operation, row, space, stack, text, text_input};
+use iced::widget::{Id, canvas, column, container, mouse_area, operation, row, space, stack, text};
 use iced::window::raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 use iced::{Alignment, Color, Element, Event, Length, Point, Rectangle, Renderer, Shadow, Subscription, Task, Theme, Vector, window};
 use mp_ui::colours::{self, Colours};
+use mp_ui::icon::{self, Pair};
 use mp_ui::measured::measured;
-use mp_ui::style::{BODY, CONTROL, GAP_2, GAP_3, LINE_TIGHT, ROUND_FULL, ROUND_LARGE, ROUND_XL};
+use mp_ui::search;
+use mp_ui::style::{BODY, CONTROL, GAP_2, GAP_3, LINE_TIGHT, ROUND_LARGE, ROUND_XL};
 use mp_ui::{FONT_TTF, MEDIUM};
 
 /// Search's column of tabs (`Metrics.side`, `driceroland/Search` `Design.swift`).
@@ -39,7 +42,6 @@ fn main() -> iced::Result {
     if let Some(code) = engine::helper() {
         std::process::exit(code);
     }
-    colours::hold();
     // SAFETY: before any thread starts. Pages need the system's fonts, so the browser
     // skips our apps' one-folder font list (`mp_ui::only_our_font`) and drops it when the
     // strip, which runs with it, starts us; every engine helper inherits this. Then plain
@@ -55,6 +57,7 @@ fn main() -> iced::Result {
         eprintln!("mp-browser: the engine did not start");
         return Ok(());
     }
+    tap::catch();
     let done = iced::daemon(move || Browser::new(first.is_none()), Browser::update, Browser::view)
         .title(Browser::title)
         .subscription(Browser::subscription)
@@ -118,6 +121,8 @@ struct Browser {
     cursor: engine::Cursor,
     /// The address box's words while it shows.
     field: Option<String>,
+    /// The address box's glass (the shared search field's).
+    glass: Pair,
     /// The card's corner: niri's window corner less the card's gap (the even-gap rule).
     corner: f32,
     pointer: Point,
@@ -148,13 +153,15 @@ impl Browser {
             ..Default::default()
         });
         let corner = (mp_ui::shape::window_corner() - CARD_GAP).max(0.0);
+        let c = colours::load();
         let state = Browser {
-            colours: colours::load(),
+            colours: c,
             card: None,
             title: String::new(),
             address: String::new(),
             cursor: engine::Cursor::Arrow,
             field: blank.then(String::new),
+            glass: search::glass(&c),
             corner,
             pointer: Point::ORIGIN,
             inside: false,
@@ -177,7 +184,7 @@ impl Browser {
     fn subscription(&self) -> Subscription<Message> {
         Subscription::batch([
             Subscription::run(engine::pump).map(|()| Message::Work),
-            colours::changes().map(|()| Message::Colours),
+            Subscription::run(tap::taps).map(|()| Message::Colours),
             // iced closes the window itself and tells only of the close (Settings' way).
             window::close_events().map(|_| Message::Closed),
             iced::event::listen_with(|event, status, _| match &event {
@@ -233,7 +240,9 @@ impl Browser {
                 engine::focus(true);
             }
             Message::Colours => {
+                icon::reload();
                 self.colours = colours::load();
+                self.glass = search::glass(&self.colours);
                 engine::dark(is_dark(&self.colours));
             }
             Message::Input(event, captured) => return self.input(event, captured),
@@ -379,19 +388,8 @@ impl Browser {
         let card = container(measured(page, Message::Card)).padding(iced::Padding { top: CARD_GAP, right: CARD_GAP, bottom: CARD_GAP, left: 0.0 });
         let mut layers = stack![hole, row![side, card]];
         if let Some(words) = &self.field {
-            let input = text_input("Enter a web address or search", words)
-                .id(address_id())
-                .on_input(Message::Field)
-                .on_submit(Message::Go)
-                .size(BODY)
-                .line_height(LINE_TIGHT)
-                .padding(0)
-                .style(move |_, _| text_input::Style { background: Color::TRANSPARENT.into(), border: border::rounded(0), icon: Color::TRANSPARENT, placeholder: c.faint, value: c.ink, selection: c.faint });
-            let field = container(input).padding([0.0, GAP_3]).height(CONTROL).align_y(Alignment::Center).style(move |_| container::Style {
-                background: Some(c.pin_live.into()),
-                border: border::rounded(ROUND_FULL),
-                ..Default::default()
-            });
+            // The shared search field (Settings', the calendar's), lit: it always has the keys.
+            let field = search::field(address_id(), "Enter a web address or search", words, Message::Field, Some(Message::Go), true, Length::Fill, &self.glass, &c);
             let boxed = container(field).width(FIELD).padding(GAP_2).style(move |_| container::Style {
                 background: Some(c.ground.into()),
                 border: border::rounded(ROUND_XL),
