@@ -898,9 +898,10 @@ impl Shell {
     fn hover(&mut self, id: Id) -> Task<Message> {
         let Some((strip, output)) = self.screens.values().find(|s| s.strip == id || s.menu == Some(id)).map(|s| (s.strip, s.output().to_string())) else { return Task::none() };
         let bar = self.bar_over == Some(strip);
-        // The pointer gone on from a menu still out to the side panel or its edge zones
-        // there: the menu stays (his ask 2026-11-21: the side panel opens under it).
-        let side = self.side.as_ref().is_some_and(|p| p.output == output && !p.shut && (p.band || p.corner || p.over));
+        // The pointer gone on from a menu still out to the side panel's edge zones there:
+        // the menu stays (his ask 2026-11-21: the side panel opens under it). Onto the
+        // panel itself it goes (his ask 2026-11-22).
+        let side = self.side.as_ref().is_some_and(|p| p.output == output && !p.shut && (p.band || p.corner));
         let Some(s) = self.screen(id) else { return Task::none() };
         let on = s.buttons.iter().find(|(_, b)| b.over).map(|(p, _)| *p);
         if let Some(pop) = on {
