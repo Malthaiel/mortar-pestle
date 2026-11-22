@@ -2,12 +2,14 @@
 //! demand (the Start menu's list, the bar's cog, Super+I) and gone when its window closes
 //! (Super+Q, or Esc: windows have no title strip since Search Look step 1). A second start
 //! brings the open window forward and ends. A side list picks the page: Look (the icon
-//! set), Keybinds (every desktop shortcut, changed by recording new keys) or Display (the
-//! main screen games measure, read by our X bridge).
+//! set), Wallpaper (the desktop's picture, `wallpaper.rs`), Keybinds (every desktop
+//! shortcut, changed by recording new keys) or Display (the main screen games measure,
+//! read by our X bridge).
 //! `mp-settings keybinds` opens on Keybinds (with one open, it is told to switch: SIGUSR1);
 //! `mp-settings --write-binds` writes niri's shortcut file and ends (at install).
 
 mod inhibit;
+mod wallpaper;
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -43,6 +45,14 @@ fn main() -> iced::Result {
         return Ok(());
     }
     let start = if arg.as_deref() == Some("keybinds") { Tab::Keybinds } else { Tab::Look };
+    // Freed memory goes back to the system: the Wallpaper page reads each picture whole
+    // (tens of MB) on threads of their own before shrinking it (the File Explorer's
+    // settings and reason).
+    // SAFETY: before any thread starts.
+    unsafe {
+        libc::mallopt(libc::M_MMAP_THRESHOLD, 131_072);
+        libc::mallopt(libc::M_ARENA_MAX, 1);
+    }
     mp_ui::only_our_font();
     colours::hold();
     // SAFETY: this thread's mask only, before any thread starts; they inherit it.
@@ -114,11 +124,12 @@ fn show_keys() -> Subscription<Message> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tab {
     Look,
+    Wallpaper,
     Keybinds,
     Display,
 }
 
-const TABS: [(Tab, &str); 3] = [(Tab::Look, "Look"), (Tab::Keybinds, "Keybinds"), (Tab::Display, "Display")];
+const TABS: [(Tab, &str); 4] = [(Tab::Look, "Look"), (Tab::Wallpaper, "Wallpaper"), (Tab::Keybinds, "Keybinds"), (Tab::Display, "Display")];
 
 /// A screen on the Display page.
 struct Screen {
@@ -151,6 +162,16 @@ fn screens() -> Vec<Screen> {
 /// (`~/Code/xwayland-satellite`, `RunData::main_screen_file`) reads it and watches it.
 fn main_screen_file() -> PathBuf {
     colours::config_dir().join("mp-ui/main-screen")
+}
+
+/// The size of the screen this window is on (niri: the window, its workspace, that
+/// workspace's screen): the Wallpaper page's big picture takes its shape.
+fn this_screen() -> Option<(u32, u32)> {
+    let me = open_window()?;
+    let workspaces = niri(json!("Workspaces"))?;
+    let output = workspaces["Workspaces"].as_array()?.iter().find(|w| w["id"] == me["workspace_id"])?["output"].as_str()?.to_owned();
+    let size = &niri(json!("Outputs"))?["Outputs"][&output]["logical"];
+    Some((size["width"].as_u64()? as u32, size["height"].as_u64()? as u32))
 }
 
 fn main_screen() -> Option<String> {
@@ -209,6 +230,7 @@ struct Settings {
     /// The Display page's screens and saved pick, read each time it is picked.
     screens: Vec<Screen>,
     main: Option<String>,
+    wall: wallpaper::Page,
 }
 
 #[derive(Debug, Clone)]
@@ -216,6 +238,13 @@ enum Message {
     Pick(Set),
     /// A main screen picked by plug name; `None` = Fastest.
     MainScreen(Option<String>),
+    /// The Wallpaper page: a tile read, the big picture read, a tile clicked, Add
+    /// pictures pressed, its Open window done.
+    Tile(Option<(PathBuf, image::Handle)>),
+    Big(Option<(PathBuf, image::Handle)>),
+    Wallpaper(PathBuf),
+    AddPictures,
+    Added,
     Tab(Tab),
     Query(String),
     Record(usize),
@@ -254,6 +283,7 @@ impl Settings {
             reset: reset_arrow(&c),
             screens: Vec::new(),
             main: None,
+            wall: wallpaper::Page::default(),
         };
         (settings, open.discard())
     }
@@ -279,7 +309,15 @@ impl Settings {
                     self.screens = screens();
                     self.main = main_screen();
                 }
+                if tab == Tab::Wallpaper {
+                    return self.wall.open(this_screen());
+                }
             }
+            Message::Tile(got) => return self.wall.tile(got),
+            Message::Big(got) => self.wall.big(got),
+            Message::Wallpaper(path) => self.wall.pick(path),
+            Message::AddPictures => return self.wall.add(),
+            Message::Added => return self.wall.added(),
             Message::Query(q) => self.query = q,
             Message::Record(row) => {
                 let again = self.recording.as_ref().is_some_and(|r| r.row == row);
@@ -349,6 +387,9 @@ impl Settings {
                 self.reset = reset_arrow(&self.colours);
                 if self.recording.is_none() && self.asking.is_none() {
                     self.binds = keys::desktop();
+                }
+                if self.tab == Tab::Wallpaper {
+                    return self.wall.tapped();
                 }
             }
             Message::Closed => return iced::exit(),
@@ -466,6 +507,7 @@ impl Settings {
     fn view(&self, _: window::Id) -> Element<'_, Message> {
         let page = match self.tab {
             Tab::Look => self.look(),
+            Tab::Wallpaper => self.wall.view(&self.colours),
             Tab::Keybinds => self.keybinds(),
             Tab::Display => self.display(),
         };
@@ -477,7 +519,7 @@ impl Settings {
         }
     }
 
-    /// Look, Keybinds and Display on the sliding pill (`pill::Highlight`, the File Explorer side
+    /// Look, Wallpaper, Keybinds and Display on the sliding pill (`pill::Highlight`, the File Explorer side
     /// list's), as wide as the longer word and its padding.
     fn side(&self) -> Element<'_, Message> {
         let c = self.colours;

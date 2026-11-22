@@ -1819,6 +1819,7 @@ name = "mp-settings"
 version = "0.1.0"
 dependencies = [
  "iced",
+ "image",
  "libc",
  "mp-ui",
  "serde_json",

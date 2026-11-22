@@ -3,7 +3,7 @@
 //! scrolling list, the edge that sizes a side column, where a widget was laid out, the desktop's Open window, the frame's boxes
 //! and the top box that holds widgets, pages that slide, the tab row, the on / off switch, text turned sideways,
 //! the menu that melts out of the frame (`blob`), the desktop's shortcuts (`keys`) and their key boxes,
-//! the search field, and the font (Rubik).
+//! the search field, blocking work off the window's thread (`off`), and the font (Rubik).
 
 // The raw pieces the shared parts wrap (the root clippy.toml) are used here, and only
 // here: every app takes the part instead (Default Components plan).
@@ -42,6 +42,19 @@ pub const FONT_TTF: &[u8] = include_bytes!("../assets/Rubik.ttf");
 pub const FONT: Font = Font::with_name("Rubik");
 pub const MEDIUM: Font = Font { weight: style::WEIGHT, ..FONT };
 pub const BOLD: Font = Font { weight: style::MENU_WEIGHT, ..FONT };
+
+/// Blocking work (a picture read, the Open window waited for) on a thread of its own,
+/// its answer handed back as a message, `None` if the thread died: the window's thread
+/// never waits (the music box's `off`, shared here when Settings became its second
+/// user, Wallpaper Changer plan; the hand copies fold in with the Default Components
+/// plan's step 4).
+pub fn off<T: Send + 'static, M: Send + 'static>(work: impl FnOnce() -> T + Send + 'static, done: impl Fn(Option<T>) -> M + Send + 'static) -> iced::Task<M> {
+    let (tx, rx) = iced::futures::channel::oneshot::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(work());
+    });
+    iced::Task::perform(async move { rx.await.ok() }, done)
+}
 
 /// Points the drawing kit's font lookup at `~/.config/mp-shell/fonts.conf`, which
 /// names only our own folder, so the start doesn't read every font in

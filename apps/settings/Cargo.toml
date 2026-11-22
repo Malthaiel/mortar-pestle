@@ -13,6 +13,9 @@ mp-ui = { path = "../../crates/mp-ui" }
 iced = { workspace = true, features = ["tiny-skia", "wayland", "thread-pool", "crisp", "advanced", "image-without-codecs"] }
 # niri's answer (its window list) on its socket.
 serde_json.workspace = true
+# The Wallpaper page's pictures (JPEG, PNG): `image`, already built in under mp-ui's
+# covers with the same readers, so nothing new is compiled.
+image.workspace = true
 # The Keybinds tab: SIGUSR1 (a second `mp-settings keybinds` asks the open one to show it).
 libc.workspace = true
 # Holding niri's shortcuts back while one is recorded (`inhibit.rs`): its keyboard-shortcuts
