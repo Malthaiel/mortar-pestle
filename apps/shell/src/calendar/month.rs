@@ -6,14 +6,8 @@
 //! arrows, the scroll wheel or the month name (back to this month) change the
 //! month, which slides out and fades while the next slides in (Caelestia's
 //! dashboard calendar, @b51fdb3 `modules/dashboard/dash/Calendar.qml`); days do
-//! nothing until the Planner exists; the strip's menus in bold.
-
-// The left panel's saved file (Calendar Panel plan, step 1): nothing calls it
-// until step 2 puts the panel on screen.
-#[allow(dead_code)]
-mod ics;
-#[allow(dead_code)]
-mod store;
+//! nothing until the left panel (Calendar Panel plan, step 2); the strip's menus
+//! in bold. Its day maths are `ics.rs`'s, the one copy.
 
 use iced::advanced::image::{self, Renderer as _};
 use iced::advanced::text::{self, Renderer as _};
@@ -22,6 +16,7 @@ use iced::alignment::Vertical;
 use iced::time::Instant;
 use iced::{Border, Color, Event, Pixels, Point, Rectangle, Renderer, Size, Vector};
 
+use super::ics::{self, Day};
 use crate::colours::Colours;
 use crate::menu::{Body, Reply};
 use crate::motion::{self, Tween};
@@ -46,7 +41,7 @@ const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 pub struct Calendar {
     /// Today: year, month 0-11, day.
-    pub today: (i32, u32, u32),
+    pub today: Day,
     pub colours: Colours,
     pub prev: image::Handle,
     pub next: image::Handle,
@@ -105,23 +100,6 @@ fn words<T>(content: T, size: f32, bounds: Size, align_x: text::Alignment, align
 fn add((y, m): (i32, u32), by: i32) -> (i32, u32) {
     let n = y * 12 + m as i32 + by;
     (n.div_euclid(12), n.rem_euclid(12) as u32)
-}
-
-fn days_in((y, m): (i32, u32)) -> u32 {
-    match m {
-        1 if (y % 4 == 0 && y % 100 != 0) || y % 400 == 0 => 29,
-        1 => 28,
-        3 | 5 | 8 | 10 => 30,
-        _ => 31,
-    }
-}
-
-/// 0 = Monday (Sakamoto's method).
-fn weekday((y, m): (i32, u32), d: u32) -> u32 {
-    const T: [i32; 12] = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
-    let y = if m < 2 { y - 1 } else { y };
-    let sunday_first = (y + y / 4 - y / 100 + y / 400 + T[m as usize] + d as i32).rem_euclid(7);
-    ((sunday_first + 6) % 7) as u32
 }
 
 fn quad(bounds: Rectangle, ring: Option<Color>) -> renderer::Quad {
@@ -263,25 +241,20 @@ impl Body for Calendar {
         // today in the accent with its ring; other months' days at 40%.
         let grid_y = week_y + week_row() + GAP_2;
         let column = (s.width - 6.0 * GAP_1) / 7.0;
-        let first = weekday(s.shown, 1) as i32;
-        let (before, after) = (add(s.shown, -1), add(s.shown, 1));
+        // The Monday on or before the 1st.
+        let first = (s.shown.0, s.shown.1, 1);
+        let start = ics::serial(first) - ics::weekday(first) as i64;
         for i in 0..42 {
-            let n = i - first + 1;
-            let (month, day) = match n {
-                _ if n < 1 => (before, (days_in(before) as i32 + n) as u32),
-                _ if n > days_in(s.shown) as i32 => (after, (n - days_in(s.shown) as i32) as u32),
-                _ => (s.shown, n as u32),
-            };
-            let today = (month.0, month.1, day) == self.today;
+            let day = ics::day_of(start + i as i64);
             let x = c.x + (i % 7) as f32 * (column + GAP_1);
             let y = grid_y + (i / 7) as f32 * (column + GAP_1);
             let r = Rectangle { x, y, width: column, height: column } + dx;
-            let a = shown_alpha * if month == s.shown { 1.0 } else { style::FADED };
-            renderer.fill_quad(quad(r, today.then_some(shade(colours.accent, a))), shade(colours.ground, a));
+            let a = shown_alpha * if (day.0, day.1) == s.shown { 1.0 } else { style::FADED };
+            renderer.fill_quad(quad(r, (day == self.today).then_some(shade(colours.accent, a))), shade(colours.ground, a));
             let number = Rectangle { x: r.x + GAP_3, y: r.y + DAY_PAD, width: column - 2.0 * GAP_3, height: column - DAY_PAD };
             let colour = colours.ink;
             // Body, as the power menu's names (his call 2026-10-29; Windows: small).
-            let digits = words(day.to_string(), style::BODY, number.size(), text::Alignment::Left, Vertical::Top);
+            let digits = words(day.2.to_string(), style::BODY, number.size(), text::Alignment::Left, Vertical::Top);
             renderer.fill_text(digits, number.position(), shade(colour, a), r);
         }
     }
@@ -304,14 +277,5 @@ mod tests {
         assert_eq!(add((2026, 11), 1), (2027, 0));
         assert_eq!(add((2026, 0), -1), (2025, 11));
         assert_eq!(add((2026, 5), 14), (2027, 7));
-        assert_eq!([(2024, 1), (2025, 1), (1900, 1), (2000, 1), (2026, 10), (2026, 11)].map(days_in), [29, 28, 28, 29, 30, 31]);
-    }
-
-    #[test]
-    fn weekdays() {
-        // 0 = Monday: Wednesday 11 November 2026, Thursday 29 February 2024, Saturday 1 January 2000.
-        assert_eq!(weekday((2026, 10), 11), 2);
-        assert_eq!(weekday((2024, 1), 29), 3);
-        assert_eq!(weekday((2000, 0), 1), 5);
     }
 }
