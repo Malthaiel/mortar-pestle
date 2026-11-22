@@ -1,5 +1,5 @@
-//! The taps other programs give the shell: niri's Mod+D sends SIGUSR1 (`pkill
-//! -USR1 -x mp-shell`, the Start menu), mp-theme sends SIGUSR2 once it has written
+//! The taps other programs give the shell: niri's Super tap (a release bind) sends SIGUSR1
+//! (`pkill -USR1 -x mp-shell`, the Start menu), mp-theme sends SIGUSR2 once it has written
 //! new colours. A thread waits in `sigwait`, so nothing runs in between. (The music
 //! box's shortcut and the media keys come over the session bus instead: `music/bus.rs`.)
 
