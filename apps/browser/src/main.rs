@@ -17,14 +17,14 @@ use std::time::Instant;
 
 use iced::advanced::graphics::core::border;
 use iced::keyboard::{self, Key, key::Named};
-use iced::mouse::{self, Button, ScrollDelta};
+use iced::mouse::{self, Button};
 use iced::widget::{Id, canvas, column, container, mouse_area, operation, row, space, stack, text};
 use iced::window::raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 use iced::{Alignment, Color, Element, Event, Length, Point, Rectangle, Renderer, Shadow, Subscription, Task, Theme, Vector, window};
 use mp_ui::colours::{self, Colours};
 use mp_ui::icon::{self, Pair};
 use mp_ui::measured::measured;
-use mp_ui::search;
+use mp_ui::{scroll, search};
 use mp_ui::style::{BODY, CONTROL, GAP_2, GAP_3, LINE_TIGHT, ROUND_LARGE, ROUND_XL};
 use mp_ui::{FONT_TTF, MEDIUM};
 
@@ -34,8 +34,6 @@ const SIDE: f32 = 232.0;
 const FIELD: f32 = 560.0;
 /// The card's distance from the window's edges and the column (Search's `cardGap`).
 const CARD_GAP: f32 = GAP_2;
-/// One wheel notch, in the page's dots (CEF's off-screen sample's GTK step).
-const NOTCH: f32 = 40.0;
 
 fn main() -> iced::Result {
     // The engine's helper processes start this same program: they run and end here.
@@ -130,6 +128,13 @@ struct Browser {
     mods: u32,
     held: u32,
     last_click: Option<(Instant, Point, Button, i32)>,
+    /// The wheel over the page: every list's glide (`mp_ui::scroll`), handed to the
+    /// engine a frame at a time while it moves (`gliding`), in whole dots (`sent` so
+    /// far), at the pointer's place at the last notch.
+    glide: scroll::Glide,
+    sent: Vector,
+    gliding: bool,
+    wheel_at: Point,
 }
 
 #[derive(Debug, Clone)]
@@ -138,6 +143,7 @@ enum Message {
     Ready(bool),
     Work,
     Card(Rectangle),
+    Frame(Instant),
     Input(Event, bool),
     Field(String),
     Go,
@@ -168,6 +174,10 @@ impl Browser {
             mods: 0,
             held: 0,
             last_click: None,
+            glide: scroll::Glide::default(),
+            sent: Vector::ZERO,
+            gliding: false,
+            wheel_at: Point::ORIGIN,
         };
         (state, open.map(Message::Opened))
     }
@@ -182,7 +192,9 @@ impl Browser {
     }
 
     fn subscription(&self) -> Subscription<Message> {
+        let frames = if self.gliding { window::frames().map(Message::Frame) } else { Subscription::none() };
         Subscription::batch([
+            frames,
             Subscription::run(engine::pump).map(|()| Message::Work),
             Subscription::run(tap::taps).map(|()| Message::Colours),
             // iced closes the window itself and tells only of the close (Settings' way).
@@ -232,6 +244,7 @@ impl Browser {
                 page::place(card.x, card.y);
                 engine::view(card.width, card.height, 1.0);
             }
+            Message::Frame(now) => self.hand_on(now),
             Message::Field(t) => self.field = Some(t),
             Message::Go => {
                 if let Some(t) = self.field.take().filter(|t| !t.trim().is_empty()) {
@@ -249,6 +262,26 @@ impl Browser {
             Message::Closed => return iced::exit(),
         }
         Task::none()
+    }
+
+    /// The glide's move since the last frame, handed to the page in whole dots (the
+    /// engine takes whole ones), the part of a dot left over kept for the next.
+    fn hand_on(&mut self, now: Instant) {
+        let at = self.glide.value(now);
+        let whole = Vector::new(at.x.trunc(), at.y.trunc());
+        let step = whole - self.sent;
+        self.sent = whole;
+        if step != Vector::ZERO {
+            let card = self.card.unwrap_or_default();
+            // The glide counts the page's scroll, down positive; the engine's wheel is
+            // the other way, as iced's.
+            engine::wheel(self.wheel_at.x - card.x, self.wheel_at.y - card.y, self.mods | self.held, -step.x as i32, -step.y as i32);
+        }
+        self.gliding = self.glide.moving(now);
+        if !self.gliding {
+            self.glide.set(at - whole);
+            self.sent = Vector::ZERO;
+        }
     }
 
     fn mods(&self, m: keyboard::Modifiers) -> u32 {
@@ -319,13 +352,12 @@ impl Browser {
                     engine::mouse_click(x, y, self.mods | self.held, button, true, clicks);
                 }
             }
+            // A notch glides as in every list; a touchpad's moves go on at once.
             Event::Mouse(mouse::Event::WheelScrolled { delta }) if self.field.is_none() && card.contains(self.pointer) => {
-                let (dx, dy) = match delta {
-                    ScrollDelta::Lines { x, y } => (x * NOTCH, y * NOTCH),
-                    ScrollDelta::Pixels { x, y } => (x, y),
-                };
-                let (x, y) = at(self.pointer);
-                engine::wheel(x, y, self.mods | self.held, dx, dy);
+                let now = Instant::now();
+                self.glide.wheel(delta, now);
+                self.wheel_at = self.pointer;
+                self.hand_on(now);
             }
             Event::Keyboard(keyboard::Event::ModifiersChanged(m)) => self.mods = self.mods(m) & !self.held,
             Event::Keyboard(keyboard::Event::KeyPressed { key, physical_key, modifiers, text, .. }) => {

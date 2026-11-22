@@ -37,8 +37,8 @@ use iced::advanced::image::{self as img, Renderer as _};
 use iced::advanced::{Renderer as _, renderer};
 use iced::time::Instant;
 use iced::widget::image;
-use iced::{Color, Event, Point, Rectangle, Renderer, Size, border, mouse};
-use mp_ui::pic;
+use iced::{Color, Event, Point, Rectangle, Renderer, Size, Vector, border, mouse};
+use mp_ui::{pic, scroll};
 use mp_ui::bar::{SLOT, THICK};
 
 use crate::colours::Colours;
@@ -83,8 +83,6 @@ const HEAD: f32 = PILL_H;
 const PREVIEW: usize = 3;
 const CLEAR: f32 = 0.3;
 const EXPAND: f32 = 20.0;
-/// A wheel notch (Windows' engine, Chromium's 100 px).
-const NOTCH: f32 = 100.0;
 /// The empty list's picture: 80% of the list's width (Caelestia, Windows' `.c-dock-empty`).
 fn dino() -> u32 {
     (gw() * 0.8) as u32
@@ -423,8 +421,9 @@ pub struct State {
     clearing: Vec<(Instant, String)>,
     lines: HashMap<u32, Lines>,
     heads: HashMap<String, Head>,
-    scroll: Tween,
-    scroll_to: f32,
+    /// The list's scroll and bar: every list's (`mp_ui::scroll`).
+    scroll: scroll::Glide,
+    bar: scroll::Bar,
     /// The list's whole height.
     full_h: f32,
     over: Over,
@@ -545,7 +544,7 @@ impl Side<'_> {
     fn card_rect(&self, s: &State, app: &str, now: Instant) -> Rectangle {
         let list = self.list_rect(s, now);
         let value = |m: &HashMap<String, Tween>| m.get(app).map_or(0.0, |t| t.value(now));
-        Rectangle { x: list.x + value(&s.gx), y: list.y + value(&s.y) - s.scroll.value(now), width: gw(), height: value(&s.h) }
+        Rectangle { x: list.x + value(&s.gx), y: list.y + value(&s.y) - s.scroll.value(now).y, width: gw(), height: value(&s.h) }
     }
 
     /// An open notice's buttons from its box's top left: X (as wide as it is tall, or the
@@ -647,8 +646,8 @@ impl Body for Side<'_> {
             clearing: Vec::new(),
             lines: HashMap::new(),
             heads: HashMap::new(),
-            scroll: Tween::new(0.0, motion::EFFECTS),
-            scroll_to: 0.0,
+            scroll: scroll::Glide::default(),
+            bar: scroll::Bar::default(),
             full_h: 0.0,
             over: Over::Nothing,
             press: None,
@@ -664,9 +663,8 @@ impl Body for Side<'_> {
         // Room given back (a bar menu gone from over it): a list scrolled to its end keeps
         // its end at the bottom, no blank under it.
         let most = (s.full_h - self.list_rect(s, Instant::now()).height).max(0.0);
-        if s.scroll_to > most {
-            s.scroll_to = most;
-            s.scroll.set(most);
+        if s.scroll.to().y > most {
+            s.scroll.set(Vector::new(0.0, most));
         }
     }
 
@@ -714,10 +712,7 @@ impl Body for Side<'_> {
         }
         s.full_h = (y - SMALL).max(0.0);
         let most = (s.full_h - self.list_rect(s, now).height).max(0.0);
-        if s.scroll_to > most {
-            s.scroll_to = most;
-            s.scroll.go(most, now);
-        }
+        s.scroll.within(Vector::new(0.0, most), now);
         Size::new(inside(), s.height)
     }
 
@@ -742,6 +737,7 @@ impl Body for Side<'_> {
             || !s.gone_n.is_empty()
             || !s.clearing.is_empty()
             || s.scroll.moving(now)
+            || s.bar.moving(now)
             || s.switches.moving(now)
             || s.capture.iter().any(|g| g.moving(now))
             || self.recorder().moving(&s.rec, now)
@@ -794,7 +790,9 @@ impl Side<'_> {
             Over::Rec(part) => Some(part),
             _ => None,
         };
-        self.recorder().hover(&mut s.rec, part, now);
+        let rec = self.rec_rect(s, now);
+        self.recorder().hover(&mut s.rec, part, at.map(|p| Point::new(p.x - rec.x, p.y - rec.y)), now);
+        s.bar.hover(at.is_some_and(|p| self.list_rect(s, now).contains(p)), now);
         let pills = self.capture();
         for (t, glide) in s.capture.iter_mut().enumerate() {
             glide.go((s.over == Over::Capture(t)).then(|| pills[t].span(0)), now);
@@ -807,20 +805,18 @@ impl Side<'_> {
         match event {
             Event::Mouse(mouse::Event::WheelScrolled { delta }) => {
                 let Some(p) = at else { return Reply::None };
-                let by = match delta {
-                    mouse::ScrollDelta::Lines { y, .. } => -y * NOTCH,
-                    mouse::ScrollDelta::Pixels { y, .. } => -y,
-                };
+                // The recorder's lists, then the notices: the same glide as every list.
                 let rec = self.rec_rect(s, now);
-                if self.recorder().wheel(&mut s.rec, by, Point::new(p.x - rec.x, p.y - rec.y), now) {
-                    return Reply::Used;
-                }
-                if !self.list_rect(s, now).contains(p) {
+                let list = self.list_rect(s, now);
+                let (glide, most) = if let Some(found) = self.recorder().list_at(&mut s.rec, Point::new(p.x - rec.x, p.y - rec.y), now) {
+                    found
+                } else if list.contains(p) {
+                    (&mut s.scroll, (s.full_h - list.height).max(0.0))
+                } else {
                     return Reply::None;
-                }
-                let most = (s.full_h - self.list_rect(s, now).height).max(0.0);
-                s.scroll_to = (s.scroll_to + by).clamp(0.0, most);
-                s.scroll.go(s.scroll_to, now);
+                };
+                glide.wheel(*delta, now);
+                glide.within(Vector::new(0.0, most), now);
                 Reply::Used
             }
             Event::Mouse(mouse::Event::CursorMoved { .. }) => {
@@ -960,6 +956,7 @@ impl Side<'_> {
                 for g in self.groups() {
                     self.draw_card(s, renderer, &g, at(self.card_rect(s, g.app, now)), shown, alpha, now);
                 }
+                s.bar.draw(renderer, list, s.full_h, s.scroll.value(now).y, alpha, col, now);
             });
             // Clear all, over the list's bottom right (Caelestia's `clearBtn`).
             let b = at(self.clear_rect(s, now));

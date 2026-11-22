@@ -157,8 +157,9 @@ pub fn mouse_click(x: f32, y: f32, mods: u32, button: i32, up: bool, clicks: i32
     engine_mouse_click(x as c_int, y as c_int, mods, button, up as c_int, clicks);
 }
 
-pub fn wheel(x: f32, y: f32, mods: u32, dx: f32, dy: f32) {
-    engine_wheel(x as c_int, y as c_int, mods, dx as c_int, dy as c_int);
+/// The wheel's move at `x`, `y`, in whole dots (up and left positive).
+pub fn wheel(x: f32, y: f32, mods: u32, dx: i32, dy: i32) {
+    engine_wheel(x as c_int, y as c_int, mods, dx, dy);
 }
 
 /// A key went down (`up` false) or up, by its two numbers (`keys::codes`).

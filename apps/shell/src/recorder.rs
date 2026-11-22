@@ -38,7 +38,7 @@ use iced::advanced::{Renderer as _, renderer};
 use iced::border::{self, Radius};
 use iced::time::Instant;
 use iced::widget::image;
-use iced::{Color, Point, Rectangle, Renderer};
+use iced::{Color, Point, Rectangle, Renderer, Vector};
 
 use crate::capture::Shot;
 use crate::colours::Colours;
@@ -51,7 +51,7 @@ use crate::record::{self, Live, Saved};
 use crate::side::{Glide, Item, Pill};
 use crate::{icon, side, style};
 use mp_ui::bar::THICK;
-use mp_ui::pic;
+use mp_ui::{pic, scroll};
 
 /// Windows' card padding (Caelestia `padding.large`), the room between its parts
 /// (`spacing.medium`), and between a part's pieces (`spacing.small` / `extraSmall`).
@@ -156,17 +156,18 @@ pub enum Part {
     Trash(usize, usize),
 }
 
-/// A list: its files, how shown (0 hidden .. 1 shown, gliding), its scroll.
+/// A list: its files, how shown (0 hidden .. 1 shown, gliding), its scroll and bar
+/// (every list's: `mp_ui::scroll`).
 struct List {
     saved: Vec<Saved>,
     shown: Tween,
-    scroll: Tween,
-    scroll_to: f32,
+    scroll: scroll::Glide,
+    bar: scroll::Bar,
 }
 
 impl List {
     fn new(saved: Vec<Saved>, l: usize) -> Self {
-        Self { saved, shown: Tween::new(shown()[l], motion::SPATIAL), scroll: Tween::new(0.0, motion::EFFECTS), scroll_to: 0.0 }
+        Self { saved, shown: Tween::new(shown()[l], motion::SPATIAL), scroll: scroll::Glide::default(), bar: scroll::Bar::default() }
     }
 
     /// How far it scrolls: its rows past the shown ones.
@@ -347,11 +348,7 @@ impl Recorder<'_> {
         }
         self.glide(s, now);
         for list in &mut s.lists {
-            let most = list.most();
-            if list.scroll_to > most {
-                list.scroll_to = most;
-                list.scroll.go(most, now);
-            }
+            list.scroll.within(Vector::new(0.0, list.most()), now);
         }
     }
 
@@ -387,7 +384,7 @@ impl Recorder<'_> {
             if !rows.contains(p) {
                 continue;
             }
-            let scroll = list.scroll.value(now);
+            let scroll = list.scroll.value(now).y;
             let i = ((p.y - rows.y + scroll) / C).floor() as usize;
             if i >= list.saved.len() {
                 return None;
@@ -399,10 +396,15 @@ impl Recorder<'_> {
         None
     }
 
-    /// The pills' accents follow the hovered button.
-    pub fn hover(&self, s: &mut State, part: Option<Part>, now: Instant) {
+    /// The pills' accents follow the hovered button; a list's bar shows while the
+    /// pointer (`p`, from the box's top left) is over its rows.
+    pub fn hover(&self, s: &mut State, part: Option<Part>, p: Option<Point>, now: Instant) {
         s.last = part;
         self.glide(s, now);
+        let o = s.shown(now);
+        for (l, list) in s.lists.iter_mut().enumerate() {
+            list.bar.hover(p.is_some_and(|p| rows_rect(l, o).contains(p)), now);
+        }
     }
 
     pub fn press(&self, s: &mut State, part: Part, now: Instant) -> Reply {
@@ -448,18 +450,18 @@ impl Recorder<'_> {
         Reply::Used
     }
 
-    /// The wheel over a list's rows; true when it was there.
-    pub fn wheel(&self, s: &mut State, by: f32, p: Point, now: Instant) -> bool {
+    /// The list whose rows are under `p` (from the box's top left): its glide, for the
+    /// wheel, and how far it scrolls.
+    pub fn list_at<'s>(&self, s: &'s mut State, p: Point, now: Instant) -> Option<(&'s mut scroll::Glide, f32)> {
         let o = s.shown(now);
-        let Some(l) = (0..2).find(|&l| rows_rect(l, o).contains(p)) else { return false };
+        let l = (0..2).find(|&l| rows_rect(l, o).contains(p))?;
         let list = &mut s.lists[l];
-        list.scroll_to = (list.scroll_to + by).clamp(0.0, list.most());
-        list.scroll.go(list.scroll_to, now);
-        true
+        let most = list.most();
+        Some((&mut list.scroll, most))
     }
 
     pub fn moving(&self, s: &State, now: Instant) -> bool {
-        s.lists.iter().any(|l| l.shown.moving(now) || l.scroll.moving(now)) || [&s.split, &s.shot, &s.swatch[0], &s.swatch[1]].iter().any(|g| g.moving(now))
+        s.lists.iter().any(|l| l.shown.moving(now) || l.scroll.moving(now) || l.bar.moving(now)) || [&s.split, &s.shot, &s.swatch[0], &s.swatch[1]].iter().any(|g| g.moving(now))
     }
 
     /// The next frame though nothing glides: the clock's next second while a recording
@@ -564,7 +566,7 @@ impl Recorder<'_> {
                 say(renderer, words(empty, style::SMALL, f32::INFINITY, false), Point::new(x + small + GAP, mid), fade(col.faint), card, shown);
                 return;
             }
-            let scroll = list.scroll.value(now);
+            let scroll = list.scroll.value(now).y;
             for (i, saved) in list.saved.iter().enumerate() {
                 let y = (rows.y + i as f32 * C - scroll).round();
                 if y + C < shown.y || y > shown.y + shown.height {
@@ -579,6 +581,7 @@ impl Recorder<'_> {
                     picture(renderer, image, centred(b, style::ICON as f32));
                 }
             }
+            list.bar.draw(renderer, rows, list.saved.len() as f32 * C, scroll, alpha, col, now);
         });
     }
 }

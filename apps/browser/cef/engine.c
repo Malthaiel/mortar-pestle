@@ -206,6 +206,10 @@ static void CEF_CALLBACK switches(cef_app_t *self, const cef_string_t *type, cef
         set(&name, quiet[i]);
         line->append_switch(line, &name);
     }
+    // The wheel glides once, in our window (`mp_ui::scroll::Glide`, every app's): the page
+    // is handed the glide's moves as they come, so its own smoothing would glide them twice.
+    set(&name, "disable-smooth-scrolling");
+    line->append_switch(line, &name);
     set(&name, "disable-features");
     set(&value, "Translate,MediaRouter,OptimizationHints,AimEnabled,AutofillServerCommunication");
     line->append_switch_with_value(line, &name, &value);
