@@ -102,6 +102,13 @@ fn boxed(content: Size) -> Size {
     Size::new((content.width + 2.0 * PAD).ceil(), (content.height + 2.0 * PAD).ceil())
 }
 
+/// Where a box round `content` rests on a screen `width` wide: its top on the bar's edge,
+/// centred as the compositor centres a surface (whole halves), its surface too.
+pub fn rest(width: f32, content: Size) -> Rectangle {
+    let size = boxed(content);
+    Rectangle::new(Point::new((width / 2.0).floor() - (size.width / 2.0).floor(), style::BAR), size)
+}
+
 /// The least surface a box round `content` needs, down from the bar's edge: its body
 /// at rest with room for any jelly, the melt and the shadow (`Panel::reach_any`), even
 /// across so the compositor centres it and the box on whole dots.
@@ -232,12 +239,9 @@ impl<Message> Widget<Message, Theme, Renderer> for Drawer<'_, Message> {
         let room = limits.max();
         let inner = Size::new((room.width - 2.0 * PAD).max(0.0), (room.height - 2.0 * PAD).max(0.0));
         let content = self.content.as_widget_mut().layout(&mut tree.children[0], renderer, &layout::Limits::new(Size::ZERO, inner));
-        let size = boxed(content.size());
-        // Both centred as the compositor centres a surface: whole halves.
-        let half = (self.across(room) / 2.0).floor();
         let s = tree.state.downcast_mut::<State>();
-        s.left = half - (room.width / 2.0).floor();
-        s.rest = Rectangle::new(Point::new(half - (size.width / 2.0).floor(), style::BAR), size);
+        s.left = (self.across(room) / 2.0).floor() - (room.width / 2.0).floor();
+        s.rest = rest(self.across(room), content.size());
         let corner = Point::new(s.rest.x - s.left + PAD, PAD);
         let rest = Size::new((room.width - corner.x).max(0.0), (room.height - corner.y).max(0.0));
         let over = self.over.as_widget_mut().layout(&mut tree.children[1], renderer, &layout::Limits::new(Size::ZERO, rest));

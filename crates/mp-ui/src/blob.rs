@@ -520,7 +520,15 @@ impl Scene {
         for i in 0..n {
             for j in i + 1..n {
                 if d[i].max(d[j]) < k {
-                    merged = merged.min(smin(d[i], d[j], k));
+                    // Kept inside the box round the two (ours): two sides in one line (a
+                    // menu as wide as the side panel under it) stay one straight side,
+                    // where the fillet alone bulges ~6 out (Caelestia's pieces never line
+                    // up); a corner between them still fills.
+                    let (a, b) = (&self.rects[i], &self.rects[j]);
+                    let (l, r) = ((a.cx - a.shx).min(b.cx - b.shx), (a.cx + a.shx).max(b.cx + b.shx));
+                    let (t, u) = ((a.cy - a.shy).min(b.cy - b.shy), (a.cy + a.shy).max(b.cy + b.shy));
+                    let around = sd_box(x - (l + r) / 2.0, y - (t + u) / 2.0, (r - l) / 2.0, (u - t) / 2.0);
+                    merged = merged.min(smin(d[i], d[j], k).max(around));
                 }
             }
         }
@@ -692,6 +700,19 @@ mod tests {
         assert!((s.distance(410.0, 45.0) - (20.0 - 10f32.hypot(13.0))).abs() < 1e-3);
         // Far from it: the frame alone, 7 into the room.
         assert!((s.distance(800.0, 45.0) - 7.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn panels_in_one_line_keep_a_straight_side() {
+        // A menu 430 wide over the side panel's column, 5 above it, both flush with the
+        // room's right: their left sides stay one line across the gap, filled, no bulge.
+        let column = Panel { bounds: Rectangle { x: 1482.0, y: 343.0, width: 430.0, height: 729.0 }, radius: 28.0, jelly: REST };
+        let s = Scene::new(&FRAME, &[menu(1482.0, 430.0, 300.0, REST), column]);
+        assert!(s.distance(1480.0, 340.5) > 1.5, "bulges out");
+        assert!(s.distance(1484.0, 340.5) < -1.5, "gap not filled");
+        // A narrower menu over it: the corner between them still fills round.
+        let s = Scene::new(&FRAME, &[menu(1700.0, 200.0, 300.0, REST), column]);
+        assert!(s.distance(1698.0, 341.0) < 0.0);
     }
 
     #[test]

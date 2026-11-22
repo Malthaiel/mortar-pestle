@@ -37,6 +37,10 @@ pub const GAP_4: f32 = 16.0;
 pub const ICON_SM: u32 = 14;
 pub const ICON: u32 = 16;
 pub const ICON_LG: u32 = 20;
+/// The power menu's pictures: drawn 33 across as Caelestia's session pictures
+/// (Material Symbols `large` x 1.3, measured on its photo 2026-11-21; Boxicons draw
+/// 33 of 40).
+pub const ICON_XL: u32 = 40;
 /// Corners: Caelestia's ladder (caelestia-dots/shell `plugin/src/Caelestia/Config/
 /// tokens.hpp` `RoundingTokens` at 0e6da61, read 2026-11-20; his pick "Everywhere, now
 /// and later"), each part the step its Caelestia twin uses (the rulebook's Corner row
@@ -50,6 +54,8 @@ pub const ICON_LG: u32 = 20;
 /// their pills, a bar panel's rows, scroll bars, a calendar's days.
 pub const ROUND_MEDIUM: f32 = 12.0;
 pub const ROUND_LARGE: f32 = 16.0;
+/// Caelestia's `largeIncreased`: the power menu's buttons at rest (`SessionButton`).
+pub const ROUND_LARGER: f32 = 20.0;
 pub const ROUND_XL: f32 = 28.0;
 /// A card inside a 28 pop-up `MENU_PAD` in (the bar menu's card): concentric with it,
 /// the corner less the padding (20, Caelestia's `largeIncreased`), so the gap round

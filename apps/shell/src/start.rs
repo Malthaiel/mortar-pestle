@@ -291,7 +291,8 @@ impl Body for Start<'_> {
             for k in 0..shown {
                 let app = &self.apps[s.results[s.top + k]];
                 let y = list.y + k as f32 * pitch;
-                // How lit: the share of the row the pill covers, as `menu::Rows`.
+                // How lit: the share of the row the pill covers right now, so the colours ease
+                // along with its slide (his ask 2026-10-29).
                 let lit = ((pill.y + row).min(y + row) - pill.y.max(y)).max(0.0) / row;
                 let side = ICON_LG as f32;
                 let spot = Rectangle { x: c.x + GAP_3, y: y + ((row - side) / 2.0).round(), width: side, height: side };
@@ -306,7 +307,8 @@ impl Body for Start<'_> {
                     }
                 }
                 // Two colours a line, the lit one faded in over the plain one
-                // (iced_tiny_skia caches letters per colour; see `menu::Rows`).
+                // (iced_tiny_skia caches letters per colour: an eased colour cached a new set
+                // every picture, 1.3 MiB kept, 2026-10-29).
                 let bounds = Size::new(c.width - TEXT_X, row);
                 let name = Point::new(c.x + TEXT_X, y + GAP_2);
                 let about = Point::new(name.x, name.y + BODY * LINE_TIGHT);

@@ -661,6 +661,13 @@ impl Body for Side<'_> {
 
     fn fit(&self, s: &mut State, height: f32) {
         s.height = height;
+        // Room given back (a bar menu gone from over it): a list scrolled to its end keeps
+        // its end at the bottom, no blank under it.
+        let most = (s.full_h - self.list_rect(s, Instant::now()).height).max(0.0);
+        if s.scroll_to > most {
+            s.scroll_to = most;
+            s.scroll.set(most);
+        }
     }
 
     fn size(&self, s: &mut State) -> Size {

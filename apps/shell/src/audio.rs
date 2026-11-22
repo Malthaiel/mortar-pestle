@@ -21,10 +21,11 @@ use crate::popups;
 use crate::sound::{self, Sound};
 use crate::style::{self, GAP_3};
 
-/// Windows' box width, a quarter larger with everything else (his call
-/// 2026-10-30, was 320); a longer name ends in "..." (Windows' `text-overflow:
-/// ellipsis`, his pick 2026-10-30; iced cuts none itself, so `fit` does).
-pub const WIDTH: f32 = 400.0;
+/// The box's width: the bar's menu as wide as the side panel, so the two line up under
+/// the bar (his ask 2026-11-21; Windows' 320 grown a quarter to 400 before); a longer
+/// name ends in "..." (Windows' `text-overflow: ellipsis`, his pick 2026-10-30; iced
+/// cuts none itself, so `fit` does).
+pub const WIDTH: f32 = crate::side::WIDTH - 2.0 * crate::popout::INSET;
 /// The ring (Caelestia's `StyledRadioButton`, Windows' `.c-radio-ring`): Windows'
 /// 20 across, 8 dot, 10 halo past it each side, grown with the rest (his call
 /// 2026-10-30) to 24 / 10 / 12; a 2 line.

@@ -24,10 +24,8 @@ use std::any::Any;
 
 use iced::advanced::image::{self, Renderer as _};
 use iced::advanced::layout::{self, Layout};
-use iced::advanced::text::{self, Renderer as _};
 use iced::advanced::widget::{Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
-use iced::alignment::Vertical;
 use iced::time::Instant;
 use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Shadow, Size, Theme, Vector, border, window};
 
@@ -35,9 +33,6 @@ use crate::colours::Colours;
 use crate::motion::{self, Tween};
 use crate::style;
 
-/// A row (Windows' `row`): a control's height, padded gap-3, icon, gap-3, name.
-const ROW: f32 = style::CONTROL;
-const INSET: f32 = style::GAP_3;
 const PAD: f32 = style::MENU_PAD;
 /// How far a floating panel's shadow reaches past its card, as tiny-skia draws it
 /// (`SHADOW_BLUR` round it, moved `SHADOW_DROP` down): its sides, above, below. The
@@ -416,133 +411,114 @@ impl<'a, Message: 'a> From<Menu<'a, Message>> for Element<'a, Message> {
     }
 }
 
-#[derive(Clone)]
-pub struct Row {
-    pub label: String,
-    /// Plain and lit (on the pill).
-    pub icon: [image::Handle; 2],
-}
-
-/// A menu's rows (the power menu's): an icon and a name each, the
-/// accent pill under the hovered one.
-pub struct Rows {
-    pub rows: Vec<Row>,
+/// The power menu's buttons (his ask 2026-11-21): Caelestia's session buttons
+/// (caelestia-dots/shell @0e6da61 `modules/session/Content.qml` `SessionButton`, a
+/// column of 80 squares there) side by side, pictures only (`style::ICON_XL`, drawn 33
+/// across as Caelestia's), filling the bar menu's width so the menu lines up with the
+/// side panel. On the menu's `ground` card, so each is a `wash` square (his pick: card
+/// kept; Caelestia's are `ground` straight on the panel), `PANEL_PAD` apart, the card's
+/// own padding, so every gap runs even (and the squares fall on whole dots). Corners 20
+/// (`largeIncreased`), 12 while held (`medium`), easing on DefaultEffects (`ButtonBase`'s
+/// `radiusAnim`); under the pointer a faint patch of the picture's colour (`StateLayer`:
+/// `onSurface` at 8%, his pick over its focused look); a button acts once let go over
+/// it, so dragging off lets it be (`onClicked`).
+pub struct Buttons {
+    pub pictures: Vec<image::Handle>,
     pub colours: Colours,
 }
 
-impl Rows {
-    /// Where a row's name starts: after its picture.
-    const TEXT_X: f32 = INSET + style::ICON as f32 + INSET;
-}
+/// Caelestia's `StateLayer` under the pointer.
+const PATCH: f32 = 0.08;
 
-pub struct RowsState {
-    pill_y: Tween,
-    pill_alpha: Tween,
+pub struct ButtonsState {
     hovered: Option<usize>,
+    held: Option<usize>,
+    /// Each button's patch (0..1) and corner.
+    patch: Vec<Tween>,
+    corner: Vec<Tween>,
 }
 
-impl RowsState {
-    pub fn new() -> Self {
-        Self { pill_y: Tween::new(0.0, motion::SPATIAL_FAST), pill_alpha: Tween::new(0.0, motion::EFFECTS), hovered: None }
+impl Buttons {
+    /// A button's side: the width shared out, gaps taken off.
+    fn side(&self) -> f32 {
+        let n = self.pictures.len() as f32;
+        ((crate::audio::WIDTH - (n - 1.0) * style::PANEL_PAD) / n).floor()
     }
 
-    pub fn moving(&self, now: Instant) -> bool {
-        self.pill_y.moving(now) || self.pill_alpha.moving(now)
-    }
-}
-
-fn label<T>(content: T, width: f32) -> text::Text<T> {
-    text::Text {
-        content,
-        bounds: Size::new(width, ROW),
-        size: style::BODY.into(),
-        line_height: style::LINE_TIGHT.into(),
-        font: crate::BOLD,
-        align_x: text::Alignment::Left,
-        align_y: Vertical::Center,
-        shaping: text::Shaping::Basic,
-        wrapping: text::Wrapping::None,
+    /// Button `i`, from the content's top left.
+    fn button(&self, i: usize) -> Rectangle {
+        let side = self.side();
+        Rectangle { x: i as f32 * (side + style::PANEL_PAD), y: 0.0, width: side, height: side }
     }
 }
 
-impl Body for Rows {
-    type State = RowsState;
+impl Body for Buttons {
+    type State = ButtonsState;
 
-    fn state(&self) -> RowsState {
-        RowsState::new()
+    fn state(&self) -> ButtonsState {
+        let n = self.pictures.len();
+        ButtonsState { hovered: None, held: None, patch: vec![Tween::new(0.0, motion::EFFECTS); n], corner: vec![Tween::new(style::ROUND_LARGER, motion::EFFECTS); n] }
     }
 
-    fn size(&self, _: &mut RowsState) -> Size {
-        // The widest name, measured, sets the width.
-        let widest = self.rows.iter().map(|row| crate::popups::width_in(&row.label, style::BODY, crate::BOLD)).fold(0.0, f32::max);
-        Size::new(Self::TEXT_X + widest + INSET, self.rows.len() as f32 * ROW)
+    fn size(&self, _: &mut ButtonsState) -> Size {
+        let n = self.pictures.len() as f32;
+        Size::new(n * self.side() + (n - 1.0) * style::PANEL_PAD, self.side())
     }
 
-    fn update(&self, s: &mut RowsState, event: &Event, at: Option<Point>, now: Instant) -> Reply {
-        let hovered = at.map(|p| (p.y / ROW).floor()).filter(|i| (0.0..self.rows.len() as f32).contains(i)).map(|i| i as usize);
-        if hovered != s.hovered {
-            s.hovered = hovered;
-            match hovered {
-                Some(i) => {
-                    let y = i as f32 * ROW;
-                    if s.pill_alpha.value(now) < 0.01 {
-                        s.pill_y.set(y)
-                    } else {
-                        s.pill_y.go(y, now)
-                    }
-                    s.pill_alpha.go(1.0, now);
-                }
-                None => s.pill_alpha.go(0.0, now),
+    fn update(&self, s: &mut ButtonsState, event: &Event, at: Option<Point>, now: Instant) -> Reply {
+        let over = at.and_then(|p| (0..self.pictures.len()).find(|&i| self.button(i).contains(p)));
+        if over != s.hovered {
+            if let Some(i) = s.hovered {
+                s.patch[i].go(0.0, now);
             }
+            if let Some(i) = over {
+                s.patch[i].go(1.0, now);
+            }
+            s.hovered = over;
         }
-        match (event, s.hovered) {
-            (Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)), Some(i)) => Reply::Pick(i),
+        match event {
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) if over.is_some() => {
+                s.held = over;
+                s.corner[over.unwrap_or_default()].go(style::ROUND_MEDIUM, now);
+                Reply::Used
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => match s.held.take() {
+                Some(i) => {
+                    s.corner[i].go(style::ROUND_LARGER, now);
+                    if over == Some(i) { Reply::Pick(i) } else { Reply::Used }
+                }
+                None => Reply::None,
+            },
             _ => Reply::None,
         }
     }
 
-    fn draw(&self, s: &RowsState, renderer: &mut Renderer, c: Rectangle, alpha: f32, now: Instant) {
-        let colours = &self.colours;
+    fn draw(&self, s: &ButtonsState, renderer: &mut Renderer, c: Rectangle, alpha: f32, now: Instant) {
         let full = Rectangle { x: c.x - PAD, y: c.y - PAD, width: c.width + 2.0 * PAD, height: c.height + 2.0 * PAD };
-        let pill_alpha = s.pill_alpha.value(now).clamp(0.0, 1.0) * alpha;
-        let pill = Rectangle { x: c.x, y: c.y + s.pill_y.value(now), width: c.width, height: ROW };
-        if pill_alpha > 0.0 {
-            let quad = renderer::Quad { bounds: pill, border: border::rounded(style::ROUND_FULL), ..Default::default() };
-            renderer.fill_quad(quad, Color { a: pill_alpha, ..colours.wash });
-        }
-        for (i, row) in self.rows.iter().enumerate() {
-            let y = c.y + i as f32 * ROW;
-            // How lit: the share of the row the pill covers right now, so colours
-            // ease along with its slide (his ask 2026-10-29).
-            let lit = ((pill.y + ROW).min(y + ROW) - pill.y.max(y)).max(0.0) / ROW * pill_alpha;
-            let side = style::ICON as f32;
-            let [icon, lit_icon] = &row.icon;
-            let spot = Rectangle { x: c.x + INSET, y: y + (ROW - side) / 2.0, width: side, height: side };
-            renderer.draw_image(image::Image { opacity: alpha, ..image::Image::new(icon.clone()) }, spot, full);
-            if lit > 0.0 {
-                renderer.draw_image(image::Image { opacity: alpha * lit, ..image::Image::new(lit_icon.clone()) }, spot, full);
+        let side = style::ICON_XL as f32;
+        for (i, picture) in self.pictures.iter().enumerate() {
+            let b = self.button(i) + Vector::new(c.x, c.y);
+            let round = border::rounded(s.corner[i].value(now).max(0.0));
+            renderer.fill_quad(renderer::Quad { bounds: b, border: round, ..Default::default() }, Color { a: alpha, ..self.colours.wash });
+            let patch = s.patch[i].value(now).clamp(0.0, 1.0) * PATCH * alpha;
+            if patch > 0.0 {
+                renderer.fill_quad(renderer::Quad { bounds: b, border: round, ..Default::default() }, Color { a: patch, ..self.colours.ink });
             }
-            // Two colours only, the lit name faded in over the plain one (as the
-            // icons): iced_tiny_skia 0.14.1 caches each letter per colour, so an
-            // eased colour cached a new set every frame (1.3 MiB kept, 2026-10-29).
-            // Fully lit, the plain one goes, or its edges would show round the lit one.
-            let start = Self::TEXT_X;
-            let name = Rectangle { x: c.x + start, y, width: c.width - start, height: ROW };
-            let at = Point::new(name.x, name.center_y());
-            if lit < 0.99 {
-                renderer.fill_text(label(row.label.clone(), name.width), at, Color { a: alpha, ..colours.ink }, name);
-            }
-            if lit > 0.0 {
-                renderer.fill_text(label(row.label.clone(), name.width), at, Color { a: alpha * lit.min(1.0), ..colours.ink }, name);
-            }
+            let spot = Rectangle { x: (b.center_x() - side / 2.0).round(), y: (b.center_y() - side / 2.0).round(), width: side, height: side };
+            renderer.draw_image(image::Image { opacity: alpha, ..image::Image::new(picture.clone()) }, spot, full);
         }
     }
 
-    fn moving(&self, s: &RowsState, now: Instant) -> bool {
-        s.moving(now)
+    fn moving(&self, s: &ButtonsState, now: Instant) -> bool {
+        s.patch.iter().chain(&s.corner).any(|t| t.moving(now))
     }
 
-    fn clickable(&self, s: &RowsState) -> bool {
+    fn clickable(&self, s: &ButtonsState) -> bool {
         s.hovered.is_some()
+    }
+
+    /// Held: the menu stays and keeps the pointer till let go.
+    fn busy(&self, s: &ButtonsState) -> bool {
+        s.held.is_some()
     }
 }
