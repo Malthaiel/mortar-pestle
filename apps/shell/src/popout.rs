@@ -6,8 +6,10 @@
 //! speaker, glides along the bar from button to button, its old insides fading out as the
 //! new fade in, and slides back into the bar once the pointer leaves bar and menu
 //! (`main.rs` decides; Esc too). Its body is the frame's colour melted into the bar
-//! (`mp_ui::blob`), its insides on a `ground` card `MENU_PAD` in (his pick 7), the jelly
-//! on both.
+//! (`mp_ui::blob`), its insides on a `ground` card `drawer::PAD` (16) in, its corners
+//! `music::SECTION_CORNER` (12) so the gap round them stays even, as the side panel's
+//! boxes and the music box's sections (his ask 2026-11-22, every bar menu; `MENU_PAD`'s 8
+//! before, his pick 7), the jelly on both.
 //!
 //! Caelestia's numbers, its left bar turned to our top one (its x is our y):
 //! - `out` (1 - its `offsetScale`) slides it out on DefaultSpatial and back on the same;
@@ -48,18 +50,24 @@
 //! - The jelly: `deformAmount` 0.03, the insides on the same matrix about the body's
 //!   middle.
 //! - Under a menu that reaches over its column (the right-side ones: our bar is on top,
-//!   Caelestia's on the left, where its menus never meet its sidebar) its top glides down
-//!   under the menu, 5 apart and melted, as Caelestia stacks its notices over its sidebar
+//!   Caelestia's on the left, where its menus never meet its sidebar) its top goes down
+//!   under the menu, as Caelestia stacks its notices over its sidebar
 //!   (`drawers/Panels.qml`, the sidebar's `anchors.top: notifications.bottom`): as far
 //!   as the share of the menu's width over the column, so it follows the menu along the
-//!   bar (his pick 2026-11-21). Ours: it glides there smooth on its own (SlowEffects, no
-//!   jelly; his pick 2026-11-21 "no bounce/wobble, just smoothly slide"), to where the
-//!   menu is going, not with the menu's bounce. The menu takes the pointer over those
-//!   5, so it crosses from one to the other without leaving both.
+//!   bar (his pick 2026-11-21). Ours: up into the menu's body (`JOIN`), so its first box
+//!   sits 12 under the menu's card as its own boxes do, one panel (his ask 2026-11-22;
+//!   Caelestia's sit 5 apart), its top read from where the menu is each picture, so the
+//!   two stay one shape (his ask 2026-11-22: on a glide of its own it parted from a menu
+//!   shutting with it, filmed), and the menu moves smooth (SlowEffects, no jelly; his
+//!   pick 2026-11-21 "no bounce/wobble, just smoothly slide") while the side panel is out
+//!   or not yet all the way back.
 //! - Opened from all the way in while such a menu is out over its column, it grows down
 //!   out of the menu instead, top first, its insides riding down from behind it, as the
 //!   menu's out of the bar (his ask 2026-11-21); it goes back the way it came. Both ways
 //!   smooth too (SlowEffects, no jelly: the same pick).
+//! - Both let go at once (whichever came first), the two leave right into the frame as
+//!   one panel on the side panel's slide, no jelly; the menu stays out, moved as far as
+//!   the side panel is (his ask 2026-11-22; Caelestia's menu would go back into its bar).
 //! - Menu and side are painted as one blob under one shadow (`blob::paint` of both, each
 //!   dot once: `blob::less`); each takes the pointer on its own shown part, and tells
 //!   its own hover, picks and close (`.side`'s events), the sheet its size and input.
@@ -80,11 +88,15 @@ use mp_ui::blob::{self, Frame, Jelly, Panel, Picture, Shadow};
 use mp_ui::drawer::PAD;
 
 /// A page's content sits this far in from the body: the card's gap, then its padding.
-pub(crate) const INSET: f32 = style::MENU_PAD + style::PANEL_PAD;
+pub(crate) const INSET: f32 = PAD + style::PANEL_PAD;
 /// The body reaches this share of its height more up into the bar (`extraWidth`).
 const EXTRA: f32 = 0.2;
 /// How far behind the bar's edge it hides when shut (ClipWrapper's `- 5`).
 const TUCK: f32 = 5.0;
+/// How far the side panel's top reaches up into a menu over it: its first box then sits
+/// `music::SECTION_GAP` under the menu's card, as its own boxes sit apart, one panel (his
+/// ask 2026-11-22: the menu's padding and the side panel's stacked read as a gap too big).
+const JOIN: f32 = TUCK + PAD + PAD - crate::music::SECTION_GAP;
 /// Caelestia's `deformAmount` for the bar's menu, open and closing.
 const JELLY_OPEN: f32 = 0.15;
 const JELLY_CLOSING: f32 = 0.1;
@@ -164,13 +176,14 @@ pub(crate) fn column(frame: &Frame) -> Rectangle {
 }
 
 /// The side panel's column under a menu `w` wide at `x`, `h` tall, `out` of the bar: its
-/// top lowered to 5 under the menu's bottom, times the share of the narrower of the two
-/// the menu covers across.
+/// top lowered into the menu's body, so its first box sits `JOIN` under the menu's card,
+/// times the share of the narrower of the two the menu covers across.
 fn under(column: Rectangle, x: f32, w: f32, h: f32, out: f32) -> Rectangle {
     let across = (x + w).min(column.x + column.width) - x.max(column.x);
     let share = (across / w.min(column.width).max(1.0)).clamp(0.0, 1.0);
-    // The menu's bottom past its tuck: `boxes`' content bottom + 5, less the bar's edge.
-    let drop = (share * (h + TUCK) * out).clamp(0.0, column.height);
+    // The menu's bottom past its tuck (`boxes`' content bottom + 5, less the bar's edge),
+    // less `JOIN`.
+    let drop = (share * ((h + TUCK) * out - JOIN)).clamp(0.0, column.height);
     Rectangle { y: column.y + drop, height: column.height - drop, ..column }
 }
 
@@ -217,8 +230,6 @@ struct SideState {
     /// (opened under one), not sliding out of the frame.
     target: Option<bool>,
     grow: bool,
-    /// How far its top is lowered under the bar's menu over it.
-    top: Tween,
     jelly: Jelly,
     /// The content's height, told to the page (`Body::fit`).
     height: f32,
@@ -269,6 +280,8 @@ struct State {
     pointer: Option<Point>,
     over: bool,
     closed: bool,
+    /// Shut with the side panel under it: leaving to the right with it, as one.
+    leaving: bool,
     look: Option<Look>,
     picture: Option<Picture>,
     side: Option<SideState>,
@@ -292,26 +305,35 @@ impl<Message> Popout<'_, Message> {
         let wanted = (self.place(&s.frame, size.width), size, self.open, self.current);
         let pending = s.target != Some(wanted);
         let moving = |s: &State| [s.out, s.x, s.w, s.h, s.alpha].iter().chain(&s.fades).any(|t| t.moving(now)) || s.jelly.moving();
+        // Leaving with the side panel (below): over once the side panel is all the way in
+        // or gone, the menu all the way in with it, unseen behind the frame; the menu
+        // opening again takes over from where it is.
+        if s.leaving {
+            match s.side.as_ref().map(|d| (d.out.value(now), d.out.moving(now))) {
+                Some((out, moving)) if !self.open && (out > 0.0 || moving) => {}
+                Some((out, _)) if self.open => {
+                    s.x.set(s.x.value(now) + (side::WIDTH + TUCK) * (1.0 - out));
+                    s.leaving = false;
+                }
+                _ => {
+                    s.out.set(0.0);
+                    s.alpha.set(0.0);
+                    s.leaving = false;
+                }
+            }
+        }
         let hidden = s.fresh || (s.out.value(now) <= 0.0 && !s.out.moving(now));
 
         // The side panel where it is now: its body, jelly, open, and whether it is still;
-        // its column under the menu: its top glides on its own, smooth (no bounce, his pick
-        // 2026-11-21), to 5 under where the menu is going, from where it is (a new side
-        // panel starts there).
+        // its column under the menu, its top read from where the menu is this picture,
+        // never a glide of its own toward where the menu is going: the two stay one shape
+        // (his ask 2026-11-22; a top on its own curve parted from a menu shutting with it,
+        // filmed). Moving, the menu is smooth while the side panel is out (`smooth`).
         let column = column(&s.frame);
-        if let Some(side) = s.side.as_mut() {
-            let to = s.target.map_or(0.0, |(place, size, open, _)| under(column, place, size.width, size.height, if open { 1.0 } else { 0.0 }).y - column.y);
-            if side.target.is_none() {
-                side.top.set(to);
-            } else {
-                side.top.go(to, now);
-            }
-        }
-        let drop = s.side.as_ref().map_or(0.0, |side| side.top.value(now).clamp(0.0, column.height));
-        let live = Rectangle { y: column.y + drop, height: column.height - drop, ..column };
+        let live = under(column, s.x.value(now), s.w.value(now), s.h.value(now), s.out.value(now));
         let side_now = self.side.as_ref().zip(s.side.as_ref()).map(|(part, side)| {
             let m = side.jelly.matrix();
-            let still = side.target == Some(part.open) && !side.out.moving(now) && !side.top.moving(now) && !side.jelly.moving();
+            let still = side.target == Some(part.open) && !side.out.moving(now) && !side.jelly.moving();
             (side_body(live, side.out.value(now), m[2], side.grow), m, part.open, still)
         });
 
@@ -343,9 +365,10 @@ impl<Message> Popout<'_, Message> {
         }
 
         // The targets, once the sheet holds them: placed at once while hidden.
-        // While the side panel is out, the menu moves smooth, no jelly (his pick
-        // 2026-11-21: the one coming second slides, no bounce or wobble).
-        let smooth = self.side.as_ref().is_some_and(|p| p.open);
+        // While the side panel is out, or not yet all the way back, the menu moves smooth,
+        // no jelly (his picks 2026-11-21: the one coming second slides, no bounce or
+        // wobble; 2026-11-22: the two shut as one).
+        let smooth = self.side.as_ref().is_some_and(|p| p.open) || s.side.as_ref().is_some_and(|d| d.out.value(now) > 0.0 || d.out.moving(now));
         let glide = if smooth { motion::EFFECTS_SLOW } else { motion::SPATIAL };
         if pending && holds(want) {
             let (place, size, open, page) = wanted;
@@ -364,8 +387,19 @@ impl<Message> Popout<'_, Message> {
                 s.h.go_with(size.height, now, glide);
             }
             let to = if open { 1.0 } else { 0.0 };
-            s.out.go_with(to, now, glide);
-            s.alpha.go(to, now);
+            // Shut at once with the side panel under it (all the way out), whichever came
+            // first, the two leave right into the frame as one panel, on the side panel's
+            // slide (his ask 2026-11-22): the menu stays out, its insides with it.
+            let with_side = !open
+                && live.y > column.y + 0.5
+                && self.side.as_ref().is_some_and(|p| !p.open)
+                && s.side.as_ref().is_some_and(|d| d.target == Some(true) && (!d.grow || d.out.value(now) >= 0.99));
+            if with_side {
+                s.leaving = true;
+            } else {
+                s.out.go_with(to, now, glide);
+                s.alpha.go(to, now);
+            }
             if open && !s.alive {
                 s.alive = true;
                 s.fades[page].go_with(1.0, now, motion::EFFECTS_SLOW);
@@ -381,6 +415,10 @@ impl<Message> Popout<'_, Message> {
             && side.target != Some(part.open)
             && (!part.open || holds(want))
         {
+            // Leaving with the menu: out of the frame's way, not back up into the menu.
+            if s.leaving {
+                side.grow = false;
+            }
             if part.open && side.out.value(now) <= 0.0 {
                 side.grow = live.y > column.y + 0.5;
                 // Fed afresh from here, all the way in where nothing shows: while it waited
@@ -399,18 +437,22 @@ impl<Message> Popout<'_, Message> {
             s.fades.iter_mut().for_each(|f| f.set(0.0));
         }
 
-        let (x, w, h, out) = (s.x.value(now), s.w.value(now), s.h.value(now), s.out.value(now));
+        // Leaving with the side panel: as far right as it is (read from it, never a slide of
+        // its own), cut at the frame.
+        let shift = if s.leaving { s.side.as_ref().map_or(0.0, |d| (side::WIDTH + TUCK) * (1.0 - d.out.value(now))) } else { 0.0 };
+        let (x, w, h, out) = (s.x.value(now) + shift, s.w.value(now), s.h.value(now), s.out.value(now));
+        let room_right = s.frame.room.x + s.frame.room.width;
         let (content, body) = boxes(x, w, h, out);
         let jelly = if smooth { 0.0 } else if self.open { JELLY_OPEN } else { JELLY_CLOSING };
         s.jelly.step(body.center(), now, jelly);
         let matrix = s.jelly.matrix();
-        let shown = Rectangle { x, y: style::BAR, width: w, height: (h * out).max(0.0) };
-        // The 5 down to the side panel under it melt shut: the menu takes the pointer there.
+        let shown = Rectangle { x, y: style::BAR, width: (room_right - x).clamp(0.0, w), height: (h * out).max(0.0) };
+        // Down to the side panel under it, if apart: the menu takes the pointer there.
         let side_open = self.side.as_ref().is_some_and(|p| p.open) && s.side.is_some();
         let gap = if side_open { (live.y - shown.y - shown.height).max(0.0) } else { 0.0 };
         let hit = Rectangle { height: shown.height + gap, ..shown };
         s.look = Some(Look {
-            card: content.shrink(style::MENU_PAD),
+            card: content.shrink(PAD),
             shown,
             hit,
             // Half the body's size from the insides' top left: their middle across, 0.6 of
@@ -421,13 +463,13 @@ impl<Message> Popout<'_, Message> {
 
         // The side panel this picture: its jelly fed, its look, its height told (its
         // column under the menu: the list gives up the room, the switches stay put).
-        let room_right = s.frame.room.x + s.frame.room.width;
+        let leaving = s.leaving;
         let mut side_panel = None;
         if let (Some(part), Some(side)) = (&self.side, s.side.as_mut()) {
             let out = side.out.value(now);
             // The jelly hears only its slide out of the frame: none for its top making room
             // or its growing out of a menu (his pick 2026-11-21, no wobble there).
-            let centre = side_body(column, if side.grow { 1.0 } else { out }, 1.0, false).center();
+            let centre = side_body(column, if side.grow || leaving { 1.0 } else { out }, 1.0, false).center();
             side.jelly.step(centre, now, JELLY_SIDE);
             let matrix = side.jelly.matrix();
             let body = side_body(live, out, matrix[2], side.grow);
@@ -475,7 +517,7 @@ impl<Message> Popout<'_, Message> {
             shell.publish((self.on_event)(MenuEvent::Hit(zones)));
         }
 
-        s.closed &= self.open;
+        s.closed &= !self.open;
         if !self.open && !s.alive && out <= 0.0 && !s.out.moving(now) && !s.closed {
             s.closed = true;
             shell.publish((self.on_event)(MenuEvent::Closed));
@@ -483,12 +525,12 @@ impl<Message> Popout<'_, Message> {
         let mut side_moving = false;
         let mut side_wake = None;
         if let (Some(part), Some(side)) = (&self.side, s.side.as_mut()) {
-            side.closed &= part.open;
+            side.closed &= !part.open;
             if !part.open && side.out.value(now) <= 0.0 && !side.out.moving(now) && !side.closed {
                 side.closed = true;
                 shell.publish((part.on_event)(MenuEvent::Closed));
             }
-            side_moving = side.target != Some(part.open) || side.out.moving(now) || side.top.moving(now) || side.jelly.moving() || part.page.moving(&*side.page, now);
+            side_moving = side.target != Some(part.open) || side.out.moving(now) || side.jelly.moving() || part.page.moving(&*side.page, now);
             side_wake = part.page.wake(&*side.page, now).filter(|_| part.open);
         }
         let pages = self.pages.iter().zip(&s.pages).any(|((_, page), state)| page.moving(&**state, now));
@@ -530,6 +572,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
             pointer: None,
             over: false,
             closed: false,
+            leaving: false,
             look: None,
             picture: None,
             side: None,
@@ -561,7 +604,6 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
                     out: Tween::new(0.0, motion::SPATIAL),
                     target: None,
                     grow: false,
-                    top: Tween::new(0.0, motion::EFFECTS_SLOW),
                     jelly: Jelly::default(),
                     height,
                     over: false,
@@ -691,7 +733,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
         let card = Rectangle { x: look.card.x.round(), y: look.card.y.round(), width: look.card.width.round(), height: look.card.height.round() } + o;
         let ground = self.colours.ground;
         renderer.with_stretch(shown, look.pivot + o, look.matrix, 1.0, |r| {
-            r.fill_quad(renderer::Quad { bounds: card, border: border::rounded(style::ROUND_NESTED), ..Default::default() }, Color { a: ground.a * alpha, ..ground });
+            r.fill_quad(renderer::Quad { bounds: card, border: border::rounded(crate::music::SECTION_CORNER), ..Default::default() }, Color { a: ground.a * alpha, ..ground });
             let Some(clip) = shown.intersection(&card) else { return };
             for (i, ((_, page), state)) in self.pages.iter().zip(&s.pages).enumerate() {
                 let a = alpha * s.fades[i].value(now).clamp(0.0, 1.0);
@@ -724,13 +766,15 @@ mod tests {
     #[test]
     fn the_side_panel_makes_room_under_a_menu_over_it() {
         let column = Rectangle { x: 1000.0, y: style::BAR, width: side::WIDTH, height: 900.0 };
-        // A menu all over the column, all the way out: 5 under its bottom.
+        // A menu all over the column, all the way out: up into its bottom by `JOIN`.
         let r = under(column, 1100.0, 200.0, 300.0, 1.0);
-        assert_eq!((r.y, r.y + r.height), (style::BAR + 305.0, column.y + column.height));
+        assert_eq!((r.y, r.y + r.height), (style::BAR + 305.0 - JOIN, column.y + column.height));
         // Wider than the column, flush with its right: all of it too.
-        assert_eq!(under(column, 986.0, 444.0, 300.0, 1.0).y, style::BAR + 305.0);
-        // Half way out, half over it: a quarter as far.
-        assert_eq!(under(column, 900.0, 200.0, 300.0, 0.5).y, style::BAR + 305.0 / 4.0);
+        assert_eq!(under(column, 986.0, 444.0, 300.0, 1.0).y, style::BAR + 305.0 - JOIN);
+        // Half way out, half over it: half of half way less `JOIN`.
+        assert_eq!(under(column, 900.0, 200.0, 300.0, 0.5).y, style::BAR + (305.0 / 2.0 - JOIN) / 2.0);
+        // The first box `SECTION_GAP` under the menu's card: content bottom - PAD.
+        assert_eq!(r.y + PAD - (style::BAR + 300.0 - PAD), crate::music::SECTION_GAP);
         // Off the column (the clock's), or in the bar: none.
         assert_eq!(under(column, 400.0, 300.0, 300.0, 1.0), column);
         assert_eq!(under(column, 1100.0, 200.0, 300.0, 0.0), column);
