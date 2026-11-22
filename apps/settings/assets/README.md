@@ -1,0 +1,3 @@
+Pictures for Settings, a pair each (`pic!("bx-...", "tb-...")`, the pick `mp_ui::icon::Set`).
+
+Reset arrow on a changed shortcut row (Keybinds plan step 2, 2026-11-21; he sees it live): bx-rotate-ccw.svg (Boxicons v3.0.8 Filled, https://docs.boxicons.com/free, as stated inside the file; the Windows app's Keybinds tab used the same turning arrow) with tb-rotate.svg (Tabler Icons 3.51.0 outline, https://cdn.jsdelivr.net/npm/@tabler/icons@3.51.0/icons/outline/rotate.svg, MIT). Noctalia has no reset picture of its own (`glyph_registry.cpp` `kAliases` at 2f3e3c4f, read 2026-11-21; its nearest, the annotation Undo, is `arrow-back-up`).

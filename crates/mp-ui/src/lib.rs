@@ -2,7 +2,8 @@
 //! motion, the one pop-up box, one-colour icons, covers, the sliding accent pill, hold-and-drag order, the default button bar, the in-window menu, the
 //! scrolling list, the edge that sizes a side column, where a widget was laid out, the desktop's Open window, the frame's boxes
 //! and the top box that holds widgets, pages that slide, the tab row, the on / off switch, text turned sideways,
-//! the menu that melts out of the frame (`blob`), and the font (Rubik).
+//! the menu that melts out of the frame (`blob`), the desktop's shortcuts (`keys`) and their key boxes,
+//! the search field, and the font (Rubik).
 
 pub mod ask;
 pub mod bar;
@@ -13,11 +14,14 @@ pub mod drag;
 pub mod drawer;
 pub mod drop;
 pub mod icon;
+pub mod keycap;
+pub mod keys;
 pub mod measured;
 pub mod motion;
 pub mod pill;
 pub mod portal;
 pub mod scroll;
+pub mod search;
 pub mod seam;
 pub mod shape;
 pub mod slide;

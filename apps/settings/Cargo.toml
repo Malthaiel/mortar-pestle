@@ -13,6 +13,14 @@ mp-ui = { path = "../../crates/mp-ui" }
 iced = { workspace = true, features = ["tiny-skia", "wayland", "thread-pool", "crisp", "advanced", "image-without-codecs"] }
 # niri's answer (its window list) on its socket.
 serde_json.workspace = true
+# The Keybinds tab: SIGUSR1 (a second `mp-settings keybinds` asks the open one to show it).
+libc.workspace = true
+# Holding niri's shortcuts back while one is recorded (`inhibit.rs`): its keyboard-shortcuts
+# inhibitor on iced's own Wayland link. Both already built in under iced (winit), same
+# versions and features (`system` = the libwayland link winit uses, `unstable` holds the
+# inhibitor), so nothing new is compiled (his OK 2026-11-21).
+wayland-client = { version = "0.31.15", features = ["system"] }
+wayland-protocols = { version = "0.32.13", default-features = false, features = ["client", "unstable"] }
 
 [lints]
 workspace = true

@@ -3,3 +3,5 @@ Font: Rubik (variable, weights 300-900 in one file), SIL Open Font License 1.1, 
 Its digits are not one width (a 1 398 units, an 8 618): `music/seek.rs` reads the widest.
 
 Ioskeley Mono (Noctalia Look, 2026-11-08 to 2026-11-20) is in git history before the Search Look step 1 commit.
+
+Pictures (Keybinds plan step 2, 2026-11-21): bx-search.svg / tb-search.svg, the search field's glass (`search::glass`), copied from `apps/shell/assets` (Boxicons v3 Filled, https://docs.boxicons.com/free; Tabler Icons 3.51.0 outline, MIT) as the field moved here; the shell's copies go when the music box moves over to `mp_ui::search`.
