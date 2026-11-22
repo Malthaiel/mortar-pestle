@@ -34,16 +34,15 @@
 //! runs longer). Placed by the content's corner, so a menu set at a place in the
 //! content stays there when the surface changes size.
 
-use std::sync::Arc;
 use std::time::Duration;
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Operation, Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, overlay, renderer};
 use iced::time::Instant;
-use iced::{Color, Element, Event as IcedEvent, Length, Point, Rectangle, Renderer, Size, Theme, Vector, window};
+use iced::{Element, Event as IcedEvent, Length, Point, Rectangle, Renderer, Size, Theme, Vector, window};
 
-use crate::blob::{self, Frame, Jelly, Panel, Shadow};
+use crate::blob::{self, Frame, Jelly, Panel, Picture, Shadow};
 use crate::colours::Colours;
 use crate::motion::{self, Tween};
 use crate::style::{self, GAP_4};
@@ -137,15 +136,6 @@ struct Look {
     alpha: f32,
 }
 
-/// The body's dot picture and what it was painted for.
-struct Picture {
-    panel: Panel,
-    area: Rectangle,
-    colour: Color,
-    shadow: Shadow,
-    dots: Arc<[u32]>,
-}
-
 struct State {
     now: Instant,
     frame: Frame,
@@ -191,10 +181,7 @@ impl<Message> Drawer<'_, Message> {
         let panel = Panel { bounds: body, radius: style::ROUND_XL, jelly: matrix };
         let area = whole(panel.reach(&shadow)).intersection(&surface).filter(|_| out > 0.0 || moving);
         let colour = self.colours.frame;
-        s.picture = area.map(|area| match s.picture.take() {
-            Some(p) if p.panel == panel && p.area == area && p.colour == colour && p.shadow == shadow => p,
-            _ => Picture { panel, area, colour, shadow, dots: blob::paint(&s.frame, &[panel], area, colour, &shadow) },
-        });
+        s.picture = area.map(|area| Picture::keep(s.picture.take(), &s.frame, &[panel], &[area], colour, &shadow));
 
         // The part that takes the pointer: what shows, while open (Caelestia's mask).
         let zone = shown.filter(|_| self.open).map_or(Rectangle::default(), |r| whole(r) + Vector::new(-s.left, -style::BAR));
@@ -301,8 +288,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Drawer<'_, Message> {
         let Some(look) = s.look else { return };
         let all = layout.bounds();
         let o = Vector::new(all.x - s.left, all.y - style::BAR);
-        if let Some(p) = &s.picture {
-            renderer.draw_pixels(p.area + o, p.area.width as u32, p.dots.clone());
+        for (area, dots) in s.picture.iter().flat_map(Picture::parts) {
+            renderer.draw_pixels(*area + o, area.width as u32, dots.clone());
         }
         let Some(shown) = look.shown else { return };
         // The content at its place in the box, moving with the slide, cut to the shown

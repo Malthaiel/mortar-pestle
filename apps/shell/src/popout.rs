@@ -35,7 +35,6 @@
 //! from nothing on its first open).
 
 use std::any::Any;
-use std::sync::Arc;
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Tree, Widget, tree};
@@ -47,7 +46,7 @@ use crate::colours::Colours;
 use crate::menu::{MenuEvent, Page, Reply};
 use crate::motion::{self, Tween};
 use crate::style;
-use mp_ui::blob::{self, Frame, Jelly, Panel, Shadow};
+use mp_ui::blob::{self, Frame, Jelly, Panel, Picture, Shadow};
 
 /// A page's content sits this far in from the body: the card's gap, then its padding.
 const INSET: f32 = style::MENU_PAD + style::PANEL_PAD;
@@ -129,15 +128,6 @@ struct Look {
     shown: Rectangle,
     pivot: Point,
     matrix: [f32; 3],
-}
-
-/// The body's dot picture and what it was painted for.
-struct Picture {
-    panel: Panel,
-    area: Rectangle,
-    colour: Color,
-    shadow: Shadow,
-    dots: Arc<[u32]>,
 }
 
 struct State {
@@ -263,10 +253,7 @@ impl<Message> Popout<'_, Message> {
         let panel = Panel { bounds: body, radius: style::ROUND_XL, jelly: matrix };
         let on_sheet = Rectangle { x: s.left, y: style::BAR, width: room.width, height: room.height };
         let area = whole(panel.reach(&shadow)).intersection(&on_sheet).filter(|_| out > 0.0 || moving(s));
-        s.picture = area.map(|area| match s.picture.take() {
-            Some(p) if p.panel == panel && p.area == area && p.colour == self.colours.frame && p.shadow == shadow => p,
-            _ => Picture { panel, area, colour: self.colours.frame, shadow, dots: blob::paint(&s.frame, &[panel], area, self.colours.frame, &shadow) },
-        });
+        s.picture = area.map(|area| Picture::keep(s.picture.take(), &s.frame, &[panel], &[area], self.colours.frame, &shadow));
 
         // The part that takes the pointer: what shows, while open (Caelestia's mask).
         let zone = if self.open { whole(shown) + Vector::new(-s.left, -style::BAR) } else { Rectangle::default() };
@@ -387,8 +374,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
         let Some(look) = s.look else { return };
         let now = s.now;
         let o = Vector::new(layout.position().x - s.left, layout.position().y - style::BAR);
-        if let Some(p) = &s.picture {
-            renderer.draw_pixels(p.area + o, p.area.width as u32, p.dots.clone());
+        for (area, dots) in s.picture.iter().flat_map(Picture::parts) {
+            renderer.draw_pixels(*area + o, area.width as u32, dots.clone());
         }
         let alpha = s.alpha.value(now).clamp(0.0, 1.0);
         if alpha <= 0.0 || look.shown.height <= 0.0 {

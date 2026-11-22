@@ -259,6 +259,50 @@ pub fn paint(frame: &Frame, panels: &[Panel], area: Rectangle, colour: Color, sh
     Arc::from(out)
 }
 
+/// A sheet's dot pictures and what they were painted for, so a still sheet is never
+/// painted twice (Caelestia Menus step 3, his pick: one keeper for the bar's menu, the
+/// music box and the side panel, which each kept a copy of it).
+pub struct Picture {
+    panels: Vec<Panel>,
+    colour: Color,
+    shadow: Shadow,
+    /// Each area painted, on the screen in whole dots, and its dots.
+    parts: Vec<(Rectangle, Arc<[u32]>)>,
+}
+
+impl Picture {
+    /// `old` while it was painted for the same panels, areas, colour and shadow; else
+    /// frame and panels painted afresh over each area (`paint`). The areas must not
+    /// overlap (a dot painted twice would lay its shadow on twice: `less`).
+    pub fn keep(old: Option<Self>, frame: &Frame, panels: &[Panel], areas: &[Rectangle], colour: Color, shadow: &Shadow) -> Self {
+        match old {
+            Some(p) if p.panels == panels && p.colour == colour && p.shadow == *shadow && p.parts.iter().map(|(a, _)| *a).eq(areas.iter().copied()) => p,
+            _ => Self { panels: panels.to_vec(), colour, shadow: *shadow, parts: areas.iter().map(|&a| (a, paint(frame, panels, a, colour, shadow))).collect() },
+        }
+    }
+
+    /// Each area and its dots, for `Renderer::draw_pixels`.
+    pub fn parts(&self) -> impl Iterator<Item = &(Rectangle, Arc<[u32]>)> {
+        self.parts.iter()
+    }
+}
+
+/// `b` less `a`: up to four boxes covering what of `b` lies outside `a` (above, below,
+/// then left and right between them), so two sheets' areas are painted once each.
+pub fn less(b: Rectangle, a: Rectangle) -> Vec<Rectangle> {
+    let Some(i) = b.intersection(&a) else { return vec![b] };
+    let (top, bottom) = (i.y, i.y + i.height);
+    [
+        Rectangle { height: top - b.y, ..b },
+        Rectangle { y: bottom, height: b.y + b.height - bottom, ..b },
+        Rectangle { x: b.x, y: top, width: i.x - b.x, height: i.height },
+        Rectangle { x: i.x + i.width, y: top, width: b.x + b.width - i.x - i.width, height: i.height },
+    ]
+    .into_iter()
+    .filter(|r| r.width > 0.0 && r.height > 0.0)
+    .collect()
+}
+
 /// The jelly: a panel stretches along the way it moves and thins across it, springing
 /// back to its shape once it stops (Caelestia's `BlobRect::updatePhysics`,
 /// `checkAtRest` and `updatePolish`'s snap, their numbers). Fed the panel's centre once
@@ -593,6 +637,40 @@ mod tests {
     /// bar (Caelestia's pop-out `extraWidth` 0.2), corners 28.
     fn menu(x: f32, w: f32, shown: f32, jelly: [f32; 3]) -> Panel {
         Panel { bounds: Rectangle { x, y: 38.0 - 0.2 * shown, width: w, height: 1.2 * shown }, radius: 28.0, jelly }
+    }
+
+    #[test]
+    fn a_still_picture_is_kept() {
+        let shadow = Shadow::new(0.7, 15.0);
+        let panels = [menu(100.0, 200.0, 150.0, REST)];
+        let area = [Rectangle { x: 60.0, y: 38.0, width: 280.0, height: 200.0 }];
+        let first = Picture::keep(None, &FRAME, &panels, &area, Color::BLACK, &shadow);
+        let dots = first.parts().next().unwrap().1.clone();
+        let same = Picture::keep(Some(first), &FRAME, &panels, &area, Color::BLACK, &shadow);
+        assert!(Arc::ptr_eq(&dots, &same.parts().next().unwrap().1));
+        let moved = [menu(101.0, 200.0, 150.0, REST)];
+        let again = Picture::keep(Some(same), &FRAME, &moved, &area, Color::BLACK, &shadow);
+        assert!(!Arc::ptr_eq(&dots, &again.parts().next().unwrap().1));
+    }
+
+    #[test]
+    fn less_covers_the_rest_once() {
+        let b = Rectangle { x: 0.0, y: 0.0, width: 100.0, height: 80.0 };
+        for a in [
+            Rectangle { x: 30.0, y: 20.0, width: 40.0, height: 30.0 },
+            Rectangle { x: -10.0, y: -10.0, width: 50.0, height: 200.0 },
+            Rectangle { x: 200.0, y: 0.0, width: 10.0, height: 10.0 },
+            b,
+        ] {
+            let rest = less(b, a);
+            for y in 0..80 {
+                for x in 0..100 {
+                    let p = Point::new(x as f32 + 0.5, y as f32 + 0.5);
+                    let n = rest.iter().filter(|r| r.contains(p)).count();
+                    assert_eq!(n, usize::from(!a.contains(p)), "{p:?} in {a:?}");
+                }
+            }
+        }
     }
 
     #[test]
