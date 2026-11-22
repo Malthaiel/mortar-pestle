@@ -287,10 +287,10 @@ impl Settings {
     /// box, or the window.
     fn key(&mut self, event: keyboard::Event, id: window::Id) -> Task<Message> {
         let Some(r) = self.recording.as_mut() else {
-            if let keyboard::Event::KeyPressed { key: keyboard::Key::Named(keyboard::key::Named::Escape), .. } = event {
-                if self.asking.take().is_none() {
-                    return window::close(id);
-                }
+            if let keyboard::Event::KeyPressed { key: keyboard::Key::Named(keyboard::key::Named::Escape), .. } = event
+                && self.asking.take().is_none()
+            {
+                return window::close(id);
             }
             return Task::none();
         };
