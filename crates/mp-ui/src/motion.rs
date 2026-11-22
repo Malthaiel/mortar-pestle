@@ -29,6 +29,10 @@ pub const EFFECTS: Motion = Motion { ms: 200, curve: [0.34, 0.8, 0.34, 1.0] };
 pub const EFFECTS_FAST: Motion = Motion { ms: 150, curve: [0.31, 0.94, 0.34, 1.0] };
 /// A slow fade: SlowEffects (a bar menu's new insides coming in).
 pub const EFFECTS_SLOW: Motion = Motion { ms: 300, curve: [0.34, 0.88, 0.34, 1.0] };
+/// The workspace pill's trailing end: DefaultSpatial over 1.5 times as long, so the end
+/// going away catches up behind the end leading (Caelestia's `activeTrail`,
+/// `modules/bar/components/workspaces/ActiveIndicator.qml`).
+pub const SPATIAL_TRAIL: Motion = Motion { ms: SPATIAL.ms * 3 / 2, curve: SPATIAL.curve };
 
 impl Motion {
     /// How long it takes: what a part that moves by its own rule (a slowing to a stop)

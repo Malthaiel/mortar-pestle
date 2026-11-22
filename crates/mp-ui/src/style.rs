@@ -79,20 +79,33 @@ pub const CONTROL_LG: f32 = 44.0;
 pub const HOVER: f32 = 0.1;
 /// Out of reach (another month's day): `opacity: 0.4`.
 pub const FADED: f32 = 0.4;
-/// The top bar (Noctalia Look step 2), the picture's numbers: 38 tall across the top
-/// of each screen; its boxes (Noctalia's capsules) 24 tall in its middle, padded 10
-/// inside (hooxoo's `capsule_padding`), and pictures sharing a box are `BAR_PAD` apart.
-pub const BAR: f32 = 38.0;
-pub const BAR_BOX: f32 = 24.0;
-pub const BAR_PAD: f32 = 10.0;
-/// The blank above and below the bar's boxes, also beside every box and bare picture
-/// (to its drawing: from the screen's ends and from each other) and between windows
-/// (niri's `gaps`): his ask 2026-11-09, "the space above/bellow/left/right of all the
-/// pills/icons is the same", then windows to 7 too so they line up with the boxes.
-pub const BAR_GAP: f32 = (BAR - BAR_BOX) / 2.0;
-/// A hover patch over one picture in a shared box stops this short of the box's top
-/// and bottom (Noctalia's `kGroupHoverCrossInset`).
-pub const BAR_INSET: f32 = 2.0;
+/// The top bar at Caelestia's sizes (his ask 2026-11-21: "the top strip, the pills
+/// inside it, and icons inside it the same size as caelestia"; caelestia-dots/shell
+/// `modules/bar/BarWrapper.qml` + `Config/tokens.hpp` at 0e6da61, measured 60 / 40 / 20
+/// on its photo: 60 / 40 / 20): the bar its `innerWidth` 40 + its padding 10 each side,
+/// its boxes `innerWidth` tall in its middle, fully round, pictures its `font.icon.small`
+/// (15 pt = 20 px; its Material Symbols and our Boxicons both draw about 16 of 20). Then
+/// "make it smaller than it is now (between the smaller and size its at now)" (his ask,
+/// the same night): half way between those and the 38 / 24 / 16 before, on whole dots.
+pub const BAR: f32 = 48.0;
+pub const BAR_BOX: f32 = 32.0;
+pub const BAR_ICON: u32 = 18;
+/// Inside a shared box: its ends to the first and last picture (`padding.medium`, its
+/// status icons' box), and the pictures apart (`spacing.medium / 2`).
+pub const BAR_END: f32 = 12.0;
+pub const BAR_PAD: f32 = 6.0;
+/// Between boxes and bare pictures, to what they draw (`spacing.medium`, between the
+/// bar's entries).
+pub const BAR_SPACE: f32 = 12.0;
+/// From the frame's inner line to the bar's end boxes, and every pop-up from the bar
+/// and the screen's edges: niri's `gaps`, so they line up with the windows (his picks
+/// 2026-11-09 and 2026-11-20). It was also the blank over and under the bar's boxes
+/// while the bar was 38 with 24 boxes.
+pub const BAR_GAP: f32 = 7.0;
+/// A hover patch over one picture in a shared box: the picture and half `BAR_PAD` each
+/// side, as tall as it is wide (round), so it stops this short of the box's top and
+/// bottom.
+pub const BAR_INSET: f32 = (BAR_BOX - BAR_ICON as f32 - BAR_PAD) / 2.0;
 /// The old strip's pill, 40 (Caelestia's, his call 2026-10-30): now only a button
 /// bar's track (`bar::Bar`), not yet redone (Noctalia Look step 7).
 pub const STRIP_PILL: f32 = 40.0;

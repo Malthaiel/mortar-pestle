@@ -26,6 +26,7 @@ mod bluetooth;
 mod bluetooth_menu;
 mod calendar;
 mod capture;
+mod category;
 mod clock;
 mod menu;
 mod music;
@@ -43,7 +44,7 @@ mod start;
 mod weather;
 mod workspaces;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use iced::widget::{Space, container, image, mouse_area, row, stack, text};
 use iced::window::Id;
@@ -187,6 +188,9 @@ struct Shell {
     /// The top bar (its surface) the pointer is on: the pop-ups opened from it on its
     /// screen hold the keyboard while it is, as if pointed at (`bar_held`).
     bar_over: Option<Id>,
+    /// Each open program's picture on the bar's workspaces, by its niri `app_id`: where
+    /// it sits in `Pictures::programs` (`category.rs`), found once while it is open.
+    programs: HashMap<String, usize>,
 }
 
 /// The capture pop-up while it shows: made on open, dropped on close.
@@ -240,7 +244,8 @@ impl Panel {
 /// The bar's own pictures, painted in the colours: drawn on start and again when
 /// mp-theme changes them.
 struct Pictures {
-    /// The bar's, at the bar's 16, Search's toolbar symbols (Search Look step 2): `muted`,
+    /// The bar's, at the bar's `BAR_ICON` (Caelestia's 20 since 2026-11-21), Search's
+    /// toolbar symbols (Search Look step 2): `muted`,
     /// lit `ink` while hovered or picked (`icon::Pair`): power, Settings' cog, the
     /// shortcuts' keyboard, the bell, then Bluetooth's and the speaker's. hooxoo's grip,
     /// the network's and the weather's never light (no press, no hover): `muted` only.
@@ -263,14 +268,18 @@ struct Pictures {
     power_buttons: Vec<image::Handle>,
     /// The calendar's arrows: back, forward.
     arrows: [image::Handle; 2],
+    /// Each kind of program's picture on the bar's workspaces (`category::pictures`),
+    /// `muted`, `on_accent` on the current workspace's pill (Caelestia's
+    /// `onSurfaceVariant`, `onPrimary`).
+    programs: Vec<icon::Pair>,
     /// The notice cards' arrows, X and bell.
     notices: popups::Pictures,
 }
 
 impl Pictures {
     fn new(colours: &Colours) -> Self {
-        let bare = |svg: &[u8]| icon::svg(svg, style::ICON, colours.muted);
-        let pair = |svg: &[u8]| icon::Pair::new(svg, style::ICON, colours.muted, colours.ink);
+        let bare = |svg: &[u8]| icon::svg(svg, style::BAR_ICON, colours.muted);
+        let pair = |svg: &[u8]| icon::Pair::new(svg, style::BAR_ICON, colours.muted, colours.ink);
         let power_buttons = power_pictures().iter().map(|svg| icon::svg(svg, style::ICON_XL, colours.ink)).collect();
         let plain = |svgs: &[&[u8]]| svgs.iter().map(|svg| bare(svg)).collect();
         let pairs = |svgs: &[&[u8]]| svgs.iter().map(|svg| pair(svg)).collect();
@@ -292,6 +301,7 @@ impl Pictures {
             bt_menu,
             power_buttons,
             arrows,
+            programs: category::pictures().iter().map(|(_, svg)| icon::Pair::new(svg, style::BAR_ICON, colours.muted, colours.on_accent)).collect(),
             notices: popups::Pictures::new(colours),
         }
     }
@@ -514,6 +524,7 @@ impl Shell {
             capture: capture::Capture::new(),
             capturing: None,
             bar_over: None,
+            programs: HashMap::new(),
         }
     }
 
@@ -598,6 +609,21 @@ impl Shell {
         }
         let shut = self.music.as_mut().map_or_else(Task::none, |m| m.update(music::Msg::shut()));
         Task::batch([task, shut])
+    }
+
+    /// niri changed: each newly open program's picture for the bar's workspaces (its
+    /// desktop entry read once, `category.rs`); a closed one's forgotten.
+    fn programs(&mut self) {
+        let d = niri::desktop();
+        let open: HashSet<&str> = d.windows.iter().map(|w| w.app_id.as_str()).filter(|id| !id.is_empty()).collect();
+        self.programs.retain(|id, _| open.contains(id.as_str()));
+        let new: Vec<&str> = open.into_iter().filter(|id| !self.programs.contains_key(*id)).collect();
+        if !new.is_empty() {
+            self.programs.extend(apps::categories(&new).into_iter().map(|(id, categories)| {
+                let at = category::index(category::pick(&id, &categories));
+                (id, at)
+            }));
+        }
     }
 
     /// The screens the music box and the side panel are open on (the box's none: niri's
@@ -784,6 +810,7 @@ impl Shell {
             Message::Volume(by) if by != 0.0 => sound::step(by),
             Message::Mute => sound::mute(!sound::sound().muted),
             Message::Workspace(ws) => niri::act(json!({ "FocusWorkspace": { "reference": { "Id": ws } } })),
+            Message::Niri => self.programs(),
             _ => {}
         }
         Task::none()
@@ -1391,8 +1418,8 @@ impl Shell {
         // Lit while hovered, and while its panel shows.
         let over = |pop: Pop| s.buttons.iter().any(|(p, b)| *p == pop && b.over) || (s.opened && s.menu.is_some() && s.shown == pop);
         let p = &self.pictures;
-        let pad = style::BAR_PAD;
-        let pic = |h: &image::Handle| image(h.clone()).width(style::ICON).height(style::ICON);
+        let (end, pad) = (style::BAR_END, style::BAR_PAD);
+        let pic = |h: &image::Handle| image(h.clone()).width(style::BAR_ICON).height(style::BAR_ICON);
         // Search's hover on the frame (Search Look step 2): a `side_hover` patch over what
         // the pointer is on, fully round as its box (Caelestia's bar, `style::ROUND_FULL`).
         let patch = c.side_hover;
@@ -1403,53 +1430,58 @@ impl Shell {
         let raised = c.ground;
         let boxed = move |_: &Theme| container::Style { background: Some(raised.into()), border: border::rounded(style::ROUND_FULL), ..Default::default() };
 
-        // Left: the workspace marks, this screen's workspaces in niri's order.
-        let marks = d
+        // Left: Caelestia's workspaces, this screen's in niri's order, each with its
+        // windows' pictures (in opening order: niri's ids only grow).
+        let slots = d
             .workspaces
             .iter()
             .filter(|w| w.output == s.output())
-            .map(|w| (w.id, w.active))
+            .map(|w| {
+                let windows = d.windows.iter().filter(|x| x.workspace == Some(w.id)).filter_map(|x| Some((x.id, &p.programs[*self.programs.get(&x.app_id)?]))).collect();
+                workspaces::Slot { id: w.id, current: w.active, windows }
+            })
             .collect();
-        let left = Workspaces { marks, colours: *c, on_click: Box::new(Message::Workspace) };
+        let left = Workspaces { slots, colours: *c, on_click: Box::new(Message::Workspace) };
 
         // A shared box's member: its room reaches half way to the next and to the box's end.
         let cell = |content: Element<'static, Message>, left: f32, right: f32| -> Element<'static, Message> { container(content).padding(iced::Padding { left, right, ..iced::Padding::ZERO }).center_y(style::BAR_BOX).into() };
         let half = pad / 2.0;
-        // `BAR_GAP` beside every box and bare picture, to what it draws; boxes keep their insides.
-        let gap = style::BAR_GAP;
         // A patch `w` wide from `at` in a shared box, `BAR_INSET` short of its top and bottom.
         let patch_at = |at: f32, w: f32| row![Space::new().width(at), container(Space::new().width(w).height(style::BAR_BOX - 2.0 * style::BAR_INSET)).style(lit(true))].padding([style::BAR_INSET, 0.0]);
+        // A picture's room, its patch: the picture and half a `pad` each side, round.
+        let room = style::BAR_ICON as f32 + pad;
+        // `BAR_SPACE` from a box to a bare picture's drawing, its room counted.
+        let space = |blank: f32| Space::new().width(style::BAR_SPACE - half - blank);
 
         // Middle: Music's page button (search's place and look, his ask and pick 2026-11-19:
         // "replace the search button", "Plain, like search was": no accent while the box
-        // shows), the clock's box, the shortcuts button (niri's own list; his ask 2026-11-09); outside a box each picture has a room of its own
-        // (Noctalia's ghost pill) whose drawing sits `gap` from the box. The clock's box holds the clock, hooxoo's grip (a
-        // picture only, his pick) and the weather (`weather.rs`: its sky picture, `GAP_1`
-        // (Noctalia's `spaceXs`), the °F), `pad` apart; the grip and the weather do nothing
-        // (his pick). A patch reaches half a `pad` past what it covers (Noctalia's full `pad`
-        // touched the next picture, his photo 2026-11-09): the clock's as it hovers and
-        // drops its menu.
-        // A bare picture's room (Music, the shortcuts, the cog): the patch while the
+        // shows), the clock's box, the shortcuts button (niri's own list; his ask 2026-11-09).
+        // The clock's box holds the clock, hooxoo's grip (a picture only, his pick) and the
+        // weather (`weather.rs`: its sky picture, `GAP_1` (Noctalia's `spaceXs`), the °F),
+        // `pad` apart and `end` from the box's ends; the grip and the weather do nothing
+        // (his pick). A patch reaches half a `pad` past what it covers: the clock's as it
+        // hovers and drops its menu.
+        // A bare picture's room (Music, the shortcuts, the cog, power): the patch while the
         // pointer is on it, the picture lit with it.
-        let bare = |spot: Spot, picture: &icon::Pair, left: f32, right: f32, on: Message, lit_too: bool| -> Element<'static, Message> {
+        let bare = |spot: Spot, picture: &icon::Pair, on: Message, lit_too: bool| -> Element<'static, Message> {
             let over = lit_too || s.spot_over == Some(spot);
-            let room = container(pic(&picture.get(over))).padding(iced::Padding { left, right, ..iced::Padding::ZERO }).center_y(style::BAR_BOX).style(lit(over));
+            let room = container(pic(&picture.get(over))).center_x(room).center_y(room).style(lit(over));
             mouse_area(room).on_press(on).on_enter(Message::SpotHover(id, spot, true)).on_exit(Message::SpotHover(id, spot, false)).interaction(mouse::Interaction::Pointer).into()
         };
-        let music_pad = gap - icon::side_blank(&p.pages[MUSIC_PANEL].get(false)).1;
+        let music_blank = icon::side_blank(&p.pages[MUSIC_PANEL].get(false)).1;
         // Its patch stays while the box shows Music on this screen, as the clock's while its
         // menu shows (his pick 4, Caelestia Menus step 2).
         let music_shows = self.panel == MUSIC_PANEL && self.music.as_ref().is_some_and(|m| m.open() && m.screen().is_none_or(|o| o == s.output()));
-        let music = measured(bare(Spot::Page(MUSIC_PANEL), &p.pages[MUSIC_PANEL], music_pad, music_pad, Message::Page(id, MUSIC_PANEL), music_shows), move |at| Message::MusicAt(id, at));
-        let clock = button(cell(text(self.now.time()).size(style::BAR_TEXT).font(MEDIUM).into(), pad, half), Pop::Clock);
+        let music = measured(bare(Spot::Page(MUSIC_PANEL), &p.pages[MUSIC_PANEL], Message::Page(id, MUSIC_PANEL), music_shows), move |at| Message::MusicAt(id, at));
+        let clock = button(cell(text(self.now.time()).size(style::BAR_TEXT).font(MEDIUM).into(), end, half), Pop::Clock);
         let (sky, words) = self.weather.shown();
         let weather = row![pic(&p.weather[sky as usize]), text(words).size(style::BAR_TEXT).font(MEDIUM)].spacing(style::GAP_1).align_y(Center);
-        // The page buttons (his picks 2026-11-09), their own box right of the workspace
-        // marks: Dashboard, Performance (Music's sits in the middle since 2026-11-19). While the drawer shows, its page's button sits
-        // on a `side_wash` block (Search's live tab on the frame) the patch's size, its
-        // picture `ink`; the hovered other one gets the patch. Each room is the patch's size, so
-        // each draws its own; the box adds the other half `pad` at its ends. A press opens,
-        // slides or shuts (`page`).
+        // The page buttons (his picks 2026-11-09), their own box right of the workspaces:
+        // Dashboard, Performance (Music's sits in the middle since 2026-11-19). While the
+        // drawer shows, its page's button sits on a `side_wash` block (Search's live tab on
+        // the frame) the patch's size, its picture `ink`; the hovered other one gets the
+        // patch. Each room is the patch's size; the box adds the rest of `end` at its ends.
+        // A press opens, slides or shuts (`page`).
         let open = self.music.as_ref().is_some_and(music::Music::open).then_some(self.panel);
         let accent = c.side_wash;
         let pages = p.pages.iter().enumerate().filter(|(i, _)| *i != MUSIC_PANEL).map(|(i, picture)| {
@@ -1458,68 +1490,64 @@ impl Shell {
                 _ if s.spot_over == Some(Spot::Page(i)) => Some(patch),
                 _ => None,
             };
-            let room = container(pic(&picture.get(fill.is_some()))).center_x(style::ICON as f32 + pad).center_y(style::BAR_BOX - 2.0 * style::BAR_INSET).style(move |_: &Theme| container::Style { background: fill.map(Into::into), border: border::rounded(style::ROUND_FULL), ..Default::default() });
+            let room = container(pic(&picture.get(fill.is_some()))).center_x(room).center_y(room).style(move |_: &Theme| container::Style { background: fill.map(Into::into), border: border::rounded(style::ROUND_FULL), ..Default::default() });
             let spot = Spot::Page(i);
             mouse_area(container(room).padding([style::BAR_INSET, 0.0])).on_press(Message::Page(id, i)).on_enter(Message::SpotHover(id, spot, true)).on_exit(Message::SpotHover(id, spot, false)).interaction(mouse::Interaction::Pointer).into()
         });
-        let pages = container(row(pages)).padding([0.0, half]).style(boxed);
-        // No station file: the clock alone, the box ending half a `pad` past its patch.
-        let members = if self.weather.set() { row![clock, cell(pic(&p.grip).into(), half, half), cell(weather.into(), half, pad)] } else { row![clock, Space::new().width(half)] };
+        let pages = container(row(pages)).padding([0.0, end - half]).style(boxed);
+        // No station file: the clock alone, the box ending `end` past it.
+        let members = if self.weather.set() { row![clock, cell(pic(&p.grip).into(), half, half), cell(weather.into(), half, end)] } else { row![clock, Space::new().width(end - half)] };
         let clock_w = s.buttons.iter().find(|(p, _)| *p == Pop::Clock).map_or(0.0, |(_, b)| b.at.width);
-        let spot = over(Pop::Clock).then(|| patch_at(half, (clock_w - half).max(0.0)));
+        let spot = over(Pop::Clock).then(|| patch_at(end - half, (clock_w - end + half).max(0.0)));
         let clock = container(stack(std::iter::once(Element::from(members)).chain(spot.map(Element::from)))).style(boxed);
-        let keys_pad = gap - icon::side_blank(&p.keys.get(false)).0;
-        let keys = bare(Spot::Keys, &p.keys, keys_pad, keys_pad, Message::Keys, false);
-        let middle = row![music, measured(clock, move |at| Message::MiddleAt(id, at)), keys].align_y(Center);
+        let keys_blank = icon::side_blank(&p.keys.get(false)).0;
+        let keys = bare(Spot::Keys, &p.keys, Message::Keys, false);
+        let middle = row![music, space(music_blank), measured(clock, move |at| Message::MiddleAt(id, at)), space(keys_blank), keys].align_y(Center);
 
-        // Right: one box of the bell, network, Bluetooth and the speaker, `pad` apart; each
-        // takes the room half way to the next and the box's end, and its patch (Noctalia's
-        // per-member hover in a shared box) reaches half a `pad` past its picture (Noctalia's
-        // full `pad` touched the next picture, his photo 2026-11-09), `BAR_INSET` short of
-        // the box's top and bottom. Then power, last on the bar (his ask 2026-11-09), in a
-        // room of its own.
+        // Right: one box of the bell, network, Bluetooth and the speaker, `pad` apart and
+        // `end` from its ends (Caelestia's status icons); each takes the room half way to
+        // the next and the box's end, and its patch (Noctalia's per-member hover in a shared
+        // box) reaches half a `pad` past its picture, `BAR_INSET` short of the box's top
+        // and bottom (round). Then the cog and power, last on the bar (his ask 2026-11-09),
+        // in rooms of their own.
         // Bluetooth, then a picture for each device connected or being (dis)connected,
         // blinking while a call to it waits (Caelestia's `BluetoothStatus`): one button.
         let now = iced::time::Instant::now();
         let devices: Vec<Element<'static, Message>> =
             bt.devices().filter(|(_, d)| d.connected || d.busy.is_some()).map(|(_, d)| pic(&p.bt_devices[bluetooth_menu::kind(&d.icon)].get(over(Pop::Bluetooth))).opacity(blink(d, now).unwrap_or(1.0)).into()).collect();
-        let blue_w = style::ICON as f32 + devices.len() as f32 * (style::ICON as f32 + pad);
+        let icon_w = style::BAR_ICON as f32;
+        let blue_w = icon_w + devices.len() as f32 * (icon_w + pad);
         let blue = row(std::iter::once(pic(&p.bluetooth[bluetooth(&bt)].get(over(Pop::Bluetooth))).into()).chain(devices)).spacing(pad);
-        let bell = mouse_area(cell(pic(&p.bell.get(s.bell)).into(), pad, half)).on_press(Message::Bell(id)).on_enter(Message::BellHover(id, true)).on_exit(Message::BellHover(id, false)).interaction(mouse::Interaction::Pointer);
+        let bell = mouse_area(cell(pic(&p.bell.get(s.bell)).into(), end, half)).on_press(Message::Bell(id)).on_enter(Message::BellHover(id, true)).on_exit(Message::BellHover(id, false)).interaction(mouse::Interaction::Pointer);
         let members =
-            row![bell, cell(pic(&p.network[network(net)]).into(), half, half), button(cell(blue.into(), half, half), Pop::Bluetooth), button(cell(pic(&p.speaker[speaker(sound.volume.into(), sound.muted)].get(over(Pop::Sound))).into(), half, pad), Pop::Sound),];
-        let mut x = pad;
+            row![bell, cell(pic(&p.network[network(net)]).into(), half, half), button(cell(blue.into(), half, half), Pop::Bluetooth), button(cell(pic(&p.speaker[speaker(sound.volume.into(), sound.muted)].get(over(Pop::Sound))).into(), half, end), Pop::Sound),];
+        let mut x = end;
         let mut shown = None;
-        for (w, on) in [(style::ICON as f32, s.bell), (style::ICON as f32, false), (blue_w, over(Pop::Bluetooth)), (style::ICON as f32, over(Pop::Sound))] {
+        for (w, on) in [(icon_w, s.bell), (icon_w, false), (blue_w, over(Pop::Bluetooth)), (icon_w, over(Pop::Sound))] {
             if on {
                 shown = Some((x - half, w + pad));
             }
             x += w + pad;
         }
-        let spot = shown.map(|(at, w)| {
-            let at = at.max(0.0);
-            patch_at(at, w.min(x - at))
-        });
+        let spot = shown.map(|(at, w)| patch_at(at, w));
         let status = container(stack(std::iter::once(Element::from(members)).chain(spot.map(Element::from)))).style(boxed);
-        // Settings' cog (Settings Window plan step 3), a bare picture as the shortcuts
-        // button: `gap` to the ink from the status box and from power, its room and
-        // power's meeting between them (3 + 4, so both pictures stay on whole pixels).
-        let (meet_l, meet_r) = ((gap / 2.0).floor(), (gap / 2.0).ceil());
-        let (l, r) = icon::side_blank(&p.cog.get(false));
-        let cog = bare(Spot::Cog, &p.cog, gap - l, (meet_l - r).max(0.0), Message::Settings, false);
-        let (l, r) = icon::side_blank(&p.power.get(false));
-        let power = container(pic(&p.power.get(over(Pop::Power)))).padding(iced::Padding { left: (meet_r - l).max(0.0), right: gap - r, ..iced::Padding::ZERO }).center_y(style::BAR_BOX).style(lit(over(Pop::Power)));
+        // Settings' cog (Settings Window plan step 3) and power: `BAR_SPACE` to the ink
+        // from the status box and between them.
+        let (cog_l, cog_r) = icon::side_blank(&p.cog.get(false));
+        let cog = bare(Spot::Cog, &p.cog, Message::Settings, false);
+        let (power_l, power_r) = icon::side_blank(&p.power.get(false));
+        let power = container(pic(&p.power.get(over(Pop::Power)))).center_x(room).center_y(room).style(lit(over(Pop::Power)));
         let power = button(power.into(), Pop::Power);
-        // Power's picture `gap` from the frame's inner line, level with the windows' right
-        // edge (his pick 2026-11-20).
-        let right = row![status, cog, power, Space::new().width(self.struts.right)].align_y(Center);
+        // Power's picture `BAR_GAP` from the frame's inner line, level with the windows'
+        // right edge (his pick 2026-11-20).
+        let right = row![status, space(cog_l), cog, Space::new().width(style::BAR_SPACE - pad - cog_r - power_l), power, Space::new().width(style::BAR_GAP - half - power_r + self.struts.right)].align_y(Center);
 
         // The clock box centred on the bar on whole pixels once both are measured.
-        let at = ((s.strip_at.width - s.middle) / 2.0).floor() - (style::ICON as f32 + 2.0 * music_pad);
-        // Left: the workspace marks `gap` from the frame's inner line, level with the
-        // windows' left edge (his pick 2026-11-20), then the page buttons' box `gap` after
-        // (his asks 2026-11-09).
-        let left = row![Space::new().width(self.struts.left + gap), left, Space::new().width(gap), pages].align_y(Center);
+        let at = ((s.strip_at.width - s.middle) / 2.0).floor() - (room + style::BAR_SPACE - half - music_blank);
+        // Left: the workspaces `BAR_GAP` from the frame's inner line, level with the
+        // windows' left edge (his pick 2026-11-20), then the page buttons' box
+        // `BAR_SPACE` after (his asks 2026-11-09).
+        let left = row![Space::new().width(self.struts.left + style::BAR_GAP), left, Space::new().width(style::BAR_SPACE), pages].align_y(Center);
         let left = container(left).width(if s.middle > 0.0 && at > 0.0 { Length::Fixed(at) } else { Length::Fill });
         let bar = row![left, middle, Space::new().width(Fill), right].align_y(Center);
         let (frame, fg) = (c.frame, c.ink);

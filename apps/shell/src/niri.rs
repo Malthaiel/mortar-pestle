@@ -9,12 +9,14 @@ use std::thread;
 use iced::Subscription;
 use serde_json::Value;
 
-/// A window as niri reports it: only what the bar draws (which workspace holds it;
-/// no name since the window name left the bar, Noctalia Look step 2).
+/// A window as niri reports it: only what the bar draws (which workspace holds it, and
+/// its program for its picture there, `category.rs`; no name since the window name left
+/// the bar, Noctalia Look step 2).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Window {
     pub id: u64,
     pub workspace: Option<u64>,
+    pub app_id: String,
 }
 
 /// A workspace as niri reports it.
@@ -73,7 +75,7 @@ pub fn events() -> Subscription<()> {
 }
 
 fn window(w: &Value) -> Window {
-    Window { id: w["id"].as_u64().unwrap_or(0), workspace: w["workspace_id"].as_u64() }
+    Window { id: w["id"].as_u64().unwrap_or(0), workspace: w["workspace_id"].as_u64(), app_id: w["app_id"].as_str().unwrap_or("").into() }
 }
 
 fn workspace(w: &Value) -> Workspace {

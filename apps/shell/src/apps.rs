@@ -83,6 +83,30 @@ fn app(id: String, keys: &HashMap<&str, &str>, icons: &Icons, side: u32) -> Opti
     Some(App { id, name, about, exec, terminal: yes("Terminal"), picture })
 }
 
+/// Each window program's `Categories` (`System;TerminalEmulator;`), by its niri `app_id`,
+/// found as Caelestia finds it (Quickshell's `heuristicLookup`): the entry named
+/// `<app_id>.desktop`, then that name in any case, then one whose `StartupWMClass` is
+/// the `app_id`, then that in any case; "" when none. One read for them all.
+pub fn categories(ids: &[&str]) -> Vec<(String, String)> {
+    let files = read_entries();
+    let entries: Vec<(&str, HashMap<&str, &str>)> = files.iter().map(|(id, file)| (id.strip_suffix(".desktop").unwrap_or(id), group(file))).collect();
+    let find = |app_id: &str| {
+        let rank = |stem: &str, keys: &HashMap<&str, &str>| {
+            let class = keys.get("StartupWMClass").copied().unwrap_or("");
+            match () {
+                _ if stem == app_id => Some(0),
+                _ if stem.eq_ignore_ascii_case(app_id) => Some(1),
+                _ if class == app_id => Some(2),
+                _ if class.eq_ignore_ascii_case(app_id) => Some(3),
+                _ => None,
+            }
+        };
+        let found = entries.iter().filter_map(|(stem, keys)| Some((rank(stem, keys)?, keys))).min_by_key(|f| f.0);
+        found.and_then(|(_, keys)| keys.get("Categories")).map(|c| unescape(c)).unwrap_or_default()
+    };
+    ids.iter().map(|&id| (id.to_string(), if id.is_empty() { String::new() } else { find(id) })).collect()
+}
+
 /// The `.desktop` files under `dir`, with their desktop ids (sub-folders join the
 /// id with `-`, as the spec says).
 fn entries(dir: &Path) -> Vec<(String, PathBuf)> {
