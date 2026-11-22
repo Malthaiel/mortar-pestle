@@ -10,7 +10,7 @@
 //! Caelestia's numbers:
 //! - `out` (1 - its `offsetScale`) on DefaultSpatial (`motion::SPATIAL`), the same
 //!   both ways.
-//! - The box (content and `PAD`) at `(-h - 5) x (1 - out)` from the bar's edge
+//! - The box (content and `PAD`) at `(-h - 5) x (1 - out)` from under the bar's boxes
 //!   (Wrapper's `topMargin`), centred on the screen, cut at the bar's edge.
 //! - The content fades with the slide (`opacity: 1 - offsetScale`, which Qt clamps).
 //! - The body is the box itself (no `extraWidth`), its corners `ROUND_XL` (`PanelBg`).
@@ -128,18 +128,19 @@ fn boxed(content: Size) -> Size {
     Size::new((content.width + 2.0 * PAD).ceil(), (content.height + 2.0 * PAD).ceil())
 }
 
-/// Where a box round `content` rests on a screen `width` wide: its top on the bar's edge,
-/// centred as the compositor centres a surface (whole halves), its surface too.
+/// Where a box round `content` rests on a screen `width` wide: its top under the bar's
+/// boxes (`style::BAR_HANG`; the part over the bar's edge hides in the bar), centred as
+/// the compositor centres a surface (whole halves), its surface too.
 pub fn rest(width: f32, content: Size) -> Rectangle {
     let size = boxed(content);
-    Rectangle::new(Point::new((width / 2.0).floor() - (size.width / 2.0).floor(), style::BAR), size)
+    Rectangle::new(Point::new((width / 2.0).floor() - (size.width / 2.0).floor(), style::BAR_HANG), size)
 }
 
 /// The least surface a box round `content` needs, down from the bar's edge: its body
 /// at rest with room for any jelly, the melt and the shadow (`Panel::reach_any`), even
 /// across so the compositor centres it and the box on whole dots.
 pub fn room(content: Size, colours: &Colours) -> Size {
-    let panel = Panel { bounds: Rectangle::new(Point::new(0.0, style::BAR), boxed(content)), radius: style::ROUND_XL, jelly: blob::REST };
+    let panel = Panel { bounds: Rectangle::new(Point::new(0.0, style::BAR_HANG), boxed(content)), radius: style::ROUND_XL, jelly: blob::REST };
     let reach = panel.reach_any(&Shadow::of(colours));
     Size::new((reach.width / 2.0).ceil() * 2.0, (reach.y + reach.height - style::BAR).ceil())
 }
@@ -176,7 +177,7 @@ struct Look {
 struct State {
     now: Instant,
     frame: Frame,
-    /// The box at rest on the screen (its top on the bar's edge; out of the left side, the
+    /// The box at rest on the screen (its top under the bar's boxes; out of the left side, the
     /// column), and where the surface starts on it.
     rest: Rectangle,
     left: f32,

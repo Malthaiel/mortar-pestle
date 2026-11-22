@@ -85,6 +85,11 @@ pub const FADED: f32 = 0.4;
 pub const BAR: f32 = 48.0;
 pub const BAR_BOX: f32 = 32.0;
 pub const BAR_ICON: u32 = 18;
+/// Where what grows out of the bar (its menus, the music box, the side panel) starts at
+/// rest: under the bar's boxes, so the bar's grey below them is its own padding and its
+/// cards sit `drawer::PAD` from what shows (his ask 2026-11-22: they read 8 more at the
+/// top, as the frame's 8 did at the right and bottom).
+pub const BAR_HANG: f32 = BAR - (BAR - BAR_BOX) / 2.0;
 /// Inside a shared box: its ends to the first and last picture (`padding.medium`, its
 /// status icons' box), and the pictures apart (`spacing.medium / 2`).
 pub const BAR_END: f32 = 12.0;

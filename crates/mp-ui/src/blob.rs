@@ -47,6 +47,8 @@ const CORES: usize = 4;
 pub struct Frame {
     pub room: Rectangle,
     pub radius: f32,
+    /// The screen it lies round: its outer edge.
+    pub screen: Size,
 }
 
 impl Frame {
@@ -56,7 +58,7 @@ impl Frame {
     pub fn read(screen: Size) -> Self {
         let s = shape::struts();
         let room = Rectangle { x: s.left, y: style::BAR, width: screen.width - s.left - s.right, height: screen.height - style::BAR - s.bottom };
-        Self { room, radius: shape::corner() }
+        Self { room, radius: shape::corner(), screen }
     }
 
     /// How far a point lies out in the room (inside the frame: below 0), blob.frag's
@@ -642,7 +644,7 @@ mod tests {
     use super::*;
 
     /// The smaller screen (1920 x 1080): niri's struts 8, the bar 38, corner 18 + 7.
-    const FRAME: Frame = Frame { room: Rectangle { x: 8.0, y: 38.0, width: 1904.0, height: 1034.0 }, radius: 25.0 };
+    const FRAME: Frame = Frame { room: Rectangle { x: 8.0, y: 38.0, width: 1904.0, height: 1034.0 }, radius: 25.0, screen: Size::new(1920.0, 1080.0) };
 
     /// A bar menu `w` wide showing `shown` below the bar, a fifth more of it up inside the
     /// bar (Caelestia's pop-out `extraWidth` 0.2), corners 28.

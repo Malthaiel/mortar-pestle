@@ -134,15 +134,15 @@ impl<'a, Message> Popout<'a, Message> {
         Self { side: Some(SidePart { page, open, on_event: Box::new(on_event) }), ..self }
     }
 
-    /// Where a menu `w` wide rests: centred on its button, kept inside the frame's room
-    /// (ClipWrapper's `y`). Ours: kept in, it is flush with the room's edge (Caelestia's
-    /// floors only its far end, so a button whose middle fell on half a dot left the
-    /// speaker's menu half a dot off the side panel under it, a step where they meet:
-    /// photographed 2026-11-22).
+    /// Where a menu `w` wide rests: centred on its button, kept on the screen (ClipWrapper's
+    /// `y`). Ours: kept in, it is flush with the screen's edge, over the frame's side there
+    /// (the same grey, so its card's gap is measured to what shows: his ask 2026-11-22, the
+    /// frame's 8 had read as more room on that side), and on whole dots (Caelestia's floors
+    /// only its far end, so a button whose middle fell on half a dot left the speaker's
+    /// menu half a dot off the side panel under it, a step where they meet: photographed
+    /// 2026-11-22).
     fn place(&self, frame: &Frame, w: f32) -> f32 {
-        let room = frame.room;
-        let off = self.pages[self.current].0 - room.x - w / 2.0;
-        room.x + off.min(room.width - w).max(0.0)
+        (self.pages[self.current].0 - w / 2.0).min(frame.screen.width - w).max(0.0)
     }
 
     /// The screen under the bar: all a sheet can hold.
@@ -165,14 +165,17 @@ impl<'a, Message> Popout<'a, Message> {
 
 /// The insides' box and the body's, a menu `w` by `h` at `x`, `out` of the bar.
 fn boxes(x: f32, w: f32, h: f32, out: f32) -> (Rectangle, Rectangle) {
-    let content = Rectangle { x, y: style::BAR + (-h - TUCK) * (1.0 - out), width: w, height: h };
+    let content = Rectangle { x, y: style::BAR_HANG + (-h - TUCK) * (1.0 - out), width: w, height: h };
     (content, Rectangle { y: content.y - EXTRA * h, height: (1.0 + EXTRA) * h, ..content })
 }
 
-/// The side panel's column: against the frame's right side, the room's height.
+/// The side panel's column: against the screen's right edge and down to its bottom, over
+/// the frame's sides there (the same grey: its boxes' gaps are measured to what shows, his
+/// ask 2026-11-22), from under the bar's boxes (`style::BAR_HANG`) down. It takes the pointer only
+/// inside the room (`look`).
 pub(crate) fn column(frame: &Frame) -> Rectangle {
-    let room = frame.room;
-    Rectangle { x: room.x + room.width - side::WIDTH, width: side::WIDTH, ..room }
+    let y = style::BAR_HANG.min(frame.room.y);
+    Rectangle { x: frame.screen.width - side::WIDTH, y, width: side::WIDTH, height: (frame.screen.height - y).max(0.0) }
 }
 
 /// The side panel's column under a menu `w` wide at `x`, `h` tall, `out` of the bar: its
@@ -216,6 +219,8 @@ struct Look {
     card: Rectangle,
     shown: Rectangle,
     hit: Rectangle,
+    /// Open, or shut but still showing: the pointer on it brings it back.
+    takes: bool,
     pivot: Point,
     matrix: [f32; 3],
 }
@@ -415,6 +420,14 @@ impl<Message> Popout<'_, Message> {
             && side.target != Some(part.open)
             && (!part.open || holds(want))
         {
+            // Let go while the menu over it is still on its way into the bar (it shut a
+            // picture or more before, filmed 2026-11-22): the menu stops where it is and
+            // leaves right with it, one panel (his ask: both shut go right together).
+            if !part.open && !side.grow && !self.open && !s.leaving && s.out.value(now) > 0.0 && live.y > column.y + 0.5 {
+                s.leaving = true;
+                s.out.set(s.out.value(now));
+                s.alpha.set(s.alpha.value(now));
+            }
             // Leaving with the menu: out of the frame's way, not back up into the menu.
             if s.leaving {
                 side.grow = false;
@@ -442,17 +455,23 @@ impl<Message> Popout<'_, Message> {
         let shift = if s.leaving { s.side.as_ref().map_or(0.0, |d| (side::WIDTH + TUCK) * (1.0 - d.out.value(now))) } else { 0.0 };
         let (x, w, h, out) = (s.x.value(now) + shift, s.w.value(now), s.h.value(now), s.out.value(now));
         let room_right = s.frame.room.x + s.frame.room.width;
+        let room_bottom = s.frame.room.y + s.frame.room.height;
         let (content, body) = boxes(x, w, h, out);
         let jelly = if smooth { 0.0 } else if self.open { JELLY_OPEN } else { JELLY_CLOSING };
         s.jelly.step(body.center(), now, jelly);
         let matrix = s.jelly.matrix();
-        let shown = Rectangle { x, y: style::BAR, width: (room_right - x).clamp(0.0, w), height: (h * out).max(0.0) };
+        let shown = Rectangle { x, y: style::BAR, width: (room_right - x).clamp(0.0, w), height: (content.y + content.height - style::BAR).clamp(0.0, h) };
         // Down to the side panel under it, if apart: the menu takes the pointer there.
         let side_open = self.side.as_ref().is_some_and(|p| p.open) && s.side.is_some();
         let gap = if side_open { (live.y - shown.y - shown.height).max(0.0) } else { 0.0 };
         let hit = Rectangle { height: shown.height + gap, ..shown };
+        // It takes the pointer while open, and while it still shows on its way in: the
+        // pointer coming onto it then brings it back (his pick 2026-11-22: crossing the cog
+        // from power into its menu shut it for 14 ms, filmed).
+        let takes = self.open || (shown.width > 0.0 && shown.height > 0.0);
         s.look = Some(Look {
             card: content.shrink(PAD),
+            takes,
             shown,
             hit,
             // Half the body's size from the insides' top left: their middle across, 0.6 of
@@ -480,7 +499,9 @@ impl<Message> Popout<'_, Message> {
             let (down, drop) = if side.grow { ((live.height * out).clamp(0.0, live.height), live.height * (1.0 - out).max(0.0)) } else { (live.height, 0.0) };
             let over_it = shown.x < live.x + live.width && live.x < shown.x + shown.width;
             let from = if over_it { live.y.max(shown.y + shown.height) } else { live.y };
-            let shown = Rectangle { x: body.x, y: from, width: (room_right - body.x).max(0.0), height: (live.y + down - from).max(0.0) };
+            // Shown (and taking the pointer) inside the room: the frame's edge strips under
+            // the sheet keep theirs.
+            let shown = Rectangle { x: body.x, y: from, width: (room_right - body.x).max(0.0), height: ((live.y + down).min(room_bottom) - from).max(0.0) };
             let top = (live.y + PAD).round();
             let content = Rectangle { x: (body.x + PAD).round(), y: (top - drop).round(), width: side::inside(), height: (live.y + live.height - PAD - top).max(0.0) };
             side.height = content.height;
@@ -509,7 +530,7 @@ impl<Message> Popout<'_, Message> {
         // both for it), so it is laid from where that picture starts: never beside what it
         // covers, never over the edge strips under the sheet.
         let side_shown = self.side.as_ref().zip(s.side.as_ref()).filter(|(part, _)| part.open).and_then(|(_, side)| side.look).map(|l| l.shown);
-        let parts: Vec<Rectangle> = [self.open.then_some(hit), side_shown].into_iter().flatten().map(whole).filter(|r| r.width > 0.0 && r.height > 0.0).collect();
+        let parts: Vec<Rectangle> = [takes.then_some(hit), side_shown].into_iter().flatten().map(whole).filter(|r| r.width > 0.0 && r.height > 0.0).collect();
         let left = self.screen.width - ask.width;
         let zones: Vec<Rectangle> = parts.iter().map(|&r| r + Vector::new(-left, -style::BAR)).collect();
         if s.hit.as_ref() != Some(&zones) {
@@ -647,7 +668,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
         let on = |r: Rectangle| pointer.is_some_and(|p| r.contains(p));
         let page = s.current;
         let busy = s.alive && self.pages[page].1.busy(&*s.pages[page]);
-        let over = busy || (self.open && on(look.hit));
+        let over = busy || (look.takes && on(look.hit));
         if over != s.over {
             s.over = over;
             shell.publish((self.on_event)(MenuEvent::Hover(over)));
