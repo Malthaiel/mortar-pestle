@@ -397,7 +397,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
         let shown = look.shown + o;
         let card = Rectangle { x: look.card.x.round(), y: look.card.y.round(), width: look.card.width.round(), height: look.card.height.round() } + o;
         let ground = self.colours.ground;
-        renderer.with_stretch(shown, look.pivot + o, look.matrix, |r| {
+        renderer.with_stretch(shown, look.pivot + o, look.matrix, 1.0, |r| {
             r.fill_quad(renderer::Quad { bounds: card, border: border::rounded(style::ROUND_NESTED), ..Default::default() }, Color { a: ground.a * alpha, ..ground });
             let Some(clip) = shown.intersection(&card) else { return };
             for (i, ((_, page), state)) in self.pages.iter().zip(&s.pages).enumerate() {

@@ -132,7 +132,6 @@ impl Renderer {
                         stretch,
                         scale_factor,
                         pixels,
-                        clip_mask,
                         damage_bounds,
                     );
                     stretched = true;
@@ -171,20 +170,32 @@ impl Renderer {
 
     /// M&P: draws what `draw` draws onto a scratch picture of `bounds`, then onto
     /// the window through `matrix` (`[m00, m01, m11]` of a symmetric 2 x 2) about
-    /// `centre`, smoothed (bilinear). Caelestia's jelly
-    /// (`BlobRect::updatePhysics`) stretches a moving menu's insides this way.
-    /// The identity draws straight, so it is sharp at rest; either way `bounds`
-    /// clips. A stretch inside a stretch is a plain layer (the outer one moves it).
+    /// `centre`, smoothed (bilinear), at `alpha` (0 to 1). Caelestia's jelly
+    /// (`BlobRect::updatePhysics`) stretches a moving menu's insides this way, and
+    /// its dashboard fades them with its slide. The identity at full strength
+    /// draws straight, so it is sharp at rest; the identity faded is laid down
+    /// unsmoothed, as sharp; either way `bounds` clips; at 0 nothing is drawn. A
+    /// stretch inside a stretch is a plain layer (the outer one moves it).
     pub fn with_stretch(
         &mut self,
         bounds: Rectangle,
         centre: Point,
         matrix: [f32; 3],
+        alpha: f32,
         draw: impl FnOnce(&mut Self),
     ) {
         use crate::core::Renderer as _;
 
-        if self.stretch.is_some() || matrix == [1.0, 0.0, 1.0] {
+        // tiny-skia takes only 0 to 1 (and a NaN is nothing).
+        let alpha = if alpha.is_nan() { 0.0 } else { alpha.clamp(0.0, 1.0) };
+
+        if alpha <= 0.0 {
+            return;
+        }
+
+        if self.stretch.is_some()
+            || (matrix == stretch::IDENTITY && alpha >= 1.0)
+        {
             self.with_layer(bounds, draw);
             return;
         }
@@ -195,6 +206,7 @@ impl Renderer {
             bounds: bounds * transformation,
             centre: centre * transformation,
             matrix,
+            alpha,
         });
         self.with_layer(bounds, draw);
         self.stretch = None;

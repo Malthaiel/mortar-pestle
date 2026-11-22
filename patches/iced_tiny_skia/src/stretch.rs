@@ -9,13 +9,18 @@ use crate::layer::Layer;
 use std::fmt;
 
 /// A stretch, in the window's logical units: what `bounds` holds lands at
-/// `centre + M (p - centre)`, `M` = `[[m00, m01], [m01, m11]]` from `matrix`.
+/// `centre + M (p - centre)`, `M` = `[[m00, m01], [m01, m11]]` from `matrix`,
+/// at `alpha` (0 to 1) of its own strength.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Stretch {
     pub bounds: Rectangle,
     pub centre: Point,
     pub matrix: [f32; 3],
+    pub alpha: f32,
 }
+
+/// No stretch at all.
+pub const IDENTITY: [f32; 3] = [1.0, 0.0, 1.0];
 
 impl Stretch {
     /// Where the part of `bounds` inside the stretch lands, widened by two
@@ -60,6 +65,83 @@ impl Stretch {
     }
 }
 
+/// The most cores the scratch is laid down on (as `mp_ui::blob::paint`), and
+/// the fewest rows worth a core of its own.
+const CORES: usize = 4;
+const ROWS: usize = 32;
+
+/// Lays `picture` onto the dots of `pixels` that `lands` covers (a hard
+/// edge, as the clip mask's), through `transform` at `alpha`: its rows shared
+/// out over up to `CORES` cores, each band a fill of its own rows (the
+/// picture's one clear dot round its edge spreads out clear).
+fn lay(
+    pixels: &mut tiny_skia::PixmapMut<'_>,
+    picture: tiny_skia::PixmapRef<'_>,
+    transform: tiny_skia::Transform,
+    quality: tiny_skia::FilterQuality,
+    alpha: f32,
+    lands: Rectangle,
+) {
+    // A dot is in when its middle is (the clip mask's fill, unsmoothed).
+    let dots = |from: f32, to: f32, most: u32| {
+        let start = (from - 0.5).ceil().max(0.0) as u32;
+        (start.min(most), ((to - 0.5).ceil().max(0.0) as u32).min(most))
+    };
+    let (width, height) = (pixels.width(), pixels.height());
+    let (x0, x1) = dots(lands.x, lands.x + lands.width, width);
+    let (y0, y1) = dots(lands.y, lands.y + lands.height, height);
+
+    if x0 >= x1 || y0 >= y1 {
+        return;
+    }
+
+    let stride = width as usize * 4;
+    let rows = (y1 - y0) as usize;
+    let cores = std::thread::available_parallelism()
+        .map_or(1, |n| n.get())
+        .min(CORES)
+        .min(rows.div_ceil(ROWS))
+        .max(1);
+    let per = rows.div_ceil(cores);
+    let data = &mut pixels.data_mut()
+        [y0 as usize * stride..y1 as usize * stride];
+
+    let band = |(i, rows): (usize, &mut [u8])| {
+        let top = (y0 as usize + i * per) as f32;
+        let h = (rows.len() / stride) as u32;
+        let (Some(mut band), Some(rect)) = (
+            tiny_skia::PixmapMut::from_bytes(rows, width, h),
+            tiny_skia::Rect::from_ltrb(x0 as f32, 0.0, x1 as f32, h as f32),
+        ) else {
+            return;
+        };
+        let paint = tiny_skia::Paint {
+            shader: tiny_skia::Pattern::new(
+                picture,
+                tiny_skia::SpreadMode::Pad,
+                quality,
+                alpha,
+                transform.post_translate(0.0, -top),
+            ),
+            anti_alias: false,
+            ..tiny_skia::Paint::default()
+        };
+        band.fill_rect(rect, &paint, tiny_skia::Transform::identity(), None);
+    };
+
+    let mut bands = data.chunks_mut(per * stride).enumerate();
+    let first = bands.next();
+
+    std::thread::scope(|scope| {
+        for b in bands {
+            let _ = scope.spawn(move || band(b));
+        }
+        if let Some(b) = first {
+            band(b);
+        }
+    });
+}
+
 /// The scratch picture and its clip, kept between frames while something is
 /// stretched (the renderer drops it on the first frame with none).
 #[derive(Default)]
@@ -79,7 +161,6 @@ impl fmt::Debug for Scratch {
 impl Scratch {
     /// Draws `layers` (one `with_stretch`) onto `pixels` through `stretch`,
     /// within `damage_bounds` (physical).
-    #[allow(clippy::too_many_arguments)]
     pub fn draw(
         &mut self,
         engine: &mut Engine,
@@ -87,7 +168,6 @@ impl Scratch {
         stretch: Stretch,
         scale_factor: f32,
         pixels: &mut tiny_skia::PixmapMut<'_>,
-        clip_mask: &mut tiny_skia::Mask,
         damage_bounds: Rectangle,
     ) {
         let lands = stretch
@@ -153,27 +233,24 @@ impl Scratch {
         let [a, b, d] = stretch.matrix;
         let cx = stretch.centre.x * scale_factor;
         let cy = stretch.centre.y * scale_factor;
-
-        engine::adjust_clip_mask(clip_mask, lands);
-
-        pixels.draw_pixmap(
-            0,
-            0,
-            picture.as_ref(),
-            &tiny_skia::PixmapPaint {
-                quality: tiny_skia::FilterQuality::Bilinear,
-                ..tiny_skia::PixmapPaint::default()
-            },
-            tiny_skia::Transform::from_row(
-                a,
-                b,
-                b,
-                d,
-                cx + a * (x - cx) + b * (y - cy),
-                cy + b * (x - cx) + d * (y - cy),
-            ),
-            Some(clip_mask),
+        let transform = tiny_skia::Transform::from_row(
+            a,
+            b,
+            b,
+            d,
+            cx + a * (x - cx) + b * (y - cy),
+            cy + b * (x - cx) + d * (y - cy),
         );
+
+        // Only faded (no stretch): whole dots onto whole dots, so as sharp as
+        // drawn straight.
+        let quality = if stretch.matrix == IDENTITY {
+            tiny_skia::FilterQuality::Nearest
+        } else {
+            tiny_skia::FilterQuality::Bilinear
+        };
+
+        lay(pixels, picture.as_ref(), transform, quality, stretch.alpha, lands);
     }
 }
 
@@ -194,10 +271,16 @@ mod tests {
     /// A white box from x 40 to 60, y 10 to 30, in a stretch of `bounds`
     /// (20, 10, 60, 20) about (50, 20).
     fn boxed(renderer: &mut Renderer, matrix: [f32; 3]) {
+        faded(renderer, matrix, 1.0);
+    }
+
+    /// The same at `alpha`.
+    fn faded(renderer: &mut Renderer, matrix: [f32; 3], alpha: f32) {
         renderer.with_stretch(
             Rectangle::new(Point::new(20.0, 10.0), Size::new(60.0, 20.0)),
             Point::new(50.0, 20.0),
             matrix,
+            alpha,
             |renderer| {
                 renderer.fill_quad(
                     Quad {
@@ -257,6 +340,39 @@ mod tests {
     }
 
     #[test]
+    fn a_fade_alone_is_half_the_plain_drawing() {
+        let plain = shot(|renderer| boxed(renderer, [1.0, 0.0, 1.0]));
+        let half = shot(|renderer| faded(renderer, [1.0, 0.0, 1.0], 0.5));
+
+        // Each dot half as bright (one level either way for the rounding), no
+        // smoothing: the box's edge dots stay whole.
+        for (i, (&p, &h)) in plain.iter().zip(&half).enumerate() {
+            if i % 4 == 3 {
+                continue;
+            }
+            assert!((i32::from(p) / 2 - i32::from(h)).abs() <= 1, "dot {}: {p} -> {h}", i / 4);
+        }
+        assert_eq!(red(&half, 39, 20), 0);
+        assert!((127..=128).contains(&red(&half, 40, 20)));
+        assert!((127..=128).contains(&red(&half, 59, 20)));
+        assert_eq!(red(&half, 60, 20), 0);
+    }
+
+    #[test]
+    fn nothing_at_no_strength() {
+        let black = shot(|_| {});
+
+        assert_eq!(shot(|renderer| faded(renderer, [1.0, 0.0, 1.0], 0.0)), black);
+        assert_eq!(shot(|renderer| faded(renderer, [1.5, 0.0, 1.0], -0.2)), black);
+        assert_eq!(shot(|renderer| faded(renderer, [1.0, 0.0, 1.0], f32::NAN)), black);
+        // Past full strength is full strength.
+        assert_eq!(
+            shot(|renderer| faded(renderer, [1.0, 0.0, 1.0], 1.7)),
+            shot(|renderer| boxed(renderer, [1.0, 0.0, 1.0]))
+        );
+    }
+
+    #[test]
     fn stretch_scales_about_the_centre() {
         // Twice as wide: the box runs 30 to 70. Dot x's middle samples the
         // scratch at 50 + (x + 0.5 - 50) / 2, so 29 and 30 (and 69, 70) are
@@ -295,6 +411,86 @@ mod tests {
         // The stretch reached 50 -+ 2 x 30 = -10 to 110 (two dots more).
         assert!(all.x <= -10.0 && all.x + all.width >= 110.0, "{damage:?}");
         assert!(all.y <= 10.0 && all.y + all.height >= 30.0, "{damage:?}");
+    }
+
+    #[test]
+    fn shared_rows_match_one_core() {
+        // A tall picture of every colour through a slanted stretch at 0.7,
+        // onto a part-cut area of a grey window: shared out over the cores,
+        // and as tiny-skia lays it in one go under a clip mask.
+        let (w, h) = (120u32, 300u32);
+        // With the scratch's one clear dot round its edge.
+        let (pw, ph) = (80usize, 260usize);
+        let mut picture = tiny_skia::Pixmap::new(pw as u32, ph as u32).unwrap();
+        for (i, px) in picture.pixels_mut().iter_mut().enumerate() {
+            let (x, y) = (i % pw, i / pw);
+            if x == 0 || y == 0 || x == pw - 1 || y == ph - 1 {
+                continue;
+            }
+            let a = (i * 7 % 256) as u8;
+            *px = tiny_skia::ColorU8::from_rgba(
+                (i % 251) as u8 / 2,
+                (i * 3 % 241) as u8,
+                (i * 5 % 239) as u8,
+                a,
+            )
+            .premultiply();
+        }
+        let lands = Rectangle::new(Point::new(3.4, 7.7), Size::new(101.2, 270.9));
+        let mut grey = tiny_skia::Pixmap::new(w, h).unwrap();
+        grey.fill(tiny_skia::Color::from_rgba8(40, 60, 80, 255));
+
+        // Smoothed through a slant; unsmoothed only ever by whole dots (no
+        // stretch, only a fade).
+        for (quality, transform) in [
+            (
+                tiny_skia::FilterQuality::Bilinear,
+                tiny_skia::Transform::from_row(1.05, 0.08, 0.08, 0.97, 12.3, 9.6),
+            ),
+            (
+                tiny_skia::FilterQuality::Nearest,
+                tiny_skia::Transform::from_translate(13.0, 9.0),
+            ),
+        ] {
+            let mut shared = grey.clone();
+            super::lay(
+                &mut shared.as_mut(),
+                picture.as_ref(),
+                transform,
+                quality,
+                0.7,
+                lands,
+            );
+
+            let mut one = grey.clone();
+            let mut mask = tiny_skia::Mask::new(w, h).unwrap();
+            crate::engine::adjust_clip_mask(&mut mask, lands);
+            one.draw_pixmap(
+                0,
+                0,
+                picture.as_ref(),
+                &tiny_skia::PixmapPaint {
+                    quality,
+                    opacity: 0.7,
+                    ..tiny_skia::PixmapPaint::default()
+                },
+                transform,
+                Some(&mask),
+            );
+
+            assert!(one.data() != grey.data(), "{quality:?}: drew nothing");
+            let worst = one
+                .data()
+                .iter()
+                .zip(shared.data())
+                .map(|(a, b)| a.abs_diff(*b))
+                .max()
+                .unwrap();
+            let differ = one.data().iter().zip(shared.data()).filter(|(a, b)| a != b).count();
+            // Each band's own sum of the transform rounds a level apart in a
+            // few dots (7 of 144,000, measured), never along the joins.
+            assert!(worst <= 1 && differ < 50, "{quality:?}: worst {worst}, {differ} differ");
+        }
     }
 
     #[test]
@@ -344,6 +540,7 @@ mod tests {
                 Rectangle::new(Point::new(80.0, 20.0), Size::new(160.0, 80.0)),
                 Point::new(160.0, 60.0),
                 matrix,
+                1.0,
                 |renderer| {
                     renderer.fill_quad(
                         Quad {

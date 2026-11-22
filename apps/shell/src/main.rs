@@ -337,6 +337,10 @@ struct Screen {
     bell: bool,
     /// The bar button with no panel under the pointer.
     spot_over: Option<Spot>,
+    /// Where the music button was laid out, and the pointer on its column (Caelestia
+    /// Menus step 2: resting there opens the music box, as the menu buttons' do theirs).
+    music_at: Rectangle,
+    music_over: bool,
     /// The floating panel's surface, while one shows or closes (one at a time on all
     /// screens, as Noctalia's), and the pointer on it (its card or the gap over it).
     menu: Option<Id>,
@@ -391,6 +395,9 @@ enum Message {
     ButtonAt(Id, Pop, Rectangle),
     /// The pointer onto or off a menu button's column (the bar's whole height there).
     ButtonHover(Id, Pop, bool),
+    /// The music button laid out; the pointer onto or off its column (the box opens).
+    MusicAt(Id, Rectangle),
+    MusicHover(Id, bool),
     /// Esc: the bar's menu shuts.
     PopShut,
     /// The bar's clock box laid out.
@@ -591,6 +598,8 @@ impl Shell {
                     buttons: [Pop::Clock, Pop::Power, Pop::Bluetooth, Pop::Sound].map(|pop| (pop, Button::default())).into(),
                     bell: false,
                     spot_over: None,
+                    music_at: Rectangle::default(),
+                    music_over: false,
                     menu: None,
                     menu_over: false,
                     shown: Pop::Clock,
@@ -648,8 +657,19 @@ impl Shell {
                 if let Some(b) = self.screen(id).and_then(|s| s.button(&pop)) {
                     b.over = on;
                 }
-                return self.hover(id);
+                // One menu at a time: this button's grows, the music box shuts (his pick 1).
+                let shut = match &mut self.music {
+                    Some(music) if on => music.update(music::Msg::shut()),
+                    _ => Task::none(),
+                };
+                return Task::batch([shut, self.hover(id)]);
             }
+            Message::MusicAt(id, at) => {
+                if let Some(s) = self.screen(id) {
+                    s.music_at = at;
+                }
+            }
+            Message::MusicHover(id, on) => return self.music_hover(id, on),
             Message::Menu(id, event) if self.start.as_ref().is_some_and(|s| s.id == id) => return self.start_event(event),
             Message::Menu(id, event) if self.screens.values().any(|s| s.notices == Some(id)) => return self.notices_event(id, event),
             Message::Menu(id, event) if self.side.as_ref().is_some_and(|p| p.id == id) => return self.side_event(event),
@@ -733,14 +753,30 @@ impl Shell {
 
     /// A page button on a screen's bar (his picks 2026-11-09): the drawer opens on its
     /// page on that screen, as the shortcut opens it; while open it slides to the page,
-    /// or shuts when it shows that page already.
+    /// or shuts when it shows that page already. Music's opens and never shuts it (his
+    /// pick 1, Caelestia Menus step 2: the pointer resting on it opened the box already;
+    /// a click keeps it open as the shortcut does).
     fn page(&mut self, id: Id, i: usize) -> Task<Message> {
         let Some(output) = self.screen(id).map(|s| s.output().to_string()) else { return Task::none() };
         if self.music.as_ref().is_some_and(music::Music::open) {
-            return if i == self.panel { self.music_call(music::bus::Call::Key) } else { self.pick(i) };
+            return match i {
+                _ if i != self.panel => self.pick(i),
+                MUSIC_PANEL => self.music_call(music::bus::Call::Open(output)),
+                _ => self.music_call(music::bus::Call::Key),
+            };
         }
         let picked = self.pick(i);
         Task::batch([picked, self.music_call(music::bus::Call::Open(output))])
+    }
+
+    /// The music box's state, made on its first open.
+    fn made(&mut self) -> Task<Message> {
+        if self.music.is_some() {
+            return Task::none();
+        }
+        let (m, task) = music::Music::new();
+        self.music = Some(m);
+        task
     }
 
     /// The shortcut or a page button, to the music box (it holds the top drawer), made on
@@ -751,16 +787,26 @@ impl Shell {
             music::bus::Call::Key if !open => self.pick(MUSIC_PANEL),
             _ => Task::none(),
         };
-        let made = match self.music {
-            Some(_) => Task::none(),
-            None => {
-                let (m, task) = music::Music::new();
-                self.music = Some(m);
-                task
-            }
-        };
+        let made = self.made();
         let m = self.music.as_mut().expect("made above");
         Task::batch([picked, made, m.update(music::Msg::call(call))])
+    }
+
+    /// The pointer onto or off a music button's column (Caelestia Menus step 2, his pick 1):
+    /// resting there opens the music box under it on Music, as a menu button opens its
+    /// menu (the bar's menu shuts as its own column is left); the box shuts once the
+    /// pointer is on neither it nor the button.
+    fn music_hover(&mut self, id: Id, on: bool) -> Task<Message> {
+        if let Some(s) = self.screen(id) {
+            s.music_over = on;
+        }
+        let screen = self.screens.values().find(|s| s.music_over).map(|s| s.output().to_string());
+        let (picked, made) = match screen {
+            Some(_) => (if self.panel == MUSIC_PANEL { Task::none() } else { self.pick(MUSIC_PANEL) }, self.made()),
+            None => (Task::none(), Task::none()),
+        };
+        let told = self.music.as_mut().map_or_else(Task::none, |m| m.update(music::Msg::button(screen)));
+        Task::batch([picked, made, told])
     }
 
     /// The bar's menu on the screen of `id` (its bar or its menu) follows the pointer
@@ -1166,9 +1212,10 @@ impl Shell {
     }
 
     /// The pointer came onto or left the top bar `strip`: the pop-ups opened from the bar
-    /// on its screen (its floating panel, the side panel, the music box; not the notices,
-    /// which come by themselves, his pick) hold the keyboard while it is there, and the
-    /// side panel and the music box stay open (his asks 2026-11-12, Pop-up Title Strips).
+    /// on its screen (its floating panel, the side panel; not the notices, which come by
+    /// themselves, his pick) hold the keyboard while it is there, and the side panel stays
+    /// open (his asks 2026-11-12, Pop-up Title Strips). The music box answers to its own
+    /// button only since Caelestia Menus step 2 (`music_hover`).
     fn bar_held(&mut self, strip: Id) -> Task<Message> {
         let on = self.bar_over == Some(strip);
         let Some(s) = self.screens.values().find(|s| s.strip == strip) else { return Task::none() };
@@ -1177,11 +1224,6 @@ impl Shell {
         if let Some(p) = self.side.as_mut().filter(|p| p.output == output) {
             p.bar = on;
             tasks.push(keys(p.id, on || p.over));
-        }
-        // The screen whose bar the pointer is on now, whichever bar this message is about.
-        let held = self.bar_over.and_then(|b| self.screens.values().find(|s| s.strip == b)).map(|s| s.output().to_string());
-        if let Some(music) = &mut self.music {
-            tasks.push(music.update(music::Msg::top_bar(held)));
         }
         Task::batch(tasks)
     }
@@ -1197,7 +1239,9 @@ impl Shell {
         // view sliding to the one picked (Caelestia's dashboard, Windows' `.dash-row`).
         if let Some(music) = self.music.as_ref().filter(|m| m.shows(id)) {
             let s = music::size();
-            return music.view(id, |page| {
+            let on = music.screen();
+            let screen = self.screens.values().find(|s| on.is_none_or(|o| s.output() == o)).and_then(|s| s.info.logical_size).map_or(Size::ZERO, |(w, h)| Size::new(w as f32, h as f32));
+            return music.view(id, screen, |page| {
                 let mut pages: Vec<Element<'_, Message>> = (0..PANELS.len()).map(|_| Space::new().width(s.width).height(s.height).into()).collect();
                 pages[MUSIC_PANEL] = page;
                 mp_ui::slide::slide(pages, self.panel).into()
@@ -1322,13 +1366,16 @@ impl Shell {
         // drops its menu.
         // A bare picture's room (Music, the shortcuts, the cog): the patch while the
         // pointer is on it, the picture lit with it.
-        let bare = |spot: Spot, picture: &icon::Pair, left: f32, right: f32, on: Message| -> Element<'static, Message> {
-            let over = s.spot_over == Some(spot);
+        let bare = |spot: Spot, picture: &icon::Pair, left: f32, right: f32, on: Message, lit_too: bool| -> Element<'static, Message> {
+            let over = lit_too || s.spot_over == Some(spot);
             let room = container(pic(&picture.get(over))).padding(iced::Padding { left, right, ..iced::Padding::ZERO }).center_y(style::BAR_BOX).style(lit(over));
             mouse_area(room).on_press(on).on_enter(Message::SpotHover(id, spot, true)).on_exit(Message::SpotHover(id, spot, false)).interaction(mouse::Interaction::Pointer).into()
         };
         let music_pad = gap - icon::side_blank(&p.pages[MUSIC_PANEL].get(false)).1;
-        let music = bare(Spot::Page(MUSIC_PANEL), &p.pages[MUSIC_PANEL], music_pad, music_pad, Message::Page(id, MUSIC_PANEL));
+        // Its patch stays while the box shows Music on this screen, as the clock's while its
+        // menu shows (his pick 4, Caelestia Menus step 2).
+        let music_shows = self.panel == MUSIC_PANEL && self.music.as_ref().is_some_and(|m| m.open() && m.screen().is_none_or(|o| o == s.output()));
+        let music = measured(bare(Spot::Page(MUSIC_PANEL), &p.pages[MUSIC_PANEL], music_pad, music_pad, Message::Page(id, MUSIC_PANEL), music_shows), move |at| Message::MusicAt(id, at));
         let clock = button(cell(text(self.now.time()).size(style::BAR_TEXT).font(MEDIUM).into(), pad, half), Pop::Clock);
         let (sky, words) = self.weather.shown();
         let weather = row![pic(&p.weather[sky as usize]), text(words).size(style::BAR_TEXT).font(MEDIUM)].spacing(style::GAP_1).align_y(Center);
@@ -1357,7 +1404,7 @@ impl Shell {
         let spot = over(Pop::Clock).then(|| patch_at(half, (clock_w - half).max(0.0)));
         let clock = container(stack(std::iter::once(Element::from(members)).chain(spot.map(Element::from)))).style(boxed);
         let keys_pad = gap - icon::side_blank(&p.keys.get(false)).0;
-        let keys = bare(Spot::Keys, &p.keys, keys_pad, keys_pad, Message::Keys);
+        let keys = bare(Spot::Keys, &p.keys, keys_pad, keys_pad, Message::Keys, false);
         let middle = row![music, measured(clock, move |at| Message::MiddleAt(id, at)), keys].align_y(Center);
 
         // Right: one box of the bell, network, Bluetooth and the speaker, `pad` apart; each
@@ -1394,7 +1441,7 @@ impl Shell {
         // power's meeting between them (3 + 4, so both pictures stay on whole pixels).
         let (meet_l, meet_r) = ((gap / 2.0).floor(), (gap / 2.0).ceil());
         let (l, r) = icon::side_blank(&p.cog.get(false));
-        let cog = bare(Spot::Cog, &p.cog, gap - l, (meet_l - r).max(0.0), Message::Settings);
+        let cog = bare(Spot::Cog, &p.cog, gap - l, (meet_l - r).max(0.0), Message::Settings, false);
         let (l, r) = icon::side_blank(&p.power.get(false));
         let power = container(pic(&p.power.get(over(Pop::Power)))).padding(iced::Padding { left: (meet_r - l).max(0.0), right: gap - r, ..iced::Padding::ZERO }).center_y(style::BAR_BOX).style(lit(over(Pop::Power)));
         let power = button(power.into(), Pop::Power);
@@ -1412,17 +1459,21 @@ impl Shell {
         let bar = row![left, middle, Space::new().width(Fill), right].align_y(Center);
         let (frame, fg) = (c.frame, c.ink);
         let bar = container(bar).width(Fill).height(Fill).align_y(Center).style(move |_| container::Style { background: Some(frame.into()), text_color: Some(fg), ..Default::default() });
-        // The four menu buttons' columns, the bar's whole height (Caelestia's `checkPopout`
-        // asks what is under the pointer along the bar alone), laid over it: the pointer
-        // anywhere up or down one shows its menu, and goes from it into the menu without
-        // crossing bare bar.
-        let mut spots: Vec<(Pop, Rectangle)> = s.buttons.iter().filter(|(_, b)| b.at.width > 0.0).map(|(p, b)| (*p, b.at)).collect();
+        // The four menu buttons' columns and the music button's, the bar's whole height
+        // (Caelestia's `checkPopout` asks what is under the pointer along the bar alone),
+        // laid over it: the pointer anywhere up or down one shows its menu (the music
+        // button's the music box), and goes from it into the menu without crossing bare bar.
+        let mut spots: Vec<(Option<Pop>, Rectangle)> = s.buttons.iter().map(|(p, b)| (Some(*p), b.at)).chain([(None, s.music_at)]).filter(|(_, at)| at.width > 0.0).collect();
         spots.sort_by(|a, b| a.1.x.total_cmp(&b.1.x));
         let mut columns: Vec<Element<'_, Message>> = Vec::new();
         let mut x = 0.0;
         for (pop, at) in spots {
+            let (enter, exit) = match pop {
+                Some(pop) => (Message::ButtonHover(id, pop, true), Message::ButtonHover(id, pop, false)),
+                None => (Message::MusicHover(id, true), Message::MusicHover(id, false)),
+            };
             columns.push(Space::new().width(at.x - x).into());
-            columns.push(mouse_area(Space::new().width(at.width).height(Fill)).on_enter(Message::ButtonHover(id, pop, true)).on_exit(Message::ButtonHover(id, pop, false)).into());
+            columns.push(mouse_area(Space::new().width(at.width).height(Fill)).on_enter(enter).on_exit(exit).into());
             x = at.x + at.width;
         }
         let bar = mouse_area(stack![bar, row(columns)]).on_enter(Message::BarOver(id, true)).on_exit(Message::BarOver(id, false));

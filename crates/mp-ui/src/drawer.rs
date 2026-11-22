@@ -1,18 +1,32 @@
-//! The top box, holding any widgets (Music Tab Redesign step 1): the music box, in the
-//! middle of its surface under the top bar, as tall and wide as its content and the
-//! padding (`PAD`) round it, its corners the caller's (the music box: `style::ROUND_XL`). Opening, it slides in
-//! whole from behind the bar (`motion::SPATIAL`), its content riding with it, and back
-//! up behind it on the same move (Caelestia's, his pick 2026-11-21): the shell's side panel's
-//! slide (`menu.rs` `Edge::Side`), his ask 2026-11-19 ("the same slide out/in animation
-//! that the right notifications panel has", his pick "Down from the bar"; it was a drop
-//! with a fade). Asked to close, it waits the hover menus' grace first.
+//! The top box, holding any widgets: the music box. Since Caelestia Menus step 2 (his
+//! picks 2026-11-21) Caelestia's dashboard (caelestia-dots/shell @0e6da61,
+//! `modules/dashboard/Wrapper.qml`, `drawers/ContentWindow.qml` `dashBg`) under our top
+//! bar: it grows down out of the bar's middle, overshoots a little and settles, and goes
+//! back up into it on the same move. Its body is the frame's colour melted into the bar
+//! (`blob`) under Caelestia's one shadow; its content, `PAD` in, rides with it and fades
+//! with the slide; the jelly stretches both. Before, it slid in whole from behind the
+//! bar and floated `BAR_GAP` under it (`.hung`), and waited `GRACE` to close.
 //!
-//! The surface should be as big as the largest box; the box tells where it is (`Event::Hit`) so the program can let the pointer through
+//! Caelestia's numbers:
+//! - `out` (1 - its `offsetScale`) on DefaultSpatial (`motion::SPATIAL`), the same
+//!   both ways.
+//! - The box (content and `PAD`) at `(-h - 5) x (1 - out)` from the bar's edge
+//!   (Wrapper's `topMargin`), centred on the screen, cut at the bar's edge.
+//! - The content fades with the slide (`opacity: 1 - offsetScale`, which Qt clamps).
+//! - The body is the box itself (no `extraWidth`), its corners `ROUND_XL` (`PanelBg`).
+//! - The jelly: `deformAmount` 0.1 both ways, fed the body's centre; the content takes the
+//!   same matrix about that centre (`dashboard.transform: dashBg.deformMatrix`).
+//! - Only the part shown takes the pointer, and only while open (`Regions.qml`).
+//!
+//! Ours: the body moves on the exact slide, the content on whole dots (the CPU renderer
+//! leaves a part-covered edge dot behind as a line), half a dot apart at most while it
+//! moves, none at rest.
+//!
+//! The surface starts at the bar's edge (it keeps clear of the bar's reserved edge), is
+//! centred by the compositor (whole halves: smithay's `LayerMap::arrange`, which also cuts
+//! it to the screen), and holds at least `room`: the body's melt, shadow and any jelly.
+//! The box tells where it is (`Event::Hit`) so the program lets the pointer through
 //! everywhere else.
-//!
-//! `.hung(gap)`: the box `gap` under the surface's top (the bar's edge), the gap
-//! counting as the box for the pointer (his ask 2026-11-12: hovering the gap between the
-//! music box and the top bar "act as though im hovering over the music player").
 //!
 //! `.over(layer)`: a layer from the content's top left to the surface's far corner,
 //! drawn over the content and never cut to the box, for menus taller than the box
@@ -20,39 +34,44 @@
 //! runs longer). Placed by the content's corner, so a menu set at a place in the
 //! content stays there when the surface changes size.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Operation, Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, overlay, renderer};
 use iced::time::Instant;
-use iced::{Color, Element, Event as IcedEvent, Length, Point, Rectangle, Renderer, Size, Theme, Vector, border, window};
+use iced::{Color, Element, Event as IcedEvent, Length, Point, Rectangle, Renderer, Size, Theme, Vector, window};
 
+use crate::blob::{self, Frame, Jelly, Panel, Shadow};
+use crate::colours::Colours;
 use crate::motion::{self, Tween};
-use crate::style::GAP_4;
+use crate::style::{self, GAP_4};
 
-/// How long a box waits to close once the pointer leaves (Windows' `useHoverIntent`
-/// grace, his pick 2026-10-29), so the pointer can cross the frame to it.
+/// How long a hover menu waits to close once the pointer leaves (Windows'
+/// `useHoverIntent` grace, his pick 2026-10-29), so the pointer can cross the frame to
+/// it (`menu.rs`; the music box waited it too until Caelestia Menus step 2).
 pub const GRACE: Duration = Duration::from_millis(200);
-/// A box that shrank is let go of the pointer once its size has held this long, so a
-/// glide sends a few region changes, not one a frame.
-const SETTLE: Duration = Duration::from_millis(100);
 
 /// The gap from the box's edge to its content all round: Caelestia's dashboard's
 /// `Tokens.padding.large` (`modules/dashboard/Content.qml` at `0e6da61`), his pick
 /// 2026-11-21 (`style::MENU_PAD`'s 8 before), the top as the sides (Caelestia's top is
-/// 6, its panel joined to its 10 frame; ours floats under the bar).
+/// 6 inside its 10 frame; ours joins the bar, his pick again in step 2's planning).
 pub const PAD: f32 = GAP_4;
 
 /// The music box's content width (Music Tab Redesign step 2): the shell's music box
-/// lays its pages out this wide, and the shell's hover zone in the top band is the box's
-/// width (Windows' `.dash-zone` took the box's). Even, so the box sits on the same pixel
-/// in a surface the compositor centres and in one spanning the screen (`layout`).
+/// lays its pages out this wide. Even, so the box sits on the same dot in a surface the
+/// compositor centres and in one spanning the screen.
 pub const MUSIC: f32 = 1440.0;
+
+/// How far behind the bar's edge it hides when shut (Wrapper's `- 5`).
+const TUCK: f32 = 5.0;
+/// Caelestia's `deformAmount` for the dashboard, opening and closing.
+const JELLY: f32 = 0.1;
 
 #[derive(Debug, Clone, Copy)]
 pub enum Event {
-    /// The pointer on the box or off it.
+    /// The pointer on the box's shown part or off it.
     Hover(bool),
     /// The part of the surface that should take the pointer.
     Hit(Rectangle),
@@ -66,18 +85,15 @@ pub struct Drawer<'a, Message> {
     /// content afresh (iced's `Tree::diff` by children).
     over: Element<'a, Message>,
     open: bool,
-    r: f32,
-    frame: Color,
-    /// The gap over the box, the box's for the pointer.
-    hang: f32,
+    /// The screen's size: the frame round it, and where the surface sits on it.
+    screen: Size,
+    colours: Colours,
     on_event: Box<dyn Fn(Event) -> Message + 'a>,
 }
 
-/// `content` in the top box, `open` or closing; `r` the windows' corner (niri's),
-/// `frame` the frame's colour.
-pub fn drawer<'a, Message: 'a>(content: impl Into<Element<'a, Message>>, open: bool, r: f32, frame: Color, on_event: impl Fn(Event) -> Message + 'a) -> Drawer<'a, Message> {
-    // A whole-pixel corner keeps every edge on the pixel grid.
-    Drawer { content: content.into(), over: iced::widget::space().into(), open, r: r.round(), frame, hang: 0.0, on_event: Box::new(on_event) }
+/// `content` in the top box, `open` or closing, on a screen `screen` big.
+pub fn drawer<'a, Message: 'a>(content: impl Into<Element<'a, Message>>, open: bool, screen: Size, colours: Colours, on_event: impl Fn(Event) -> Message + 'a) -> Drawer<'a, Message> {
+    Drawer { content: content.into(), over: iced::widget::space().into(), open, screen, colours, on_event: Box::new(on_event) }
 }
 
 impl<'a, Message: 'a> Drawer<'a, Message> {
@@ -87,33 +103,115 @@ impl<'a, Message: 'a> Drawer<'a, Message> {
         self.over = layer.into();
         self
     }
+}
 
-    /// The box `gap` under the surface's top, the gap the box's for the pointer.
-    pub fn hung(mut self, gap: f32) -> Self {
-        self.hang = gap;
-        self
-    }
+/// The whole box round content this big: whole dots.
+fn boxed(content: Size) -> Size {
+    Size::new((content.width + 2.0 * PAD).ceil(), (content.height + 2.0 * PAD).ceil())
+}
+
+/// The least surface a box round `content` needs, down from the bar's edge: its body
+/// at rest with room for any jelly, the melt and the shadow (`Panel::reach_any`), even
+/// across so the compositor centres it and the box on whole dots.
+pub fn room(content: Size, colours: &Colours) -> Size {
+    let panel = Panel { bounds: Rectangle::new(Point::new(0.0, style::BAR), boxed(content)), radius: style::ROUND_XL, jelly: blob::REST };
+    let reach = panel.reach_any(&Shadow::of(colours));
+    Size::new((reach.width / 2.0).ceil() * 2.0, (reach.y + reach.height - style::BAR).ceil())
+}
+
+/// Out to whole dots.
+fn whole(r: Rectangle) -> Rectangle {
+    let (x, y) = (r.x.floor(), r.y.floor());
+    Rectangle { x, y, width: (r.x + r.width).ceil() - x, height: (r.y + r.height).ceil() - y }
+}
+
+/// Where everything is this picture, on the screen.
+#[derive(Clone, Copy)]
+struct Look {
+    /// The body; the content's slide from rest (whole dots); the part shown, below the
+    /// bar's edge; the jelly; the content's strength.
+    body: Rectangle,
+    slide: f32,
+    shown: Option<Rectangle>,
+    matrix: [f32; 3],
+    alpha: f32,
+}
+
+/// The body's dot picture and what it was painted for.
+struct Picture {
+    panel: Panel,
+    area: Rectangle,
+    colour: Color,
+    shadow: Shadow,
+    dots: Arc<[u32]>,
 }
 
 struct State {
     now: Instant,
-    /// The whole box, padding included, in the surface; with the gap over it.
-    boxed: Rectangle,
-    zone: Rectangle,
-    /// 0 shut .. 1 open: how far the box has slid in.
-    reveal: Tween,
+    frame: Frame,
+    /// The box at rest on the screen (its top on the bar's edge), and where the surface
+    /// starts on it.
+    rest: Rectangle,
+    left: f32,
+    /// 0 in the bar .. 1 out (1 - `offsetScale`).
+    out: Tween,
     open: bool,
-    /// When it was asked to close: it closes `GRACE` later.
-    left: Option<Instant>,
+    jelly: Jelly,
+    look: Option<Look>,
+    picture: Option<Picture>,
     over: bool,
-    /// The region last sent, the box's last size and since when it has held.
     hit: Option<Rectangle>,
-    since: (Rectangle, Instant),
     closed: bool,
 }
 
-fn contains(outer: Rectangle, inner: Rectangle) -> bool {
-    inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.width <= outer.x + outer.width && inner.y + inner.height <= outer.y + outer.height
+impl<Message> Drawer<'_, Message> {
+    /// The screen's width, or the surface's while it isn't known.
+    fn across(&self, room: Size) -> f32 {
+        if self.screen.width > 0.0 { self.screen.width } else { room.width }
+    }
+
+    /// One picture: the slide, the jelly fed, the body painted, the pointer's part sent.
+    fn step(&self, s: &mut State, room: Size, now: Instant, shell: &mut Shell<'_, Message>) {
+        if self.open != s.open {
+            s.open = self.open;
+            s.out.go(if self.open { 1.0 } else { 0.0 }, now);
+        }
+        let out = s.out.value(now);
+        let dy = (-s.rest.height - TUCK) * (1.0 - out);
+        let body = s.rest + Vector::new(0.0, dy);
+        s.jelly.step(body.center(), now, JELLY);
+        let matrix = s.jelly.matrix();
+        let surface = Rectangle { x: s.left, y: style::BAR, width: room.width, height: room.height };
+        let shown = (body + Vector::new(0.0, dy.round() - dy)).intersection(&surface);
+        s.look = Some(Look { body, slide: dy.round(), shown, matrix, alpha: out.clamp(0.0, 1.0) });
+
+        // The body's picture: painted again only when something in it changed.
+        let moving = s.out.moving(now) || s.jelly.moving();
+        let shadow = Shadow::of(&self.colours);
+        let panel = Panel { bounds: body, radius: style::ROUND_XL, jelly: matrix };
+        let area = whole(panel.reach(&shadow)).intersection(&surface).filter(|_| out > 0.0 || moving);
+        let colour = self.colours.frame;
+        s.picture = area.map(|area| match s.picture.take() {
+            Some(p) if p.panel == panel && p.area == area && p.colour == colour && p.shadow == shadow => p,
+            _ => Picture { panel, area, colour, shadow, dots: blob::paint(&s.frame, &[panel], area, colour, &shadow) },
+        });
+
+        // The part that takes the pointer: what shows, while open (Caelestia's mask).
+        let zone = shown.filter(|_| self.open).map_or(Rectangle::default(), |r| whole(r) + Vector::new(-s.left, -style::BAR));
+        if s.hit != Some(zone) {
+            s.hit = Some(zone);
+            shell.publish((self.on_event)(Event::Hit(zone)));
+        }
+
+        s.closed &= self.open;
+        if !self.open && out <= 0.0 && !s.out.moving(now) && !s.closed {
+            s.closed = true;
+            shell.publish((self.on_event)(Event::Closed));
+        }
+        if moving {
+            shell.request_redraw();
+        }
+    }
 }
 
 impl<Message> Widget<Message, Theme, Renderer> for Drawer<'_, Message> {
@@ -122,18 +220,19 @@ impl<Message> Widget<Message, Theme, Renderer> for Drawer<'_, Message> {
     }
 
     fn state(&self) -> tree::State {
-        let now = Instant::now();
         tree::State::new(State {
-            now,
-            boxed: Rectangle::default(),
-            zone: Rectangle::default(),
-            reveal: Tween::new(0.0, motion::SPATIAL),
+            now: Instant::now(),
+            frame: Frame::read(self.screen),
+            rest: Rectangle::default(),
+            left: 0.0,
+            out: Tween::new(0.0, motion::SPATIAL),
             open: false,
-            left: None,
+            jelly: Jelly::default(),
+            look: None,
+            picture: None,
             over: false,
             hit: None,
-            since: (Rectangle::default(), now),
-            closed: true,
+            closed: false,
         })
     }
 
@@ -151,17 +250,15 @@ impl<Message> Widget<Message, Theme, Renderer> for Drawer<'_, Message> {
 
     fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &layout::Limits) -> layout::Node {
         let room = limits.max();
-        let inner = Size::new((room.width - 2.0 * PAD).max(0.0), (room.height - self.hang - 2.0 * PAD).max(0.0));
+        let inner = Size::new((room.width - 2.0 * PAD).max(0.0), (room.height - 2.0 * PAD).max(0.0));
         let content = self.content.as_widget_mut().layout(&mut tree.children[0], renderer, &layout::Limits::new(Size::ZERO, inner));
-        let c = content.size();
-        let size = Size::new((c.width + 2.0 * PAD).ceil(), (c.height + 2.0 * PAD).ceil());
-        // Floored as the compositor centres a surface (whole halves), so a box in a
-        // surface its own size sits where it does in one spanning the
-        // screen (the music box's while you type).
-        let boxed = Rectangle::new(Point::new(((room.width - size.width) / 2.0).floor(), self.hang), size);
+        let size = boxed(content.size());
+        // Both centred as the compositor centres a surface: whole halves.
+        let half = (self.across(room) / 2.0).floor();
         let s = tree.state.downcast_mut::<State>();
-        (s.boxed, s.zone) = (boxed, Rectangle { y: 0.0, height: boxed.y + boxed.height, ..boxed });
-        let corner = Point::new(boxed.x + PAD, boxed.y + PAD);
+        s.left = half - (room.width / 2.0).floor();
+        s.rest = Rectangle::new(Point::new(half - (size.width / 2.0).floor(), style::BAR), size);
+        let corner = Point::new(s.rest.x - s.left + PAD, PAD);
         let rest = Size::new((room.width - corner.x).max(0.0), (room.height - corner.y).max(0.0));
         let over = self.over.as_widget_mut().layout(&mut tree.children[1], renderer, &layout::Limits::new(Size::ZERO, rest));
         layout::Node::with_children(room, vec![content.move_to(corner), over.move_to(corner)])
@@ -169,67 +266,18 @@ impl<Message> Widget<Message, Theme, Renderer> for Drawer<'_, Message> {
 
     fn update(&mut self, tree: &mut Tree, event: &IcedEvent, layout: Layout<'_>, cursor: mouse::Cursor, renderer: &Renderer, clipboard: &mut dyn Clipboard, shell: &mut Shell<'_, Message>, viewport: &Rectangle) {
         let s = tree.state.downcast_mut::<State>();
-        let now = match event {
-            IcedEvent::Window(window::Event::RedrawRequested(now)) => *now,
+        s.now = match event {
+            IcedEvent::Window(window::Event::RedrawRequested(now)) => {
+                self.step(s, layout.bounds().size(), *now, shell);
+                *now
+            }
             _ => Instant::now(),
         };
-        s.now = now;
-        let o = layout.position();
-        let zone = s.zone + Vector::new(o.x, o.y);
-
-        if self.open {
-            s.left = None;
-        } else if s.left.is_none() {
-            s.left = Some(now);
-        }
-        let open = match s.left {
-            Some(left) if now >= left + GRACE => false,
-            Some(left) => {
-                shell.request_redraw_at(left + GRACE);
-                true
-            }
-            None => true,
-        };
-        if open != s.open {
-            // The slide, in and out on the rulebook's move.
-            s.reveal.go(if open { 1.0 } else { 0.0 }, now);
-        }
-        s.open = open;
-        s.closed &= !open;
-
-        // The region, the box and the gap over it: grown at once, shrunk once the size
-        // holds.
-        if s.since.0 != zone {
-            s.since = (zone, now);
-        }
-        match s.hit {
-            Some(hit) if hit == zone => {}
-            Some(hit) if contains(hit, zone) => {
-                if now >= s.since.1 + SETTLE {
-                    s.hit = Some(zone);
-                    shell.publish((self.on_event)(Event::Hit(zone)));
-                } else {
-                    shell.request_redraw_at(s.since.1 + SETTLE);
-                }
-            }
-            hit => {
-                let grown = hit.map_or(zone, |h| h.union(&zone));
-                s.hit = Some(grown);
-                shell.publish((self.on_event)(Event::Hit(grown)));
-            }
-        }
-
-        let over = cursor.is_over(zone);
+        let o = Vector::new(layout.position().x - s.left, layout.position().y - style::BAR);
+        let over = self.open && s.look.and_then(|l| l.shown).is_some_and(|r| cursor.is_over(r + o));
         if over != s.over {
             s.over = over;
             shell.publish((self.on_event)(Event::Hover(over)));
-        }
-        if !open && !s.reveal.moving(now) && !s.closed {
-            s.closed = true;
-            shell.publish((self.on_event)(Event::Closed));
-        }
-        if s.reveal.moving(now) {
-            shell.request_redraw();
         }
 
         let mut children = layout.children();
@@ -250,27 +298,22 @@ impl<Message> Widget<Message, Theme, Renderer> for Drawer<'_, Message> {
 
     fn draw(&self, tree: &Tree, renderer: &mut Renderer, theme: &Theme, style: &renderer::Style, layout: Layout<'_>, cursor: mouse::Cursor, _viewport: &Rectangle) {
         let s = tree.state.downcast_ref::<State>();
-        let reveal = s.reveal.value(s.now);
-        if reveal <= 0.0 {
-            return;
-        }
-        // Whole pixels only: the CPU renderer redraws a drawn shape's exact bounds, so a
-        // part-covered edge pixel would be left behind as a line. Out of sight above the
-        // surface's top (the bar's edge) by its own height and the gap over it.
-        let slide = Vector::new(0.0, -((1.0 - reveal) * (s.boxed.y + s.boxed.height)).round());
+        let Some(look) = s.look else { return };
         let all = layout.bounds();
-        let o = Vector::new(all.x, all.y);
-        let card = s.boxed + slide + o;
-        // The box, a quad in a layer of its own.
-        renderer.with_layer(all, |renderer| {
-            renderer.fill_quad(renderer::Quad { bounds: card, border: border::rounded(self.r), ..Default::default() }, self.frame);
-        });
-        // The content at its place in the box, moving with the slide, cut to the box (the
-        // layer does the cutting: a text's own clip only marks what to redraw) and to the
-        // surface.
-        let Some(clip) = card.intersection(&all) else { return };
+        let o = Vector::new(all.x - s.left, all.y - style::BAR);
+        if let Some(p) = &s.picture {
+            renderer.draw_pixels(p.area + o, p.area.width as u32, p.dots.clone());
+        }
+        let Some(shown) = look.shown else { return };
+        // The content at its place in the box, moving with the slide, cut to the shown
+        // part (the layer does the cutting: a text's own clip only marks what to redraw),
+        // faded and stretched with the body.
+        let slide = Vector::new(0.0, look.slide);
+        let clip = shown + o;
         let child = layout.children().next().expect("content");
-        renderer.with_layer(clip, |renderer| renderer.with_translation(slide, |renderer| self.content.as_widget().draw(&tree.children[0], renderer, theme, style, child, cursor, &(clip - slide))));
+        renderer.with_stretch(clip, look.body.center() + o, look.matrix, look.alpha, |renderer| {
+            renderer.with_translation(slide, |renderer| self.content.as_widget().draw(&tree.children[0], renderer, theme, style, child, cursor, &(clip - slide)));
+        });
         let over = layout.children().nth(1).expect("over");
         renderer.with_layer(all, |renderer| renderer.with_translation(slide, |renderer| self.over.as_widget().draw(&tree.children[1], renderer, theme, style, over, cursor, &(all - slide))));
     }

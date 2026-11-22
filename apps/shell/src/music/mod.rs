@@ -45,7 +45,7 @@ use mp_ui::drawer::{self, MUSIC};
 use mp_ui::measured::measured;
 use mp_ui::pic;
 use mp_ui::scroll::styled;
-use mp_ui::style::{BAR_GAP, BODY, CONTROL, GAP_1, GAP_2, GAP_3, ICON, ICON_LG, ICON_SM, LINE_TIGHT, ROUND_XL};
+use mp_ui::style::{BODY, CONTROL, GAP_1, GAP_2, GAP_3, ICON, ICON_LG, ICON_SM, LINE_TIGHT, ROUND_XL};
 use mp_ui::{MEDIUM, cover, turned};
 
 use library::{Album, Playlist};
@@ -201,12 +201,18 @@ impl Music {
         self.0.top.as_ref().is_some_and(|t| t.open(self.0.hold()))
     }
 
-    /// The drawer: `pages` lays the panels out round this box's page (the strip's).
-    pub(crate) fn view<'a>(&'a self, id: window::Id, pages: impl FnOnce(Element<'a, crate::Message>) -> Element<'a, crate::Message>) -> Element<'a, crate::Message> {
+    /// The screen the box shows on (none: niri's active one).
+    pub(crate) fn screen(&self) -> Option<&str> {
+        self.0.top.as_ref().and_then(|t| t.output.as_deref())
+    }
+
+    /// The drawer on a screen `screen` big: `pages` lays the panels out round this box's
+    /// page (the strip's).
+    pub(crate) fn view<'a>(&'a self, id: window::Id, screen: iced::Size, pages: impl FnOnce(Element<'a, crate::Message>) -> Element<'a, crate::Message>) -> Element<'a, crate::Message> {
         let l = &self.0;
         let Some(top) = l.top.as_ref().filter(|t| t.id == id) else { return space().into() };
         let over = Element::from(measured(l.over(Surface::Drawer), |at| Message::Room(Surface::Drawer, at))).map(lift);
-        drawer::drawer(pages(l.page().map(lift)), top.open(l.hold()), ROUND_XL, l.colours.frame, |e| lift(Message::Drawer(e))).hung(BAR_GAP).over(over).into()
+        drawer::drawer(pages(l.page().map(lift)), top.open(l.hold()), screen, l.colours, |e| lift(Message::Drawer(e))).over(over).into()
     }
 
     /// The big window's surface, while it shows.
@@ -248,9 +254,14 @@ impl Msg {
         Self(Message::Colours)
     }
 
-    /// The screen whose top bar the pointer is on now, if any.
-    pub(crate) fn top_bar(screen: Option<String>) -> Self {
-        Self(Message::TopBar(screen))
+    /// The screen whose music button the pointer is on now, if any.
+    pub(crate) fn button(screen: Option<String>) -> Self {
+        Self(Message::Button(screen))
+    }
+
+    /// Another bar button's menu grows: the box shuts (one menu at a time).
+    pub(crate) fn shut() -> Self {
+        Self(Message::Shut)
     }
 }
 
@@ -304,10 +315,12 @@ struct Top {
     entered: bool,
     over: bool,
     /// Its screen (none: niri's active one, the pointer's), and the pointer on that
-    /// screen's top bar: held open, holding the keys (his asks 2026-11-12).
+    /// screen's music button: open, holding the keys (Caelestia Menus step 2, his pick 1,
+    /// as the bar's menus open; until then the whole bar held it, his asks 2026-11-12).
     output: Option<String>,
-    bar: bool,
-    /// Closed by the shortcut, Esc or a click outside while you type.
+    button: bool,
+    /// Closed by the shortcut, Esc, a click outside while you type, or another bar
+    /// button's menu: till the pointer next comes onto the music button.
     shut: bool,
     /// The keyboard held; the surface spanning the screen (while you type, so a click
     /// outside the box is heard); the whole surface taking the pointer (typing or a
@@ -321,9 +334,12 @@ struct Top {
 }
 
 impl Top {
-    /// `hold`: you are typing in it, or the desktop's Open window is up.
+    /// Open while the pointer is on the box or the music button, or, opened by the
+    /// shortcut or a click, till the pointer has come in and left; at once shut otherwise
+    /// (Caelestia's, no grace since step 2). `hold`: you are typing in it, a menu shows,
+    /// or the desktop's Open window is up.
     fn open(&self, hold: bool) -> bool {
-        !self.shut && ((self.key && !self.entered) || self.over || self.bar || hold)
+        !self.shut && ((self.key && !self.entered) || self.over || self.button || hold)
     }
 }
 
@@ -634,8 +650,8 @@ struct Library {
     side: f32,
     /// The open box, while it shows.
     top: Option<Top>,
-    /// The screen whose top bar the pointer is on (`Message::TopBar`).
-    top_bar: Option<String>,
+    /// The screen whose music button the pointer is on (`Message::Button`).
+    button: Option<String>,
     /// The wall's search words, and the internet's; the wall's as drawn in its bar,
     /// turned (`wall_words`).
     query: String,
@@ -799,9 +815,11 @@ enum Message {
     Bus(bus::Call),
     /// The strip slid the drawer to another panel: menus and the keys let go.
     Away,
-    /// The screen whose top bar the pointer is on, if any: the box there holds the keys
-    /// and stays open while it is (his asks 2026-11-12, Pop-up Title Strips).
-    TopBar(Option<String>),
+    /// The screen whose music button the pointer is on, if any: the box opens there and
+    /// holds the keys while it is (Caelestia Menus step 2, his pick 1).
+    Button(Option<String>),
+    /// Another bar button's menu grows: the box shuts, as by Esc.
+    Shut,
     /// The box: the pointer on it, its part of the surface, shut.
     Drawer(drawer::Event),
     /// A surface's parts laid out: a wall bar's cell, its content, an album bar's cell,
@@ -1044,7 +1062,7 @@ impl Library {
             covers: HashMap::new(),
             side: wall().1,
             top: None,
-            top_bar: None,
+            button: None,
             query: String::new(),
             web_query: String::new(),
             typing: None,
@@ -1075,7 +1093,7 @@ impl Library {
     fn update(&mut self, message: Message) -> Task<Message> {
         // Any move to another page or tab is a step, but the box's opening and the
         // walk itself; a step to a record since gone (renamed, deleted) is none.
-        let walk = !matches!(message, Message::Bus(_) | Message::Back | Message::Forward);
+        let walk = !matches!(message, Message::Bus(_) | Message::Button(_) | Message::Back | Message::Forward);
         // A menu opens on the surface the click that opened it was on.
         if matches!(message, Message::Bar(_) | Message::CoverMenu(_) | Message::SongMenu(_) | Message::SaveMenu(..) | Message::Name) {
             self.at = here();
@@ -1096,11 +1114,33 @@ impl Library {
             Message::Bus(call) => return self.call(call),
             // As Esc short of shutting the box: nothing of Music's holds the drawer, nor
             // sits over the panel it slid to.
-            Message::TopBar(screen) => {
-                if let Some(t) = &mut self.top {
-                    t.bar = on_bar(&screen, &t.output);
+            Message::Button(screen) => {
+                let came = screen.is_some() && screen != self.button;
+                self.button = screen.clone();
+                let Some(output) = screen else {
+                    if let Some(t) = &mut self.top {
+                        t.button = false;
+                    }
+                    return Task::none();
+                };
+                match &mut self.top {
+                    // Resting on the music button opens the box under it, on Music.
+                    None => return Task::batch([self.open_top(Some(output), false), self.open_on()]),
+                    // Another screen's: the box goes from the one it was on.
+                    Some(t) if t.output.as_ref().is_some_and(|o| *o != output) => {
+                        return self.drop_top().chain(Task::batch([self.open_top(Some(output), false), self.open_on()]));
+                    }
+                    Some(t) => {
+                        t.button = true;
+                        // Shut by Esc or another menu: open again once the pointer comes back.
+                        t.shut &= !came;
+                    }
                 }
-                self.top_bar = screen;
+            }
+            Message::Shut => {
+                if let Some(t) = &mut self.top {
+                    t.shut = true;
+                }
             }
             Message::Away if self.at == Surface::Window => {}
             Message::Away => {
@@ -1635,8 +1675,10 @@ impl Library {
                 Some(t) => (t.key, t.entered, t.shut) = (true, false, false),
                 None => return Task::batch([self.open_top(crate::niri::focused_output(), true), self.open_on()]),
             },
+            // A click on the music button opens it as the shortcut does, staying till the
+            // pointer has come in and left, never shutting it (his pick 1, Caelestia Menus
+            // step 2: the pointer resting there opened it already).
             bus::Call::Open(output) => match &mut self.top {
-                Some(t) if t.open(hold) => {}
                 Some(t) => (t.key, t.entered, t.shut) = (true, false, false),
                 None => return Task::batch([self.open_top(Some(output), true), self.open_on()]),
             },
@@ -1667,15 +1709,14 @@ impl Library {
         let id = window::Id::unique();
         *OPEN.lock().unwrap() = Some(id);
         let output_option = output.clone().map_or(OutputOption::Active, OutputOption::OutputName);
-        // Opened from the top bar (its page button), the pointer still on it: the keys at once.
-        let bar = on_bar(&self.top_bar, &output);
-        self.top = Some(Top { id, key, entered: false, over: false, output, bar, shut: false, exclusive: bar, full: false, whole: false, hit: None, fresh: true });
+        // Opened from the music button, the pointer still on it: the keys at once.
+        let bar = on_bar(&self.button, &output);
+        self.top = Some(Top { id, key, entered: false, over: false, output, button: bar, shut: false, exclusive: bar, full: false, whole: false, hit: None, fresh: true });
         let settings = NewLayerShellSettings {
             anchor: Anchor::Top,
             layer: Layer::Top,
-            // Kept clear of the strip's reserved edge, so centred on the rest, as the
-            // shell's hover zone. Its top on the bar's edge: the box hangs `BAR_GAP` under
-            // it (`drawer::hung`), the gap the box's.
+            // Kept clear of the strip's reserved edge: its top on the bar's edge, where
+            // the box grows out of the bar (`mp_ui::drawer`).
             exclusive_zone: Some(0),
             size: self.surface(),
             keyboard_interactivity: if bar { KeyboardInteractivity::Exclusive } else { KeyboardInteractivity::None },
@@ -1686,13 +1727,13 @@ impl Library {
         Task::done(Message::NewLayerShell { settings, id })
     }
 
-    /// The box's surface: its content and padding, and the `BAR_GAP` it hangs under the
-    /// bar (`drawer::hung`): niri's `gaps`, so its top lines up with the windows' (his
-    /// ask 2026-11-19: it sat 1 lower, at `GAP_2`, a line of the window under it showing).
+    /// The box's surface: room for the box's melt, shadow and any jelly (`drawer::room`,
+    /// Caelestia Menus step 2), and for its content and padding with the menus under it.
+    /// The compositor cuts it to the screen.
     fn surface(&self) -> LayerSize {
-        let c = content();
-        let boxed = iced::Size::new(c.width + 2.0 * drawer::PAD, c.height + 2.0 * drawer::PAD);
-        LayerSize::px(boxed.width as u32, (boxed.height + BAR_GAP) as u32)
+        let (c, need) = (content(), drawer::room(size(), &self.colours));
+        let (w, h) = (need.width.max(c.width + 2.0 * drawer::PAD), need.height.max(c.height + 2.0 * drawer::PAD));
+        LayerSize::px(w.ceil() as u32, h.ceil() as u32)
     }
 
     fn drawer_event(&mut self, event: drawer::Event) -> Task<Message> {
@@ -1859,7 +1900,7 @@ impl Library {
         let (typing, surface, picking) = (self.typing_held(), self.surface(), self.picking);
         let Some(t) = &mut self.top else { return Task::none() };
         let mut tasks = Vec::new();
-        let exclusive = keys || ((t.over || t.bar) && !picking);
+        let exclusive = keys || ((t.over || t.button) && !picking);
         if exclusive != t.exclusive {
             t.exclusive = exclusive;
             let keyboard_interactivity = if exclusive { KeyboardInteractivity::Exclusive } else { KeyboardInteractivity::None };
