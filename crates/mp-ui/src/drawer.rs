@@ -5,7 +5,7 @@
 //! back up into it on the same move. Its body is the frame's colour melted into the bar
 //! (`blob`) under Caelestia's one shadow; its content, `PAD` in, rides with it and fades
 //! with the slide; the jelly stretches both. Before, it slid in whole from behind the
-//! bar and floated `BAR_GAP` under it (`.hung`), and waited `GRACE` to close.
+//! bar and floated `BAR_GAP` under it (`.hung`), and waited 200 ms to close.
 //!
 //! Caelestia's numbers:
 //! - `out` (1 - its `offsetScale`) on DefaultSpatial (`motion::SPATIAL`), the same
@@ -34,8 +34,6 @@
 //! runs longer). Placed by the content's corner, so a menu set at a place in the
 //! content stays there when the surface changes size.
 
-use std::time::Duration;
-
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Operation, Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, overlay, renderer};
@@ -46,11 +44,6 @@ use crate::blob::{self, Frame, Jelly, Panel, Picture, Shadow};
 use crate::colours::Colours;
 use crate::motion::{self, Tween};
 use crate::style::{self, GAP_4};
-
-/// How long a hover menu waits to close once the pointer leaves (Windows'
-/// `useHoverIntent` grace, his pick 2026-10-29), so the pointer can cross the frame to
-/// it (`menu.rs`; the music box waited it too until Caelestia Menus step 2).
-pub const GRACE: Duration = Duration::from_millis(200);
 
 /// The gap from the box's edge to its content all round: Caelestia's dashboard's
 /// `Tokens.padding.large` (`modules/dashboard/Content.qml` at `0e6da61`), his pick

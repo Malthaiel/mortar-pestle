@@ -44,7 +44,9 @@ use crate::capture::Shot;
 use crate::colours::Colours;
 use crate::menu::Reply;
 use crate::motion::{self, Tween};
-use crate::popups::{centred, inside, say, width, words};
+use crate::music::SECTION_CORNER;
+use crate::popups::{centred, say, width, words};
+use crate::side::inside;
 use crate::record::{self, Live, Saved};
 use crate::side::{Glide, Item, Pill};
 use crate::{icon, side, style};
@@ -481,7 +483,7 @@ impl Recorder<'_> {
         };
         let p = &self.pictures;
         let o = s.shown(now);
-        renderer.fill_quad(quad(at(Rectangle { x: 0.0, y: 0.0, width: inside(), height: card.height }), style::ROUND_LARGE.into()), fade(col.ground));
+        renderer.fill_quad(quad(at(Rectangle { x: 0.0, y: 0.0, width: inside(), height: card.height }), SECTION_CORNER.into()), fade(col.ground));
 
         // The head: the camcorder, the title over its state, then pause and stop while
         // recording, else the record pill (out of reach while a start is awaited).

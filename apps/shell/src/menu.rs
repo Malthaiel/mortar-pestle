@@ -1,5 +1,5 @@
-//! The shell's pop-up box, holding a `Body` (the power rows, the clock's calendar, the
-//! Bluetooth and sound boxes, the Start menu, the notices, the side panel): a card that
+//! The shell's pop-up box, holding a `Body` (the Start menu, the notices; the bar's menu
+//! and the side panel draw theirs in `popout.rs` since Caelestia Menus): a card that
 //! floats `BAR_GAP` (niri's `gaps`) from the bar and the frame round the screen (niri's
 //! struts, mp-wallpaper's frame: the shell places the surfaces at its inner line), so it
 //! lines up with the windows (his asks 2026-11-19: at Noctalia's `floating_offset`, `GAP_2`, a
@@ -17,12 +17,10 @@
 //!
 //! The Start menu
 //! (`Edge::Bottom`): bottom middle, up from behind the screen's bottom edge. The notices
-//! (`Edge::Corner`) and the side panel (`Edge::Side`, one card: the notices list over the
-//! recorder and switches, his ask "make the right panel one"): top right, in from behind
-//! the right edge, as Noctalia's top-right notices (`notification_toast.cpp` `FromRight`).
+//! (`Edge::Corner`): top right, in from behind the right edge, as Noctalia's top-right
+//! notices (`notification_toast.cpp` `FromRight`).
 
 use std::any::Any;
-use std::time::Duration;
 
 use iced::advanced::image::{self, Renderer as _};
 use iced::advanced::layout::{self, Layout};
@@ -60,27 +58,10 @@ pub fn corner_room(card: Size) -> Size {
     Size::new(card.width + REACH_X + style::BAR_GAP, card.height + style::BAR_GAP + REACH_DOWN)
 }
 
-/// The side panel's surface width for its card `card` wide (as the notices').
-pub fn side_width(card: f32) -> f32 {
-    corner_room(Size::new(card, 0.0)).width
-}
-
-/// The side panel's content height in a room `hole` tall (the screen under the bar): its
-/// card as tall as a window's tile, `BAR_GAP` (niri's `gaps`) from the bar and the
-/// bottom edge (his ask 2026-11-09: "same height as the terminal window"), less the
-/// card's padding.
-pub fn side_inner(hole: f32) -> f32 {
-    hole - 2.0 * style::BAR_GAP - (card(Size::ZERO).height)
-}
-
 /// A box's card round content `inside` big (the notices', the Start menu's): its padding.
 pub fn card(inside: Size) -> Size {
     Size::new(inside.width + 2.0 * PAD, inside.height + 2.0 * PAD)
 }
-
-/// How long the box waits to close once the pointer leaves: one grace for every
-/// box on the frame (`mp_ui::drawer::GRACE`).
-use mp_ui::drawer::GRACE;
 
 /// What a menu holds. It sizes itself, answers the pointer and draws inside the
 /// card; the menu slides and clips it.
@@ -89,6 +70,9 @@ pub trait Body {
     fn state(&self) -> Self::State;
     /// The content's size, inside the box's padding.
     fn size(&self, state: &mut Self::State) -> Size;
+    /// Told the height it has, before `size` and each picture (the side panel's column,
+    /// as tall as the room it is in); a body that sizes itself ignores it.
+    fn fit(&self, _state: &mut Self::State, _height: f32) {}
     /// `at`: the pointer from the content's top left, while it is over the box.
     fn update(&self, state: &mut Self::State, event: &Event, at: Option<Point>, now: Instant) -> Reply;
     fn draw(&self, state: &Self::State, renderer: &mut Renderer, content: Rectangle, alpha: f32, now: Instant);
@@ -127,6 +111,7 @@ pub enum Reply {
 pub trait Page {
     fn new_state(&self) -> Box<dyn Any>;
     fn size(&self, state: &mut dyn Any) -> Size;
+    fn fit(&self, state: &mut dyn Any, height: f32);
     fn update(&self, state: &mut dyn Any, event: &Event, at: Option<Point>, now: Instant) -> Reply;
     fn draw_in(&self, state: &dyn Any, renderer: &mut Renderer, content: Rectangle, clip: Rectangle, alpha: f32, now: Instant);
     fn moving(&self, state: &dyn Any, now: Instant) -> bool;
@@ -141,6 +126,9 @@ impl<B: Body> Page for B {
     }
     fn size(&self, s: &mut dyn Any) -> Size {
         Body::size(self, s.downcast_mut().unwrap())
+    }
+    fn fit(&self, s: &mut dyn Any, height: f32) {
+        Body::fit(self, s.downcast_mut().unwrap(), height)
     }
     fn update(&self, s: &mut dyn Any, event: &Event, at: Option<Point>, now: Instant) -> Reply {
         Body::update(self, s.downcast_mut().unwrap(), event, at, now)
@@ -170,9 +158,9 @@ pub enum MenuEvent {
     Dismiss,
     /// The surface size the menu needs.
     Size(Size),
-    /// The part of the surface that takes the mouse: the shown menu's box and the gaps
-    /// joined to it (`Menu::zone`).
-    Hit(Rectangle),
+    /// The parts of the surface that take the mouse: each shown menu's box (the bar's
+    /// menu and the side panel share one, `popout.rs`).
+    Hit(Vec<Rectangle>),
     Closed,
 }
 
@@ -187,9 +175,6 @@ enum Edge {
     /// card by the menu (`MenuEvent::Size`, `corner_room`), since the notices change its
     /// height. In from behind the right edge.
     Corner,
-    /// As `Corner`, but a window's height: the room's less `BAR_GAP` over and under (the
-    /// surface comes sized, `side_width`). In from behind the right edge.
-    Side,
 }
 
 pub struct Menu<'a, Message> {
@@ -222,37 +207,14 @@ impl<'a, Message> Menu<'a, Message> {
         Self { edge: Edge::Corner, ..self }
     }
 
-    /// The side panel instead: the room's height, in from behind the right edge.
-    pub fn at_side(self) -> Self {
-        Self { edge: Edge::Side, ..self }
-    }
-
     /// Menu `i`'s card at rest in a surface `room` big: `BAR_GAP` from the bar and its edges.
     fn boxed(&self, s: &State, i: usize, room: Size) -> Rectangle {
         let size = s.sizes[i];
         let at = match self.edge {
             Edge::Bottom => Point::new(((room.width - size.width) / 2.0).round(), room.height - style::BAR_GAP - size.height),
-            Edge::Corner | Edge::Side => Point::new(room.width - style::BAR_GAP - size.width, style::BAR_GAP),
+            Edge::Corner => Point::new(room.width - style::BAR_GAP - size.width, style::BAR_GAP),
         };
         Rectangle::new(at, size)
-    }
-
-    /// The part of a surface `room` big that counts as the card `target` for the pointer
-    /// (its hover, and the surface's input): the card and the gaps his asks 2026-11-12
-    /// joined to it (Pop-up Title Strips): the side panel's up to the bar and out to the
-    /// right and bottom edges.
-    fn zone(&self, target: Rectangle, room: Size) -> Rectangle {
-        match self.edge {
-            Edge::Side => Rectangle { x: target.x, y: 0.0, width: room.width - target.x, height: room.height },
-            Edge::Bottom | Edge::Corner => target,
-        }
-    }
-
-    /// How long the box waits to close: the side panel's hover grace (Windows'
-    /// `useHoverIntent`); none for a menu closed on purpose, or for the notices (they
-    /// close when the last leaves).
-    fn grace(&self) -> Duration {
-        if self.edge == Edge::Side { GRACE } else { Duration::ZERO }
     }
 
     /// Where the body's content starts in the surface: inside the card's padding.
@@ -273,8 +235,6 @@ struct State {
     /// 0 behind its edge .. 1 at rest.
     reveal: Tween,
     open: bool,
-    /// When the pointer left: the box closes `GRACE` later.
-    left: Option<Instant>,
     over: bool,
     sent: (Option<Size>, Option<Rectangle>),
     closed: bool,
@@ -295,7 +255,6 @@ impl<Message> Widget<Message, Theme, Renderer> for Menu<'_, Message> {
             h: tween(motion::SPATIAL),
             reveal: tween(motion::SPATIAL),
             open: false,
-            left: None,
             over: false,
             sent: (None, None),
             closed: false,
@@ -333,26 +292,12 @@ impl<Message> Widget<Message, Theme, Renderer> for Menu<'_, Message> {
         let room = layout.bounds().size();
         let target = self.boxed(s, self.shown, room);
         let from = self.content_at(target);
-        let zone = self.zone(target, room);
-        if s.sent.1 != Some(zone) {
-            s.sent.1 = Some(zone);
-            shell.publish((self.on_event)(MenuEvent::Hit(zone)));
+        if s.sent.1 != Some(target) {
+            s.sent.1 = Some(target);
+            shell.publish((self.on_event)(MenuEvent::Hit(vec![target])));
         }
 
-        if self.open {
-            s.left = None;
-        } else if s.left.is_none() {
-            s.left = Some(now);
-        }
-        let want = match s.left {
-            Some(left) if now >= left + self.grace() => false,
-            Some(left) => {
-                shell.request_redraw_at(left + self.grace());
-                true
-            }
-            None => true,
-        };
-        let open = want;
+        let open = self.open;
         if open && !s.open {
             // Opening: the card comes in at its full height.
             s.h.set(target.height);
@@ -364,7 +309,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Menu<'_, Message> {
             s.reveal.go(if open { 1.0 } else { 0.0 }, now);
         }
         s.open = open;
-        s.closed &= !want;
+        s.closed &= !open;
         if self.edge == Edge::Corner {
             // The surface: grown at once, shrunk once the card's glide ends; held while
             // the card slides out (it keeps its height, its last notice gone).
@@ -381,17 +326,14 @@ impl<Message> Widget<Message, Theme, Renderer> for Menu<'_, Message> {
         let o = layout.position();
         let on = |r: Rectangle| cursor.is_over(r + Vector::new(o.x, o.y));
         let busy = self.pages[s.shown].1.busy(&*s.pages[s.shown]);
-        let over = busy || on(zone);
+        let over = busy || on(target);
         if over != s.over {
             s.over = over;
             shell.publish((self.on_event)(MenuEvent::Hover(over)));
         }
-        // The side panel's content hears the pointer once its card is in: settings resting
-        // under the pointer would grow out of a pill not shown yet (his catch 2026-11-04).
         // The body hears it on the card (or held, wherever it is).
-        let rising = self.edge == Edge::Side && open && s.reveal.moving(now);
         let inside = busy || on(target);
-        let at = cursor.position().filter(|_| inside && !rising).map(|p| Point::new(p.x - o.x - from.x, p.y - o.y - from.y));
+        let at = cursor.position().filter(|_| inside).map(|p| Point::new(p.x - o.x - from.x, p.y - o.y - from.y));
         match self.pages[s.shown].1.update(&mut *s.pages[s.shown], event, at, now) {
             Reply::None => {}
             // A click it handled may change its size (a notice opened), and changes what
@@ -412,7 +354,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Menu<'_, Message> {
             }
         }
 
-        if !want && !s.reveal.moving(now) && !s.closed {
+        if !open && !s.reveal.moving(now) && !s.closed {
             s.closed = true;
             shell.publish((self.on_event)(MenuEvent::Closed));
         }
@@ -443,7 +385,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Menu<'_, Message> {
         let away = 1.0 - reveal;
         let slide = match self.edge {
             Edge::Bottom => Vector::new(0.0, (away * (h + style::BAR_GAP)).round()),
-            Edge::Corner | Edge::Side => Vector::new((away * (rest.width + style::BAR_GAP)).round(), 0.0),
+            Edge::Corner => Vector::new((away * (rest.width + style::BAR_GAP)).round(), 0.0),
         };
         let card = rest + slide;
         // The surfaces end at their edge.

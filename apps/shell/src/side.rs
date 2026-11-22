@@ -1,11 +1,15 @@
 //! The right side panel (M&P Shell plan, step 6): Caelestia's sidebar (@bcbb5d5
 //! `modules/sidebar/{NotifDock,NotifDockList,NotifGroup,NotifGroupList,Notif}.qml`) over
 //! its utilities' switches card (`modules/utilities/cards/Toggles.qml`), as Windows'
-//! `SidePanel.jsx`, `NotifDock.jsx` and `QuickToggles.jsx`, in one `Menu` card
-//! (`Edge::Side`, his ask 2026-11-09 "make the right panel one"): the list over the
-//! recorder and switches, sliding in whole from behind the right edge, from the right
-//! edge's zone, the bottom edge's right end or the bell alike. Caelestia's hands, every
-//! size from the rulebook (Malthaiel's picks 2026-11-03).
+//! `SidePanel.jsx`, `NotifDock.jsx` and `QuickToggles.jsx`, one panel (his ask
+//! 2026-11-09 "make the right panel one"): the list over the recorder and switches,
+//! from the right edge's zone, the bottom edge's right end or the bell alike.
+//! Caelestia's hands, every size from the rulebook (Malthaiel's picks 2026-11-03).
+//! Since Caelestia Menus step 3 (his picks 2026-11-21) Caelestia's sidebar: it grows out
+//! of the frame's right side on the bar menu's sheet (`popout.rs`), the frame's colour,
+//! its three boxes `ground` on it as the music box's sections (16 from its edge, 12
+//! apart, corners 12: `drawer::PAD`, `music::SECTION_GAP`, `music::SECTION_CORNER`),
+//! as tall as the room it is in (`Body::fit`).
 //!
 //! The list: one card per program, newest first: its picture, its name, the newest's
 //! age, a count with an arrow, and its first 3 notices one line each. Opened (the count,
@@ -41,10 +45,19 @@ use crate::colours::Colours;
 use crate::menu::{Body, Reply};
 use crate::motion::{self, Tween};
 use crate::notices::{self, Notice};
-use crate::popups::{self, centred, cut, inside, say, tall, width, words};
+use crate::music::{SECTION_CORNER, SECTION_GAP};
+use crate::popups::{self, centred, cut, say, tall, width, words};
 use crate::record::Live;
 use crate::recorder::{self, Part, Recorder};
 use crate::{icon, style};
+
+/// The panel's width: Caelestia's `sizes.sidebar.width` (its notices' too).
+pub const WIDTH: f32 = popups::WIDTH;
+
+/// The panel's insides: `WIDTH` less its padding (the music box's, `drawer::PAD`).
+pub fn inside() -> f32 {
+    WIDTH - 2.0 * mp_ui::drawer::PAD
+}
 
 /// Caelestia `padding.medium` / `spacing.medium` (the list box's padding, a card's, the
 /// room between parts) and `spacing.small` / `extraSmall` (between cards and lines).
@@ -53,7 +66,7 @@ const SMALL: f32 = style::GAP_1;
 const PICTURE: f32 = notices::PICTURE as f32;
 /// A card's width, and its text column's start and width (beside the picture), in the
 /// content's width (the box's, Caelestia's `sizes.sidebar.width`, less its padding and
-/// walls: `popups::inside`).
+/// walls: `inside`).
 fn gw() -> f32 {
     inside() - 2.0 * PAD
 }
@@ -282,8 +295,6 @@ impl Pictures {
 }
 
 pub struct Side<'a> {
-    /// The column's content height (`menu::side_inner`).
-    pub height: f32,
     /// Every kept notice, newest first.
     pub list: &'a [Notice],
     /// Each program's pictures (`notices::group_pictures`).
@@ -421,6 +432,8 @@ pub struct State {
     switches: Glide,
     capture: [Glide; 2],
     rec: recorder::State,
+    /// The content's height, as tall as its room (`Body::fit`).
+    height: f32,
 }
 
 impl Side<'_> {
@@ -446,12 +459,12 @@ impl Side<'_> {
     /// gliding.
     fn rec_rect(&self, s: &State, now: Instant) -> Rectangle {
         let h = s.rec.h(now);
-        Rectangle { x: 0.0, y: self.switches_y() - style::MENU_PAD - h, width: inside(), height: h }
+        Rectangle { x: 0.0, y: self.switches_y(s) - SECTION_GAP - h, width: inside(), height: h }
     }
 
     /// The list's box, from the content's top left: down to the recorder.
     fn dock_h(&self, s: &State, now: Instant) -> f32 {
-        self.rec_rect(s, now).y - style::MENU_PAD
+        self.rec_rect(s, now).y - SECTION_GAP
     }
 
     fn list_rect(&self, s: &State, now: Instant) -> Rectangle {
@@ -471,8 +484,8 @@ impl Side<'_> {
     }
 
     /// The switches: at the column's bottom.
-    fn switches_y(&self) -> f32 {
-        self.height - switches_h()
+    fn switches_y(&self, s: &State) -> f32 {
+        s.height - switches_h()
     }
 
     /// The switches' pill, its pictures by what is on now.
@@ -494,11 +507,11 @@ impl Side<'_> {
 
     /// The row's pills from the content's top left (the switches, replay, the camera):
     /// centred, a gap-2 apart.
-    fn pills_at(&self) -> [Point; 3] {
+    fn pills_at(&self, s: &State) -> [Point; 3] {
         let [rec, shot] = self.capture();
         let ws = [self.switches().w(), rec.w(), shot.w()];
         let mut x = ((inside() - ws.iter().sum::<f32>() - 2.0 * style::GAP_2) / 2.0).round();
-        let y = self.switches_y() + row_top();
+        let y = self.switches_y(s) + row_top();
         ws.map(|w| {
             let at = Point::new(x, y);
             x += w + style::GAP_2;
@@ -546,7 +559,7 @@ impl Side<'_> {
         if let Some(part) = self.recorder().over(&s.rec, Point::new(p.x - rec.x, p.y - rec.y), rec.height, now) {
             return Over::Rec(part);
         }
-        let [at, rec_at, shot_at] = self.pills_at();
+        let [at, rec_at, shot_at] = self.pills_at(s);
         let switches = self.switches();
         if let Some(i) = switches.at(at, p) {
             return Over::Switch(i);
@@ -642,7 +655,12 @@ impl Body for Side<'_> {
             switches: Glide::new(),
             capture: [Glide::new(), Glide::new()],
             rec: self.recorder().state(),
+            height: 0.0,
         }
+    }
+
+    fn fit(&self, s: &mut State, height: f32) {
+        s.height = height;
     }
 
     fn size(&self, s: &mut State) -> Size {
@@ -693,7 +711,7 @@ impl Body for Side<'_> {
             s.scroll_to = most;
             s.scroll.go(most, now);
         }
-        Size::new(inside(), self.height)
+        Size::new(inside(), s.height)
     }
 
     fn update(&self, s: &mut State, event: &Event, at: Option<Point>, now: Instant) -> Reply {
@@ -910,7 +928,7 @@ impl Side<'_> {
         };
 
         let dock = at(Rectangle { x: 0.0, y: 0.0, width: inside(), height: self.dock_h(s, now) });
-        renderer.fill_quad(quad(dock, style::ROUND_LARGE), fade(col.ground, 1.0));
+        renderer.fill_quad(quad(dock, SECTION_CORNER), fade(col.ground, 1.0));
         // Caelestia's title: the count, then "notifications".
         let title = match self.list.len() {
             0 => "Notifications".to_string(),
@@ -963,9 +981,9 @@ impl Side<'_> {
         let quad = |b: Rectangle, radius: f32| renderer::Quad { bounds: b, border: border::rounded(radius), ..Default::default() };
         let at = |r: Rectangle| Rectangle { x: (c.x + r.x).round(), y: (c.y + r.y).round(), width: r.width.round(), height: r.height.round() };
         let fade = |colour: Color| Color { a: colour.a * alpha, ..colour };
-        let card = at(Rectangle { x: 0.0, y: self.switches_y(), width: inside(), height: switches_h() });
-        renderer.fill_quad(quad(card, style::ROUND_LARGE), fade(col.ground));
-        let [p, rec, shot] = self.pills_at();
+        let card = at(Rectangle { x: 0.0, y: self.switches_y(s), width: inside(), height: switches_h() });
+        renderer.fill_quad(quad(card, SECTION_CORNER), fade(col.ground));
+        let [p, rec, shot] = self.pills_at(s);
         let on = |p: Point| Point::new(c.x + p.x, c.y + p.y);
         self.switches().draw(renderer, on(p), &s.switches, col, alpha, clip, now);
         for ((pill, p), glide) in self.capture().iter().zip([rec, shot]).zip(&s.capture) {

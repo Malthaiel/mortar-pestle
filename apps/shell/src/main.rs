@@ -200,9 +200,9 @@ struct Capturing {
     pictures: capture::Pictures,
 }
 
-/// The side panel while it shows: made on open, dropped on close.
+/// The side panel while it shows: made on open, dropped on close. It is drawn on its
+/// screen's sheet, the bar menu's (Caelestia Menus step 3, `popout.rs`).
 struct Panel {
-    id: Id,
     /// The pointer on the right band's zone, on the corner's, and on its boxes.
     band: bool,
     corner: bool,
@@ -212,8 +212,6 @@ struct Panel {
     faces: HashMap<String, (Option<image::Handle>, Option<image::Handle>)>,
     drawn: HashMap<(std::path::PathBuf, u32), image::Handle>,
     pictures: side::Pictures,
-    /// The whole panel's content height.
-    height: f32,
     /// niri's name for its screen.
     output: String,
     /// Closed on purpose (Esc): shut though the pointer is on it, and though pinned.
@@ -341,10 +339,13 @@ struct Screen {
     /// Menus step 2: resting there opens the music box, as the menu buttons' do theirs).
     music_at: Rectangle,
     music_over: bool,
-    /// The floating panel's surface, while one shows or closes (one at a time on all
-    /// screens, as Noctalia's), and the pointer on it (its card or the gap over it).
+    /// The sheet the bar's menu and the side panel are drawn on, while either shows or
+    /// closes (`popout.rs`), and the pointer on the menu.
     menu: Option<Id>,
     menu_over: bool,
+    /// The bar's menu all the way in (shut, or not opened on this sheet): the sheet goes
+    /// once the side panel is gone too.
+    menu_in: bool,
     /// The button whose panel shows, or showed last while it closes.
     shown: Pop,
     /// False while it closes.
@@ -414,6 +415,8 @@ enum Message {
     /// Settings' cog on the bar: `mp-settings` starts (or comes forward).
     Settings,
     Menu(Id, MenuEvent),
+    /// The side panel's own (on its screen's sheet, `Popout::side`).
+    Side(MenuEvent),
     /// niri's windows or workspaces changed.
     Niri,
     /// The sound server's state changed.
@@ -602,6 +605,7 @@ impl Shell {
                     music_over: false,
                     menu: None,
                     menu_over: false,
+                    menu_in: true,
                     shown: Pop::Clock,
                     opened: false,
                     notices: None,
@@ -617,6 +621,10 @@ impl Shell {
             Message::ScreenRemoved(output) => {
                 if let Some(s) = self.screens.remove(&output) {
                     let popup = self.capturing.take_if(|c| c.output == s.output()).map(|c| c.id);
+                    // Its side panel goes with its sheet.
+                    if self.side.take_if(|p| p.output == s.output()).is_some() {
+                        notices::panel(false);
+                    }
                     return Task::batch([s.strip, s.side_zone, s.corner_zone].into_iter().chain(s.menu).chain(s.notices).chain(popup).map(iced::window::close));
                 }
             }
@@ -672,7 +680,7 @@ impl Shell {
             Message::MusicHover(id, on) => return self.music_hover(id, on),
             Message::Menu(id, event) if self.start.as_ref().is_some_and(|s| s.id == id) => return self.start_event(event),
             Message::Menu(id, event) if self.screens.values().any(|s| s.notices == Some(id)) => return self.notices_event(id, event),
-            Message::Menu(id, event) if self.side.as_ref().is_some_and(|p| p.id == id) => return self.side_event(event),
+            Message::Side(event) => return self.side_event(event),
             Message::Notices => {
                 self.popups = notices::popups();
                 if let Some(p) = self.side.as_mut() {
@@ -823,30 +831,31 @@ impl Shell {
             s.shown = pop;
         }
         s.opened = on.is_some() || s.menu_over;
-        if !s.opened || s.menu.is_some() {
+        if !s.opened {
             return Task::none();
         }
-        let id = Id::unique();
-        (s.menu, s.menu_over) = (Some(id), false);
-        let settings = NewLayerShellSettings {
-            // Its sheet runs from the menu to the screen's right edge, under the bar: it
-            // only grows and shrinks (`popout.rs`, his pick "Pinned right").
-            anchor: Anchor::Top | Anchor::Right,
-            // Over mp-wallpaper's frame and its shadow (`Top`).
-            layer: Layer::Overlay,
-            // -1 = placed on the whole screen, as the bar, so nothing reserving an edge
-            // moves it.
-            exclusive_zone: Some(-1),
-            // The menu sizes its sheet (`MenuEvent::Size`).
-            size: LayerSize::px(1, 1),
-            margin: Some(Margin { top: style::BAR as i32, ..Default::default() }),
-            // Its keys (Esc) only while the pointer is on it or on the bar (`keys`).
-            keyboard_interactivity: keyboard(bar),
-            output_option: OutputOption::Output(s.info.wl_output()),
-            namespace: Some("mp-shell-panel".into()),
-            ..Default::default()
-        };
-        Task::done(Message::NewLayerShell { settings, id })
+        s.menu_in = false;
+        sheet(s, bar)
+    }
+
+    /// Screen `output`'s sheet goes once nothing is on it: the bar's menu all the way in
+    /// and no side panel there.
+    fn close_sheet(&mut self, output: &str) -> Task<Message> {
+        let side = self.side.as_ref().is_some_and(|p| p.output == output);
+        let Some(s) = self.screens.values_mut().find(|s| s.output() == output) else { return Task::none() };
+        if side || s.opened || !s.menu_in {
+            return Task::none();
+        }
+        s.menu_over = false;
+        s.menu.take().map_or_else(Task::none, iced::window::close)
+    }
+
+    /// The sheet's keys on screen `output` (Esc): while the pointer is on the bar's menu,
+    /// the side panel or the bar (his asks 2026-11-12), let go otherwise.
+    fn sheet_keys(&self, output: &str) -> Task<Message> {
+        let Some(s) = self.screens.values().find(|s| s.output() == output) else { return Task::none() };
+        let side = self.side.as_ref().is_some_and(|p| p.output == output && p.over);
+        s.menu.map_or_else(Task::none, |id| keys(id, s.menu_over || side || self.bar_over == Some(s.strip)))
     }
 
     /// The bar's menu shuts (it slides back into the bar; the surface goes once it has).
@@ -872,17 +881,19 @@ impl Shell {
             MenuEvent::Hit(hit) => return input_region(id, hit),
             MenuEvent::Hover(on) => {
                 s.menu_over = on;
-                let held = keys(id, on || self.bar_over == Some(s.strip));
-                return Task::batch([held, self.hover(id)]);
+                let output = s.output().to_string();
+                return Task::batch([self.sheet_keys(&output), self.hover(id)]);
             }
             MenuEvent::Closed if !s.opened => {
-                (s.menu, s.menu_over) = (None, false);
+                let was_out = !s.menu_in;
+                s.menu_in = true;
+                let output = s.output().to_string();
                 // A look for devices started in the Bluetooth box ends with the last box
                 // (Malthaiel's pick 2026-11-05; Caelestia's runs till switched off).
-                if self.screens.values().all(|s| s.menu.is_none()) {
+                if was_out && self.screens.values().all(|s| s.menu_in) {
                     bluetooth::send(bluetooth::Ask::Look(false));
                 }
-                return iced::window::close(id);
+                return self.close_sheet(&output);
             }
             MenuEvent::Closed => {}
         }
@@ -1046,7 +1057,7 @@ impl Shell {
     fn side_hover(&mut self, id: Id, on: bool) -> Task<Message> {
         let Some(s) = self.screens.values().find(|s| s.side_zone == id || s.corner_zone == id) else { return Task::none() };
         let band = s.side_zone == id;
-        let (output, hole, name) = (OutputOption::Output(s.info.wl_output()), s.hole(), s.output().to_string());
+        let (hole, name) = (s.hole(), s.output().to_string());
         match &mut self.side {
             // Another screen's panel is left as it is.
             Some(p) if p.output != name => {}
@@ -1057,51 +1068,40 @@ impl Shell {
                     p.corner = on;
                 }
             }
-            None if on && hole > 0.0 => return self.open_side(band, false, output, hole, name),
+            None if on && hole > 0.0 => return self.open_side(band, false, name),
             None => {}
         }
         Task::none()
     }
 
-    /// The side panel, one card the hole's height at the right edge (the list over the
-    /// recorder and switches), opened from the right band's zone (`band`), the bottom
-    /// edge's (neither) or the bell: its surface made on open, its pictures with it. The
-    /// list showing clears the corner's pop-ups.
-    fn open_side(&mut self, band: bool, bell: bool, output: OutputOption, hole: f32, name: String) -> Task<Message> {
+    /// The side panel (the list over the recorder and switches), opened from the right
+    /// band's zone (`band`), the bottom edge's (neither) or the bell, its pictures made
+    /// with it: on its screen's sheet, made now when the bar's menu has none (Caelestia
+    /// Menus step 3). The list showing clears the corner's pop-ups.
+    fn open_side(&mut self, band: bool, bell: bool, name: String) -> Task<Message> {
         notices::panel(true);
-        let id = Id::unique();
         let list = notices::list();
         let mut drawn = HashMap::new();
         let faces = notices::group_pictures(&list, &mut drawn);
         let bar = self.bar_over.is_some_and(|b| self.screens.values().any(|s| s.strip == b && s.output() == name));
-        let panel = Panel { id, band, corner: !band && !bell, over: false, bell, bar, list, faces, drawn, pictures: side::Pictures::new(&self.colours), height: menu::side_inner(hole - self.struts.bottom), output: name, shut: false, pinned: false, shot: None };
-        let settings = NewLayerShellSettings {
-            anchor: Anchor::Top | Anchor::Bottom | Anchor::Right,
-            layer: Layer::Top,
-            exclusive_zone: Some(0),
-            // Under the bar (it reserves its edge) to the frame's bottom and right inner
-            // lines: the card keeps its gaps inside, so it slides in from behind the frame.
-            size: LayerSize::fill_height(menu::side_width(popups::WIDTH) as u32),
-            margin: Some(Margin { right: self.struts.right as i32, bottom: self.struts.bottom as i32, ..Default::default() }),
-            // Opened by the bell, the pointer on the bar: the keys at once (`keys`).
-            keyboard_interactivity: keyboard(bar),
-            output_option: output,
-            namespace: Some("mp-shell-side".into()),
-            ..Default::default()
-        };
-        self.side = Some(panel);
-        Task::done(Message::NewLayerShell { settings, id })
+        self.side = Some(Panel { band, corner: !band && !bell, over: false, bell, bar, list, faces, drawn, pictures: side::Pictures::new(&self.colours), output: name.clone(), shut: false, pinned: false, shot: None });
+        let Some(s) = self.screens.values_mut().find(|s| s.output() == name) else { return Task::none() };
+        // Opened by the bell, the pointer on the bar: the keys at once.
+        if s.menu.is_none() {
+            return sheet(s, bar);
+        }
+        self.sheet_keys(&name)
     }
 
     /// The bar's bell: the whole side panel on its screen, held open (`Panel::bell`), or
     /// shut when it shows there; another screen's is left as it is.
     fn bell(&mut self, id: Id) -> Task<Message> {
         let Some(s) = self.screens.values().find(|s| s.strip == id) else { return Task::none() };
-        let (output, hole, name) = (OutputOption::Output(s.info.wl_output()), s.hole(), s.output().to_string());
+        let (hole, name) = (s.hole(), s.output().to_string());
         match &mut self.side {
             Some(p) if p.output == name => p.shut = true,
             Some(_) => {}
-            None if hole > 0.0 => return self.open_side(false, true, output, hole, name),
+            None if hole > 0.0 => return self.open_side(false, true, name),
             None => {}
         }
         Task::none()
@@ -1115,7 +1115,8 @@ impl Shell {
                 p.over = on;
                 // Opened by the bell: held till the pointer has been on it and left.
                 p.bell &= on;
-                return keys(p.id, on || p.bar);
+                let output = p.output.clone();
+                return self.sheet_keys(&output);
             }
             MenuEvent::Dismiss => p.shut = true,
             // The switches: dark / light (mp-theme taps the shell back), do not disturb.
@@ -1140,14 +1141,14 @@ impl Shell {
                 p.shut = true;
             }
             MenuEvent::Pick(_) => notices::set_quiet(!notices::quiet()),
-            MenuEvent::Hit(hit) => return input_region(p.id, hit),
             MenuEvent::Closed if !p.open() => {
-                let (id, shot, output) = (p.id, p.shot, p.output.clone());
+                let (shot, output) = (p.shot, p.output.clone());
                 *slot = None;
                 notices::panel(false);
-                let close = iced::window::close(id);
-                // niri's shot once the surface is asked away (the window shot: niri's
-                // focused one, as the panel never takes the keyboard).
+                let close = self.close_sheet(&output);
+                // niri's shot once it is all the way in and its sheet asked away when
+                // nothing else is on it (the window shot: niri's focused one, as the panel
+                // never takes it).
                 let Some(shot) = shot else { return close };
                 return close.chain(Task::done(Message::CaptureRun(capture::Kind::Shot(shot), output, None)));
             }
@@ -1220,12 +1221,10 @@ impl Shell {
         let on = self.bar_over == Some(strip);
         let Some(s) = self.screens.values().find(|s| s.strip == strip) else { return Task::none() };
         let output = s.output().to_string();
-        let mut tasks: Vec<Task<Message>> = s.menu.map(|menu| keys(menu, on || s.menu_over)).into_iter().collect();
         if let Some(p) = self.side.as_mut().filter(|p| p.output == output) {
             p.bar = on;
-            tasks.push(keys(p.id, on || p.over));
         }
-        Task::batch(tasks)
+        self.sheet_keys(&output)
     }
 
     fn view(&self, id: Id) -> Element<'_, Message> {
@@ -1251,25 +1250,6 @@ impl Shell {
             let body = popups::Popups { cards: &self.popups, colours: self.colours, pictures: &self.pictures.notices };
             let menu = Menu::new(vec![(0.0, Box::new(body))], 0, !self.popups.is_empty(), style::ROUND_XL, self.colours.ground, move |e| Message::Menu(id, e));
             return menu.at_corner().into();
-        }
-        if let Some(p) = self.side.as_ref().filter(|p| p.id == id) {
-            let body = side::Side {
-                height: p.height,
-                list: &p.list,
-                faces: &p.faces,
-                quiet: notices::quiet(),
-                dark: theme::palette::is_dark(self.colours.frame),
-                pinned: p.pinned,
-                recording: self.capture.recording(),
-                saved: capture::Capture::checked(),
-                live: self.capture.live(),
-                starting: self.capture.starting(),
-                colours: self.colours,
-                cards: &self.pictures.notices,
-                pictures: &p.pictures,
-            };
-            let menu = Menu::new(vec![(0.0, Box::new(body))], 0, p.open(), style::ROUND_XL, self.colours.ground, move |e| Message::Menu(id, e));
-            return menu.at_side().into();
         }
         if self.screens.values().any(|s| s.side_zone == id || s.corner_zone == id) {
             return mouse_area(Space::new().width(Fill).height(Fill)).on_enter(Message::Zone(id, true)).on_exit(Message::Zone(id, false)).into();
@@ -1305,7 +1285,25 @@ impl Shell {
                 .collect();
             let current = s.buttons.iter().position(|(p, _)| *p == s.shown).unwrap_or(0);
             let screen = s.info.logical_size.map_or(Size::ZERO, |(w, h)| Size::new(w as f32, h as f32));
-            return popout::Popout::new(pages, current, s.opened, screen, *c, move |e| Message::Menu(id, e)).into();
+            let popout = popout::Popout::new(pages, current, s.opened, screen, *c, move |e| Message::Menu(id, e));
+            // The side panel on its screen's sheet: one blob with the menu (Caelestia Menus
+            // step 3).
+            let Some(p) = self.side.as_ref().filter(|p| p.output == s.output()) else { return popout.into() };
+            let body = side::Side {
+                list: &p.list,
+                faces: &p.faces,
+                quiet: notices::quiet(),
+                dark: theme::palette::is_dark(self.colours.frame),
+                pinned: p.pinned,
+                recording: self.capture.recording(),
+                saved: capture::Capture::checked(),
+                live: self.capture.live(),
+                starting: self.capture.starting(),
+                colours: self.colours,
+                cards: &self.pictures.notices,
+                pictures: &p.pictures,
+            };
+            return popout.side(Box::new(body), p.open(), Message::Side).into();
         }
         // A button whose menu shows while the pointer is on its column (`columns`).
         let button = |content: Element<'static, Message>, pop: Pop| {
@@ -1514,12 +1512,42 @@ fn keyboard(want: bool) -> KeyboardInteractivity {
     if want { KeyboardInteractivity::Exclusive } else { KeyboardInteractivity::None }
 }
 
-/// The part of a menu's surface that takes the mouse: its shown box.
-fn input_region(id: Id, hit: Rectangle) -> Task<Message> {
+/// The parts of a menu's surface that take the mouse: its shown boxes.
+fn input_region(id: Id, hits: Vec<Rectangle>) -> Task<Message> {
     let region = RegionActionCB::new(move |region| {
-        let _ = region.add(hit.x as i32, hit.y as i32, hit.width as i32, hit.height as i32);
+        for hit in &hits {
+            let _ = region.add(hit.x as i32, hit.y as i32, hit.width as i32, hit.height as i32);
+        }
     });
     Task::done(Message::SetInputRegion { id, callback: region })
+}
+
+/// The bar's menu's sheet on screen `s`, made when none is there (the menu or the side
+/// panel opening): from the menu to the screen's right edge under the bar, sized by what
+/// it holds (`popout.rs`, his pick "Pinned right"); its keys at once when `keys`.
+fn sheet(s: &mut Screen, keys: bool) -> Task<Message> {
+    if s.menu.is_some() {
+        return Task::none();
+    }
+    let id = Id::unique();
+    (s.menu, s.menu_over, s.menu_in) = (Some(id), false, !s.opened);
+    let settings = NewLayerShellSettings {
+        anchor: Anchor::Top | Anchor::Right,
+        // Over mp-wallpaper's frame and its shadow (`Top`).
+        layer: Layer::Overlay,
+        // -1 = placed on the whole screen, as the bar, so nothing reserving an edge
+        // moves it.
+        exclusive_zone: Some(-1),
+        // The menu sizes its sheet (`MenuEvent::Size`).
+        size: LayerSize::px(1, 1),
+        margin: Some(Margin { top: style::BAR as i32, ..Default::default() }),
+        // Its keys (Esc) only while the pointer is on what it holds or on the bar.
+        keyboard_interactivity: keyboard(keys),
+        output_option: OutputOption::Output(s.info.wl_output()),
+        namespace: Some("mp-shell-panel".into()),
+        ..Default::default()
+    };
+    Task::done(Message::NewLayerShell { settings, id })
 }
 
 /// What each of the strip's listeners is: a plain thread of its own that waits (so
