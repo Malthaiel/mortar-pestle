@@ -18,9 +18,6 @@ const PATH: &str = "/dev/malthaiel/MortarPestle/Music";
 pub enum Call {
     /// The shortcut: the box opens on the mouse's screen, or closes.
     Key,
-    /// A page button on this screen's bar (niri's name, `DP-1`): the box opens there as
-    /// by the shortcut (the strip picks the page and shuts it by `Key`; never on the bus).
-    Open(String),
     /// Super+M and the Start menu's Music row: the big window opens, comes forward, or
     /// closes when in front (Music Window plan step 2).
     Window,

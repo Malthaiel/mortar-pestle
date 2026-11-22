@@ -1,19 +1,24 @@
-//! The top bar's left box: Caelestia's workspaces (`modules/bar/components/workspaces`
+//! The top bar's left end: Caelestia's workspaces (`modules/bar/components/workspaces`
 //! @0e6da61; his ask 2026-11-21, "caelestia's workspaces (icons for each program)"),
-//! laid along the bar as Caelestia's would be on a top bar: a box `BAR_BOX` tall,
-//! `ground` (its `surfaceContainer`), fully round, its slots `PAD` in and apart, one
-//! per niri workspace on the screen in niri's order. Each slot holds a mark `SLOT`
-//! square, then a picture for each of its windows by what its program is (Caelestia's
-//! `getAppCategoryIcon`, `category.rs`), up to `MAX_PICTURES`, `APART` (his ask
-//! 2026-11-21; Caelestia packs them): a new one fades in, a closed one fades where it was,
-//! the rest glide, and the slot grows or shrinks (`motion::SPATIAL`). No mark before
-//! the pictures (his asks 2026-11-21: Caelestia's shapes, then leaves, then "just remove
-//! the leaves"); an empty workspace shows Caelestia's small dot (`MARK_EMPTY`), fading
-//! out as its first window comes and in as its last goes. The `accent` pill lies behind the
-//! current slot and slides, its leading end first and its trailing end after (`activeTrail`,
-//! `motion::SPATIAL_TRAIL`); what it covers turns `on_accent` (Caelestia's `Colouriser`).
-//! The box turns `side_hover` while the pointer is over it (Search Look); a click on a
-//! slot goes to its workspace.
+//! split into a pill per workspace since 2026-11-22 (his asks: "one per workspace - no
+//! longer a pill inside of a pill", then the gap between them "the same as top and
+//! bottom"): each pill `BAR_BOX` tall, `ground` (Caelestia's `surfaceContainer`), fully
+//! round, as far apart as the bar's height leaves above and below them, one per niri
+//! workspace on the screen in niri's order. Each pill holds a picture for each of its
+//! windows by what its program is (Caelestia's `getAppCategoryIcon`, `category.rs`), up
+//! to `MAX_PICTURES`, `BAR_PAD` apart and `BAR_END` from its ends as in the bar's other
+//! boxes; with one window it is a circle, the picture centred (his ask 2026-11-22: "a
+//! perfect circle rather than a pill"). A new picture fades in, a closed one fades where
+//! it was, the rest glide, and the pill grows or shrinks (`motion::SPATIAL`). No mark
+//! before the pictures (his asks 2026-11-21: Caelestia's shapes, then leaves, then "just
+//! remove the leaves"); an empty workspace is a circle holding Caelestia's small dot
+//! (`MARK_EMPTY`), fading out as its first window comes and in as its last goes. The current workspace's whole pill is
+//! `accent` (his ask 2026-11-22), what it covers `on_accent` (Caelestia's `Colouriser`);
+//! the accent slides to the next current pill across the gaps, its leading end first and
+//! its trailing end after (`activeTrail`, `motion::SPATIAL_TRAIL`; his pick "Slides over"
+//! 2026-11-22). The pill under the pointer turns `side_hover` (Search Look); each pill
+//! takes the room half way across the gaps to its neighbours, for hover and click alike;
+//! a click goes to its workspace.
 
 use iced::advanced::image::{self, Renderer as _};
 use iced::advanced::layout::{self, Layout};
@@ -27,29 +32,28 @@ use crate::colours::Colours;
 use crate::motion::{self, Tween};
 use crate::style;
 
-/// The box: the bar's, Caelestia's `innerWidth`.
+/// A pill, the bar's box: as tall as the accent on it.
 const TRACK: f32 = style::BAR_BOX;
-/// Round the slots and between them (`padding.extraSmall`, `spacing.extraSmall`).
-const PAD: f32 = style::GAP_1;
-/// A slot's mark room, and the pill's thickness (`innerWidth - padding.small`).
-const SLOT: f32 = TRACK - 2.0 * PAD;
+/// Between pills: what the bar leaves above and below them (his ask 2026-11-22); the
+/// middle's bare pictures keep it from the clock's box, and the end boxes from the
+/// screen's sides, too (`main.rs`).
+pub const GAP: f32 = (style::BAR - style::BAR_BOX) / 2.0;
 /// A window's picture, the bar's.
 const PICTURE: f32 = style::BAR_ICON as f32;
-/// The pictures `BAR_PAD` apart, as in the bar's other boxes (his ask 2026-11-21: "i
-/// dont like how cramped the workspaces icons are"; Caelestia packs them), and `INSIDE`
-/// in from the slot's ends, as far as they are apart (his ask, the chat picture on the
-/// smaller screen: "the space to the right of it isnt the same as to the left of it. make
-/// it even").
+/// The pictures as in the bar's other boxes: `BAR_PAD` apart (his ask 2026-11-21: "i
+/// dont like how cramped the workspaces icons are"; Caelestia packs them), `BAR_END` from
+/// the pill's ends (`inset`).
 const APART: f32 = style::BAR_PAD;
-const INSIDE: f32 = APART;
+const INSIDE: f32 = style::BAR_END;
 /// Caelestia's `maxWindowIcons`.
 const MAX_PICTURES: usize = 5;
-/// An empty workspace's dot: Caelestia's `SLOT` x 1/4, on whole dots of `SLOT`'s
-/// evenness so it sits centred in its room.
-const MARK_EMPTY: f32 = 2.0 * ((SLOT / 8.0 + 0.5) as u32) as f32;
+/// An empty workspace's dot: a quarter of Caelestia's mark room (`innerWidth -
+/// padding.small`), on whole dots of its evenness so it sits centred in its round pill.
+const MARK_ROOM: f32 = TRACK - 2.0 * style::GAP_1;
+const MARK_EMPTY: f32 = 2.0 * ((MARK_ROOM / 8.0 + 0.5) as u32) as f32;
 
-/// One slot: its workspace's id, whether it is the current one, and its windows (each
-/// one's id and picture, plain and on the pill).
+/// One pill: its workspace's id, whether it is the current one, and its windows (each
+/// one's id and picture, plain and on the accent).
 pub struct Slot<'a> {
     pub id: u64,
     pub current: bool,
@@ -69,7 +73,7 @@ pub struct Workspaces<'a, Message> {
     pub on_click: Box<dyn Fn(u64) -> Message + 'a>,
 }
 
-/// A window's picture as drawn: its place past the slot's `INSIDE`, its fade, and `gone`
+/// A window's picture as drawn: its place from the pill's left end, its fade, and `gone`
 /// once its window closed (it fades out where it was).
 struct Picture {
     id: u64,
@@ -79,7 +83,7 @@ struct Picture {
     gone: bool,
 }
 
-/// A slot as drawn: its workspace, its gliding width, its dot's fade, its windows'
+/// A pill as drawn: its workspace, its gliding width, its dot's fade, its windows'
 /// pictures.
 struct Drawn {
     id: u64,
@@ -90,38 +94,58 @@ struct Drawn {
 
 #[derive(Default)]
 struct State {
-    /// The pill's two ends, and where they go.
+    /// The accent's two ends, and where they go.
     pill: Option<(Tween, Tween, (f32, f32))>,
     slots: Vec<Drawn>,
-    over: bool,
+    /// The workspace whose pill is under the pointer.
+    over: Option<u64>,
     now: Option<Instant>,
 }
 
+/// A pill's width: a circle when empty or with one window, else its pictures and
+/// `INSIDE` at each end.
 fn slot_width(windows: usize) -> f32 {
     match windows.min(MAX_PICTURES) {
-        0 => SLOT,
+        0 | 1 => TRACK,
         n => 2.0 * INSIDE + n as f32 * (PICTURE + APART) - APART,
     }
 }
 
-/// Each slot's left edge and width inside the box, from their widths.
+/// From a pill's left end to its first picture: centred in the circle of one, `INSIDE`
+/// in a longer pill.
+fn inset(windows: usize) -> f32 {
+    if windows > 1 { INSIDE } else { (TRACK - PICTURE) / 2.0 }
+}
+
+/// Each pill's left edge and width, from their widths, `GAP` apart.
 fn stack(widths: impl Iterator<Item = f32>) -> Vec<(f32, f32)> {
-    let mut x = PAD;
+    let mut x = 0.0;
     widths
         .map(|w| {
-            x += w + PAD;
-            (x - w - PAD, w)
+            x += w + GAP;
+            (x - w - GAP, w)
         })
         .collect()
 }
 
+/// The pill whose room holds `x`: each reaches half way across the gaps, the ends to the
+/// widget's edges.
+fn hit(spots: &[(f32, f32)], width: f32, x: f32) -> Option<usize> {
+    let last = spots.len().saturating_sub(1);
+    spots.iter().enumerate().position(|(i, &(at, w))| {
+        let from = if i == 0 { 0.0 } else { at - GAP / 2.0 };
+        let to = if i == last { width } else { at + w + GAP / 2.0 };
+        (from..to).contains(&x)
+    })
+}
+
 impl<Message> Workspaces<'_, Message> {
-    /// Where each slot is going.
+    /// Where each pill is going.
     fn slots(&self) -> Vec<(f32, f32)> {
         stack(self.slots.iter().map(|s| slot_width(s.windows.len())))
     }
 
-    /// Where each slot is now, mid-glide; a slot not yet drawn where it goes.
+    /// Where each pill is now, mid-glide; a pill not yet drawn where it goes.
     fn drawn(&self, s: &State) -> Vec<(f32, f32)> {
         stack(self.slots.iter().map(|slot| match (s.slots.iter().find(|d| d.id == slot.id), s.now) {
             (Some(d), Some(now)) => d.width.value(now),
@@ -130,24 +154,24 @@ impl<Message> Workspaces<'_, Message> {
     }
 
     fn width(&self, s: &State) -> f32 {
-        self.drawn(s).last().map_or(2.0 * PAD, |(x, w)| x + w + PAD)
+        self.drawn(s).last().map_or(0.0, |(x, w)| x + w)
     }
 
-    /// The marks and window pictures, plain or in the pill's colours.
+    /// The dots and window pictures, plain or in the accent's colours.
     fn draw_marks(&self, renderer: &mut Renderer, s: &State, now: Instant, b: Rectangle, lit: bool) {
         let c = &self.colours;
         for ((x, _), slot) in self.drawn(s).into_iter().zip(&self.slots) {
             let Some(d) = s.slots.iter().find(|d| d.id == slot.id) else { continue };
             let opacity = d.dot.value(now).clamp(0.0, 1.0);
             if opacity > 0.0 {
-                let spot = Rectangle { x: b.x + x + (SLOT - MARK_EMPTY) / 2.0, y: b.y + (TRACK - MARK_EMPTY) / 2.0, width: MARK_EMPTY, height: MARK_EMPTY };
+                let spot = Rectangle { x: b.x + x + (TRACK - MARK_EMPTY) / 2.0, y: b.y + (TRACK - MARK_EMPTY) / 2.0, width: MARK_EMPTY, height: MARK_EMPTY };
                 let colour = if lit { c.on_accent } else { c.hairline };
                 renderer.fill_quad(renderer::Quad { bounds: spot, border: border::rounded(MARK_EMPTY / 2.0), ..Default::default() }, Color { a: colour.a * opacity, ..colour });
             }
             for p in &d.pictures {
                 let opacity = p.fade.value(now).clamp(0.0, 1.0);
                 if opacity > 0.0 {
-                    let spot = Rectangle { x: (b.x + x + INSIDE + p.x.value(now)).round(), y: b.y + (TRACK - PICTURE) / 2.0, width: PICTURE, height: PICTURE };
+                    let spot = Rectangle { x: (b.x + x + p.x.value(now)).round(), y: b.y + (TRACK - PICTURE) / 2.0, width: PICTURE, height: PICTURE };
                     renderer.draw_image(image::Image { opacity, ..image::Image::new(p.pictures[lit as usize].clone()) }, spot, b);
                 }
             }
@@ -155,7 +179,7 @@ impl<Message> Workspaces<'_, Message> {
     }
 }
 
-/// A slot's pictures brought up to its windows: new ones fade in, closed ones fade out
+/// A pill's pictures brought up to its windows: new ones fade in, closed ones fade out
 /// where they were, the rest glide to their places.
 fn follow(d: &mut Drawn, windows: &[(u64, &icon::Pair)], now: Instant) {
     for p in d.pictures.iter_mut().filter(|p| !p.gone && !windows.iter().any(|(id, _)| *id == p.id)) {
@@ -164,7 +188,7 @@ fn follow(d: &mut Drawn, windows: &[(u64, &icon::Pair)], now: Instant) {
     }
     d.pictures.retain(|p| !p.gone || p.fade.moving(now));
     for (i, (id, pair)) in windows.iter().enumerate() {
-        let x = i as f32 * (PICTURE + APART);
+        let x = inset(windows.len()) + i as f32 * (PICTURE + APART);
         let pictures = [pair.get(false), pair.get(true)];
         match d.pictures.iter_mut().find(|p| !p.gone && p.id == *id) {
             Some(p) => {
@@ -204,7 +228,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Workspaces<'_, Message> {
             _ => Instant::now(),
         };
         s.now = Some(now);
-        // Each slot's width, mark and pictures follow its workspace; a slot seen for the
+        // Each pill's width, dot and pictures follow its workspace; a pill seen for the
         // first time shows as it is.
         let mut old = std::mem::take(&mut s.slots);
         s.slots = self
@@ -229,7 +253,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Workspaces<'_, Message> {
                 }
             })
             .collect();
-        // The pill to the current slot: the end leading the way on DefaultSpatial, the
+        // The accent to the current pill: the end leading the way on DefaultSpatial, the
         // other trailing (`runAnim`). No workspace yet (a screen just plugged in): none.
         if let Some(&(x, w)) = self.slots.iter().position(|slot| slot.current).and_then(|i| self.slots().get(i).copied()).as_ref() {
             let to = (x, x + w);
@@ -243,7 +267,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Workspaces<'_, Message> {
             }
         }
         let pill = s.pill.as_ref().is_some_and(|(a, b, _)| a.moving(now) || b.moving(now));
-        // A slot growing or shrinking moves what is right of the box.
+        // A pill growing or shrinking moves what is right of them.
         let growing = s.slots.iter().any(|d| d.width.moving(now));
         if growing {
             shell.invalidate_layout();
@@ -253,24 +277,16 @@ impl<Message> Widget<Message, Theme, Renderer> for Workspaces<'_, Message> {
             shell.request_redraw();
         }
         let b = layout.bounds();
-        let over = cursor.is_over(b);
+        let spots = self.drawn(s);
+        let under = cursor.position_in(b).and_then(|p| hit(&spots, b.width, p.x));
+        let over = under.map(|i| self.slots[i].id);
         if over != s.over {
             s.over = over;
             shell.request_redraw();
         }
-        if let (Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)), Some(p)) = (event, cursor.position_in(b)) {
-            // Each slot takes the room to half way to the next, the ends to the box's edges.
-            let spots = self.drawn(s);
-            let last = spots.len().saturating_sub(1);
-            let hit = spots.iter().enumerate().position(|(i, &(x, w))| {
-                let from = if i == 0 { 0.0 } else { x - PAD / 2.0 };
-                let to = if i == last { b.width } else { x + w + PAD / 2.0 };
-                (from..to).contains(&p.x)
-            });
-            if let Some(i) = hit {
-                shell.publish((self.on_click)(self.slots[i].id));
-                shell.capture_event();
-            }
+        if let (Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)), Some(i)) = (event, under) {
+            shell.publish((self.on_click)(self.slots[i].id));
+            shell.capture_event();
         }
     }
 
@@ -278,13 +294,17 @@ impl<Message> Widget<Message, Theme, Renderer> for Workspaces<'_, Message> {
         let s = tree.state.downcast_ref::<State>();
         let b = layout.bounds();
         let c = &self.colours;
-        renderer.fill_quad(renderer::Quad { bounds: b, border: border::rounded(style::ROUND_FULL), ..Default::default() }, if s.over { c.side_hover } else { c.ground });
+        for ((x, w), slot) in self.drawn(s).into_iter().zip(&self.slots) {
+            let bounds = Rectangle { x: b.x + x, width: w, ..b };
+            let fill = if s.over == Some(slot.id) { c.side_hover } else { c.ground };
+            renderer.fill_quad(renderer::Quad { bounds, border: border::rounded(style::ROUND_FULL), ..Default::default() }, fill);
+        }
         let Some(now) = s.now else { return };
         self.draw_marks(renderer, s, now, b, false);
         let Some((start, end, _)) = &s.pill else { return };
         // Whole pixels: the CPU renderer redraws a shape's exact bounds.
         let (x0, x1) = ((b.x + start.value(now)).round(), (b.x + end.value(now)).round());
-        let pill = Rectangle { x: x0, y: b.y + PAD, width: (x1 - x0).max(0.0), height: SLOT };
+        let pill = Rectangle { x: x0, y: b.y, width: (x1 - x0).max(0.0), height: TRACK };
         renderer.with_layer(pill, |renderer| {
             renderer.fill_quad(renderer::Quad { bounds: pill, border: border::rounded(style::ROUND_FULL), ..Default::default() }, c.accent);
             self.draw_marks(renderer, s, now, b, true);
@@ -299,5 +319,25 @@ impl<Message> Widget<Message, Theme, Renderer> for Workspaces<'_, Message> {
 impl<'a, Message: 'a> From<Workspaces<'a, Message>> for Element<'a, Message> {
     fn from(w: Workspaces<'a, Message>) -> Self {
         Element::new(w)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pills_sit_apart_and_rooms_meet_half_way() {
+        // Empty or one window: a circle, the picture centred; two: `INSIDE` each side.
+        assert_eq!((slot_width(0), slot_width(1)), (TRACK, TRACK));
+        assert_eq!(2.0 * inset(1) + PICTURE, TRACK);
+        assert_eq!(slot_width(2), 2.0 * INSIDE + 2.0 * PICTURE + APART);
+        let spots = stack([slot_width(2), slot_width(0)].into_iter());
+        assert_eq!(spots, vec![(0.0, slot_width(2)), (slot_width(2) + GAP, TRACK)]);
+        let width = spots[1].0 + spots[1].1;
+        // The gap's left half goes to the first pill, its right half to the second.
+        assert_eq!(hit(&spots, width, slot_width(2) + GAP / 2.0 - 0.5), Some(0));
+        assert_eq!(hit(&spots, width, slot_width(2) + GAP / 2.0 + 0.5), Some(1));
+        assert_eq!(hit(&spots, width, width), None);
     }
 }

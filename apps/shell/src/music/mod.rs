@@ -253,7 +253,8 @@ impl Msg {
         Self(Message::Colours)
     }
 
-    /// The screen whose music button the pointer is on now, if any.
+    /// The screen whose music zone (the empty bar over the box, Music's button till
+    /// 2026-11-22) the pointer is on now, if any.
     pub(crate) fn button(screen: Option<String>) -> Self {
         Self(Message::Button(screen))
     }
@@ -314,12 +315,12 @@ struct Top {
     entered: bool,
     over: bool,
     /// Its screen (none: niri's active one, the pointer's), and the pointer on that
-    /// screen's music button: open, holding the keys (Caelestia Menus step 2, his pick 1,
+    /// screen's music zone: open, holding the keys (Caelestia Menus step 2, his pick 1,
     /// as the bar's menus open; until then the whole bar held it, his asks 2026-11-12).
     output: Option<String>,
     button: bool,
     /// Closed by the shortcut, Esc, a click outside while you type, or another bar
-    /// button's menu: till the pointer next comes onto the music button.
+    /// button's menu: till the pointer next comes onto the music zone.
     shut: bool,
     /// The keyboard held; the surface spanning the screen (while you type, so a click
     /// outside the box is heard); the whole surface taking the pointer (typing or a
@@ -333,7 +334,7 @@ struct Top {
 }
 
 impl Top {
-    /// Open while the pointer is on the box or the music button, or, opened by the
+    /// Open while the pointer is on the box or the music zone, or, opened by the
     /// shortcut or a click, till the pointer has come in and left; at once shut otherwise
     /// (Caelestia's, no grace since step 2). `hold`: you are typing in it, a menu shows,
     /// or the desktop's Open window is up.
@@ -649,7 +650,7 @@ struct Library {
     side: f32,
     /// The open box, while it shows.
     top: Option<Top>,
-    /// The screen whose music button the pointer is on (`Message::Button`).
+    /// The screen whose music zone the pointer is on (`Message::Button`).
     button: Option<String>,
     /// The wall's search words, and the internet's; the wall's as drawn in its bar,
     /// turned (`wall_words`).
@@ -814,7 +815,7 @@ enum Message {
     Bus(bus::Call),
     /// The strip slid the drawer to another panel: menus and the keys let go.
     Away,
-    /// The screen whose music button the pointer is on, if any: the box opens there and
+    /// The screen whose music zone the pointer is on, if any: the box opens there and
     /// holds the keys while it is (Caelestia Menus step 2, his pick 1).
     Button(Option<String>),
     /// Another bar button's menu grows: the box shuts, as by Esc.
@@ -1123,7 +1124,7 @@ impl Library {
                     return Task::none();
                 };
                 match &mut self.top {
-                    // Resting on the music button opens the box under it, on Music.
+                    // Resting on the music zone opens the box under it, on Music.
                     None => return Task::batch([self.open_top(Some(output), false), self.open_on()]),
                     // Another screen's: the box goes from the one it was on.
                     Some(t) if t.output.as_ref().is_some_and(|o| *o != output) => {
@@ -1674,13 +1675,6 @@ impl Library {
                 Some(t) => (t.key, t.entered, t.shut) = (true, false, false),
                 None => return Task::batch([self.open_top(crate::niri::focused_output(), true), self.open_on()]),
             },
-            // A click on the music button opens it as the shortcut does, staying till the
-            // pointer has come in and left, never shutting it (his pick 1, Caelestia Menus
-            // step 2: the pointer resting there opened it already).
-            bus::Call::Open(output) => match &mut self.top {
-                Some(t) => (t.key, t.entered, t.shut) = (true, false, false),
-                None => return Task::batch([self.open_top(Some(output), true), self.open_on()]),
-            },
             bus::Call::Window => return self.big_window(),
         }
         Task::none()
@@ -1708,7 +1702,7 @@ impl Library {
         let id = window::Id::unique();
         *OPEN.lock().unwrap() = Some(id);
         let output_option = output.clone().map_or(OutputOption::Active, OutputOption::OutputName);
-        // Opened from the music button, the pointer still on it: the keys at once.
+        // Opened from the music zone, the pointer still on it: the keys at once.
         let bar = on_bar(&self.button, &output);
         self.top = Some(Top { id, key, entered: false, over: false, output, button: bar, shut: false, exclusive: bar, full: false, whole: false, hit: None, fresh: true });
         let settings = NewLayerShellSettings {
