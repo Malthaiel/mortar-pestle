@@ -5,6 +5,10 @@
 //! the menu that melts out of the frame (`blob`), the desktop's shortcuts (`keys`) and their key boxes,
 //! the search field, and the font (Rubik).
 
+// The raw pieces the shared parts wrap (the root clippy.toml) are used here, and only
+// here: every app takes the part instead (Default Components plan).
+#![allow(clippy::disallowed_methods, clippy::disallowed_types, reason = "mp-ui is where the raw pieces are wrapped")]
+
 pub mod ask;
 pub mod bar;
 pub mod blob;

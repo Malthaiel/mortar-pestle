@@ -29,6 +29,10 @@ zbus = { version = "6.2", default-features = false, features = ["default-rt"] }
 [workspace.lints.clippy]
 dbg_macro = "deny"
 todo = "deny"
+# The raw pieces a default component wraps (clippy.toml): warn while the Default
+# Components plan folds the copies, deny from its step 6.
+disallowed_methods = "warn"
+disallowed_types = "warn"
 type_complexity = "allow"
 undocumented_unsafe_blocks = "warn"
 
