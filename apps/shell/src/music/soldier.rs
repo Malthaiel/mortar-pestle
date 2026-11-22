@@ -1,24 +1,28 @@
-//! The soldier who pushes the playback bar's handle (his ask 2026-11-21: "an army soldier
-//! (world war 2 inspired (their outfit)) ... pushing it as if its super heavy (head down,
-//! legs doing a lot of work)", 2D, "boxicons style (make him look like an icon)"). Drawn
-//! the way Boxicons draws its people (`bx-walking`, `bx-running`, v3 Filled): one colour
-//! on a 24 grid, a round head set off by a gap, limbs 2 wide with round ends, a gap cut
-//! round a part wherever it lies over another. An American GI's outline: the M1 helmet (a
-//! round dome, a short brim), a pack on his back, canvas leggings over the boots, and an
-//! M1A1 bazooka (his ask 2026-11-21, "we'll do more with the rocket launcher after").
-//! His back is against the handle and he drives it backward with his legs (his change
-//! 2026-11-21, after a first take pushing it in front of him), facing the wave.
+//! The soldier who pushes the playback bar's minecart (his ask 2026-11-21: "an army
+//! soldier (world war 2 inspired (their outfit)) ... pushing it as if its super heavy
+//! (head down, legs doing a lot of work)", 2D, "boxicons style (make him look like an
+//! icon)"). Drawn the way Boxicons draws its people (`bx-walking`, `bx-running`, v3
+//! Filled): one colour on a 24 grid, a round head set off by a gap, limbs 2 wide with
+//! round ends, a gap cut round a part wherever it lies over another. An American GI's
+//! outline: the M1 helmet (a round dome, a short brim), a web belt and canteen, cuffs, canvas
+//! leggings over the boots, and the first bazooka, the M1, drawn from his photo
+//! (`Soldier_with_Bazooka_M1.jpg`, his ask 2026-11-21: "it has a different front and
+//! different back ... extends past his back a bit more"; "we'll do more with the rocket
+//! launcher after"). His back is against a minecart, the bar's handle made into one (his
+//! ask 2026-11-21: "tall enough to be up against the solider's back but short enough to
+//! have the bazooka be held above it"), and he drives it backward with his legs, facing
+//! the wave.
 //!
 //! His picks on the design sheet (2026-11-21): the bar's own colour (`accent`, as the
-//! wave and handle), feet on the handle's foot, no rifle, a little shorter than the
-//! handle (`SCALE`). He steps on Caelestia's motion: each foot swings on FastSpatial
-//! and each landing settles on its jelly spring (`blob::Jelly`'s stiffness and damping),
-//! all on his own clock, which runs only while the song plays, so a pause freezes him
-//! mid-step as the wave slows to a stop.
+//! wave), feet on the handle's foot, no rifle, a little shorter than the handle was
+//! (`SCALE`). He steps on Caelestia's motion: each foot swings on FastSpatial and each
+//! landing settles on its jelly spring (`blob::Jelly`'s stiffness and damping), all on
+//! his own clock, which runs only while the song plays, so a pause freezes him mid-step
+//! as the wave slows to a stop.
 //!
 //! The figure's own grid: he faces +x, y down, the ground at y 0; drawn mirrored, so on
-//! screen he faces left with the handle behind him, his back measured onto its near edge. Playback Soldier plan steps 1-2:
-//! designed and filmed here, not wired into the bar yet.
+//! screen he faces left with the cart behind him, his back measured onto its near side.
+//! Playback Soldier plan steps 1-2: designed and filmed here, not wired into the bar yet.
 // Design stage: nothing outside his film draws him yet.
 #![allow(dead_code)]
 
@@ -40,6 +44,10 @@ const BODY: f32 = 2.6;
 const WRAP: f32 = 2.3;
 /// The gap cut round a part that lies over another.
 const CUT: f32 = 0.6;
+/// The gap left between his back and the cart: half a cut, so the two read as pressed
+/// together yet stay two shapes (a whole cut read as "his backpack still isnt up against
+/// it"; the pack went after, his ask).
+const PRESS: f32 = 0.3;
 const THIGH: f32 = 5.0;
 const SHIN: f32 = 5.0;
 const TORSO: f32 = 6.0;
@@ -48,6 +56,12 @@ const FOREARM: f32 = 3.4;
 const NECK: f32 = 3.0;
 const HEAD: f32 = 2.1;
 const BOOT: f32 = 1.7;
+/// His kit in his body's frame (the hip at 0, up the spine = -y, his front = +x): the web
+/// belt's two edges, the canteen on his hip (its box: left, top, width, height), and how
+/// far up his forearm the cuff sits.
+const BELT: (f32, f32) = (-0.6, -1.9);
+const CANTEEN: (f32, f32, f32, f32) = (-1.0, -0.5, 1.5, 2.4);
+const CUFF: f32 = 0.9;
 
 /// Where his parts are, in the figure's grid.
 #[derive(Debug, Clone, Copy)]
@@ -61,22 +75,10 @@ pub struct Pose {
     pub ankles: [Point; 2],
     /// Each boot's tilt from flat, toe down +.
     pub toes: [f32; 2],
-    /// The hands, the far one first (where the carry puts them).
+    /// The hands, the far one first: his right on the bazooka's trigger grip, his left
+    /// reaching out to its front grip (the photo's; the near arm folded to the trigger
+    /// grip hid his body).
     pub hands: [Point; 2],
-}
-
-/// How he holds the bazooka (TM 9-294, 1943: a 54-inch open tube, one trigger grip just
-/// ahead of the wooden shoulder stock, fired from the right shoulder; the standard M1A1
-/// has no front grip, so the left hand holds the bare tube).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Carry {
-    /// Not firing, pointed down: the trigger grip at the hip, the other hand forward on
-    /// the tube, its front end at the ground ahead.
-    Low,
-    /// Hung by its web strap at his side, pointed down; both hands back on the handle.
-    Slung,
-    /// On his shoulder, pointed up; the trigger hand on the grip, the other on the handle.
-    Shoulder,
 }
 
 fn p(x: f32, y: f32) -> Point {
@@ -95,22 +97,50 @@ const NEAR: f32 = 9.0;
 const FAR: f32 = 12.4;
 /// How high a swinging ankle rises: low, a shuffle (his ask: 2.4 shot the legs up too high).
 const LIFT: f32 = 1.1;
-/// What each landing costs: the hips sink and slide out from the handle, the lean
-/// steepens, then drives back in from halfway through the step (his pick "more bounce").
-const SINK: f32 = 1.4;
-const GIVE_LEAN: f32 = 6.0;
-const GIVE_OUT: f32 = 0.7;
-/// At full drive: leaned back onto the handle, the head tucked down toward his chest.
-const HIP: (f32, f32) = (4.5, -7.0);
-const LEAN: f32 = -38.0;
-const TUCK: f32 = 60.0;
-/// The bazooka: 54 of a man's ~70 inches, his height being ~18 steps.
+/// How a heavy push is done with the back (his ask 2026-11-21 "research how this would be
+/// done in real life", after his back came off the cart as he bobbed): back straight and
+/// flat on the load, hips low and level ("rising hips waste force"), short steps, a
+/// steady push, the bent legs doing the driving, the hips dropping only a little as each
+/// foot takes the weight. So his back keeps the cart side's own slant all through, and
+/// each landing only settles his hips this far and back on the spring (1.4 with a
+/// tipping back was his "more bounce", which lifted his back off the cart).
+const SINK: f32 = 0.4;
+/// Hips low, a wall sit against the cart, the head tucked down toward his chest.
+const HIP: (f32, f32) = (4.5, -6.2);
+const TUCK: f32 = 40.0;
+
+/// The bazooka: 54 of a man's ~70 inches, his height being ~18 steps; its width.
 const TUBE: f32 = 13.0;
-/// The trigger grip's share of the tube from its back end.
-const GRIP: f32 = 0.43;
-/// How far of the tube shows past the shoulder it rests on (his ask: "show more on his
-/// shoulder", not stop at it).
-const PAST: f32 = 2.6;
+const BORE: f32 = 1.5;
+/// Where along it, as shares from its back end measured on his photo, it rests on his
+/// shoulder (the wooden shoulder stock spans 0.38 to 0.49), the trigger grip and the
+/// front grip.
+const REST: f32 = 0.42;
+const TRIGGER: f32 = 0.62;
+const FORE: f32 = 0.83;
+/// Pointed down ahead, in degrees (his ask "tube more level": 34 first, it ran into his
+/// arm and legs).
+const DIP: f32 = 18.0;
+
+/// The minecart, drawn from his photo (`images.jpg`, 2026-11-21: an old ore car, "use
+/// that as reference for the minecart"). Its rim's height off the floor, in grid steps:
+/// his upper back, so his back lies on the box and the bazooka rides over it. Every other
+/// size is the photo's share of that height: the box's width at its rim and its depth,
+/// how far its sides lean out a step up (5 degrees), the band round its rim and the strap
+/// down its middle, its corners; under it the frame's beam (its bottom and top, its share
+/// of the box's width) on a middle pivot (its share of the width), and two spoked wheels
+/// close together (`AXLE` either side of the middle).
+const RIM: f32 = 11.3;
+pub const CART: f32 = 1.04 * RIM;
+const BOX: f32 = 0.55 * RIM;
+const FLARE: f32 = 0.087;
+const BAND: f32 = 0.1 * RIM;
+const STRAP: f32 = 0.11 * RIM;
+const ROUND: f32 = 0.6;
+const BEAM: (f32, f32, f32) = (0.22 * RIM, 0.34 * RIM, 0.76);
+const PIVOT: f32 = 0.2;
+const WHEEL: f32 = 0.135 * RIM;
+const AXLE: f32 = 0.19 * RIM;
 
 /// Caelestia's jelly spring (`BlobRect`'s, `blob::Jelly`) answering a jump from 0 to 1,
 /// `t` seconds on: past 1 by about 12%, then back.
@@ -139,8 +169,8 @@ fn foot(phase: f32) -> (Point, f32) {
     }
 }
 
-/// His pose `clock` seconds into pushing, holding the bazooka `carry`'s way.
-pub fn pose(clock: f32, carry: Carry) -> Pose {
+/// His pose `clock` seconds into pushing.
+pub fn pose(clock: f32) -> Pose {
     let phase = (clock / CYCLE).rem_euclid(1.0);
     let (far, far_toe) = foot(phase);
     let (near, near_toe) = foot((phase + 0.5).rem_euclid(1.0));
@@ -148,41 +178,28 @@ pub fn pose(clock: f32, carry: Carry) -> Pose {
     // weight, then from halfway to the next landing drives again, each on the spring.
     let since = (phase - SWING).rem_euclid(0.5) * CYCLE;
     let give = spring(since) - spring(since - CYCLE / 4.0);
-    let lean = LEAN - GIVE_LEAN * give;
-    let hip = p(HIP.0 + GIVE_OUT * give, HIP.1 + SINK * give);
-    let shoulder = up(hip, lean, TORSO);
-    // Hands on the handle sit at x 0: `draw` lays his back on its edge at 0.
-    let bar = p(LIMB / 2.0, hip.y - 1.2);
-    let (rear, front) = tube(shoulder, carry);
-    let along = |k: f32, under: f32| {
-        let (dx, dy) = ((front.x - rear.x) / TUBE, (front.y - rear.y) / TUBE);
-        p(rear.x + dx * k - dy * under, rear.y + dy * k + dx * under)
-    };
-    let hands = match carry {
-        Carry::Low => [along(TUBE * 0.7, 0.9), along(TUBE * GRIP, 1.3)],
-        Carry::Slung => [bar, p(bar.x, bar.y + 0.8)],
-        Carry::Shoulder => [bar, along(TUBE * GRIP, 0.9)],
-    };
+    // Leaned as the cart's side leans out (its top toward him, so a touch forward), so his
+    // back lies flat on it.
+    let lean = FLARE.atan().to_degrees();
+    let hip = p(HIP.0, HIP.1 + SINK * give);
+    let (back, front) = tube(up(hip, lean, TORSO));
+    let hands = [on(back, front, TRIGGER * TUBE - 0.15, 1.25), on(back, front, FORE * TUBE - 0.2, 1.3)];
     Pose { hip, lean, head: lean + TUCK, ankles: [far, near], toes: [far_toe, near_toe], hands }
 }
 
-/// The bazooka's back and front ends for `carry`.
-fn tube(shoulder: Point, carry: Carry) -> (Point, Point) {
-    let (deg, at) = match carry {
-        // Resting on top of his shoulder, pointed 18 degrees down ahead (his ask "tube more
-        // level": 34 first, it ran into his arm and legs), `PAST` of it out behind.
-        Carry::Low => {
-            let r = 18.0f32.to_radians();
-            (18.0f32, p(shoulder.x + (GRIP * TUBE - PAST) * r.cos(), shoulder.y - 1.5 + (GRIP * TUBE - PAST) * r.sin()))
-        }
-        // Hung near upright down his side from the strap over his shoulder.
-        Carry::Slung => (72.0, p(shoulder.x + 0.6, shoulder.y + 3.4)),
-        // Resting on the shoulder, 35 degrees up.
-        Carry::Shoulder => (-35.0, p(shoulder.x + 1.2, shoulder.y - 2.0)),
-    };
-    let (dx, dy) = (deg.to_radians().cos(), deg.to_radians().sin());
-    let back = GRIP * TUBE;
-    (p(at.x - dx * back, at.y - dy * back), p(at.x + dx * (TUBE - back), at.y + dy * (TUBE - back)))
+/// The bazooka's back and front ends: resting on top of his shoulder at `REST`, pointed
+/// `DIP` down ahead.
+fn tube(shoulder: Point) -> (Point, Point) {
+    let r = DIP.to_radians();
+    let (dx, dy) = (r.cos() * TUBE, r.sin() * TUBE);
+    let rest = p(shoulder.x, shoulder.y - 1.5);
+    (p(rest.x - dx * REST, rest.y - dy * REST), p(rest.x + dx * (1.0 - REST), rest.y + dy * (1.0 - REST)))
+}
+
+/// The spot `k` along the bazooka from its back end and `under` below its middle line.
+fn on(back: Point, front: Point, k: f32, under: f32) -> Point {
+    let (dx, dy) = ((front.x - back.x) / TUBE, (front.y - back.y) / TUBE);
+    p(back.x + dx * k - dy * under, back.y + dy * k + dx * under)
 }
 
 /// The middle joint of a two-part limb from `root` toward `end` (parts `a`, `b`), on
@@ -205,6 +222,16 @@ fn up(from: Point, deg: f32, len: f32) -> Point {
     p(from.x + len * r.sin(), from.y - len * r.cos())
 }
 
+/// Leg `i` (the far one first): its knee, ankle, toe and the top of its legging.
+fn leg(pose: &Pose, i: usize) -> (Point, Point, Point, Point) {
+    let (knee, ankle) = joint(pose.hip, pose.ankles[i], THIGH, SHIN, |a, b| a.x > b.x);
+    let t = pose.toes[i].to_radians();
+    let toe = p(ankle.x + BOOT * t.cos(), ankle.y + BOOT * t.sin());
+    // The leggings: the shin's lower 45%, from the ankle up.
+    let wrap = p(ankle.x + (knee.x - ankle.x) * 0.45, ankle.y + (knee.y - ankle.y) * 0.45);
+    (knee, ankle, toe, wrap)
+}
+
 fn line(points: &[Point]) -> Option<Path> {
     let mut b = PathBuilder::new();
     b.move_to(points[0].x, points[0].y);
@@ -214,20 +241,30 @@ fn line(points: &[Point]) -> Option<Path> {
     b.finish()
 }
 
-/// A box with round corners.
-fn rounded(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<Path> {
-    let r = r.min(w / 2.0).min(h / 2.0);
-    let k = 0.552_284_8 * r;
+fn shut(points: &[Point]) -> Option<Path> {
     let mut b = PathBuilder::new();
-    b.move_to(x + r, y);
-    b.line_to(x + w - r, y);
-    b.cubic_to(x + w - r + k, y, x + w, y + r - k, x + w, y + r);
-    b.line_to(x + w, y + h - r);
-    b.cubic_to(x + w, y + h - r + k, x + w - r + k, y + h, x + w - r, y + h);
-    b.line_to(x + r, y + h);
-    b.cubic_to(x + r - k, y + h, x, y + h - r + k, x, y + h - r);
-    b.line_to(x, y + r);
-    b.cubic_to(x, y + r - k, x + r - k, y, x + r, y);
+    b.move_to(points[0].x, points[0].y);
+    for q in &points[1..] {
+        b.line_to(q.x, q.y);
+    }
+    b.close();
+    b.finish()
+}
+
+/// A box with round corners: its top two `top` round, its bottom two `bottom`.
+fn rounded(x: f32, y: f32, w: f32, h: f32, top: f32, bottom: f32) -> Option<Path> {
+    let (t, d) = (top.min(w / 2.0).min(h / 2.0), bottom.min(w / 2.0).min(h / 2.0));
+    let (kt, kd) = (0.552_284_8 * t, 0.552_284_8 * d);
+    let mut b = PathBuilder::new();
+    b.move_to(x + t, y);
+    b.line_to(x + w - t, y);
+    b.cubic_to(x + w - t + kt, y, x + w, y + t - kt, x + w, y + t);
+    b.line_to(x + w, y + h - d);
+    b.cubic_to(x + w, y + h - d + kd, x + w - d + kd, y + h, x + w - d, y + h);
+    b.line_to(x + d, y + h);
+    b.cubic_to(x + d - kd, y + h, x, y + h - d + kd, x, y + h - d);
+    b.line_to(x, y + t);
+    b.cubic_to(x, y + t - kt, x + t - kt, y, x + t, y);
     b.close();
     b.finish()
 }
@@ -242,8 +279,64 @@ fn helmet() -> Option<Path> {
     b.cubic_to(-r, foot - k, -k, foot - r, 0.0, foot - r);
     b.cubic_to(k, foot - r, r, foot - k, r, foot);
     b.close();
-    b.push_path(&rounded(-3.3, foot - 0.45, 6.6, 0.9, 0.45)?);
+    b.push_path(&rounded(-3.3, foot - 0.45, 6.6, 0.9, 0.45, 0.45)?);
     b.finish()
+}
+
+/// His shoulder, and his face and helmet in place.
+fn upper(pose: &Pose) -> (Point, [Option<Path>; 2]) {
+    let shoulder = up(pose.hip, pose.lean, TORSO);
+    let head = up(shoulder, pose.head, NECK);
+    // The head's frame (its middle at 0, up = -y).
+    let skull = Transform::from_rotate(pose.head).post_translate(head.x, head.y);
+    let face = PathBuilder::from_circle(0.0, 0.0, HEAD).and_then(|s| s.transform(skull));
+    let hat = helmet().and_then(|s| s.transform(skull));
+    (shoulder, [face, hat])
+}
+
+/// Where the cart's near rim corner sits on his grid's x: his back (the body, the head; never the bazooka, which rides over the cart) measured onto the slanted
+/// side of the cart's box, `PRESS` off. Only what is level with the box counts: above its
+/// rim he may lean over it, below it the frame and wheels sit further in.
+fn place(pose: &Pose) -> f32 {
+    let (shoulder, parts) = upper(pose);
+    let torso = line(&[pose.hip, shoulder]).and_then(|t| t.stroke(&Stroke { width: BODY, line_cap: LineCap::Round, ..Stroke::default() }, 1.0));
+    // How close a point is to the near side: x less the side's lean back at its height.
+    let near = |q: Point| q.x + FLARE * q.y;
+    let (top, bottom) = (-RIM, BOX - RIM);
+    let mut least = f32::INFINITY;
+    for path in parts.iter().chain([&torso]).flatten() {
+        // The outline's control points joined up, each step cut to the box's height.
+        for w in path.points().windows(2) {
+            let (a, b) = (w[0], w[1]);
+            let (mut from, mut to) = (0.0f32, 1.0f32);
+            if (b.y - a.y).abs() > 1e-6 {
+                let (s, t) = ((top - a.y) / (b.y - a.y), (bottom - a.y) / (b.y - a.y));
+                from = from.max(s.min(t));
+                to = to.min(s.max(t));
+            } else if a.y < top || a.y > bottom {
+                continue;
+            }
+            if from > to {
+                continue;
+            }
+            let at = |t: f32| p(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+            least = least.min(near(at(from))).min(near(at(to)));
+        }
+    }
+    least + FLARE * RIM - PRESS
+}
+
+/// How far ahead of the cart's near rim corner his front toe ever reaches (grid steps),
+/// measured over one push: where the wave ends, the same spot all through his steps so
+/// it never jumps with them.
+pub fn reach() -> f32 {
+    (0..240)
+        .map(|i| {
+            let pose = pose(i as f32 / 240.0 * CYCLE);
+            let corner = place(&pose);
+            (0..2).map(|k| leg(&pose, k).2.x + LIMB / 2.0 - corner).fold(f32::MIN, f32::max)
+        })
+        .fold(f32::MIN, f32::max)
 }
 
 struct Pen<'a> {
@@ -289,84 +382,179 @@ impl Pen<'_> {
     }
 }
 
-/// Draws him into `px` facing left, his back on the handle's near edge at `at` (on the
-/// ground), `scale` pixels a grid step, in `colour`, the bazooka held `carry`'s way.
-pub fn draw(px: &mut Pixmap, at: (f32, f32), scale: f32, pose: &Pose, carry: Carry, colour: Color) {
-    let shoulder = up(pose.hip, pose.lean, TORSO);
-    let head = up(shoulder, pose.head, NECK);
-    // The body's own frame (the hip at 0, up the spine = -y, his back = -x) and the head's.
-    let body = Transform::from_rotate(pose.lean).post_translate(pose.hip.x, pose.hip.y);
-    let skull = Transform::from_rotate(pose.head).post_translate(head.x, head.y);
-    let back = -(BODY / 2.0 + CUT);
-    let pack = rounded(back - 1.8, -5.6, 2.8, 4.0, 0.9).and_then(|s| s.transform(body));
-    let face = PathBuilder::from_circle(0.0, 0.0, HEAD).and_then(|s| s.transform(skull));
-    let hat = helmet().and_then(|s| s.transform(skull));
-    // His back, measured: the furthest back of the pack, the body, the head and the
-    // bazooka's back end lies on the handle (mirrored, so the furthest back is the
-    // smallest x).
-    let butt = tube(shoulder, carry).0.x - 1.3;
-    let rear = [&pack, &face, &hat].iter().filter_map(|s| s.as_ref().map(|s| s.bounds().left())).fold(pose.hip.x.min(shoulder.x).min(butt + BODY / 2.0) - BODY / 2.0, f32::min);
+/// The minecart, its near rim corner at x `corner` on his grid, as on his photo: a box
+/// whose sides lean out a little, the band round its rim and the strap down its middle
+/// each marked off by a gap; under it, set off by a gap, a frame on a middle pivot; two
+/// spoked wheels (a ring round a hub) on the floor, set off from the frame by a gap.
+fn cart(pen: &mut Pen, corner: f32) {
+    // Into the cart from its near side (`u`) and up from the floor (`v`).
+    let q = |u: f32, v: f32| p(corner - u, -v);
+    // A box `u0` to `u1` across, `v0` to `v1` up, its corners `r` round.
+    let block = |u0: f32, u1: f32, v0: f32, v1: f32, r: f32| rounded(corner - u1, -v1, u1 - u0, v1 - v0, r, r);
+    let (foot, r) = (RIM - BOX, ROUND);
+    // The box, its corners rounded by a round-joined stroke round one `ROUND` inside it.
+    let (top, low) = (FLARE * r + r, FLARE * (BOX - r) + r);
+    if let Some(body) = shut(&[q(top, RIM - r), q(CART - top, RIM - r), q(CART - low, foot + r), q(low, foot + r)]) {
+        pen.fill(&body, false);
+        pen.stroke(&body, 2.0 * r, false);
+    }
+    let band = RIM - BAND;
+    let inset = FLARE * BAND + CUT / 2.0;
+    let mid = CART / 2.0;
+    let gaps = [
+        [q(inset, band), q(CART - inset, band)],
+        [q(mid - STRAP / 2.0, band), q(mid - STRAP / 2.0, foot + CUT)],
+        [q(mid + STRAP / 2.0, band), q(mid + STRAP / 2.0, foot + CUT)],
+    ];
+    for gap in &gaps {
+        if let Some(gap) = line(gap) {
+            pen.stroke(&gap, CUT, true);
+        }
+    }
+    // The frame: a beam under the box, joined to it by the pivot in its middle.
+    let (low, high, wide) = BEAM;
+    let (beam, pivot) = (CART * wide / 2.0, CART * PIVOT / 2.0);
+    for part in [block(mid - beam, mid + beam, low, high, (high - low) / 2.0), block(mid - pivot, mid + pivot, high - 0.1, foot + 0.1, 0.2)] {
+        if let Some(part) = part {
+            pen.fill(&part, false);
+        }
+    }
+    for u in [mid - AXLE, mid + AXLE] {
+        let circle = |r: f32| PathBuilder::from_circle(corner - u, -WHEEL, r);
+        if let (Some(wheel), Some(hole), Some(hub)) = (circle(WHEEL), circle(WHEEL * 0.55), circle(WHEEL * 0.28)) {
+            pen.shape(&wheel);
+            pen.fill(&hole, true);
+            pen.fill(&hub, false);
+        }
+    }
+}
+
+/// Gaps cut across a limb of `width` from `a` toward `b`, at each share of the way along.
+fn ring(pen: &mut Pen, a: Point, b: Point, at: &[f32], width: f32) {
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let len = (dx * dx + dy * dy).sqrt().max(1e-3);
+    let (nx, ny) = (-dy / len * width / 2.0, dx / len * width / 2.0);
+    for &t in at {
+        let c = p(a.x + dx * t, a.y + dy * t);
+        if let Some(gap) = line(&[p(c.x - nx, c.y - ny), p(c.x + nx, c.y + ny)]) {
+            pen.stroke(&gap, CUT * 0.8, true);
+        }
+    }
+}
+
+/// The M1938 canvas legging from `ankle` up to `wrap` (toward `knee`): the wool trouser
+/// bloused over its top, a gap at each end, its laces down its middle.
+fn gaiter(pen: &mut Pen, ankle: Point, wrap: Point, knee: Point) {
+    let (dx, dy) = (knee.x - wrap.x, knee.y - wrap.y);
+    let len = (dx * dx + dy * dy).sqrt().max(1e-3);
+    pen.limb(&[wrap, p(wrap.x + dx / len * 0.8, wrap.y + dy / len * 0.8)], WRAP + 0.3, None);
+    ring(pen, ankle, wrap, &[0.0, 1.0], WRAP + 0.3);
+    let along = |t: f32| p(ankle.x + (wrap.x - ankle.x) * t, ankle.y + (wrap.y - ankle.y) * t);
+    if let Some(lace) = line(&[along(0.3), along(0.8)]) {
+        pen.stroke(&lace, CUT * 0.6, true);
+    }
+}
+
+/// Draws the cart and him into `px`: the cart's near rim corner at `at.0`, its wheels on
+/// the floor at `at.1`; him facing left, his back on its near side; `scale` pixels a grid
+/// step, in `colour`.
+pub fn draw(px: &mut Pixmap, at: (f32, f32), scale: f32, pose: &Pose, colour: Color) {
+    let corner = place(pose);
+    let (shoulder, [face, hat]) = upper(pose);
     let mut ink = Paint { anti_alias: true, ..Paint::default() };
     ink.set_color(colour);
     let clear = Paint { anti_alias: true, blend_mode: BlendMode::Clear, ..Paint::default() };
-    let ts = Transform::from_row(-scale, 0.0, 0.0, scale, at.0 + rear * scale, at.1);
+    let ts = Transform::from_row(-scale, 0.0, 0.0, scale, at.0 + corner * scale, at.1);
     let mut pen = Pen { px, ts, ink, clear };
-    // Hands placed against the handle (x 0 in `pose`) follow the back onto it.
-    let hands = pose.hands.map(|h| if h.x <= LIMB { p(h.x + rear, h.y) } else { h });
+    cart(&mut pen, corner);
 
-    let leg = |i: usize| {
-        let (knee, ankle) = joint(pose.hip, pose.ankles[i], THIGH, SHIN, |a, b| a.x > b.x);
-        let t = pose.toes[i].to_radians();
-        let toe = p(ankle.x + BOOT * t.cos(), ankle.y + BOOT * t.sin());
-        // The leggings: the shin's lower 45%, from the ankle up.
-        let wrap = p(ankle.x + (knee.x - ankle.x) * 0.45, ankle.y + (knee.y - ankle.y) * 0.45);
-        (knee, ankle, toe, wrap)
-    };
-    let arm = |i: usize| joint(shoulder, hands[i], UPPER_ARM, FOREARM, |a, b| a.y > b.y);
+    let arm = |i: usize| joint(shoulder, pose.hands[i], UPPER_ARM, FOREARM, |a, b| a.y > b.y);
     let bazooka = |pen: &mut Pen| {
-        let (rear, front) = tube(shoulder, carry);
-        let (dx, dy) = ((front.x - rear.x) / TUBE, (front.y - rear.y) / TUBE);
-        let at = |k: f32, under: f32| p(rear.x + dx * k - dy * under, rear.y + dy * k + dx * under);
-        // The tube from just ahead of its back end, the breech guard (a flared ring about
-        // twice the tube's width) set off by a gap, the wooden shoulder stock under it
-        // behind the grip, and the trigger grip hanging under it.
+        let (back, front) = tube(shoulder);
+        let at = |k: f32, under: f32| on(back, front, k, under);
+        let (trigger, fore) = (TRIGGER * TUBE, FORE * TUBE);
+        // From his photo, back to front: the tube (its round ends kept inside its length),
+        // the FIRE / SAFE box on top, the trigger grip and the front grip under it, both
+        // raked back; the wooden shoulder stock hanging under it at his shoulder.
         let parts = [
-            (vec![at(0.9, 0.0), front], 1.5),
-            (vec![rear, at(0.2, 0.0)], 2.6),
-            (vec![at(TUBE * GRIP - 2.6, 0.9), at(TUBE * GRIP - 0.6, 0.9)], 1.2),
-            (vec![at(TUBE * GRIP, 0.0), at(TUBE * GRIP - 0.3, 1.5)], 1.1),
+            (vec![at(BORE / 2.0, 0.0), at(TUBE - BORE / 2.0, 0.0)], BORE),
+            (vec![at(3.1, -1.05), at(3.9, -1.05)], 0.9),
+            (vec![at(trigger, 0.5), at(trigger - 0.3, 2.0)], 1.0),
+            (vec![at(fore, 0.5), at(fore - 0.4, 2.1)], 1.0),
         ];
+        let stock = shut(&[at(4.9, 0.4), at(6.4, 0.4), at(6.2, 2.4), at(5.3, 2.5)]);
+        // The open wire hoop standing off the back end, and the front sight's square wire
+        // frame round the muzzle.
+        let hoop = {
+            let mut b = PathBuilder::new();
+            let (a, c1, c2, m) = (at(0.9, -0.75), at(0.3, -1.8), at(-1.0, -1.5), at(-1.0, 0.0));
+            b.move_to(a.x, a.y);
+            b.cubic_to(c1.x, c1.y, c2.x, c2.y, m.x, m.y);
+            let (c2, c1, a) = (at(-1.0, 1.5), at(0.3, 1.8), at(0.9, 0.75));
+            b.cubic_to(c2.x, c2.y, c1.x, c1.y, a.x, a.y);
+            b.finish()
+        };
+        let sight = shut(&[at(TUBE - 0.5, -1.7), at(TUBE + 0.7, -1.7), at(TUBE + 0.7, 1.7), at(TUBE - 0.5, 1.7)]);
+        // Every gap first, then every part, so the parts join each other.
         for (pts, w) in &parts {
             if let Some(path) = line(pts) {
                 pen.stroke(&path, w + 2.0 * CUT, true);
             }
+        }
+        if let Some(stock) = &stock {
+            pen.fill(stock, true);
+            pen.stroke(stock, 0.6 + 2.0 * CUT, true);
         }
         for (pts, w) in &parts {
             if let Some(path) = line(pts) {
                 pen.stroke(&path, *w, false);
             }
         }
+        if let Some(stock) = &stock {
+            pen.fill(stock, false);
+            pen.stroke(stock, 0.6, false);
+        }
+        for wire in [&hoop, &sight].into_iter().flatten() {
+            pen.stroke(wire, 0.6, false);
+        }
     };
 
-    // Back to front: the far leg and arm, the pack, the body, the bazooka on his shoulder
-    // (behind the head; hung at his side it goes in front of him), the head, the near
-    // leg, the near arm.
-    let (knee, ankle, toe, wrap) = leg(0);
+    // Back to front: the far leg and arm, the body, the bazooka on his
+    // shoulder (behind the head), the head, the near leg, the near arm.
+    let (knee, ankle, toe, wrap) = leg(pose, 0);
     pen.limb(&[pose.hip, knee, ankle, toe], LIMB, None);
     pen.limb(&[ankle, wrap], WRAP, None);
+    gaiter(&mut pen, ankle, wrap, knee);
     let (elbow, hand) = arm(0);
     pen.limb(&[shoulder, elbow, hand], LIMB, None);
-    if let Some(pack) = &pack {
-        pen.fill(pack, false);
-    }
-    // The body, a thin seam cut between it and the pack.
+    ring(&mut pen, hand, elbow, &[CUFF / FOREARM], LIMB);
+    // The body.
     if let Some(torso) = line(&[pose.hip, shoulder]) {
         pen.stroke(&torso, BODY + 0.9, true);
         pen.stroke(&torso, BODY, false);
     }
-    if carry != Carry::Slung {
-        bazooka(&mut pen);
+    // His kit (his ask 2026-11-21: the pack "just looks like a rectangle", "just remove the
+    // backpack ... add more detail to the solider. right now he looks kind of nakid"), the
+    // GI's in one colour, each marked off by gaps (his ask after: "do some research on what
+    // actual soliders in ww2 wore": the M1923 cartridge belt with its pouches, the M1910
+    // canteen in its cover on his hip (after the near leg, over it), M1941 trousers bloused
+    // into laced M1938 leggings), cuffs at his wrists.
+    let body = Transform::from_rotate(pose.lean).post_translate(pose.hip.x, pose.hip.y);
+    let across = |pen: &mut Pen, ts: Transform, ys: &[f32], half: f32| {
+        for &y in ys {
+            if let Some(gap) = line(&[p(-half, y), p(half, y)]).and_then(|l| l.transform(ts)) {
+                pen.stroke(&gap, CUT, true);
+            }
+        }
+    };
+    across(&mut pen, body, &[BELT.0, BELT.1], BODY / 2.0);
+    // The M1923 cartridge belt's pouches.
+    for x in [-0.3, 0.6] {
+        if let Some(tick) = line(&[p(x, BELT.0), p(x, BELT.1)]).and_then(|l| l.transform(body)) {
+            pen.stroke(&tick, CUT * 0.8, true);
+        }
     }
+    bazooka(&mut pen);
     // The head: a gap all round it and the helmet, the face cut from the helmet by a
     // gap under the brim.
     if let (Some(face), Some(hat)) = (face, hat) {
@@ -377,19 +565,22 @@ pub fn draw(px: &mut Pixmap, at: (f32, f32), scale: f32, pose: &Pose, carry: Car
         pen.fill(&face, false);
         pen.shape(&hat);
     }
-    let (knee, ankle, toe, wrap) = leg(1);
+    let (knee, ankle, toe, wrap) = leg(pose, 1);
     pen.limb(&[pose.hip, knee, ankle, toe], LIMB, Some(0.4));
     pen.limb(&[ankle, wrap], WRAP, None);
-    if carry == Carry::Slung {
-        bazooka(&mut pen);
+    gaiter(&mut pen, ankle, wrap, knee);
+    // The M1910 canteen in its canvas cover: round at the foot, its flap marked off.
+    let (cx, cy, cw, ch) = CANTEEN;
+    if let Some(canteen) = rounded(cx, cy, cw, ch, 0.4, cw / 2.0).and_then(|c| c.transform(body)) {
+        pen.shape(&canteen);
+    }
+    if let Some(flap) = line(&[p(cx, cy + 0.7), p(cx + cw, cy + 0.7)]).and_then(|l| l.transform(body)) {
+        pen.stroke(&flap, CUT * 0.8, true);
     }
     let (elbow, hand) = arm(1);
     pen.limb(&[shoulder, elbow, hand], LIMB, Some(0.4));
+    ring(&mut pen, hand, elbow, &[CUFF / FOREARM], LIMB);
 }
-
-/// How far ahead of the handle his front toe ever reaches (grid steps): where the wave
-/// ends, the same spot all through his steps so it never jumps with them.
-pub const REACH: f32 = FAR + BOOT + LIMB;
 
 #[cfg(test)]
 mod tests {
@@ -427,21 +618,23 @@ mod tests {
     }
 
     /// One picture as the music box would show it: the real bar at real size (today's
-    /// wave and handle, `wavy::paint`, the handle's near edge at `contact`) and a 4x look
-    /// at him beside it.
-    fn shot(c: &mp_ui::colours::Colours, pose: &Pose, carry: Carry, contact: f32, wave: f32, zx: i32) -> Pixmap {
+    /// wave up to `reach` ahead of the cart, and the rest of the bar from a gap past the
+    /// cart, `wavy::paint`; the handle it stands in for left out), the cart's near rim
+    /// corner at `contact`, and a 4x look at him and the cart beside it.
+    fn shot(c: &mp_ui::colours::Colours, pose: &Pose, contact: f32, wave: f32, zx: i32, reach: f32) -> Pixmap {
         let (sw, sh, top) = (260usize, 48usize, 3usize);
-        let (zoom, zw) = (4.0f32, 80u32);
+        let (zoom, zw) = (4.0f32, 96u32);
         let length = sw as f32 - wavy::HANDLE - wavy::GAP;
         let mut strip = Pixmap::new(sw as u32, sh as u32).unwrap();
         strip.fill(colour(c.ground));
-        let end = (contact - REACH * SCALE - 2.0).max(0.0);
+        let end = (contact - reach * SCALE - 2.0).max(0.0);
         over(&mut strip, &wavy::paint(sw as f32, end / length, wavy::TALL, wave, c, true), sw, top, 0..end.ceil() as usize);
-        let filled = contact - wavy::GAP;
-        over(&mut strip, &wavy::paint(sw as f32, filled / length, wavy::TALL, wave, c, true), sw, top, filled.ceil() as usize..sw);
+        let rest = contact + CART * SCALE + wavy::GAP;
+        let filled = rest - wavy::GAP - wavy::HANDLE - wavy::GAP;
+        over(&mut strip, &wavy::paint(sw as f32, filled / length, wavy::TALL, wave, c, true), sw, top, rest.ceil() as usize..sw);
         let mut man = Pixmap::new(sw as u32, sh as u32).unwrap();
         let floor = top as f32 + wavy::HELD / 2.0 + wavy::TALL / 2.0;
-        draw(&mut man, (contact, floor), SCALE, pose, carry, colour(c.accent));
+        draw(&mut man, (contact, floor), SCALE, pose, colour(c.accent));
         strip.draw_pixmap(0, 0, man.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
         let mut shot = Pixmap::new(16 + sw as u32 + 24 + zw * zoom as u32 + 16, 16 + sh as u32 * zoom as u32 + 16).unwrap();
         shot.fill(colour(c.frame));
@@ -456,34 +649,42 @@ mod tests {
         PathBuf::from(std::env::var_os("MP_TEST_PICTURES").expect("MP_TEST_PICTURES: the folder for the pictures"))
     }
 
-    /// The three ways to hold the bazooka, one above the other, mid-stride
-    /// (`carries.png`).
+    /// Him and the cart mid-stride (`still.png`).
     #[test]
     #[ignore]
-    fn carries() {
+    fn still() {
         let c = mp_ui::colours::load();
-        let shots: Vec<Pixmap> = [Carry::Low, Carry::Slung, Carry::Shoulder].into_iter().map(|carry| shot(&c, &pose(0.6, carry), carry, 200.0, 0.0, 200 - 70)).collect();
-        let mut sheet = Pixmap::new(shots[0].width(), shots[0].height() * 3).unwrap();
-        for (i, s) in shots.iter().enumerate() {
-            sheet.draw_pixmap(0, (i as u32 * s.height()) as i32, s.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
-        }
-        sheet.save_png(folder().join("carries.png")).unwrap();
+        shot(&c, &pose(0.6), 190.0, 0.0, 190 - 56, reach()).save_png(folder().join("still.png")).unwrap();
+    }
+
+    /// Him and the cart large, every shape plain (`big.png`).
+    #[test]
+    #[ignore]
+    fn big() {
+        let c = mp_ui::colours::load();
+        let mut px = Pixmap::new(560, 300).unwrap();
+        px.fill(colour(c.ground));
+        let mut man = Pixmap::new(560, 300).unwrap();
+        draw(&mut man, (300.0, 280.0), 12.0, &pose(0.6), colour(c.accent));
+        px.draw_pixmap(0, 0, man.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+        px.save_png(folder().join("big.png")).unwrap();
     }
 
     /// His push filmed (Playback Soldier plan step 2), 60 pictures a second: 4 s playing,
     /// a pause (he slows to a freeze with the wave), 2 s still, 3 s playing again; the
-    /// handle creeps on as a 3-minute song's does. `MP_TEST_PICTURES=<folder> cargo test
-    /// --release -p mp-shell film -- --ignored` writes `film-0000.png` on.
+    /// cart creeps on as a 3-minute song's handle does. `MP_TEST_PICTURES=<folder> cargo
+    /// test --release -p mp-shell film -- --ignored` writes `film-0000.png` on.
     #[test]
     #[ignore]
     fn film() {
         let c = mp_ui::colours::load();
         let dir = folder();
+        let reach = reach();
         let fps = 60usize;
         let dt = 1.0 / fps as f32;
         // A 3-minute song over a ~330-wide bar.
         let creep = 330.0 / 180.0;
-        let start = 200.0f32;
+        let start = 190.0f32;
         let t0 = Instant::now();
         let mut speed = Tween::new(1.0, SPATIAL);
         let (mut clock, mut wave, mut contact) = (0.0f32, 0.0f32, start);
@@ -499,7 +700,9 @@ mod tests {
                     contact += creep * dt;
                 }
             }
-            shot(&c, &pose(clock, Carry::Low), Carry::Low, contact, wave, start as i32 - 70).save_png(dir.join(format!("film-{i:04}.png"))).unwrap();
+            shot(&c, &pose(clock), contact, wave, start as i32 - 56, reach).save_png(dir.join(format!("film-{i:04}.png"))).unwrap();
         }
     }
 }
+
+
