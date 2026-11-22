@@ -8,6 +8,13 @@
 //! dashboard calendar, @b51fdb3 `modules/dashboard/dash/Calendar.qml`); days do
 //! nothing until the Planner exists; the strip's menus in bold.
 
+// The left panel's saved file (Calendar Panel plan, step 1): nothing calls it
+// until step 2 puts the panel on screen.
+#[allow(dead_code)]
+mod ics;
+#[allow(dead_code)]
+mod store;
+
 use iced::advanced::image::{self, Renderer as _};
 use iced::advanced::text::{self, Renderer as _};
 use iced::advanced::{Renderer as _, mouse, renderer};
