@@ -52,11 +52,14 @@
 //!   under the menu, 5 apart and melted, as Caelestia stacks its notices over its sidebar
 //!   (`drawers/Panels.qml`, the sidebar's `anchors.top: notifications.bottom`): as far
 //!   as the share of the menu's width over the column, so it follows the menu along the
-//!   bar (his pick 2026-11-21). The menu takes the pointer over those 5, so it crosses
-//!   from one to the other without leaving both.
+//!   bar (his pick 2026-11-21). Ours: it glides there smooth on its own (SlowEffects, no
+//!   jelly; his pick 2026-11-21 "no bounce/wobble, just smoothly slide"), to where the
+//!   menu is going, not with the menu's bounce. The menu takes the pointer over those
+//!   5, so it crosses from one to the other without leaving both.
 //! - Opened from all the way in while such a menu is out over its column, it grows down
 //!   out of the menu instead, top first, its insides riding down from behind it, as the
-//!   menu's out of the bar (his ask 2026-11-21); it goes back the way it came.
+//!   menu's out of the bar (his ask 2026-11-21); it goes back the way it came. Both ways
+//!   smooth too (SlowEffects, no jelly: the same pick).
 //! - Menu and side are painted as one blob under one shadow (`blob::paint` of both, each
 //!   dot once: `blob::less`); each takes the pointer on its own shown part, and tells
 //!   its own hover, picks and close (`.side`'s events), the sheet its size and input.
@@ -212,6 +215,8 @@ struct SideState {
     /// (opened under one), not sliding out of the frame.
     target: Option<bool>,
     grow: bool,
+    /// How far its top is lowered under the bar's menu over it.
+    top: Tween,
     jelly: Jelly,
     /// The content's height, told to the page (`Body::fit`).
     height: f32,
@@ -252,11 +257,14 @@ struct State {
     alive: bool,
     fresh: bool,
     jelly: Jelly,
-    /// Where the sheet starts on the screen (its right edge is the screen's), and the
-    /// size asked for.
+    /// Where the sheet starts on the screen (its right edge is the screen's), where it
+    /// started before its width last changed, and the size asked for.
     left: f32,
+    before: f32,
     asked: Option<Size>,
     hit: Option<Vec<Rectangle>>,
+    /// The pointer on the screen, as the compositor last told it.
+    pointer: Option<Point>,
     over: bool,
     closed: bool,
     look: Option<Look>,
@@ -272,7 +280,11 @@ impl<Message> Popout<'_, Message> {
             return;
         }
         let shadow = Shadow::of(&self.colours);
+        let was_left = s.left;
         s.left = self.screen.width - room.width;
+        if s.left != was_left {
+            s.before = was_left;
+        }
         let holds = |want: Size| room.width + 0.5 >= want.width && room.height + 0.5 >= want.height;
         let size = s.sizes[self.current];
         let wanted = (self.place(&s.frame, size.width), size, self.open, self.current);
@@ -281,13 +293,23 @@ impl<Message> Popout<'_, Message> {
         let hidden = s.fresh || (s.out.value(now) <= 0.0 && !s.out.moving(now));
 
         // The side panel where it is now: its body, jelly, open, and whether it is still;
-        // its column under the menu as it is now (a target set below starts from there,
-        // and one set at once is set while the menu is in).
+        // its column under the menu: its top glides on its own, smooth (no bounce, his pick
+        // 2026-11-21), to 5 under where the menu is going, from where it is (a new side
+        // panel starts there).
         let column = column(&s.frame);
-        let live = under(column, s.x.value(now), s.w.value(now), s.h.value(now), s.out.value(now));
+        if let Some(side) = s.side.as_mut() {
+            let to = s.target.map_or(0.0, |(place, size, open, _)| under(column, place, size.width, size.height, if open { 1.0 } else { 0.0 }).y - column.y);
+            if side.target.is_none() {
+                side.top.set(to);
+            } else {
+                side.top.go(to, now);
+            }
+        }
+        let drop = s.side.as_ref().map_or(0.0, |side| side.top.value(now).clamp(0.0, column.height));
+        let live = Rectangle { y: column.y + drop, height: column.height - drop, ..column };
         let side_now = self.side.as_ref().zip(s.side.as_ref()).map(|(part, side)| {
             let m = side.jelly.matrix();
-            let still = side.target == Some(part.open) && !side.out.moving(now) && !side.jelly.moving();
+            let still = side.target == Some(part.open) && !side.out.moving(now) && !side.top.moving(now) && !side.jelly.moving();
             (side_body(live, side.out.value(now), m[2], side.grow), m, part.open, still)
         });
 
@@ -319,6 +341,10 @@ impl<Message> Popout<'_, Message> {
         }
 
         // The targets, once the sheet holds them: placed at once while hidden.
+        // While the side panel is out, the menu moves smooth, no jelly (his pick
+        // 2026-11-21: the one coming second slides, no bounce or wobble).
+        let smooth = self.side.as_ref().is_some_and(|p| p.open);
+        let glide = if smooth { motion::EFFECTS_SLOW } else { motion::SPATIAL };
         if pending && holds(want) {
             let (place, size, open, page) = wanted;
             if hidden {
@@ -326,17 +352,17 @@ impl<Message> Popout<'_, Message> {
                 s.w.set(size.width);
                 s.jelly = Jelly::default();
             } else {
-                s.x.go(place, now);
-                s.w.go(size.width, now);
+                s.x.go_with(place, now, glide);
+                s.w.go_with(size.width, now, glide);
             }
             if s.fresh {
                 s.h.set(size.height);
                 s.fresh = false;
             } else {
-                s.h.go(size.height, now);
+                s.h.go_with(size.height, now, glide);
             }
             let to = if open { 1.0 } else { 0.0 };
-            s.out.go(to, now);
+            s.out.go_with(to, now, glide);
             s.alpha.go(to, now);
             if open && !s.alive {
                 s.alive = true;
@@ -356,7 +382,8 @@ impl<Message> Popout<'_, Message> {
             if part.open && side.out.value(now) <= 0.0 {
                 side.grow = live.y > column.y + 0.5;
             }
-            side.out.go(if part.open { 1.0 } else { 0.0 }, now);
+            // Grown out of a menu it slides smooth, out and back (his pick 2026-11-21).
+            side.out.go_with(if part.open { 1.0 } else { 0.0 }, now, if side.grow { motion::EFFECTS_SLOW } else { motion::SPATIAL });
             side.target = Some(part.open);
         }
         // Faded out on closing: the insides go.
@@ -367,7 +394,8 @@ impl<Message> Popout<'_, Message> {
 
         let (x, w, h, out) = (s.x.value(now), s.w.value(now), s.h.value(now), s.out.value(now));
         let (content, body) = boxes(x, w, h, out);
-        s.jelly.step(body.center(), now, if self.open { JELLY_OPEN } else { JELLY_CLOSING });
+        let jelly = if smooth { 0.0 } else if self.open { JELLY_OPEN } else { JELLY_CLOSING };
+        s.jelly.step(body.center(), now, jelly);
         let matrix = s.jelly.matrix();
         let shown = Rectangle { x, y: style::BAR, width: w, height: (h * out).max(0.0) };
         // The 5 down to the side panel under it melt shut: the menu takes the pointer there.
@@ -390,13 +418,20 @@ impl<Message> Popout<'_, Message> {
         let mut side_panel = None;
         if let (Some(part), Some(side)) = (&self.side, s.side.as_mut()) {
             let out = side.out.value(now);
-            side.jelly.step(side_body(live, out, 1.0, side.grow).center(), now, JELLY_SIDE);
+            // The jelly hears only its slide out of the frame: none for its top making room
+            // or its growing out of a menu (his pick 2026-11-21, no wobble there).
+            let centre = side_body(column, if side.grow { 1.0 } else { out }, 1.0, false).center();
+            side.jelly.step(centre, now, JELLY_SIDE);
             let matrix = side.jelly.matrix();
             let body = side_body(live, out, matrix[2], side.grow);
             // Grown out of the menu: shown from the top down, the insides riding down
-            // from behind it with its bottom.
+            // from behind it with its bottom. Where the menu is over it, shown only under
+            // the menu (its top rising faster than a menu going back up keeps its insides
+            // hidden behind it).
             let (down, drop) = if side.grow { ((live.height * out).clamp(0.0, live.height), live.height * (1.0 - out).max(0.0)) } else { (live.height, 0.0) };
-            let shown = Rectangle { x: body.x, y: live.y, width: (room_right - body.x).max(0.0), height: down };
+            let over_it = shown.x < live.x + live.width && live.x < shown.x + shown.width;
+            let from = if over_it { live.y.max(shown.y + shown.height) } else { live.y };
+            let shown = Rectangle { x: body.x, y: from, width: (room_right - body.x).max(0.0), height: (live.y + down - from).max(0.0) };
             let top = (live.y + PAD).round();
             let content = Rectangle { x: (body.x + PAD).round(), y: (top - drop).round(), width: side::inside(), height: (live.y + live.height - PAD - top).max(0.0) };
             side.height = content.height;
@@ -420,9 +455,21 @@ impl<Message> Popout<'_, Message> {
         s.picture = (!areas.is_empty()).then(|| Picture::keep(s.picture.take(), &s.frame, &panels, &areas, self.colours.frame, &shadow));
 
         // The parts that take the pointer: what shows of each, while open (Caelestia's mask).
-        let to_sheet = Vector::new(-s.left, -style::BAR);
+        // The sheet is pinned right, so a change of width moves its left edge, and its new
+        // size lands with a picture while the region lands on its own: for a picture either
+        // may meet the other, and a pointer on a part would fall off it (the compositor
+        // sends it away). So while the width changes the region is laid for the old width,
+        // this one and the one asked; the exact one follows once it has held a picture.
         let side_shown = self.side.as_ref().zip(s.side.as_ref()).filter(|(part, _)| part.open).and_then(|(_, side)| side.look).map(|l| l.shown);
-        let zones: Vec<Rectangle> = [self.open.then_some(hit), side_shown].into_iter().flatten().map(|r| whole(r) + to_sheet).filter(|r| r.width > 0.0 && r.height > 0.0).collect();
+        let parts: Vec<Rectangle> = [self.open.then_some(hit), side_shown].into_iter().flatten().map(whole).filter(|r| r.width > 0.0 && r.height > 0.0).collect();
+        let mut lefts = vec![s.left];
+        for left in [was_left, self.screen.width - ask.width] {
+            if !lefts.contains(&left) {
+                lefts.push(left);
+            }
+        }
+        let settling = lefts.len() > 1;
+        let zones: Vec<Rectangle> = lefts.iter().flat_map(|&left| parts.iter().map(move |&r| r + Vector::new(-left, -style::BAR))).collect();
         if s.hit.as_ref() != Some(&zones) {
             s.hit = Some(zones.clone());
             shell.publish((self.on_event)(MenuEvent::Hit(zones)));
@@ -441,11 +488,11 @@ impl<Message> Popout<'_, Message> {
                 side.closed = true;
                 shell.publish((part.on_event)(MenuEvent::Closed));
             }
-            side_moving = side.target != Some(part.open) || side.out.moving(now) || side.jelly.moving() || part.page.moving(&*side.page, now);
+            side_moving = side.target != Some(part.open) || side.out.moving(now) || side.top.moving(now) || side.jelly.moving() || part.page.moving(&*side.page, now);
             side_wake = part.page.wake(&*side.page, now).filter(|_| part.open);
         }
         let pages = self.pages.iter().zip(&s.pages).any(|((_, page), state)| page.moving(&**state, now));
-        if pending || moving(s) || pages || side_moving {
+        if pending || moving(s) || pages || side_moving || settling {
             shell.request_redraw();
         } else if let Some(at) = self.pages[s.current].1.wake(&*s.pages[s.current], now).filter(|_| self.open).into_iter().chain(side_wake).min() {
             shell.request_redraw_at(at);
@@ -477,8 +524,10 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
             fresh: true,
             jelly: Jelly::default(),
             left: self.screen.width,
+            before: self.screen.width,
             asked: None,
             hit: None,
+            pointer: None,
             over: false,
             closed: false,
             look: None,
@@ -512,6 +561,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
                     out: Tween::new(0.0, motion::SPATIAL),
                     target: None,
                     grow: false,
+                    top: Tween::new(0.0, motion::EFFECTS_SLOW),
                     jelly: Jelly::default(),
                     height,
                     over: false,
@@ -536,9 +586,23 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
             _ => Instant::now(),
         };
         s.now = now;
+        // The pointer on the screen, from the compositor's own reports only: a change of
+        // width moves the sheet's left edge under a still pointer (it is pinned right), and
+        // the sheet's own coordinates iced keeps from the last report would then put it
+        // off what it is on. Reports already on their way still count from the left edge
+        // before (seen 2026-11-21: ~5 ms of them, after the new size had gone out), so each
+        // is read from both and the one nearer where the pointer last was is kept: it moves
+        // a few dots a report, the two edges are as far apart as the width changed.
+        if let Event::Mouse(mouse::Event::CursorMoved { .. } | mouse::Event::CursorEntered | mouse::Event::CursorLeft) = event {
+            let from = |p: Point, left: f32| p + Vector::new(left - layout.position().x, style::BAR - layout.position().y);
+            s.pointer = cursor.position().map(|p| match s.pointer {
+                Some(last) if from(p, s.before).distance(last) < from(p, s.left).distance(last) => from(p, s.before),
+                _ => from(p, s.left),
+            });
+        }
         let Some(look) = s.look else { return };
-        let o = Vector::new(layout.position().x - s.left, layout.position().y - style::BAR);
-        let on = |r: Rectangle| cursor.is_over(r + o);
+        let pointer = s.pointer;
+        let on = |r: Rectangle| pointer.is_some_and(|p| r.contains(p));
         let page = s.current;
         let busy = s.alive && self.pages[page].1.busy(&*s.pages[page]);
         let over = busy || (self.open && on(look.hit));
@@ -558,8 +622,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
                 shell.publish((part.on_event)(MenuEvent::Hover(on_side)));
             }
             let rising = part.open && side.out.moving(now);
-            let content = look.content + o;
-            let at = cursor.position().filter(|_| busy || (on_side && !rising)).map(|p| Point::new(p.x - content.x, p.y - content.y));
+            let content = look.content;
+            let at = pointer.filter(|_| busy || (on_side && !rising)).map(|p| Point::new(p.x - content.x, p.y - content.y));
             match part.page.update(&mut *side.page, event, at, now) {
                 Reply::None => {}
                 Reply::Used => {
@@ -579,8 +643,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
         }
         // The page shown hears the pointer on the card (or held, wherever it is).
         let inside = busy || (self.open && look.card.intersection(&look.shown).is_some_and(on));
-        let content = page_at(look.card, s.sizes[page]) + o;
-        let at = cursor.position().filter(|_| inside).map(|p| Point::new(p.x - content.x, p.y - content.y));
+        let content = page_at(look.card, s.sizes[page]);
+        let at = pointer.filter(|_| inside).map(|p| Point::new(p.x - content.x, p.y - content.y));
         match self.pages[page].1.update(&mut *s.pages[page], event, at, now) {
             Reply::None => {}
             Reply::Used => {
