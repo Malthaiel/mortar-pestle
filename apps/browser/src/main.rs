@@ -39,11 +39,13 @@ fn main() -> iced::Result {
     if let Some(code) = engine::helper() {
         std::process::exit(code);
     }
-    mp_ui::only_our_font();
     colours::hold();
-    // SAFETY: plain C calls before any thread of ours starts (the File Explorer's reason:
-    // big freed blocks go back to the system).
+    // SAFETY: before any thread starts. Pages need the system's fonts, so the browser
+    // skips our apps' one-folder font list (`mp_ui::only_our_font`) and drops it when the
+    // strip, which runs with it, starts us; every engine helper inherits this. Then plain
+    // C calls (the File Explorer's reason: big freed blocks go back to the system).
     unsafe {
+        std::env::remove_var("FONTCONFIG_FILE");
         libc::mallopt(libc::M_MMAP_THRESHOLD, 131_072);
     }
     let first = std::env::args().skip(1).find(|a| !a.starts_with("--"));
@@ -135,6 +137,7 @@ enum Message {
     Field(String),
     Go,
     Colours,
+    Closed,
 }
 
 impl Browser {
@@ -163,16 +166,23 @@ impl Browser {
     }
 
     fn title(&self, _: window::Id) -> String {
-        if self.title.is_empty() { "Browser".into() } else { self.title.clone() }
+        self.name().into()
+    }
+
+    /// The page's name for the tab and the window; an empty page is a new tab.
+    fn name(&self) -> &str {
+        if self.title.is_empty() || self.address == "about:blank" { "New tab" } else { &self.title }
     }
 
     fn subscription(&self) -> Subscription<Message> {
         Subscription::batch([
             Subscription::run(engine::pump).map(|()| Message::Work),
             colours::changes().map(|()| Message::Colours),
+            // iced closes the window itself and tells only of the close (Settings' way).
+            window::close_events().map(|_| Message::Closed),
             iced::event::listen_with(|event, status, _| match &event {
                 Event::Mouse(_) | Event::Keyboard(_) => Some(Message::Input(event, status == iced::event::Status::Captured)),
-                Event::Window(window::Event::Focused | window::Event::Unfocused | window::Event::CloseRequested) => Some(Message::Input(event, false)),
+                Event::Window(window::Event::Focused | window::Event::Unfocused) => Some(Message::Input(event, false)),
                 _ => None,
             }),
         ])
@@ -227,6 +237,7 @@ impl Browser {
                 engine::dark(is_dark(&self.colours));
             }
             Message::Input(event, captured) => return self.input(event, captured),
+            Message::Closed => return iced::exit(),
         }
         Task::none()
     }
@@ -253,7 +264,6 @@ impl Browser {
         match event {
             Event::Window(window::Event::Focused) => engine::focus(self.field.is_none()),
             Event::Window(window::Event::Unfocused) => engine::focus(false),
-            Event::Window(window::Event::CloseRequested) => return iced::exit(),
             Event::Mouse(mouse::Event::CursorMoved { position }) => {
                 self.pointer = position;
                 let inside = card.contains(position);
@@ -357,8 +367,7 @@ impl Browser {
     fn view(&self, _: window::Id) -> Element<'_, Message> {
         let c = self.colours;
         let hole = canvas(Hole { card: self.card, corner: self.corner, colour: c.frame }).width(Length::Fill).height(Length::Fill);
-        let name = if self.title.is_empty() { "New tab" } else { self.title.as_str() };
-        let tab = container(text(name).size(BODY).line_height(LINE_TIGHT).color(c.ink).wrapping(text::Wrapping::None))
+        let tab = container(text(self.name()).size(BODY).line_height(LINE_TIGHT).color(c.ink).wrapping(text::Wrapping::None))
             .padding([0.0, GAP_3])
             .height(CONTROL)
             .width(Length::Fill)

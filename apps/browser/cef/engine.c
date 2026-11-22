@@ -11,7 +11,6 @@
 // Threads: every engine call and callback below runs on the program's main thread
 // (the external message pump: `engine_work` from the iced loop), except
 // `on_schedule_message_pump_work`, which CEF calls from any thread.
-#define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
@@ -25,7 +24,6 @@
 #include "include/capi/cef_display_handler_capi.h"
 #include "include/capi/cef_life_span_handler_capi.h"
 #include "include/capi/cef_render_handler_capi.h"
-#include "include/capi/cef_request_context_capi.h"
 
 // Answered by src/engine.rs.
 extern void mp_pump(int64_t delay_ms);
@@ -122,11 +120,26 @@ static int CEF_CALLBACK cursor(cef_display_handler_t *self, cef_browser_t *b, ce
     mp_cursor(shape);
     return 1;
 }
+// Sites follow the desktop's dark mode (his pick 2026-11-21, live): DevTools' media
+// emulation tells the page which colours it prefers, held across its navigations.
+// Off-screen pages ignore the desktop's own setting and set_chrome_color_scheme
+// (both tried 2026-11-21).
+static void scheme(void) {
+    static int id;
+    if (!host) return;
+    char m[192];
+    int n = snprintf(m, sizeof m,
+                     "{\"id\":%d,\"method\":\"Emulation.setEmulatedMedia\",\"params\":{\"features\":"
+                     "[{\"name\":\"prefers-color-scheme\",\"value\":\"%s\"}]}}",
+                     ++id, dark ? "dark" : "light");
+    host->send_dev_tools_message(host, m, (size_t)n);
+}
 static void CEF_CALLBACK made(cef_life_span_handler_t *self, cef_browser_t *b) {
     (void)self;
     browser = b;
     host = b->get_host(b);
     host->set_focus(host, 1);
+    scheme();
 }
 static void CEF_CALLBACK closing(cef_life_span_handler_t *self, cef_browser_t *b) {
     (void)self; (void)b;
@@ -152,13 +165,8 @@ static cef_display_handler_t *CEF_CALLBACK get_display(cef_client_t *self) { (vo
 static cef_life_span_handler_t *CEF_CALLBACK get_life(cef_client_t *self) { (void)self; return &life; }
 
 // ---- start ----------------------------------------------------------------------------
-static void scheme(void) {
-    cef_request_context_t *rc = cef_request_context_get_global_context();
-    if (rc) rc->set_chrome_color_scheme(rc, dark ? CEF_COLOR_VARIANT_DARK : CEF_COLOR_VARIANT_LIGHT, 0);
-}
 static void CEF_CALLBACK ready(cef_browser_process_handler_t *self) {
     (void)self;
-    scheme();
     cef_window_info_t win = {0};
     win.size = sizeof win;
     win.windowless_rendering_enabled = 1;
@@ -178,7 +186,13 @@ static void CEF_CALLBACK schedule(cef_browser_process_handler_t *self, int64_t d
 static cef_browser_process_handler_t *CEF_CALLBACK get_process(cef_app_t *self) { (void)self; return &process; }
 // Chromium's unasked calls home off: the switches Google's own Puppeteer starts it with
 // (packages/puppeteer-core/src/node/ChromeLauncher.ts, read 2026-11-21), less its test-only
-// ones, plus CEF's own spell-check switch (it fetched a dictionary at start).
+// ones, plus CEF's own spell-check switch (it fetched a dictionary at start). The features
+// below stop the calls a network log still showed (2026-11-21, named by their traffic
+// annotations): AI Mode's check at start (`aim_eligibility_fetch`), the form helper's
+// page reports (`autofill_query`). The add-on updater still fetched the on-device AI
+// models list (component ceofaddefefcbblgcgnibnonglccbfja, asked for at every start,
+// sending the PC's details): its address resolves to nothing, which outlasts the
+// feature names Chromium keeps changing; no site uses it.
 static const char *quiet[] = {
     "disable-background-networking", "disable-component-update", "disable-sync", "disable-default-apps",
     "disable-client-side-phishing-detection", "disable-breakpad", "metrics-recording-only", "no-first-run",
@@ -193,7 +207,10 @@ static void CEF_CALLBACK switches(cef_app_t *self, const cef_string_t *type, cef
         line->append_switch(line, &name);
     }
     set(&name, "disable-features");
-    set(&value, "Translate,MediaRouter,OptimizationHints");
+    set(&value, "Translate,MediaRouter,OptimizationHints,AimEnabled,AutofillServerCommunication");
+    line->append_switch_with_value(line, &name, &value);
+    set(&name, "host-resolver-rules");
+    set(&value, "MAP update.googleapis.com ~NOTFOUND");
     line->append_switch_with_value(line, &name, &value);
     set(&name, "password-store");
     set(&value, "basic");
@@ -203,7 +220,10 @@ static void CEF_CALLBACK switches(cef_app_t *self, const cef_string_t *type, cef
 }
 
 // A helper process (the page's, the card's...) runs here and ends; -1 = we are the browser.
-int engine_helper(int argc, char **argv) {
+// No stack guard (CEF marks its own CefExecuteProcess the same, cef_app.h): the helpers
+// split off with a new guard value (`--change-stack-guard-on-fork`) and end by returning
+// through this function, so a guard here aborts every one of them at its end.
+__attribute__((no_stack_protector)) int engine_helper(int argc, char **argv) {
     cef_api_hash(CEF_API_VERSION, 0);
     base(&app.base, sizeof app);
     app.get_browser_process_handler = get_process;
@@ -250,11 +270,10 @@ int engine_start(int argc, char **argv, const char *folder, const char *url, int
     s.log_severity = LOGSEVERITY_ERROR;
     set(&s.resources_dir_path, "/usr/lib/cef");
     set(&s.locales_dir_path, "/usr/lib/cef/locales");
+    // The profile is the folder's "Default" (CEF ignores a cache_path inside the root
+    // and uses "Default" anyway, cef_types.h); an empty one would be incognito.
     set(&s.root_cache_path, folder);
-    char *profile = NULL;
-    if (asprintf(&profile, "%s/profile", folder) < 0) return 0;
-    set(&s.cache_path, profile);
-    free(profile);
+    set(&s.cache_path, folder);
     cef_main_args_t args = { argc, argv };
     return cef_initialize(&args, &s, &app, NULL);
 }
