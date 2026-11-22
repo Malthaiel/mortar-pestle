@@ -38,7 +38,7 @@ impl Motion {
     }
 
     /// Where the curve is `p` (0 to 1) through its time: for a part that runs on its own
-    /// clock (the playback soldier's steps).
+    /// clock (the playback knight's steps).
     pub fn at(self, p: f32) -> f32 {
         bezier(self.curve, p.clamp(0.0, 1.0))
     }
