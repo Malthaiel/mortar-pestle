@@ -1769,6 +1769,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "mp-browser"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "iced",
+ "libc",
+ "mp-ui",
+]
+
+[[package]]
 name = "mp-files"
 version = "0.1.0"
 dependencies = [

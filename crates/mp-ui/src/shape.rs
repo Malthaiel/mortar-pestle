@@ -24,11 +24,19 @@ pub struct Struts {
 /// runs evenly round each screen corner. 0 for one unset.
 pub fn corner() -> f32 {
     let file = niri_config();
-    let first = |key: &str| {
-        let rest = file.lines().find_map(|l| l.trim_start().strip_prefix(key)?.strip_prefix(' '))?;
-        rest.split(|c: char| !c.is_ascii_digit()).find(|w| !w.is_empty())?.parse::<f32>().ok()
-    };
-    first("geometry-corner-radius").unwrap_or(0.0) + first("gaps").unwrap_or(0.0)
+    first(&file, "geometry-corner-radius").unwrap_or(0.0) + first(&file, "gaps").unwrap_or(0.0)
+}
+
+/// niri's first `geometry-corner-radius`: the windows' corner (18 since Search Look
+/// step 5). 0 when unset. The browser's page card is this less its gap.
+pub fn window_corner() -> f32 {
+    first(&niri_config(), "geometry-corner-radius").unwrap_or(0.0)
+}
+
+/// The number after the first line starting `key ` in niri's config.
+fn first(file: &str, key: &str) -> Option<f32> {
+    let rest = file.lines().find_map(|l| l.trim_start().strip_prefix(key)?.strip_prefix(' '))?;
+    rest.split(|c: char| !c.is_ascii_digit()).find(|w| !w.is_empty())?.parse::<f32>().ok()
 }
 
 /// The first `struts { left N; right N; ... }` block in niri's config, on one line or

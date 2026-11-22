@@ -1,0 +1,20 @@
+[package]
+name = "mp-browser"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+mp-ui = { path = "../../crates/mp-ui" }
+iced = { workspace = true, features = ["tiny-skia", "wayland", "thread-pool", "crisp", "advanced", "image-without-codecs", "canvas"] }
+libc.workspace = true
+
+# Our C glue to Chromium (cef/engine.c) and the page's Wayland surface (cef/page.c),
+# built against the system's Chromium (Arch's `cef`): M&P Browser plan, step 1.
+[build-dependencies]
+cc = "1"
+
+[lints]
+workspace = true

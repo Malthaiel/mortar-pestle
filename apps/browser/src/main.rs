@@ -1,0 +1,474 @@
+//! mp-browser, "Browser" (M&P Browser plan, `Knowledge/Mortar & Pestle/Plans/M&P Browser.md`):
+//! Chromium (the system's `cef`) drawing pages inside our own window, in the Search
+//! browser's bare layout (his pick 2026-11-21): a column of tabs on the frame colour and
+//! the page as a rounded card beside it, no buttons. The address box shows in the middle
+//! of a new tab; Ctrl+L brings it over a page, Esc puts it away. Back / forward: the
+//! mouse's side buttons or Alt+Left / Right; reload Ctrl+R or F5.
+//!
+//! Step 1: one tab. The window leaves the card see-through (`Hole`) and the page is a
+//! surface under it (`page`), so the address box draws over the page. Every engine
+//! detail lives in `engine` (the seam).
+mod engine;
+mod keys;
+mod page;
+
+use std::time::Instant;
+
+use iced::advanced::graphics::core::border;
+use iced::keyboard::{self, Key, key::Named};
+use iced::mouse::{self, Button, ScrollDelta};
+use iced::widget::{Id, canvas, column, container, mouse_area, operation, row, space, stack, text, text_input};
+use iced::window::raw_window_handle::{RawDisplayHandle, RawWindowHandle};
+use iced::{Alignment, Color, Element, Event, Length, Point, Rectangle, Renderer, Shadow, Subscription, Task, Theme, Vector, window};
+use mp_ui::colours::{self, Colours};
+use mp_ui::measured::measured;
+use mp_ui::style::{BODY, CONTROL, GAP_2, GAP_3, LINE_TIGHT, ROUND_FULL, ROUND_LARGE, ROUND_XL};
+use mp_ui::{FONT_TTF, MEDIUM};
+
+/// Search's column of tabs (`Metrics.side`, `driceroland/Search` `Design.swift`).
+const SIDE: f32 = 232.0;
+/// Search's address field, "in both the places it shows up" (`Metrics.fieldWidth`).
+const FIELD: f32 = 560.0;
+/// The card's distance from the window's edges and the column (Search's `cardGap`).
+const CARD_GAP: f32 = GAP_2;
+/// One wheel notch, in the page's dots (CEF's off-screen sample's GTK step).
+const NOTCH: f32 = 40.0;
+
+fn main() -> iced::Result {
+    // The engine's helper processes start this same program: they run and end here.
+    if let Some(code) = engine::helper() {
+        std::process::exit(code);
+    }
+    mp_ui::only_our_font();
+    colours::hold();
+    // SAFETY: plain C calls before any thread of ours starts (the File Explorer's reason:
+    // big freed blocks go back to the system).
+    unsafe {
+        libc::mallopt(libc::M_MMAP_THRESHOLD, 131_072);
+    }
+    let first = std::env::args().skip(1).find(|a| !a.starts_with("--"));
+    let folder = format!("{}/.local/share/mp-browser", std::env::var("HOME").unwrap_or_default());
+    let c = colours::load();
+    if !engine::start(&folder, first.as_deref().unwrap_or("about:blank"), refresh(), is_dark(&c), c.ground) {
+        eprintln!("mp-browser: the engine did not start");
+        return Ok(());
+    }
+    let done = iced::daemon(move || Browser::new(first.is_none()), Browser::update, Browser::view)
+        .title(Browser::title)
+        .subscription(Browser::subscription)
+        .style(|s: &Browser, _| iced::theme::Style { background_color: Color::TRANSPARENT, text_color: s.colours.ink })
+        .settings(iced::Settings { fonts: vec![FONT_TTF.into()], default_font: MEDIUM, default_text_size: BODY.into(), ..Default::default() })
+        .run();
+    engine::stop();
+    done
+}
+
+/// The focused screen's refresh rate (niri's own report), the page's top picture rate.
+fn refresh() -> u32 {
+    let out = std::process::Command::new("niri").args(["msg", "--json", "focused-output"]).output();
+    let Ok(out) = out else { return 60 };
+    let json = String::from_utf8_lossy(&out.stdout);
+    let field = |name: &str, from: &str| -> Option<u64> {
+        let at = from.find(&format!("\"{name}\":"))? + name.len() + 3;
+        from[at..].split(|c: char| !c.is_ascii_digit()).find(|w| !w.is_empty())?.parse().ok()
+    };
+    // `current_mode` is an index into `modes`; each mode's `refresh_rate` is in mHz.
+    let current = field("current_mode", &json).unwrap_or(0) as usize;
+    let modes = json.split("\"refresh_rate\":").skip(1).filter_map(|m| m.split(|c: char| !c.is_ascii_digit()).next()?.parse::<u64>().ok()).collect::<Vec<_>>();
+    modes.get(current).map_or(60, |mhz| (mhz / 1000).max(1) as u32)
+}
+
+/// Sites follow the desktop (his pick): read from the card colour mp-theme wrote.
+fn is_dark(c: &Colours) -> bool {
+    let g = c.ground;
+    0.2126 * g.r + 0.7152 * g.g + 0.0722 * g.b < 0.5
+}
+
+/// What the address box was given: an address goes there, words go to DuckDuckGo.
+fn target(typed: &str) -> String {
+    let t = typed.trim();
+    if t.contains("://") || t.starts_with("about:") {
+        return t.into();
+    }
+    if !t.contains(char::is_whitespace) && (t.contains('.') || t.starts_with("localhost")) {
+        return format!("https://{t}");
+    }
+    let mut q = String::new();
+    for b in t.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => q.push(b as char),
+            b' ' => q.push('+'),
+            _ => q.push_str(&format!("%{b:02X}")),
+        }
+    }
+    format!("https://duckduckgo.com/?q={q}")
+}
+
+fn address_id() -> Id {
+    Id::new("address")
+}
+
+struct Browser {
+    colours: Colours,
+    card: Option<Rectangle>,
+    title: String,
+    address: String,
+    cursor: engine::Cursor,
+    /// The address box's words while it shows.
+    field: Option<String>,
+    /// The card's corner: niri's window corner less the card's gap (the even-gap rule).
+    corner: f32,
+    pointer: Point,
+    inside: bool,
+    mods: u32,
+    held: u32,
+    last_click: Option<(Instant, Point, Button, i32)>,
+}
+
+#[derive(Debug, Clone)]
+enum Message {
+    Opened(window::Id),
+    Ready(bool),
+    Work,
+    Card(Rectangle),
+    Input(Event, bool),
+    Field(String),
+    Go,
+    Colours,
+}
+
+impl Browser {
+    fn new(blank: bool) -> (Self, Task<Message>) {
+        let (_, open) = window::open(window::Settings {
+            transparent: true,
+            platform_specific: window::settings::PlatformSpecific { application_id: "mp-browser".into(), ..Default::default() },
+            ..Default::default()
+        });
+        let corner = (mp_ui::shape::window_corner() - CARD_GAP).max(0.0);
+        let state = Browser {
+            colours: colours::load(),
+            card: None,
+            title: String::new(),
+            address: String::new(),
+            cursor: engine::Cursor::Arrow,
+            field: blank.then(String::new),
+            corner,
+            pointer: Point::ORIGIN,
+            inside: false,
+            mods: 0,
+            held: 0,
+            last_click: None,
+        };
+        (state, open.map(Message::Opened))
+    }
+
+    fn title(&self, _: window::Id) -> String {
+        if self.title.is_empty() { "Browser".into() } else { self.title.clone() }
+    }
+
+    fn subscription(&self) -> Subscription<Message> {
+        Subscription::batch([
+            Subscription::run(engine::pump).map(|()| Message::Work),
+            colours::changes().map(|()| Message::Colours),
+            iced::event::listen_with(|event, status, _| match &event {
+                Event::Mouse(_) | Event::Keyboard(_) => Some(Message::Input(event, status == iced::event::Status::Captured)),
+                Event::Window(window::Event::Focused | window::Event::Unfocused | window::Event::CloseRequested) => Some(Message::Input(event, false)),
+                _ => None,
+            }),
+        ])
+    }
+
+    fn update(&mut self, message: Message) -> Task<Message> {
+        match message {
+            Message::Opened(id) => {
+                let hold = window::run(id, |w| {
+                    let (Ok(wh), Ok(dh)) = (w.window_handle(), w.display_handle()) else { return false };
+                    match (wh.as_raw(), dh.as_raw()) {
+                        (RawWindowHandle::Wayland(s), RawDisplayHandle::Wayland(d)) => page::open(d.display.as_ptr(), s.surface.as_ptr()),
+                        _ => false,
+                    }
+                });
+                let focus = if self.field.is_some() { operation::focus(address_id()) } else { Task::none() };
+                return Task::batch([hold.map(Message::Ready), focus]);
+            }
+            Message::Ready(ok) => {
+                if !ok {
+                    eprintln!("mp-browser: no Wayland surface for the page");
+                    return iced::exit();
+                }
+                if let Some(card) = self.card {
+                    page::place(card.x, card.y);
+                    engine::view(card.width, card.height, 1.0);
+                }
+            }
+            Message::Work => {
+                for event in engine::work() {
+                    match event {
+                        engine::Event::Title(t) => self.title = t,
+                        engine::Event::Address(a) => self.address = a,
+                        engine::Event::Cursor(c) => self.cursor = c,
+                    }
+                }
+            }
+            Message::Card(card) => {
+                self.card = Some(card);
+                page::place(card.x, card.y);
+                engine::view(card.width, card.height, 1.0);
+            }
+            Message::Field(t) => self.field = Some(t),
+            Message::Go => {
+                if let Some(t) = self.field.take().filter(|t| !t.trim().is_empty()) {
+                    engine::go(&target(&t));
+                }
+                engine::focus(true);
+            }
+            Message::Colours => {
+                self.colours = colours::load();
+                engine::dark(is_dark(&self.colours));
+            }
+            Message::Input(event, captured) => return self.input(event, captured),
+        }
+        Task::none()
+    }
+
+    fn mods(&self, m: keyboard::Modifiers) -> u32 {
+        let mut f = self.held;
+        if m.shift() {
+            f |= engine::SHIFT;
+        }
+        if m.control() {
+            f |= engine::CONTROL;
+        }
+        if m.alt() {
+            f |= engine::ALT;
+        }
+        f
+    }
+
+    /// The pointer and keys: ours first (the address box, the window's own keys), the
+    /// rest to the page when it is under the pointer or has the keys.
+    fn input(&mut self, event: Event, captured: bool) -> Task<Message> {
+        let card = self.card.unwrap_or_default();
+        let at = |p: Point| (p.x - card.x, p.y - card.y);
+        match event {
+            Event::Window(window::Event::Focused) => engine::focus(self.field.is_none()),
+            Event::Window(window::Event::Unfocused) => engine::focus(false),
+            Event::Window(window::Event::CloseRequested) => return iced::exit(),
+            Event::Mouse(mouse::Event::CursorMoved { position }) => {
+                self.pointer = position;
+                let inside = card.contains(position);
+                if self.field.is_none() && (inside || self.held != 0) {
+                    let (x, y) = at(position);
+                    engine::mouse_move(x, y, self.mods | self.held, false);
+                } else if self.inside {
+                    let (x, y) = at(position);
+                    engine::mouse_move(x, y, self.mods, true);
+                }
+                self.inside = inside;
+            }
+            Event::Mouse(mouse::Event::CursorLeft) if self.inside => {
+                let (x, y) = at(self.pointer);
+                engine::mouse_move(x, y, self.mods, true);
+                self.inside = false;
+            }
+            Event::Mouse(mouse::Event::ButtonPressed(Button::Back)) => engine::back(),
+            Event::Mouse(mouse::Event::ButtonPressed(Button::Forward)) => engine::forward(),
+            Event::Mouse(mouse::Event::ButtonPressed(b)) if !captured => {
+                if self.field.is_some() && self.address.is_empty() {
+                    return Task::none(); // a new tab: the box stays till something is typed
+                }
+                if self.field.take().is_some() {
+                    return Task::none(); // a click off the box puts it away
+                }
+                if let Some((button, flag)) = button(b).filter(|_| card.contains(self.pointer)) {
+                    let clicks = match self.last_click {
+                        Some((t, p, last, n)) if last == b && t.elapsed().as_millis() < 400 && p.distance(self.pointer) < 4.0 => (n + 1).min(3),
+                        _ => 1,
+                    };
+                    self.last_click = Some((Instant::now(), self.pointer, b, clicks));
+                    self.held |= flag;
+                    engine::focus(true);
+                    let (x, y) = at(self.pointer);
+                    engine::mouse_click(x, y, self.mods | self.held, button, false, clicks);
+                }
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(b)) => {
+                if let Some((button, flag)) = button(b).filter(|(_, f)| self.held & f != 0) {
+                    self.held &= !flag;
+                    let clicks = self.last_click.map_or(1, |c| c.3);
+                    let (x, y) = at(self.pointer);
+                    engine::mouse_click(x, y, self.mods | self.held, button, true, clicks);
+                }
+            }
+            Event::Mouse(mouse::Event::WheelScrolled { delta }) if self.field.is_none() && card.contains(self.pointer) => {
+                let (dx, dy) = match delta {
+                    ScrollDelta::Lines { x, y } => (x * NOTCH, y * NOTCH),
+                    ScrollDelta::Pixels { x, y } => (x, y),
+                };
+                let (x, y) = at(self.pointer);
+                engine::wheel(x, y, self.mods | self.held, dx, dy);
+            }
+            Event::Keyboard(keyboard::Event::ModifiersChanged(m)) => self.mods = self.mods(m) & !self.held,
+            Event::Keyboard(keyboard::Event::KeyPressed { key, physical_key, modifiers, text, .. }) => {
+                let ctrl = modifiers.control();
+                match key.as_ref() {
+                    Key::Character("l") if ctrl => {
+                        self.field = Some(self.address.clone());
+                        engine::focus(false);
+                        return operation::focus(address_id()).chain(operation::select_all(address_id()));
+                    }
+                    Key::Named(Named::Escape) if self.field.is_some() && !self.address.is_empty() => {
+                        self.field = None;
+                        engine::focus(true);
+                        return Task::none();
+                    }
+                    Key::Character("r") if ctrl => return reload(),
+                    Key::Named(Named::F5) => return reload(),
+                    Key::Named(Named::ArrowLeft) if modifiers.alt() => {
+                        engine::back();
+                        return Task::none();
+                    }
+                    Key::Named(Named::ArrowRight) if modifiers.alt() => {
+                        engine::forward();
+                        return Task::none();
+                    }
+                    _ => {}
+                }
+                if self.field.is_none() {
+                    let mods = self.mods(modifiers);
+                    if let Some((windows, native)) = keys::codes(physical_key) {
+                        engine::key(windows, native, false, mods);
+                    }
+                    if let Some(t) = text.filter(|_| !ctrl) {
+                        engine::typed(&t, mods);
+                    }
+                }
+            }
+            Event::Keyboard(keyboard::Event::KeyReleased { physical_key, modifiers, .. }) if self.field.is_none() => {
+                if let Some((windows, native)) = keys::codes(physical_key) {
+                    engine::key(windows, native, true, self.mods(modifiers));
+                }
+            }
+            _ => {}
+        }
+        Task::none()
+    }
+
+    fn view(&self, _: window::Id) -> Element<'_, Message> {
+        let c = self.colours;
+        let hole = canvas(Hole { card: self.card, corner: self.corner, colour: c.frame }).width(Length::Fill).height(Length::Fill);
+        let name = if self.title.is_empty() { "New tab" } else { self.title.as_str() };
+        let tab = container(text(name).size(BODY).line_height(LINE_TIGHT).color(c.ink).wrapping(text::Wrapping::None))
+            .padding([0.0, GAP_3])
+            .height(CONTROL)
+            .width(Length::Fill)
+            .align_y(Alignment::Center)
+            .clip(true)
+            .style(move |_| container::Style { background: Some(c.side_wash.into()), border: border::rounded(ROUND_LARGE), ..Default::default() });
+        let side = container(column![tab]).width(SIDE).height(Length::Fill).padding([CARD_GAP, CARD_GAP]);
+        let page = mouse_area(space().width(Length::Fill).height(Length::Fill)).interaction(interaction(self.cursor));
+        let card = container(measured(page, Message::Card)).padding(iced::Padding { top: CARD_GAP, right: CARD_GAP, bottom: CARD_GAP, left: 0.0 });
+        let mut layers = stack![hole, row![side, card]];
+        if let Some(words) = &self.field {
+            let input = text_input("Enter a web address or search", words)
+                .id(address_id())
+                .on_input(Message::Field)
+                .on_submit(Message::Go)
+                .size(BODY)
+                .line_height(LINE_TIGHT)
+                .padding(0)
+                .style(move |_, _| text_input::Style { background: Color::TRANSPARENT.into(), border: border::rounded(0), icon: Color::TRANSPARENT, placeholder: c.faint, value: c.ink, selection: c.faint });
+            let field = container(input).padding([0.0, GAP_3]).height(CONTROL).align_y(Alignment::Center).style(move |_| container::Style {
+                background: Some(c.pin_live.into()),
+                border: border::rounded(ROUND_FULL),
+                ..Default::default()
+            });
+            let boxed = container(field).width(FIELD).padding(GAP_2).style(move |_| container::Style {
+                background: Some(c.ground.into()),
+                border: border::rounded(ROUND_XL),
+                shadow: Shadow { color: Color::from_rgba(0.0, 0.0, 0.0, 0.55), offset: Vector::new(0.0, 2.0), blur_radius: 12.0 },
+                ..Default::default()
+            });
+            let over = self.card.unwrap_or_default();
+            layers = layers.push(
+                container(boxed)
+                    .padding(iced::Padding { left: over.x, top: over.y, right: 0.0, bottom: 0.0 })
+                    .width(Length::Fixed(over.x + over.width))
+                    .height(Length::Fixed(over.y + over.height))
+                    .center_x(Length::Fixed(over.x + over.width))
+                    .center_y(Length::Fixed(over.y + over.height)),
+            );
+        }
+        layers.into()
+    }
+}
+
+fn reload() -> Task<Message> {
+    engine::reload();
+    Task::none()
+}
+
+/// A mouse button -> the engine's number and held bit.
+fn button(b: Button) -> Option<(i32, u32)> {
+    match b {
+        Button::Left => Some((0, engine::LEFT_HELD)),
+        Button::Middle => Some((1, engine::MIDDLE_HELD)),
+        Button::Right => Some((2, engine::RIGHT_HELD)),
+        _ => None,
+    }
+}
+
+fn interaction(c: engine::Cursor) -> mouse::Interaction {
+    use engine::Cursor::*;
+    use mouse::Interaction as I;
+    match c {
+        Arrow => I::Idle,
+        Hand => I::Pointer,
+        Text => I::Text,
+        Cross => I::Crosshair,
+        Wait => I::Progress,
+        Grab => I::Grab,
+        Grabbing => I::Grabbing,
+        NotAllowed => I::NotAllowed,
+        ResizeAcross => I::ResizingHorizontally,
+        ResizeUpDown => I::ResizingVertically,
+        Move => I::Move,
+        Hidden => I::Hidden,
+    }
+}
+
+/// The window in the frame colour with the card's rounded hole, where the page shows
+/// through from its surface underneath (the page holder).
+struct Hole {
+    card: Option<Rectangle>,
+    corner: f32,
+    colour: Color,
+}
+
+impl canvas::Program<Message> for Hole {
+    type State = ();
+
+    fn draw(&self, _: &(), renderer: &Renderer, _: &Theme, bounds: Rectangle, _: mouse::Cursor) -> Vec<canvas::Geometry> {
+        let mut frame = canvas::Frame::new(renderer, bounds.size());
+        let path = canvas::Path::new(|b| {
+            b.rectangle(Point::ORIGIN, bounds.size());
+            if let Some(card) = self.card {
+                b.rounded_rectangle(card.position(), card.size(), self.corner.into());
+            }
+        });
+        frame.fill(&path, canvas::Fill { style: canvas::Style::Solid(self.colour), rule: canvas::fill::Rule::EvenOdd });
+        vec![frame.into_geometry()]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::target;
+
+    #[test]
+    fn addresses_go_words_search() {
+        assert_eq!(target("youtube.com"), "https://youtube.com");
+        assert_eq!(target("https://a.b/c"), "https://a.b/c");
+        assert_eq!(target("rust iced & co"), "https://duckduckgo.com/?q=rust+iced+%26+co");
+    }
+}
