@@ -174,8 +174,10 @@ struct Shell {
     popups: Vec<notices::Notice>,
     /// The side panel (or the switches alone) while it shows.
     side: Option<Panel>,
-    /// The left panel, the calendar, while it shows (Calendar Panel plan step 2).
+    /// The left panel, the calendar, while it shows (Calendar Panel plan step 2); while
+    /// shut, where it was, for the next open (`calendar::Kept`).
     calendar: Option<calendar::Panel>,
+    calendar_kept: calendar::Kept,
     /// The calendar's saved file, read at start and again on each open if it changed.
     calendar_file: calendar::Store,
     /// Where the calendar's reminders have got to.
@@ -486,6 +488,8 @@ enum Message {
     /// The left panel's own (its sheet, `mp_ui::drawer`), a day picked in it, Super+C.
     Left(mp_ui::drawer::Event),
     Cal(calendar::Act),
+    /// The left panel's lists' scroll spots, read as it shut.
+    CalSpots(Vec<(iced::widget::Id, iced::Vector)>),
     CalendarKey,
     /// niri's windows or workspaces changed.
     Niri,
@@ -577,6 +581,7 @@ impl Shell {
             popups: Vec::new(),
             side: None,
             calendar: None,
+            calendar_kept: calendar::Kept::default(),
             calendar_file: calendar::load(),
             reminded: calendar::Reminded::new(),
             music: None,
@@ -743,8 +748,8 @@ impl Shell {
                 self.now = clock::now();
                 // The calendar's reminders (Calendar Panel step 5); its file read again
                 // first if another app changed it, never while the panel shows.
-                if self.calendar.is_none() {
-                    self.calendar_file.fresh();
+                if self.calendar.is_none() && self.calendar_file.fresh() {
+                    self.calendar_kept.reread();
                 }
                 calendar::remind(&self.calendar_file, &mut self.reminded);
                 return self.ask_weather();
@@ -797,7 +802,11 @@ impl Shell {
                     if self.side.take_if(|p| p.output == s.output()).is_some() {
                         notices::panel(false);
                     }
-                    let left = self.calendar.take_if(|p| p.output == s.output()).map(|p| p.id);
+                    let left = self.calendar.take_if(|p| p.output == s.output()).map(|p| {
+                        let id = p.id;
+                        self.calendar_kept = p.kept();
+                        id
+                    });
                     return Task::batch([s.strip, s.side_zone, s.corner_zone, s.calendar_zone].into_iter().chain(s.menu).chain(s.notices).chain(popup).chain(left).map(iced::window::close));
                 }
             }
@@ -855,6 +864,7 @@ impl Shell {
             Message::Side(event) => return self.side_event(event),
             Message::Left(event) => return self.left_event(event),
             Message::Cal(act) => return self.calendar_act(act),
+            Message::CalSpots(spots) => self.calendar_kept.spots = spots,
             Message::CalendarKey => return self.calendar_key(),
             Message::Notices => {
                 self.popups = notices::popups();
@@ -1253,17 +1263,17 @@ impl Shell {
         match &mut self.calendar {
             Some(p) if p.output == output => p.edge = on,
             Some(_) => {}
-            None if on => return self.open_left(output, false, self.now.date()),
+            None if on => return self.open_left(output, false),
             None => {}
         }
         Task::none()
     }
 
-    /// The left panel on screen `output`, on picked day `day` (`key`: by Super+C or a
-    /// clock day, held), its own sheet: from the screen's left edge under the bar, as
+    /// The left panel on screen `output`, where it was when it shut (`key`: by Super+C or
+    /// a clock day, held), its own sheet: from the screen's left edge under the bar, as
     /// wide as the panel's melt, shadow and any jelly need (`drawer::left_room`), over
     /// the frame and a full-screen window as the right panel's (`Overlay`).
-    fn open_left(&mut self, output: String, key: bool, day: calendar::Day) -> Task<Message> {
+    fn open_left(&mut self, output: String, key: bool) -> Task<Message> {
         let Some(s) = self.screens.values().find(|s| s.output() == output) else { return Task::none() };
         let id = Id::unique();
         let width = mp_ui::drawer::left_room(side::WIDTH, s.size(), &self.colours);
@@ -1279,27 +1289,29 @@ impl Shell {
             namespace: Some("mp-shell-calendar".into()),
             ..Default::default()
         };
-        self.calendar_file.fresh();
-        self.calendar = Some(calendar::Panel::new(id, output, key, day, &self.calendar_file));
+        if self.calendar_file.fresh() {
+            self.calendar_kept.reread();
+        }
+        self.calendar = Some(calendar::Panel::new(id, output, key, std::mem::take(&mut self.calendar_kept), self.now.date(), &self.calendar_file));
         Task::done(Message::NewLayerShell { settings, id })
     }
 
     /// A clock day on screen `output`: the left panel there on that day, held as by
     /// Super+C (one on another screen goes at once).
     fn left_day(&mut self, output: String, day: calendar::Day) -> Task<Message> {
-        match &mut self.calendar {
-            Some(p) if p.output == output => {
-                p.picked = day;
-                p.again();
-                Task::none()
-            }
+        let close = match self.calendar.take_if(|p| p.output != output) {
             Some(p) => {
                 let old = p.id;
-                self.calendar = None;
-                Task::batch([iced::window::close(old), self.open_left(output, true, day)])
+                self.calendar_kept = p.kept();
+                iced::window::close(old)
             }
-            None => self.open_left(output, true, day),
+            None => Task::none(),
+        };
+        let open = if self.calendar.is_none() { self.open_left(output, true) } else { Task::none() };
+        if let Some(p) = &mut self.calendar {
+            p.show(day, &mut self.calendar_file);
         }
+        Task::batch([close, open, self.settle_left()])
     }
 
     /// Super+C: the left panel on niri's focused screen (the pointer's), held, or shut
@@ -1310,7 +1322,7 @@ impl Shell {
             Some(p) => p.again(),
             None => {
                 if let Some(output) = niri::focused_output() {
-                    return self.open_left(output, true, self.now.date());
+                    return self.open_left(output, true);
                 }
             }
         }
@@ -1327,14 +1339,17 @@ impl Shell {
             }
             mp_ui::drawer::Event::Hit(hit) => {
                 p.hit = hit;
-                if !p.full {
-                    return input_region(p.id, vec![hit]);
-                }
+                // Its first layout: the lists back where they were when it shut.
+                let back = mp_ui::scroll::back(&std::mem::take(&mut p.back));
+                let region = if p.full { Task::none() } else { input_region(p.id, vec![hit]) };
+                return Task::batch([region, back]);
             }
+            // Gone in: kept for the next open, its lists' spots read off it first.
             mp_ui::drawer::Event::Closed if !p.open() => {
+                let Some(p) = self.calendar.take() else { return Task::none() };
                 let id = p.id;
-                self.calendar = None;
-                return iced::window::close(id);
+                self.calendar_kept = p.kept();
+                return mp_ui::scroll::spots(calendar::lists()).map(Message::CalSpots).chain(iced::window::close(id));
             }
             mp_ui::drawer::Event::Closed => {}
         }

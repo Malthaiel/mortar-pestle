@@ -6,9 +6,11 @@
 //! step 1.
 //!
 //! It opens from an invisible strip over the frame and gap at the left edge (`main.rs`,
-//! as the right panel's), and shuts once the pointer is off strip and panel, no wait;
-//! Super+C or a clock day open it held (the music box's shortcut rule, `Panel::open`);
-//! Esc, or Super+C again, shuts it. While you type a task or a new event's name it stays,
+//! as the right panel's), and shuts once the pointer is off strip and panel, no wait,
+//! a details page open or not (his ask 2026-11-23); Super+C or a clock day open it held
+//! (the music box's shortcut rule, `Panel::open`); Esc, or Super+C again, shuts it. It
+//! reopens where you were: the day, the details page, each list's scroll spot (`Kept`,
+//! the music box's rule, his ask 2026-11-23). While you type a task or a new event's name it stays,
 //! holding the keys, its sheet spanning the screen see-through so a click off the panel
 //! lands on it and ends the typing (the music box's way, `main.rs` `settle_left`); a
 //! press held on the hours holds it too. Esc first closes a menu, then drops what you
@@ -17,7 +19,8 @@
 //! filling the rest (his pick 2026-11-22).
 //!
 //! Step 5: a click on an item slides the two lower boxes over to its details page
-//! (`details.rs`), held open as while typing; Back saves. Changing or deleting one day of
+//! (`details.rs`); Back or Esc saves, and a page left open stays as you left it, unsaved,
+//! for the next open (his ask 2026-11-23). Changing or deleting one day of
 //! a repeating item (the page, a drag on the hours, the right-click Delete) asks Google's
 //! three choices in a menu at the pointer (his pick 2026-11-22); a click off it changes
 //! nothing. Reminders become notices on the shell's own minute tick (`remind`).
@@ -27,8 +30,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use iced::advanced::image;
 use iced::widget::scrollable::AbsoluteOffset;
-use iced::widget::{Column, container, operation, space, text_editor};
-use iced::{Element, Length, Point, Rectangle, Size, Task, border, window};
+use iced::widget::{Column, Id, container, operation, space, text_editor};
+use iced::{Element, Length, Point, Rectangle, Size, Task, Vector, border, window};
 
 use crate::colours::Colours;
 use crate::{clock, menu, music, notices, side, style};
@@ -149,7 +152,35 @@ impl Pictures {
     }
 }
 
-/// The left panel while it shows: made on open, dropped once it has gone back in.
+/// The panel's scrolling lists, read as it shuts and put back as it opens.
+pub fn lists() -> Vec<Id> {
+    vec![day::scroll_id(), tasks::list_id()]
+}
+
+/// What the panel keeps while it is shut, so it reopens where you were (his ask
+/// 2026-11-23: "when closed and reopened, to always go back to where the user was",
+/// the music box's reopen-as-shut rule): the day picked, a details page left open with
+/// what you changed on it (still saved only by Back), each list's scroll spot (`lists`,
+/// read off the surface as it goes: `mp_ui::scroll::spots`; `Panel::kept`). A menu, a new event's name
+/// and the typing go, as in the music box. Anything new in the panel keeps its state
+/// here too.
+#[derive(Default)]
+pub struct Kept {
+    picked: Option<Day>,
+    page: Option<Details>,
+    pub spots: Vec<(Id, Vector)>,
+}
+
+impl Kept {
+    /// The file was read again (another app changed it): a kept page's item may be
+    /// another one now, so the page goes.
+    pub fn reread(&mut self) {
+        self.page = None;
+    }
+}
+
+/// The left panel while it shows: made on open, kept (`Kept`) and dropped once it has
+/// gone back in.
 pub struct Panel {
     pub id: window::Id,
     /// niri's name for its screen.
@@ -162,7 +193,7 @@ pub struct Panel {
     pub entered: bool,
     /// Shut on purpose (Esc, Super+C, the music box opening over it), though held.
     pub shut: bool,
-    /// The day picked: today when opened from the edge or Super+C.
+    /// The day picked: where it was last time (`Kept`), else today.
     pub picked: Day,
     /// You are typing in "Add a task": held open with the keys; what you typed.
     writing: bool,
@@ -183,19 +214,32 @@ pub struct Panel {
     /// The details page: shown, and the last one opened (kept while it slides away).
     showing: bool,
     details: Option<Details>,
+    /// The lists' spots to put back on its first layout (`main.rs` takes them); and
+    /// whether it was put back so, so the hours don't scroll to their first hour.
+    pub back: Vec<(Id, Vector)>,
+    reopened: bool,
 }
 
 impl Panel {
-    pub fn new(id: window::Id, output: String, key: bool, picked: Day, store: &Store) -> Self {
+    /// Opened on `output` where it was when it last shut (`kept`), else on `today`.
+    pub fn new(id: window::Id, output: String, key: bool, kept: Kept, today: Day, store: &Store) -> Self {
         let marks = Rc::new(store.marks());
         let (writing, draft, naming, name, held, full, hit, menu) = (false, String::new(), None, String::new(), false, false, Rectangle::default(), None);
-        Self { id, output, edge: !key, over: false, key, entered: false, shut: false, picked, writing, draft, naming, name, held, full, hit, menu, marks, showing: false, details: None }
+        let (picked, showing, reopened) = (kept.picked.unwrap_or(today), kept.page.is_some(), !kept.spots.is_empty());
+        Self { id, output, edge: !key, over: false, key, entered: false, shut: false, picked, writing, draft, naming, name, held, full, hit, menu, marks, showing, details: kept.page, back: kept.spots, reopened }
     }
 
-    /// A field has your typing: "Add a task", a new event's name, or the details page
-    /// (held open, as typing, till Back).
+    /// Shut: what it keeps for the next open (`Kept`; the spots come after, read off
+    /// the surface).
+    pub fn kept(self) -> Kept {
+        Kept { picked: Some(self.picked), page: self.details.filter(|_| self.showing), spots: Vec::new() }
+    }
+
+    /// A field has your typing: "Add a task" or a new event's name. Not the details
+    /// page: it held the panel open (and the keys, the sheet over the whole screen) with
+    /// the pointer long gone (his ask 2026-11-23); it is kept for the next open instead.
     pub fn typing(&self) -> bool {
-        self.writing || self.naming.is_some() || self.showing
+        self.writing || self.naming.is_some()
     }
 
     fn page(&mut self) -> Option<&mut Details> {
@@ -212,6 +256,18 @@ impl Panel {
     /// Super+C or a clock day while it shows or goes: held again, as just opened so.
     pub fn again(&mut self) {
         (self.key, self.entered, self.shut) = (true, false, false);
+    }
+
+    /// A clock day: held on that day. A details page left open goes Back first (saved;
+    /// a repeating item asks its three choices, then shows its own day).
+    pub fn show(&mut self, day: Day, store: &mut Store) {
+        self.again();
+        if self.showing {
+            self.back(store);
+        }
+        if !self.showing {
+            self.picked = day;
+        }
     }
 
     /// Esc: a menu closes, else what you typed goes (a new event with it), else the
@@ -340,12 +396,6 @@ impl Panel {
                 }
             }
             Act::CloseMenu => self.menu = None,
-            // A press off the panel while the details page shows: a menu closes, else Back.
-            Act::Pressed if self.showing && !self.hit.contains(drop::pointer()) => {
-                if self.menu.take().is_none() {
-                    self.back(store);
-                }
-            }
             Act::Pressed => return operation::is_focused(tasks::field_id()).then(|task| operation::is_focused(day::name_id()).map(move |name| Act::Focused(task, name))),
             Act::Focused(task, name) => {
                 if !name {
@@ -471,7 +521,7 @@ pub fn view<'a, M: 'a>(p: &'a Panel, store: &Store, (today, minute): (Day, u32),
     let month = menu::embed(month, |serial| Act::Day(day_of(serial as i64)));
     let list = tasks::view(tasks::rows(store, p.picked, today), &p.draft, p.writing, &pictures.plus, &pictures.check, colours, width);
     let new = p.naming.filter(|(on, ..)| *on == p.picked).map(|(_, start, end)| (start, end));
-    let hours = day::view(&store.on(p.picked), p.picked, (p.picked == today).then_some(minute), new, &p.name, colours, width);
+    let hours = day::view(&store.on(p.picked), p.picked, (p.picked == today).then_some(minute), new, &p.name, colours, width, !p.reopened);
     let card = |inside: Element<'a, Act>| {
         container(inside).padding(style::PANEL_PAD).center_x(side::inside()).style(move |_| container::Style {
             background: Some(colours.ground.into()),

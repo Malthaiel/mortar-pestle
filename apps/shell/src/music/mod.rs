@@ -473,26 +473,6 @@ pub(crate) fn lists(s: Surface) -> [Id; 4] {
     }
 }
 
-/// Reads where each of the box's lists is scrolled, off the live surface as it shuts;
-/// the next open scrolls them back there (`drawer_event`).
-struct Spots(Vec<(Id, Vector)>);
-
-impl iced::advanced::widget::Operation<Vec<(Id, Vector)>> for Spots {
-    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation<Vec<(Id, Vector)>>)) {
-        operate(self);
-    }
-
-    fn scrollable(&mut self, id: Option<&Id>, _: Rectangle, _: Rectangle, at: Vector, _: &mut dyn iced::advanced::widget::operation::Scrollable) {
-        if let Some(id) = id.filter(|id| lists(Surface::Drawer).contains(id)) {
-            self.0.push((id.clone(), at));
-        }
-    }
-
-    fn finish(&self) -> iced::advanced::widget::operation::Outcome<Vec<(Id, Vector)>> {
-        iced::advanced::widget::operation::Outcome::Some(self.0.clone())
-    }
-}
-
 /// Which search box has the keys.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Field {
@@ -1154,7 +1134,7 @@ impl Library {
                 self.geo[s as usize].window = at;
                 // The big window's first layout: its lists back where they were.
                 if s == Surface::Window && std::mem::take(&mut self.big_fresh) {
-                    return Task::batch(self.big_spots.iter().map(|(id, at)| operation::scroll_to(id.clone(), scrollable::AbsoluteOffset { x: Some(at.x), y: Some(at.y) })));
+                    return mp_ui::scroll::back(&self.big_spots);
                 }
             }
             Message::WallBar(at) => self.wall_bar = at.height,
@@ -1743,8 +1723,7 @@ impl Library {
                 if !std::mem::take(&mut t.fresh) {
                     return region;
                 }
-                let back = self.spots.iter().map(|(id, at)| operation::scroll_to(id.clone(), scrollable::AbsoluteOffset { x: Some(at.x), y: Some(at.y) }));
-                return Task::batch(std::iter::once(region).chain(back));
+                return Task::batch([region, mp_ui::scroll::back(&self.spots)]);
             }
             drawer::Event::Closed if !t.open(hold) => return self.drop_top(),
             drawer::Event::Closed => {}
@@ -1772,7 +1751,7 @@ impl Library {
         if self.at == Surface::Drawer {
             (self.open, self.typing, self.naming, self.hovered) = (None, None, None, None);
         }
-        iced::advanced::widget::operate(Spots(Vec::new())).map(Message::Spots).chain(window::close(t.id))
+        mp_ui::scroll::spots(lists(Surface::Drawer).to_vec()).map(Message::Spots).chain(window::close(t.id))
     }
 
     /// Super+M, the Start menu's Music row and the box's button (his picks, Music Window

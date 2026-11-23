@@ -88,8 +88,13 @@ pub fn view<'a>(rows: Vec<Row>, draft: &'a str, typing: bool, plus: &Pair, check
         let line = row![ticker, name, space::horizontal()].push(when).spacing(GAP_2).align_y(Alignment::Center).height(CONTROL);
         mouse_area(line).on_press(Act::Open(r.at, r.day)).on_right_press(Act::Menu(r.at, r.day)).into()
     });
-    let list = mp_ui::scroll::list(column(list), c);
+    let list = mp_ui::scroll::list(column(list), c).id(list_id());
     column![field, list].spacing(GAP_2).into()
+}
+
+/// The tasks' scrolling list: its spot kept while the panel is shut.
+pub(super) fn list_id() -> Id {
+    Id::new("calendar-tasks")
 }
 
 #[cfg(test)]

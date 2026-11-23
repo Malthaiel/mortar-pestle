@@ -5,8 +5,9 @@
 //! they meet: his pick 2026-11-22), the gap between them the hour's line; on today a
 //! line in `accent` at the time now (moved by the shell's own minute tick, nothing of its
 //! own); the day's timed events as `accent` blocks inside the boxes, their name and times
-//! `on_accent`, ones at the same time side by side, their corners easing as Settings'
-//! side-list rows while pressed (`press::Corners`); its
+//! `on_accent` and centred down the block (his ask 2026-11-23), ones at the same time
+//! side by side, their corners easing as Settings' side-list rows while one is held to
+//! move (`press::Corners`; a stretch by its bottom keeps them: his ask 2026-11-23); its
 //! all-day events as `accent` pills above the hours.
 //!
 //! Making and changing, on 15-minute steps (Google's): a click on an empty hour makes a
@@ -17,7 +18,8 @@
 //! and, once let go, what changed. Held at the box's top or bottom edge the hours scroll
 //! by themselves (every list's way, `mp_ui::scroll::styled`, twice the wheel's pace: his
 //! checks); the wheel moves them while one is held too (his picks 2026-11-22: both).
-//! The first picture scrolls them to an hour before now (today) or to 8 AM.
+//! The first picture scrolls them to an hour before now (today) or to 8 AM; reopened,
+//! the panel puts them back where they were instead (`mod.rs` `Kept`).
 
 use std::sync::OnceLock;
 
@@ -53,8 +55,9 @@ const GRIP: f32 = GAP_2;
 /// over the square ones first built).
 const BETWEEN: f32 = ROUND_XS;
 /// A block's corners (`mp_ui::press`, his asks 2026-11-22): at rest the hour boxes'
-/// own small ones, so a block fills its boxes; held, they round to a lone Settings
-/// row's (cut to half a short block). His "REVERSE" of the first try (28 easing to 4).
+/// own small ones, so a block fills its boxes; held to move, they round to a lone
+/// Settings row's (cut to half a short block). His "REVERSE" of the first try (28
+/// easing to 4). A stretch keeps the rest ones (his ask 2026-11-23).
 const BLOCK: f32 = BETWEEN;
 const BLOCK_HELD: f32 = ROUND_XL;
 
@@ -157,6 +160,15 @@ fn blocks(items: &[Item], day: Day) -> Vec<Block> {
     b
 }
 
+/// A block's words, centred down it (his ask 2026-11-23: at its top, a held block's
+/// round corner cut off the top of its first letter): the first line's middle from the
+/// block's top, and whether the name and times both fit (else one line, "Name, 9 AM").
+/// The new event's name box sits by it too (`view`), so the name stays put on Enter.
+fn lines(height: f32) -> (f32, bool) {
+    let (name_h, time_h) = (BODY * LINE_TIGHT, SMALL * LINE_TIGHT);
+    if height >= GAP_1 + name_h + time_h { ((height - name_h - time_h) / 2.0 + name_h / 2.0, true) } else { (height / 2.0, false) }
+}
+
 fn words(content: String, size: f32, bounds: Size, align_x: text::Alignment) -> text::Text<String> {
     text::Text { content, bounds, size: Pixels(size), line_height: LINE_TIGHT.into(), font: MEDIUM, align_x, align_y: Vertical::Center, shaping: text::Shaping::Basic, wrapping: text::Wrapping::None }
 }
@@ -198,8 +210,9 @@ struct Hours {
     day: Day,
     /// The time now in minutes, on today.
     now: Option<u32>,
-    /// The minute the first picture puts at the top.
-    top: u32,
+    /// The minute the first picture puts at the top; none when the panel put its lists
+    /// back where they were (reopened as it shut).
+    top: Option<u32>,
     /// The new event being named, drawn as a block (its name box over it).
     new: Option<(u32, u32)>,
     gutter: f32,
@@ -273,8 +286,9 @@ impl Hours {
         }
     }
 
-    /// The pressed block's corners to `BLOCK_HELD` while its press lasts, back to `BLOCK`
-    /// after; forgotten once at rest (or once its block is gone).
+    /// The block held to move: its corners to `BLOCK_HELD` while the press lasts, back to
+    /// `BLOCK` after; forgotten once at rest (or once its block is gone). Only a move: a
+    /// stretch by the bottom keeps them (his ask 2026-11-23).
     fn ease(&self, s: &mut State, b: Rectangle, shell: &mut Shell<'_, Act>) {
         let Some((at, corners)) = s.held.as_mut() else { return };
         let Some(i) = self.blocks.iter().position(|k| k.at == *at) else {
@@ -282,13 +296,27 @@ impl Hours {
             return;
         };
         let r = self.shown(i, s.drag, b);
-        let held = s.drag.is_some_and(|d| d.what == Grab::Move(i) || d.what == Grab::Stretch(i));
+        let held = s.drag.is_some_and(|d| d.what == Grab::Move(i));
         corners.aim([BLOCK; 4], held.then_some(BLOCK_HELD), r.width.min(r.height) / 2.0, s.now);
         if corners.moving(s.now) {
             shell.request_redraw();
         } else if !held {
             s.held = None;
         }
+    }
+
+    /// The press now at `to`: a drag once it has gone a step, or once what it holds
+    /// would land somewhere else. `place` rounds, so a block is drawn at its next step
+    /// from half a step on, and letting go there must move it too: a stretch from an hour
+    /// to 45 minutes (8 dots) showed the new end but opened the details page, as a click
+    /// (his find 2026-11-23). What is drawn and what letting go does read this one flag.
+    fn track(&self, d: &mut Drag, to: f32) {
+        d.to = to;
+        let lands = match d.what {
+            Grab::Move(i) | Grab::Stretch(i) => self.place(d) != (self.blocks[i].start, self.blocks[i].end),
+            Grab::Empty => false,
+        };
+        d.moved |= lands || (to - d.from).abs() >= y(STEP);
     }
 
     /// What letting go makes. Each act it can send ends the panel's hold in one place
@@ -312,15 +340,16 @@ impl Hours {
         let Some((name, start, end)) = named else { return };
         let room = r.width - 2.0 * GAP_2;
         let (name_h, time_h) = (BODY * LINE_TIGHT, SMALL * LINE_TIGHT);
-        let at = |line: f32, h: f32| Point::new(r.x + GAP_2, r.y + GAP_1 + line + h / 2.0);
+        let (first, two) = lines(r.height);
+        let at = |middle: f32| Point::new(r.x + GAP_2, r.y + middle);
         let size = |h: f32| Size::new(room, h);
-        if r.height >= GAP_1 + name_h + time_h {
+        if two {
             let times = format!("{} \u{2013} {}", clock(start), clock(end % DAY));
-            renderer.fill_text(words(popups::cut(name, BODY, room), BODY, size(name_h), text::Alignment::Left), at(0.0, name_h), c.on_accent, r);
-            renderer.fill_text(words(popups::cut(&times, SMALL, room), SMALL, size(time_h), text::Alignment::Left), at(name_h, time_h), c.on_accent, r);
+            renderer.fill_text(words(popups::cut(name, BODY, room), BODY, size(name_h), text::Alignment::Left), at(first), c.on_accent, r);
+            renderer.fill_text(words(popups::cut(&times, SMALL, room), SMALL, size(time_h), text::Alignment::Left), at(first + (name_h + time_h) / 2.0), c.on_accent, r);
         } else {
             let line = format!("{name}, {}", clock(start));
-            renderer.fill_text(words(popups::cut(&line, SMALL, room), SMALL, size(time_h), text::Alignment::Left), at(0.0, time_h), c.on_accent, r);
+            renderer.fill_text(words(popups::cut(&line, SMALL, room), SMALL, size(time_h), text::Alignment::Left), at(first), c.on_accent, r);
         }
     }
 }
@@ -355,7 +384,9 @@ impl Widget<Act, Theme, Renderer> for Hours {
             // The first picture: scrolled to its hour (the viewport is the part shown).
             Event::Window(window::Event::RedrawRequested(_)) if !s.scrolled => {
                 s.scrolled = true;
-                shell.publish(Act::Scroll(y(self.top) - (viewport.y - b.y)));
+                if let Some(top) = self.top {
+                    shell.publish(Act::Scroll(y(top) - (viewport.y - b.y)));
+                }
             }
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 if let Some(p) = at {
@@ -365,7 +396,7 @@ impl Widget<Act, Theme, Renderer> for Hours {
                         None => Grab::Empty,
                     };
                     s.drag = Some(Drag { what, from: p.y, to: p.y, moved: false });
-                    if let Grab::Move(i) | Grab::Stretch(i) = what {
+                    if let Grab::Move(i) = what {
                         s.held = Some((self.blocks[i].at, Corners::new([BLOCK; 4])));
                         self.ease(s, b, shell);
                     }
@@ -396,8 +427,7 @@ impl Widget<Act, Theme, Renderer> for Hours {
         let Some(p) = cursor.land().position() else { return };
         let to = (p.y - b.y).clamp(0.0, b.height);
         if to != d.to {
-            d.to = to;
-            d.moved |= (to - d.from).abs() >= y(STEP);
+            self.track(d, to);
             shell.request_redraw();
         }
     }
@@ -476,8 +506,10 @@ fn name_box<'a>(name: &'a str, c: Colours) -> iced::widget::TextInput<'a, Act> {
 
 /// The hours box's insides: the day's all-day pills (when it has some), then the hours,
 /// scrolling, gliding on the wheel (`mp_ui::scroll::smooth`). `now`: the time now, on
-/// today; `new`: the new event being named, with what is typed.
-pub fn view<'a>(items: &[Item], day: Day, now: Option<u32>, new: Option<(u32, u32)>, name: &'a str, c: Colours, width: f32) -> Element<'a, Act> {
+/// today; `new`: the new event being named, with what is typed; `first`: scrolled to
+/// their first hour on their first picture (not when the panel put them back).
+#[allow(clippy::too_many_arguments)]
+pub fn view<'a>(items: &[Item], day: Day, now: Option<u32>, new: Option<(u32, u32)>, name: &'a str, c: Colours, width: f32, first: bool) -> Element<'a, Act> {
     let gutter = gutter();
     let pills = items.iter().filter(|i| !i.task && i.start.is_some_and(|s| s.min.is_none())).map(|i| {
         let words = iced::widget::text(popups::cut(&i.name, SMALL, width - 2.0 * GAP_3)).size(SMALL).font(MEDIUM).line_height(LINE_TIGHT).color(c.on_accent);
@@ -487,9 +519,10 @@ pub fn view<'a>(items: &[Item], day: Day, now: Option<u32>, new: Option<(u32, u3
     let pills: Vec<Element<'a, Act>> = pills.collect();
     // Always one first child, so the list keeps its place as pills come and go.
     let top: Element<'a, Act> = if pills.is_empty() { space().into() } else { container(row(pills).spacing(GAP_1).wrap().vertical_spacing(GAP_1)).padding(iced::Padding { bottom: GAP_2, ..Default::default() }).into() };
-    let hours = Element::new(Hours { blocks: blocks(items, day), day, now, top: now.map_or(8 * 60, |n| n.saturating_sub(60)), new, gutter, colours: c });
+    let hours = Element::new(Hours { blocks: blocks(items, day), day, now, top: first.then(|| now.map_or(8 * 60, |n| n.saturating_sub(60))), new, gutter, colours: c });
     let field: Element<'a, Act> = match new {
-        Some((start, _)) => pin(container(name_box(name, c)).width(width - gutter - STROKE)).x(gutter).y(y(start)).into(),
+        // Its words where the block's name will be (`lines`): the box's own padding above them.
+        Some((start, end)) => pin(container(name_box(name, c)).width(width - gutter - STROKE)).x(gutter).y(y(start) + lines(y(end) - y(start) - STROKE).0 - BODY * LINE_TIGHT / 2.0 - GAP_1).into(),
         None => space().into(),
     };
     let clear = iced::Padding { right: PANEL_PAD - padding().right, ..iced::Padding::ZERO };
@@ -512,7 +545,7 @@ mod tests {
     }
 
     fn hours(items: &[Item]) -> Hours {
-        Hours { blocks: blocks(items, MON), day: MON, now: None, top: 0, new: None, gutter: 0.0, colours: mp_ui::colours::load() }
+        Hours { blocks: blocks(items, MON), day: MON, now: None, top: None, new: None, gutter: 0.0, colours: mp_ui::colours::load() }
     }
 
     #[test]
@@ -545,6 +578,21 @@ mod tests {
         assert!(matches!(h.let_go(&drag(Grab::Move(0), 560, 565)), Act::Open(0, MON)));
         assert!(matches!(h.let_go(&drag(Grab::Stretch(0), 600, 603)), Act::Open(0, MON)));
         assert!(matches!(h.let_go(&drag(Grab::Move(0), 560, 600)), Act::Move(0, MON, 45)));
+    }
+
+    #[test]
+    fn a_drag_shown_is_a_drag_let_go() {
+        // 9-10, its bottom pulled up 8 dots (under a step, over half): drawn and let go at 9:45.
+        let h = hours(&[event(0, 540, till(600))]);
+        let pulled = |by: f32| {
+            let mut d = Drag { what: Grab::Stretch(0), from: y(600), to: y(600), moved: false };
+            h.track(&mut d, y(600) - by);
+            d
+        };
+        assert_eq!(h.place(&pulled(8.0)), (540, 585));
+        assert!(matches!(h.let_go(&pulled(8.0)), Act::Stretch(0, MON, 585)));
+        // 3 dots: nothing would move, a click.
+        assert!(matches!(h.let_go(&pulled(3.0)), Act::Open(0, MON)));
     }
 
     #[test]

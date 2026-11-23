@@ -225,11 +225,13 @@ impl Store {
         Store { read_only: cal.is_none(), cal: cal.unwrap_or_else(empty), stamp: modified(&path), path }
     }
 
-    /// Reads the file again if it changed since (another app edited it).
-    pub fn fresh(&mut self) {
-        if modified(&self.path) != self.stamp {
+    /// Reads the file again if it changed since (another app edited it): whether it did.
+    pub fn fresh(&mut self) -> bool {
+        let changed = modified(&self.path) != self.stamp;
+        if changed {
             *self = Store::load(self.path.clone());
         }
+        changed
     }
 
     /// Writes the whole calendar to a new file and swaps it in, so a crash or a

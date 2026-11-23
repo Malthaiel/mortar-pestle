@@ -429,6 +429,40 @@ pub fn pace() -> f32 {
     NOTCH / duration(NOTCH) * 1000.0
 }
 
+/// Where each of the lists `ids` is scrolled, read off the live surface (a panel as it
+/// shuts), so its next open puts them `back`: the reopen-as-shut rule of every panel
+/// that opens and shuts (the music box's since 2026-11-12, the left panel's since his
+/// ask 2026-11-23). Hidden pages count: an `mp_ui::slide` hands this to every page.
+pub fn spots(ids: Vec<Id>) -> iced::Task<Vec<(Id, Vector)>> {
+    iced::advanced::widget::operate(Spots { ids, found: Vec::new() })
+}
+
+/// The lists back where `spots` read them, on the reopened surface's first layout.
+pub fn back<Message: Send + 'static>(spots: &[(Id, Vector)]) -> iced::Task<Message> {
+    iced::Task::batch(spots.iter().map(|(id, at)| iced::widget::operation::scroll_to(id.clone(), scrollable::AbsoluteOffset { x: Some(at.x), y: Some(at.y) })))
+}
+
+struct Spots {
+    ids: Vec<Id>,
+    found: Vec<(Id, Vector)>,
+}
+
+impl iced::advanced::widget::Operation<Vec<(Id, Vector)>> for Spots {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation<Vec<(Id, Vector)>>)) {
+        operate(self);
+    }
+
+    fn scrollable(&mut self, id: Option<&Id>, _: Rectangle, _: Rectangle, at: Vector, _: &mut dyn iced::advanced::widget::operation::Scrollable) {
+        if let Some(id) = id.filter(|id| self.ids.contains(id)) {
+            self.found.push((id.clone(), at));
+        }
+    }
+
+    fn finish(&self) -> iced::advanced::widget::operation::Outcome<Vec<(Id, Vector)>> {
+        iced::advanced::widget::operation::Outcome::Some(self.found.clone())
+    }
+}
+
 /// Every list inside `content` glides on a wheel notch instead of jumping (his ask,
 /// M&P Library plan step 6: "Smooth scrolling as Windows had"). `list` and `sideways`
 /// come with it; round a part that reads the wheel's small moves itself (the music
