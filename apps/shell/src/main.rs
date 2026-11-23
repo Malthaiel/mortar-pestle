@@ -39,6 +39,7 @@ mod popout;
 mod popups;
 mod record;
 mod recorder;
+mod share;
 mod side;
 mod signal;
 mod sound;
@@ -186,12 +187,21 @@ struct Shell {
     /// the capture pop-up while it shows.
     capture: capture::Capture,
     capturing: Option<Capturing>,
+    /// The share cards, one a screen, while a share waits on them (`share.rs`).
+    sharing: Option<Sharing>,
     /// The top bar (its surface) the pointer is on: the pop-ups opened from it on its
     /// screen hold the keyboard while it is, as if pointed at (`bar_held`).
     bar_over: Option<Id>,
     /// Each open program's picture on the bar's workspaces, by its niri `app_id`: where
     /// it sits in `Pictures::programs` (`category.rs`), found once while it is open.
     programs: HashMap<String, usize>,
+}
+
+/// The share cards while a share waits on them: each card's surface and screen (niri's
+/// name), their pictures made once for all.
+struct Sharing {
+    cards: Vec<(Id, String)>,
+    pictures: capture::Pictures,
 }
 
 /// The capture pop-up while it shows: made on open, dropped on close.
@@ -481,6 +491,10 @@ enum Message {
     MusicCall(music::bus::Call),
     /// The capture pop-up: a tile, a setting, its page, Esc or a click off it.
     Capture(capture::Out),
+    /// A share started or stopped waiting on the card (`share.rs`).
+    Share,
+    /// A share card's pick, by its surface.
+    ShareCard(Id, capture::Out),
     /// A tile's job, once the pop-up has gone: its screen, its focused window.
     CaptureRun(capture::Kind, String, Option<u64>),
     /// Time to read what the recorder does (`capture::Capture::ticks`).
@@ -541,6 +555,7 @@ impl Shell {
             panel,
             capture: capture::Capture::new(),
             capturing: None,
+            sharing: None,
             bar_over: None,
             programs: HashMap::new(),
         }
@@ -584,6 +599,13 @@ impl Shell {
                 _ => None,
             })
         });
+        // While the share cards show: Esc on the one holding the keyboard cancels.
+        let share_escape = self.sharing.as_ref().map(|_| {
+            iced::event::listen_with(|event, _, id| match event {
+                iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape), .. }) => Some(Message::ShareCard(id, capture::Out::Close)),
+                _ => None,
+            })
+        });
         Subscription::batch([
             clock::minutes().map(|()| Message::Tick),
             niri::events().map(|()| Message::Niri),
@@ -592,6 +614,8 @@ impl Shell {
             bluetooth::events().map(|()| Message::Bluetooth),
             if self.blinking { iced::window::frames().map(|_| Message::Frame) } else { Subscription::none() },
             notices::events().map(|()| Message::Notices),
+            share::events().map(|()| Message::Share),
+            share_escape.unwrap_or_else(Subscription::none),
             signal::events().map(|s| match s {
                 signal::Signal::Start => Message::Start,
                 signal::Signal::Colours => Message::Colours,
@@ -812,6 +836,8 @@ impl Shell {
             Message::Music(m) => return self.music.as_mut().map_or_else(Task::none, |music| music.update(m)),
             Message::Menu(id, event) => return self.menu_event(id, event),
             Message::Capture(out) => return self.capture_event(out),
+            Message::Share => return self.share_sync(),
+            Message::ShareCard(id, out) => return self.share_card(id, out),
             Message::CaptureRun(kind, output, window) => self.capture.act(kind, &output, window, &self.colours),
             Message::CaptureTick => self.capture.tick(),
             Message::BarOver(id, on) => {
@@ -1429,16 +1455,7 @@ impl Shell {
         if self.capturing.is_some() {
             return Task::none();
         }
-        let settings = NewLayerShellSettings {
-            anchor: Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right,
-            layer: Layer::Overlay,
-            exclusive_zone: Some(-1),
-            size: LayerSize::FILL,
-            keyboard_interactivity: KeyboardInteractivity::Exclusive,
-            output_option: OutputOption::Output(screen.info.wl_output()),
-            namespace: Some("mp-shell-capture".into()),
-            ..Default::default()
-        };
+        let settings = capture_layer(screen, KeyboardInteractivity::Exclusive);
         let window = if card == capture::Card::Shot { niri::focused_window() } else { None };
         if card == capture::Card::Record {
             std::thread::spawn(record::sync);
@@ -1460,6 +1477,7 @@ impl Shell {
                 }
             }
             capture::Out::Set(set) => self.capture.set(set),
+            capture::Out::Share { .. } => {}
             capture::Out::Close => {
                 let id = c.id;
                 self.capturing = None;
@@ -1488,9 +1506,60 @@ impl Shell {
         self.sheet_keys(&output)
     }
 
+    /// A share waiting on the card: the card on every screen; no longer waiting
+    /// (answered, or its app gave up): the cards go.
+    fn share_sync(&mut self) -> Task<Message> {
+        match (share::waiting(), self.sharing.is_some()) {
+            (true, false) => self.open_share(),
+            (false, true) => self.close_share(),
+            _ => Task::none(),
+        }
+    }
+
+    /// The share card on every screen (his pick 2026-11-22), each made as the capture
+    /// pop-up is; the keyboard (Esc) on the pointer's screen only.
+    fn open_share(&mut self) -> Task<Message> {
+        let focused = niri::focused_output();
+        let (mut cards, mut made) = (Vec::new(), Vec::new());
+        for screen in self.screens.values() {
+            let (id, output) = (Id::unique(), screen.output().to_string());
+            let keys = if focused.as_deref() == Some(output.as_str()) { KeyboardInteractivity::Exclusive } else { KeyboardInteractivity::None };
+            made.push(Task::done(Message::NewLayerShell { settings: capture_layer(screen, keys), id }));
+            cards.push((id, output));
+        }
+        self.sharing = Some(Sharing { cards, pictures: capture::Pictures::new(&self.colours) });
+        Task::batch(made)
+    }
+
+    fn close_share(&mut self) -> Task<Message> {
+        let Some(sharing) = self.sharing.take() else { return Task::none() };
+        Task::batch(sharing.cards.into_iter().map(|(id, _)| iced::window::close(id)))
+    }
+
+    /// A card's pick: the screen it is on, a window (niri's picker, once the cards are
+    /// gone), or nothing (Esc, a click off it). Every card goes.
+    fn share_card(&mut self, id: Id, out: capture::Out) -> Task<Message> {
+        let Some(sharing) = &self.sharing else { return Task::none() };
+        let pick = match out {
+            capture::Out::Share { window: true } => share::Pick::Window,
+            capture::Out::Share { window: false } => match sharing.cards.iter().find(|(card, _)| *card == id) {
+                Some((_, output)) => share::Pick::Screen(output.clone()),
+                None => return Task::none(),
+            },
+            capture::Out::Close => share::Pick::Cancel,
+            _ => return Task::none(),
+        };
+        let close = self.close_share();
+        share::answer(pick);
+        close
+    }
+
     fn view(&self, id: Id) -> Element<'_, Message> {
         if let Some(c) = self.capturing.as_ref().filter(|c| c.id == id) {
             return self.capture.view(c.card, c.settings, &c.pictures, &self.colours).map(Message::Capture);
+        }
+        if let Some(sharing) = self.sharing.as_ref().filter(|s| s.cards.iter().any(|(card, _)| *card == id)) {
+            return self.capture.view(capture::Card::Share, false, &sharing.pictures, &self.colours).map(move |out| Message::ShareCard(id, out));
         }
         if let Some(music) = self.music.as_ref().filter(|m| m.shows_window(id)) {
             return music.window_view();
@@ -1772,6 +1841,22 @@ fn input_region(id: Id, hits: Vec<Rectangle>) -> Task<Message> {
         }
     });
     Task::done(Message::SetInputRegion { id, callback: region })
+}
+
+/// A capture pop-up's surface on `screen` (the share cards' too): the whole screen in the
+/// overlay layer, over the strip and a full-screen window, its windows blurred by niri
+/// (the `mp-shell-capture` layer rule, in dots).
+fn capture_layer(screen: &Screen, keys: KeyboardInteractivity) -> NewLayerShellSettings {
+    NewLayerShellSettings {
+        anchor: Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right,
+        layer: Layer::Overlay,
+        exclusive_zone: Some(-1),
+        size: LayerSize::FILL,
+        keyboard_interactivity: keys,
+        output_option: OutputOption::Output(screen.info.wl_output()),
+        namespace: Some("mp-shell-capture".into()),
+        ..Default::default()
+    }
 }
 
 /// The bar's menu's sheet on screen `s`, made when none is there (the menu or the side

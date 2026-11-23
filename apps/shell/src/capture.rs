@@ -57,11 +57,13 @@ const TILE: f32 = 2.0 * GAP_3 + ICON_LG as f32;
 const LENGTH_WORDS: [&str; 3] = ["30 seconds", "1 minute", "2 minutes"];
 const SWITCHES: [&str; 2] = ["Instant replay", "Replay sound"];
 
-/// Which pop-up: the instant replay's or the screenshots'.
+/// Which pop-up: the instant replay's, the screenshots', or the share card (`share.rs`:
+/// that screen, or a window by niri's picker; Screen Sharing step 1).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Card {
     Record,
     Shot,
+    Share,
 }
 
 /// niri's own screenshots, as his keys Print / Super+Shift+S / Alt+Print.
@@ -106,6 +108,8 @@ pub enum Out {
     Set(Set),
     /// The settings page in (true) or out.
     Page(bool),
+    /// The share card's pick: the screen it is on, or a window.
+    Share { window: bool },
     Close,
 }
 
@@ -303,6 +307,7 @@ impl Capture {
         let act = |k| Some(Out::Act(k));
         match card {
             Card::Shot => vec![(&p.full, act(Kind::Shot(Shot::Screen))), (&p.region, act(Kind::Shot(Shot::Region))), (&p.window, act(Kind::Shot(Shot::Window))), (&p.files, act(Kind::Files))],
+            Card::Share => vec![(&p.full, Some(Out::Share { window: false })), (&p.window, crate::share::windows().then_some(Out::Share { window: true }))],
             Card::Record => {
                 let on = self.want.on;
                 vec![(&p.replay[!on as usize], on.then_some(Out::Act(Kind::Replay))), (&p.settings, Some(Out::Page(true)))]
@@ -315,7 +320,7 @@ impl Capture {
     pub fn view<'a>(&'a self, card: Card, settings: bool, p: &'a Pictures, c: &Colours) -> Element<'a, Out> {
         let row = row(self.tiles(card, p).into_iter().map(|(picture, on)| tile(picture, on, c))).spacing(GAP_2);
         let inside: Element<'a, Out> = match card {
-            Card::Shot => row.into(),
+            Card::Shot | Card::Share => row.into(),
             Card::Record => slide::slide(vec![row.into(), self.settings(p, c)], settings as usize).into(),
         };
         ask::over(ask::bare(inside, c), Out::Close, c)
