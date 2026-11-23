@@ -36,6 +36,17 @@ impl Engine {
         clip_mask: &mut tiny_skia::Mask,
         clip_bounds: Rectangle,
     ) {
+        // Ours (2026-11-23): a plain line one pixel thin (an underline, a strike, a
+        // hairline) lands on the whole row its top is in, as cosmic-text sets letters
+        // (it truncs their y). At a part pixel it painted soft over two rows: iced puts
+        // an underline at line top + 0.5 line + 0.42 size, 18.72 at 16 / 24 (M&P Notes'
+        // links beside Obsidian's crisp line, 1 under the letters).
+        let mut thin = *quad;
+        let quad = &mut thin;
+        let first = quad.bounds * transformation;
+        if (first.height - 1.0).abs() < 0.01 && quad.border.width == 0.0 && <[f32; 4]>::from(quad.border.radius) == [0.0; 4] && quad.shadow.color.a == 0.0 {
+            quad.bounds.y += (first.y.floor() - first.y) / transformation.scale_factor();
+        }
         let physical_bounds = quad.bounds * transformation;
 
         // A patch touching only a shadow's soft edge still paints the shadow there

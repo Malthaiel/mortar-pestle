@@ -38,29 +38,43 @@ pub const LINE_WIDTH: f32 = 700.0;
 /// 16 (his ask 2026-11-22: two code rows sat 2 apart, Obsidian's 4; the rulebook's
 /// 1.45 before).
 const WORDS: f32 = 1.5;
-/// Obsidian's heading sizes, of the page's text.
+/// Obsidian's heading sizes, of the page's text, and their line heights
+/// (`--h1-line-height` ... `--h6-line-height`; the page's name takes h1's).
 const LADDER: [f32; 6] = [1.618, 1.462, 1.318, 1.188, 1.076, 1.0];
+const LADDER_LINE: [f32; 6] = [1.2, 1.2, 1.3, 1.4, 1.5, 1.5];
+/// The room under the page's name, of its size (`--inline-title-margin-bottom`).
+const NAME_GAP: f32 = 0.5;
 /// Obsidian's code and tag size, of the words round them (`--font-smaller`).
 const SMALLER: f32 = 0.875;
 /// A missing link's strength (`--link-unresolved-opacity`).
 const MISSING: f32 = 0.7;
-/// Obsidian's nested list step (`--list-indent`: 0.5625em x 4).
+/// Obsidian's step in for a list (`li` margin 3ch: three of its Inter noughts, its
+/// words 30 in at 16 on a photo here; Rubik's noughts are 31, 2026-11-23), and for a
+/// list inside a list of its own kind (`--list-indent`: 0.5625em x 4; `ul ul > li`,
+/// `ol ol > li`). Footnote numbers stand in the first.
+const STEP: f32 = 1.875;
 const NEST: f32 = 2.25;
+/// Obsidian's room over and under each list item, of the words' size
+/// (`--list-spacing`, `li` padding): items 26.4 apart at 16.
+const ITEM_ROOM: f32 = 0.075;
+/// Obsidian's bullet (`--list-bullet-size`) and where its middle sits before the
+/// item's words (`.list-bullet` margin -.8em), of the words' size.
+const BULLET: f32 = 0.3;
+const BULLET_AT: f32 = 0.8;
 /// Obsidian's room either side of inline code (`padding: .15em .3em`, corner
 /// `--radius-s` 4) and of a tag (`--tag-padding-x: .65em`), of their letters' size.
 const CODE_SIDE: f32 = 0.3;
 const TAG_SIDE: f32 = 0.65;
-/// Code's face past its letters' line (`[over, under]`, of their size; the line as tall
-/// as the words', 24 at 16): -3 / -1 at 14, so 20 high with 4 over and 5 under the
-/// letters, as Obsidian's measured on a photo here (2026-11-22). A tag's face is its
-/// line as it is: 23 high, 7 over and 3 under, Obsidian's 24 / 7 / 3.
-const CODE_BAND: [f32; 2] = [-0.2, -0.07];
+/// Each face's top and bottom from the middle of its line, of the words' size, set
+/// where Obsidian's sit round its letters on photos here (2026-11-23): at 16, code 20
+/// high (15 over the letters' foot, 5 under), a tag 24 (17 / 7) and a highlight 20
+/// (16 / 4; his ask: as wide as its letters, as Obsidian's), so a code face over a tag
+/// on the line under leaves Obsidian's 2 between them.
+const CODE_FACE: [f32; 2] = [-0.625, 0.625];
+const TAG_FACE: [f32; 2] = [-0.75, 0.75];
+const MARK_FACE: [f32; 2] = [-0.6875, 0.5625];
 /// A tag's face: the accent at Obsidian's 10% (`--tag-background`), over the page.
 const TAG_TINT: f32 = 0.1;
-/// A highlight's face past its letters each side, of the words' size: Obsidian's has
-/// none; his ask 2026-11-22, "a little more to the left and a little more to the
-/// right (just a tiny bit)". Paint only: it reaches into the spaces round it.
-const MARK_SIDE: f32 = 0.125;
 
 /// What the page tells the window.
 #[derive(Debug, Clone)]
@@ -102,13 +116,16 @@ pub struct Page {
     columns: HashMap<usize, Vec<(f32, f32)>>,
     /// The room the words have (the page's column, measured; the line width until then).
     pub room: f32,
+    /// Where each line's code is cut where it wraps (`code_cuts`), by the line, its part
+    /// (pictures part it) and its room: found once, not on every redraw.
+    cuts: std::cell::RefCell<HashMap<(usize, usize, u32), Vec<(usize, usize)>>>,
 }
 
 impl Page {
     pub fn new(path: &Path, source: &str, index: &Index, room: f32, c: &Colours) -> Self {
         let doc = doc::read(source);
         let title = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        let mut page = Self { title, dests: index.dests(&doc.links, path), doc, pictures: HashMap::new(), columns: HashMap::new(), room };
+        let mut page = Self { title, dests: index.dests(&doc.links, path), doc, pictures: HashMap::new(), columns: HashMap::new(), room, cuts: Default::default() };
         page.found(c);
         page
     }
@@ -136,7 +153,7 @@ impl Page {
     /// A cell's narrowest (its longest word) and widest (one line) width.
     fn natural(&self, cell: &[Inline], c: &Colours) -> (f32, f32) {
         let mut spans = Vec::new();
-        cell.iter().for_each(|i| place(&mut spans, self.inline_words(i, MEDIUM, TITLE, WORDS, false, c)));
+        cell.iter().for_each(|i| place(&mut spans, self.inline_words(i, MEDIUM, TITLE, high(TITLE, WORDS), false, c)));
         let lay = |w: f32| {
             <Renderer as iced::advanced::text::Renderer>::Paragraph::with_spans(iced::advanced::text::Text {
                 content: &spans[..],
@@ -156,12 +173,12 @@ impl Page {
 
     pub fn view<'a>(&'a self, l: &Look<'a>) -> Element<'a, Act> {
         let c = l.c;
-        let title = text(self.title.as_str()).font(BOLD).size(size(0)).line_height(LINE_TIGHT).color(c.ink);
-        let mut page = column![container(title).padding(Padding::default().bottom(GAP_3)), self.blocks(&self.doc.blocks, self.room, l, false, false)];
+        let title = text(self.title.as_str()).font(BOLD).size(size(0)).line_height(Pixels(high(size(0), LADDER_LINE[0]))).color(c.ink);
+        let mut page = column![container(title).padding(Padding::default().bottom((size(0) * NAME_GAP).round())), self.blocks(&self.doc.blocks, self.room, l, false, Inside::default())];
         if !self.doc.notes.is_empty() {
             let notes = Column::with_children(self.doc.notes.iter().enumerate().map(|(n, blocks)| {
-                let number = container(text(format!("{}.", n + 1)).size(TITLE).line_height(WORDS).color(c.faint)).width(self.first_step()).padding(Padding::default().right(GAP_2)).align_x(Alignment::End);
-                measured(row![number, self.blocks(blocks, self.room - self.first_step(), l, false, true)], move |r| Act::Spot(Spot::Note(n), r)).into()
+                let number = container(text(format!("{}.", n + 1)).size(TITLE).line_height(Pixels(high(TITLE, WORDS))).color(c.faint)).width((TITLE * STEP).round()).padding(Padding::default().right(GAP_2)).align_x(Alignment::End);
+                measured(row![number, self.blocks(blocks, self.room - (TITLE * STEP).round(), l, false, Inside { item: true, ..Inside::default() })], move |r| Act::Spot(Spot::Note(n), r)).into()
             }));
             page = page.push(container(column![rule(c), notes].spacing(GAP_4)).padding(Padding::default().top(GAP_4)));
         }
@@ -169,8 +186,8 @@ impl Page {
     }
 
     /// Blocks one under another, 16 apart (2.5 times that over a heading after words);
-    /// `tight` (a list item's): touching, but paragraph to paragraph.
-    fn blocks<'a>(&'a self, blocks: &'a [Block], room: f32, l: &Look<'a>, done: bool, tight: bool) -> Element<'a, Act> {
+    /// in a list item: touching, but paragraph to paragraph.
+    fn blocks<'a>(&'a self, blocks: &'a [Block], room: f32, l: &Look<'a>, done: bool, inside: Inside) -> Element<'a, Act> {
         let mut out = Column::new();
         let mut before: Option<&Block> = None;
         for b in blocks {
@@ -178,28 +195,28 @@ impl Page {
                 (None, _) => 0.0,
                 (Some(Block::Para(_) | Block::Code { .. } | Block::Table { .. } | Block::List { .. }), Block::Heading { .. }) => GAP_4 * 2.5,
                 (Some(Block::Para(_)), Block::Para(_)) => GAP_4,
-                _ if tight => 0.0,
+                _ if inside.item => 0.0,
                 _ => GAP_4,
             };
-            out = out.push(container(self.block(b, room, l, done)).padding(Padding::default().top(gap)));
+            out = out.push(container(self.block(b, room, l, done, inside)).padding(Padding::default().top(gap)));
             before = Some(b);
         }
         out.into()
     }
 
-    fn block<'a>(&'a self, b: &'a Block, room: f32, l: &Look<'a>, done: bool) -> Element<'a, Act> {
+    fn block<'a>(&'a self, b: &'a Block, room: f32, l: &Look<'a>, done: bool, inside: Inside) -> Element<'a, Act> {
         let c = l.c;
         match b {
-            Block::Para(line) => self.line(line, MEDIUM, TITLE, WORDS, done, l),
+            Block::Para(line) => self.line(line, MEDIUM, (TITLE, high(TITLE, WORDS)), room, done, l),
             Block::Heading { level, line, at } => {
                 let at = *at;
-                let tall = if *level <= 3 { LINE_TIGHT } else { WORDS };
-                measured(self.line(line, BOLD, size(*level as usize - 1), tall, false, l), move |r| Act::Spot(Spot::Heading(at), r)).into()
+                let step = (*level as usize).clamp(1, 6) - 1;
+                measured(self.line(line, BOLD, (size(step), high(size(step), LADDER_LINE[step])), room, false, l), move |r| Act::Spot(Spot::Heading(at), r)).into()
             }
-            Block::List { start, items } => self.list(*start, items, room, l),
+            Block::List { start, items } => self.list(*start, items, room, l, inside),
             Block::Quote(blocks) => {
                 let bar = container(space()).width(STROKE).height(Length::Fill).style(move |_| container::Style { background: Some(c.hairline.into()), ..Default::default() });
-                row![bar, container(self.blocks(blocks, room - GAP_4 - STROKE, l, done, false)).padding(Padding::default().left(GAP_4))].height(Length::Shrink).into()
+                row![bar, container(self.blocks(blocks, room - GAP_4 - STROKE, l, done, Inside { item: false, ..inside })).padding(Padding::default().left(GAP_4))].height(Length::Shrink).into()
             }
             Block::Code { text: words, at } => self.code(words, *at, l),
             Block::Table { align, head, rows, at } => self.table(align, head, rows, *at, room, l),
@@ -207,19 +224,27 @@ impl Page {
         }
     }
 
-    /// A line of words (`done`: a ticked line's, `muted` and struck through); a picture
-    /// in it stands on its own line.
-    fn line<'a>(&'a self, line: &'a [Inline], font: Font, size: f32, tall: f32, done: bool, l: &Look<'a>) -> Element<'a, Act> {
+    /// A line of words `room` wide (`done`: a ticked line's, `muted` and struck through),
+    /// in letters `size`, each line `tall` (whole pixels: `high`); a picture in it stands on its own line.
+    fn line<'a>(&'a self, line: &'a [Inline], font: Font, (size, tall): (f32, f32), room: f32, done: bool, l: &Look<'a>) -> Element<'a, Act> {
         let ink = if done { l.c.muted } else { l.c.ink };
         let mut parts: Vec<Element<'a, Act>> = Vec::new();
         let mut spans: Vec<Span<'a, usize>> = Vec::new();
         // A word longer than the line breaks at its edge (Obsidian's).
-        let words = |spans: Vec<Span<'a, usize>>| -> Element<'a, Act> { mp_ui::rich(spans, size).font(font).line_height(tall).color(ink).wrapping(Wrapping::WordOrGlyph).on_link_click(Act::Link).into() };
+        let words = |mut spans: Vec<Span<'a, usize>>, part: usize| -> Element<'a, Act> {
+            // Code that wraps, cut where it wraps (`code_cuts`), kept per line and room.
+            let key = (line.as_ptr() as usize, part, room.to_bits());
+            let cuts = self.cuts.borrow_mut().entry(key).or_insert_with(|| code_cuts(spans.clone(), size, tall, font, room)).clone();
+            for (at, cut) in cuts {
+                cut_code(&mut spans, at, cut);
+            }
+            mp_ui::rich(spans, size).font(font).line_height(Pixels(tall)).color(ink).wrapping(Wrapping::WordOrGlyph).on_link_click(Act::Link).into()
+        };
         for i in line {
             match i {
                 Inline::Picture { link, width, .. } if self.pictures.contains_key(link) => {
                     if !spans.is_empty() {
-                        parts.push(words(std::mem::take(&mut spans)));
+                        parts.push(words(std::mem::take(&mut spans), parts.len()));
                     }
                     let mut p = image(self.pictures[link].clone());
                     if let Some(w) = width {
@@ -231,7 +256,7 @@ impl Page {
             }
         }
         if !spans.is_empty() {
-            parts.push(words(spans));
+            parts.push(words(spans, parts.len()));
         }
         if parts.len() == 1 { parts.pop().unwrap_or_else(|| space().into()) } else { Column::with_children(parts).spacing(GAP_1).into() }
     }
@@ -249,8 +274,8 @@ impl Page {
         let m = r.marks;
         let ink = if done { c.muted } else { c.ink };
         // Code and tags as tall as the words' line, so a line of only code is as tall as
-        // any (Chromium's strut); their face trimmed back (`CODE_BAND`, `TAG_BAND`).
-        let line = Pixels(size * tall);
+        // any (Chromium's strut); their faces cut from it (`face`).
+        let line = Pixels(tall);
         let mut f = if m.bold { BOLD } else { font };
         if m.italic {
             f.style = Style::Italic;
@@ -261,14 +286,14 @@ impl Page {
         let mut side = 0.0;
         if m.code {
             side = small * CODE_SIDE;
-            s = s.font(MONO).size(small).line_height(line).background(c.raised).border(border::rounded(ROUND_XS)).padding(band(small, CODE_BAND, side));
+            s = s.font(MONO).size(small).line_height(line).background(c.raised).border(border::rounded(ROUND_XS)).padding(face(tall, size, CODE_FACE, side));
         }
         if m.mark {
-            s = s.background(c.accent).color(c.on_accent).padding([0.0, size * MARK_SIDE]);
+            s = s.background(c.accent).color(c.on_accent).padding(face(tall, size, MARK_FACE, 0.0));
         }
         if m.tag {
             side = small * TAG_SIDE;
-            s = s.size(small).line_height(line).color(c.accent).background(Color { a: TAG_TINT, ..c.accent }).border(border::rounded(ROUND_FULL)).padding([0.0, side]);
+            s = s.size(small).line_height(line).color(c.accent).background(Color { a: TAG_TINT, ..c.accent }).border(border::rounded(ROUND_FULL)).padding(face(tall, size, TAG_FACE, side));
         }
         if m.note {
             s = s.size(small);
@@ -289,25 +314,28 @@ impl Page {
         }
     }
 
-    /// A top list's step in: Obsidian's 3ch (three noughts, measured).
-    fn first_step(&self) -> f32 {
-        mp_ui::drop::text_width_at("000", TITLE, iced::widget::text::Shaping::Advanced).ceil()
-    }
-
-    fn list<'a>(&'a self, start: Option<u64>, items: &'a [Item], room: f32, l: &Look<'a>) -> Element<'a, Act> {
+    fn list<'a>(&'a self, start: Option<u64>, items: &'a [Item], room: f32, l: &Look<'a>, inside: Inside) -> Element<'a, Act> {
         let c = l.c;
-        let step = self.first_step().max(TITLE * NEST);
-        let line = TITLE * WORDS;
+        let numbered = start.is_some();
+        let step = if (numbered && inside.numbers) || (!numbered && inside.bullets) { (TITLE * NEST).round() } else { (TITLE * STEP).round() };
+        let within = Inside { item: true, bullets: inside.bullets || !numbered, numbers: inside.numbers || numbered };
+        let line = high(TITLE, WORDS);
+        let bullet = (BULLET * TITLE).round();
+        // Each item's room over and under, adding up on whole pixels as Obsidian's does.
+        let at = |k: usize| (k as f32 * ITEM_ROOM * TITLE).round();
         Column::with_children(items.iter().enumerate().map(|(n, item)| {
-            let mark: Element<'a, Act> = match (item.tick, start) {
-                (Some(done), _) => mp_ui::switch::tick(done, l.check, &c),
-                (None, Some(first)) => text(format!("{}.", first + n as u64)).size(TITLE).line_height(WORDS).color(c.faint).into(),
-                (None, None) => container(space()).width(5.0).height(5.0).style(move |_| container::Style { background: Some(c.faint.into()), border: border::rounded(ROUND_FULL), ..Default::default() }).into(),
+            let (mark, gap): (Element<'a, Act>, f32) = match (item.tick, start) {
+                (Some(done), _) => (mp_ui::switch::tick(done, l.check, &c), GAP_2),
+                (None, Some(first)) => (text(format!("{}.", first + n as u64)).size(TITLE).line_height(Pixels(line)).color(c.faint).into(), GAP_2),
+                (None, None) => {
+                    let dot = container(space()).width(bullet).height(bullet).style(move |_| container::Style { background: Some(c.faint.into()), border: border::rounded(ROUND_FULL), ..Default::default() });
+                    (dot.into(), (BULLET_AT * TITLE - bullet / 2.0).round())
+                }
             };
-            let mark = container(mark).width(step).height(line).padding(Padding::default().right(GAP_2)).align_x(Alignment::End).align_y(Alignment::Center);
-            row![mark, self.blocks(&item.blocks, room - step, l, item.tick == Some(true), true)].into()
+            let mark = container(mark).width(step).height(line).padding(Padding::default().right(gap)).align_x(Alignment::End).align_y(Alignment::Center);
+            let room_over = Padding::default().top(at(2 * n + 1) - at(2 * n)).bottom(at(2 * n + 2) - at(2 * n + 1));
+            container(row![mark, self.blocks(&item.blocks, room - step, l, item.tick == Some(true), within)]).padding(room_over).into()
         }))
-        .spacing(GAP_1)
         .into()
     }
 
@@ -360,25 +388,44 @@ impl Page {
                     _ => Alignment::Start,
                 };
                 let inside: Element<'a, Act> = match cells.get(i) {
-                    Some(words) => self.line(words, font, TITLE, tall, false, l),
+                    Some(words) => self.line(words, font, (TITLE, tall), *w, false, l),
                     None => space().into(),
                 };
                 r = r.push(container(inside).width(w + 2.0 * GAP_2).padding([GAP_1, GAP_2]).align_x(x)).push(line(Length::Fixed(STROKE), Length::Fill));
             }
             r.height(Length::Shrink).into()
         };
-        let mut grid = column![line(Length::Fill, Length::Fixed(STROKE)), row_of(head, BOLD, LINE_TIGHT), line(Length::Fill, Length::Fixed(STROKE))];
+        let mut grid = column![line(Length::Fill, Length::Fixed(STROKE)), row_of(head, BOLD, high(TITLE, LINE_TIGHT)), line(Length::Fill, Length::Fixed(STROKE))];
         for r in rows {
-            grid = grid.push(row_of(r, MEDIUM, WORDS)).push(line(Length::Fill, Length::Fixed(STROKE)));
+            grid = grid.push(row_of(r, MEDIUM, high(TITLE, WORDS))).push(line(Length::Fill, Length::Fixed(STROKE)));
         }
         grid.width(Length::Shrink).into()
     }
 }
 
-/// A heading's text size (0 = h1, the inline title's too), on whole pixels.
-/// A face's reach past its letters: `[over, under]` of `size`, `side` across.
-fn band(size: f32, [over, under]: [f32; 2], side: f32) -> Padding {
-    Padding { top: (size * over).round(), bottom: (size * under).round(), left: side, right: side }
+/// Where blocks sit: in a list item (touching, but paragraph to paragraph), and inside
+/// which kinds of list (a list steps in 2.25em only inside its own kind: Obsidian's).
+#[derive(Debug, Clone, Copy, Default)]
+struct Inside {
+    item: bool,
+    bullets: bool,
+    numbers: bool,
+}
+
+/// A line's height on whole pixels. Every block's height is whole, so each line, face
+/// and underline lands on whole pixels as Obsidian paints them (a page whose lines sat
+/// at part pixels drew its code faces, tags and underlines soft, half a pixel over two
+/// rows: 2026-11-23).
+fn high(size: f32, ratio: f32) -> f32 {
+    (size * ratio).round()
+}
+
+/// A face cut from its line (`tall`): `[top, bottom]` from the line's middle, of the
+/// words' `size` (`CODE_FACE`), `side` across. iced paints a span's face over its
+/// line's box grown by its padding, so the padding is the face less the line.
+fn face(tall: f32, size: f32, [top, bottom]: [f32; 2], side: f32) -> Padding {
+    let mid = tall / 2.0;
+    Padding { top: -(mid + top * size).round(), bottom: (mid + bottom * size).round() - tall, left: side, right: side }
 }
 
 /// A span onto the line, with its room either side when it wants some.
@@ -391,12 +438,63 @@ fn place<'a>(spans: &mut Vec<Span<'a, usize>>, (s, side): (Span<'a, usize>, f32)
 }
 
 /// Room `wide` across beside code or a tag. A span's padding only paints (iced 0.14
-/// `Span::padding`: "it only affects the bounds of the highlight"), so the room is a
-/// letter: a no-break space in the code letters (each of its spaces is one letter
-/// wide; Rubik has no narrow ones), sized to `wide`, below the words' size so it never
-/// grows the line. The face's padding paints over it.
+/// `Span::padding`: "it only affects the bounds of the highlight"), so the room is
+/// letters: two no-break spaces in the code letters (each of its spaces is one letter
+/// wide; Rubik has no narrow ones), together `wide`. Two, not one: the code letters
+/// reach higher over their foot than Rubik's, and a tag's room as one space (0.95 of
+/// the words' size) lifted the line's highest letter, so each line holding a tag sat
+/// its words 1 lower than the lines round it (2026-11-23, his find: the gaps over and
+/// under a tag's line differed). Half that never reaches the words' height.
 fn room<'a>(wide: f32) -> Span<'a, usize> {
-    Span::new("\u{a0}").font(MONO).size(wide / letter())
+    Span::new("\u{a0}\u{a0}").font(MONO).size(wide / 2.0 / letter())
+}
+
+/// Where code that wraps is cut, as Obsidian draws it (`box-decoration-break: clone`):
+/// each line's piece starts with its room and its face ends inside the column. An iced
+/// span's padding only paints, so a wrapped piece's face poked 4 out of the column at
+/// 16 with its letters at the edge (2026-11-23, his ask). The line laid out `room` wide;
+/// each cut found on the layout before it (code letters are all one width), at most 8.
+fn code_cuts(mut spans: Vec<Span<'_, usize>>, size: f32, tall: f32, font: Font, room: f32) -> Vec<(usize, usize)> {
+    spans.iter_mut().filter(|s| s.size.is_none()).for_each(|s| s.size = Some(Pixels(size)));
+    let mut cuts = Vec::new();
+    for _ in 0..8 {
+        let p = <Renderer as iced::advanced::text::Renderer>::Paragraph::with_spans(iced::advanced::text::Text {
+            content: &spans[..],
+            bounds: Size::new(room, f32::INFINITY),
+            size: Pixels(size),
+            line_height: Pixels(tall).into(),
+            font,
+            align_x: iced::advanced::text::Alignment::Left,
+            align_y: iced::alignment::Vertical::Top,
+            shaping: iced::advanced::text::Shaping::Advanced,
+            wrapping: Wrapping::WordOrGlyph,
+        });
+        let next = spans.iter().enumerate().find_map(|(i, s)| {
+            let lines = (s.font == Some(MONO) && s.highlight.is_some()).then(|| p.span_bounds(i))?;
+            let (first, step) = (lines.first()?, letter() * s.size?.0);
+            (lines.len() > 1).then(|| (i, ((room - first.x - s.padding.right) / step).floor().min((first.width / step).round()).max(1.0) as usize))
+        });
+        match next {
+            Some((at, cut)) if cut_code(&mut spans, at, cut) => cuts.push((at, cut)),
+            _ => break,
+        }
+    }
+    cuts
+}
+
+/// Code span `at` cut after `cut` letters (word joiners don't count): its first piece,
+/// a zero-wide break, the room, the rest. False when there is nothing to cut.
+fn cut_code(spans: &mut Vec<Span<'_, usize>>, at: usize, cut: usize) -> bool {
+    let Some(s) = spans.get(at).cloned() else { return false };
+    let std::borrow::Cow::Borrowed(text) = s.text else { return false };
+    let Some(byte) = text.char_indices().filter(|(_, c)| *c != doc::JOIN).nth(cut).map(|(b, _)| b) else { return false };
+    let (a, b) = text.split_at(byte);
+    let side = s.padding.left;
+    let (mut first, mut rest) = (s.clone(), s);
+    first.text = a.trim_end_matches(doc::JOIN).into();
+    rest.text = b.trim_start_matches(doc::JOIN).into();
+    spans.splice(at..=at, [first, Span::new("\u{200b}").font(MONO), room(side), rest]);
+    true
 }
 
 /// One code letter's width at size 1, measured once (`0 0` less `00`).
@@ -421,6 +519,7 @@ fn letter() -> f32 {
     })
 }
 
+/// A heading's text size (0 = h1, the page's name's too), on whole pixels.
 fn size(level: usize) -> f32 {
     (TITLE * LADDER[level.min(5)]).round()
 }

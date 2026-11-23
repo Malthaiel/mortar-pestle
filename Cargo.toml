@@ -117,6 +117,13 @@ codegen-units = 16
 # iced master's `Text::visible_bounds` is unchanged (graphics/src/text.rs:99-103,
 # 2026-11-10).
 #
+# And a plain box one pixel tall (an underline, a strike, a hairline) lands on the
+# whole row its top is in (2026-11-23, ours, engine.rs `draw_quad`), as cosmic-text
+# sets letters (it truncs their y): iced puts a text's underline at a part pixel
+# (line top + half the line + 0.42 of the size), so it painted soft over two rows, a
+# row lower than Obsidian's crisp line (M&P Notes' links). KEEP: iced master draws
+# underlines the same way (widget/src/text/rich.rs).
+#
 # And two pieces of our own, not fixes (2026-11-21, Caelestia Menus step 1 piece 4,
 # src/stretch.rs): `Renderer::with_stretch` draws the layers made inside it onto a
 # scratch picture, then onto the window through a 2 x 2 stretch about a centre,

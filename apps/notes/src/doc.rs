@@ -431,10 +431,11 @@ pub fn key(words: &str) -> String {
     words.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ")
 }
 
-/// A line's `==highlights==`, bare web addresses and `#tags` found, its words glued
-/// where Obsidian doesn't break them (`glue`); empty runs dropped.
+/// A line's `==highlights==`, bare web addresses and `#tags` found, its lone footnote
+/// marks bared (`lone_notes`), its words glued where Obsidian doesn't break them
+/// (`glue`); empty runs dropped.
 fn finish(line: Line, links: &mut Vec<Target>) -> Line {
-    tags(webs(highlights(line), links))
+    tags(webs(highlights(lone_notes(line)), links))
         .into_iter()
         .filter_map(|i| match i {
             Inline::Run(r) if r.text.is_empty() => None,
@@ -526,6 +527,38 @@ fn web(s: &str) -> Option<(usize, String)> {
     }
     let (name, at) = word.split_once('@')?;
     (!name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || ".+-_".contains(c)) && domain(at) && !at.ends_with(['-', '_'])).then(|| (word.len(), format!("mailto:{word}")))
+}
+
+/// `[^label]` with no footnote written for it: pulldown-cmark leaves it as written,
+/// Obsidian shows the label alone, in the words' own look (`here[^1]` reads "here1",
+/// seen on its screen 2026-11-23). Not in code.
+fn lone_notes(line: Line) -> Line {
+    line.into_iter()
+        .map(|i| match i {
+            Inline::Run(mut r) if !r.marks.code && r.text.contains("[^") => {
+                let mut out = String::with_capacity(r.text.len());
+                let mut rest = r.text.as_str();
+                while let Some(at) = rest.find("[^") {
+                    let after = &rest[at + 2..];
+                    match after.find(']') {
+                        Some(end) if end > 0 && !after[..end].contains(|c: char| c.is_whitespace() || c == '[') => {
+                            out.push_str(&rest[..at]);
+                            out.push_str(&after[..end]);
+                            rest = &after[end + 1..];
+                        }
+                        _ => {
+                            out.push_str(&rest[..at + 2]);
+                            rest = after;
+                        }
+                    }
+                }
+                out.push_str(rest);
+                r.text = out;
+                Inline::Run(r)
+            }
+            other => other,
+        })
+        .collect()
 }
 
 /// `==` pairs across the line's runs (not in code): an opener has words after it, a
@@ -702,6 +735,9 @@ mod tests {
         assert!(matches!(items[1].blocks[1], Block::List { .. }));
         assert_eq!(d.blocks[1], Block::Code { text: "fn a() {}".into(), at: 0 });
         assert_eq!(d.notes.len(), 1);
+        let lone = read("here[^1] and[^two]. `[^3]` [^ x] [^]\n");
+        let words: String = runs(&lone.blocks[0]).iter().map(|x| x.0.replace(JOIN, "")).collect();
+        assert_eq!(words, "here1 andtwo. [^3] [^ x] [^]");
         let Block::Para(l) = &d.blocks[3] else { panic!() };
         assert!(matches!(&l[0], Inline::Picture { width: Some(w), words, .. } if *w == 300.0 && words == "pic.png"));
         assert!(matches!(&l[2], Inline::Picture { width: None, words, .. } if words == "Note"));
