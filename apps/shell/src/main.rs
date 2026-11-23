@@ -197,20 +197,29 @@ struct Shell {
     programs: HashMap<String, usize>,
 }
 
-/// The share cards while a share waits on them: each card's surface and screen (niri's
-/// name), their pictures made once for all, and the windows they list as they opened.
+/// The share card while a share waits on it (one, on the screen in use: his pick
+/// 2026-11-22): its surface, the windows and screens it offers as it opened, its pictures,
+/// the tab shown and the tile picked.
 struct Sharing {
-    cards: Vec<(Id, String)>,
-    pictures: capture::Pictures,
-    windows: Vec<Shared>,
-    /// The bar's program pictures (`category.rs`) at a drop-down row's size and colour.
+    id: Id,
+    windows: Vec<Listed>,
+    /// niri's screens: its name and the model (the tile's name).
+    screens: Vec<(String, String)>,
+    /// The bar's program pictures (`category.rs`) and a screen's, at a tile's size (`ink`,
+    /// lit `on_accent`); the two tabs' (`muted`, lit `accent`).
     programs: Vec<icon::Pair>,
+    screen: icon::Pair,
+    tabs: [icon::Pair; 2],
+    /// The screen's height over its width (the tiles' faces take its shape), and its height.
+    shape: f32,
+    room: f32,
+    tab: usize,
+    picked: Option<capture::Shared>,
 }
 
-/// A window a share card lists: niri's id, its screen, name and program picture.
-struct Shared {
+/// A window the share card lists: niri's id, its name and program picture.
+struct Listed {
     id: u64,
-    output: String,
     name: String,
     picture: usize,
 }
@@ -510,7 +519,7 @@ enum Message {
     /// A share started or stopped waiting on the card (`share.rs`).
     Share,
     /// A share card's pick, by its surface.
-    ShareCard(Id, capture::Out),
+    ShareCard(capture::Out),
     /// A tile's job, once the pop-up has gone: its screen, its focused window.
     CaptureRun(capture::Kind, String, Option<u64>),
     /// Time to read what the recorder does (`capture::Capture::ticks`).
@@ -615,10 +624,10 @@ impl Shell {
                 _ => None,
             })
         });
-        // While the share cards show: Esc on the one holding the keyboard cancels.
+        // While the share card shows (it holds the keyboard): Esc cancels.
         let share_escape = self.sharing.as_ref().map(|_| {
-            iced::event::listen_with(|event, _, id| match event {
-                iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape), .. }) => Some(Message::ShareCard(id, capture::Out::Close)),
+            iced::event::listen_with(|event, _, _| match event {
+                iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape), .. }) => Some(Message::ShareCard(capture::Out::Close)),
                 _ => None,
             })
         });
@@ -853,7 +862,7 @@ impl Shell {
             Message::Menu(id, event) => return self.menu_event(id, event),
             Message::Capture(out) => return self.capture_event(out),
             Message::Share => return self.share_sync(),
-            Message::ShareCard(id, out) => return self.share_card(id, out),
+            Message::ShareCard(out) => return self.share_card(out),
             Message::CaptureRun(kind, output, window) => self.capture.act(kind, &output, window, &self.colours),
             Message::CaptureTick => self.capture.tick(),
             Message::BarOver(id, on) => {
@@ -1495,7 +1504,7 @@ impl Shell {
                 }
             }
             capture::Out::Set(set) => self.capture.set(set),
-            capture::Out::Share { .. } => {}
+            capture::Out::Tab(_) | capture::Out::Choose(_) | capture::Out::Go => {}
             capture::Out::Close => {
                 let id = c.id;
                 self.capturing = None;
@@ -1534,21 +1543,20 @@ impl Shell {
         }
     }
 
-    /// The share card on every screen (his pick 2026-11-22), each made as the capture
-    /// pop-up is; the keyboard (Esc) on the pointer's screen only.
+    /// The share card on the screen in use (where Share was pressed: niri's focused screen,
+    /// the first when it names none; his ask 2026-11-22), made as the capture pop-up is,
+    /// holding the keyboard (Esc); open on the tab of the kind the app asked for.
     fn open_share(&mut self) -> Task<Message> {
         let focused = niri::focused_output();
-        let (mut cards, mut made) = (Vec::new(), Vec::new());
-        for screen in self.screens.values() {
-            let (id, output) = (Id::unique(), screen.output().to_string());
-            let keys = if focused.as_deref() == Some(output.as_str()) { KeyboardInteractivity::Exclusive } else { KeyboardInteractivity::None };
-            made.push(Task::done(Message::NewLayerShell { settings: capture_layer(screen, keys), id }));
-            cards.push((id, output));
-        }
-        // The windows read now (the bar keeps no names), each on its workspace's screen,
-        // in the bar's order: its workspaces left to right, then as they opened.
+        let Some(screen) = self.screens.values().find(|s| focused.as_deref() == Some(s.output())).or_else(|| self.screens.values().next()) else { return Task::none() };
+        let id = Id::unique();
+        let made = Task::done(Message::NewLayerShell { settings: capture_layer(screen, KeyboardInteractivity::Exclusive), id });
+        let size = screen.size();
+        let shape = size.height / size.width.max(1.0);
+        // The windows read now (the bar keeps no names), in the bar's order: screen by
+        // screen, its workspaces left to right, then as they opened.
         let d = niri::desktop();
-        let mut windows: Vec<(u64, Shared)> = niri::named_windows()
+        let mut windows: Vec<((String, u64, u64), Listed)> = niri::named_windows()
             .into_iter()
             .filter_map(|(id, workspace, app_id, title)| {
                 let w = d.workspaces.iter().find(|w| Some(w.id) == workspace)?;
@@ -1556,29 +1564,48 @@ impl Shell {
                 // Leading picture signs off (Claude Code's spinner, as niri's title strips did).
                 let title = title.trim_start_matches(|c: char| !(c.is_alphanumeric() || c.is_ascii_punctuation())).to_string();
                 let name = if title.is_empty() { app_id } else { title };
-                Some((w.idx, Shared { id, output: w.output.clone(), name, picture }))
+                Some(((w.output.clone(), w.idx, id), Listed { id, name, picture }))
             })
             .collect();
-        windows.sort_by_key(|(idx, w)| (*idx, w.id));
+        windows.sort_by(|a, b| a.0.cmp(&b.0));
         let c = &self.colours;
-        let programs = category::pictures().iter().map(|(_, svg)| icon::Pair::new(svg, style::ICON, c.ink, c.ink)).collect();
-        self.sharing = Some(Sharing { cards, pictures: capture::Pictures::new(c), windows: windows.into_iter().map(|(_, w)| w).collect(), programs });
-        Task::batch(made)
+        let big = |svg: &[u8]| icon::Pair::new(svg, style::ICON_XL, c.ink, c.on_accent);
+        let tab = |svg: &[u8]| icon::Pair::new(svg, style::ICON_LG, c.muted, c.accent);
+        self.sharing = Some(Sharing {
+            id,
+            windows: windows.into_iter().map(|(_, w)| w).collect(),
+            screens: niri::screens().into_iter().map(|(name, model, _)| (name, model)).collect(),
+            programs: category::pictures().iter().map(|(_, svg)| big(svg)).collect(),
+            screen: big(pic!("bx-desktop", "tb-device-desktop")),
+            tabs: [tab(pic!("bx-window", "tb-app-window")), tab(pic!("bx-desktop", "tb-device-desktop"))],
+            shape,
+            room: size.height,
+            tab: usize::from(share::screens()),
+            picked: None,
+        });
+        made
     }
 
     fn close_share(&mut self) -> Task<Message> {
-        let Some(sharing) = self.sharing.take() else { return Task::none() };
-        Task::batch(sharing.cards.into_iter().map(|(id, _)| iced::window::close(id)))
+        self.sharing.take().map_or_else(Task::none, |s| iced::window::close(s.id))
     }
 
-    /// A card's pick: the screen it is on, a window (niri's picker, once the cards are
-    /// gone), or nothing (Esc, a click off it). Every card goes.
-    fn share_card(&mut self, id: Id, out: capture::Out) -> Task<Message> {
-        let Some(sharing) = &self.sharing else { return Task::none() };
+    /// The share card: a tab shown, a tile picked, Go Live (shares the pick), or Cancel,
+    /// Esc, a click off it (nothing shared). The card goes with its answer.
+    fn share_card(&mut self, out: capture::Out) -> Task<Message> {
+        let Some(sharing) = &mut self.sharing else { return Task::none() };
         let pick = match out {
-            capture::Out::Share(Some(window)) => share::Pick::Window(window),
-            capture::Out::Share(None) => match sharing.cards.iter().find(|(card, _)| *card == id) {
-                Some((_, output)) => share::Pick::Screen(output.clone()),
+            capture::Out::Tab(tab) => {
+                sharing.tab = tab;
+                return Task::none();
+            }
+            capture::Out::Choose(it) => {
+                sharing.picked = Some(it);
+                return Task::none();
+            }
+            capture::Out::Go => match sharing.picked.clone() {
+                Some(capture::Shared::Screen(name)) => share::Pick::Screen(name),
+                Some(capture::Shared::Window(id)) => share::Pick::Window(id),
                 None => return Task::none(),
             },
             capture::Out::Close => share::Pick::Cancel,
@@ -1593,15 +1620,13 @@ impl Shell {
         if let Some(c) = self.capturing.as_ref().filter(|c| c.id == id) {
             return self.capture.view(c.card, c.settings, &c.pictures, &self.colours).map(Message::Capture);
         }
-        if let Some((sharing, output)) = self.sharing.as_ref().and_then(|s| Some((s, &s.cards.iter().find(|(card, _)| *card == id)?.1))) {
-            // This screen's windows, when the app takes a window.
-            let windows = if share::windows() {
-                let mine = sharing.windows.iter().filter(|w| w.output == *output);
-                mine.map(|w| mp_ui::drop::Item::Row(mp_ui::drop::Row { icon: sharing.programs[w.picture].clone(), label: w.name.as_str(), after: None, picked: false, pick: capture::Out::Share(Some(w.id)) })).collect()
+        if let Some(sharing) = self.sharing.as_ref().filter(|s| s.id == id) {
+            let tiles = if sharing.tab == 0 {
+                sharing.windows.iter().map(|w| capture::ShareTile { picture: &sharing.programs[w.picture], name: &w.name, is: capture::Shared::Window(w.id) }).collect()
             } else {
-                Vec::new()
+                sharing.screens.iter().map(|(name, model)| capture::ShareTile { picture: &sharing.screen, name: model, is: capture::Shared::Screen(name.clone()) }).collect()
             };
-            return self.capture.share(&sharing.pictures, windows, &self.colours).map(move |out| Message::ShareCard(id, out));
+            return capture::share([&sharing.tabs[0], &sharing.tabs[1]], sharing.tab, tiles, sharing.picked.as_ref(), sharing.shape, sharing.windows.len().max(sharing.screens.len()), sharing.room, &self.colours).map(Message::ShareCard);
         }
         if let Some(music) = self.music.as_ref().filter(|m| m.shows_window(id)) {
             return music.window_view();

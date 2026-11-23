@@ -37,6 +37,7 @@ pub mod slide;
 pub mod sort;
 pub mod style;
 pub mod switch;
+pub mod tabs;
 pub mod turned;
 pub mod watch;
 

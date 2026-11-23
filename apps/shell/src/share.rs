@@ -2,9 +2,10 @@
 //! is the desktop's screen-share helper, `mp` to xdg-desktop-portal (`mp.portal` in its
 //! system folder, `ScreenCast=mp` in dots' `niri-portals.conf`; the GNOME one would have
 //! brought 63 packages). An app (Discord) asks the portal, the portal asks here, and the
-//! share card shows on every screen (`capture::Card::Share`): that screen, or one of the
-//! windows on it from the card's list (Discord on Wayland can't list them itself: the
-//! desktop's card does, his pick 2026-11-22). niri then casts it itself (`org.gnome.Mutter.ScreenCast`,
+//! share card shows on the screen in use (`capture::share`): Applications and Screens tabs,
+//! opened on the kind the app asked for (Discord on Wayland can't list windows itself and
+//! asks for one kind a share: the desktop's card picks, his picks 2026-11-22). niri then
+//! casts it itself (`org.gnome.Mutter.ScreenCast`,
 //! a picture only when something changed) and the app is handed niri's PipeWire stream.
 //! Nothing is remembered: the card shows on every share (his pick). One bus connection
 //! on its own thread, as `notices.rs`; the rules are the portal's own,
@@ -68,9 +69,9 @@ pub fn waiting() -> bool {
     WAITING.lock().unwrap().is_some()
 }
 
-/// The waiting app takes a window too (else the card's window tile is greyed).
-pub fn windows() -> bool {
-    KINDS.load(Relaxed) & WINDOW != 0
+/// The waiting share's app takes a screen (the card opens on Screens).
+pub fn screens() -> bool {
+    KINDS.load(Relaxed) & SCREEN != 0
 }
 
 /// The card's answer to the waiting share.
@@ -108,8 +109,6 @@ impl Cast {
 
     /// What the app takes (a screen, a window) and how the pointer shows.
     async fn select_sources(&self, _handle: OwnedObjectPath, session_handle: OwnedObjectPath, _app_id: String, options: Results, #[zbus(object_server)] server: &ObjectServer) -> (u32, Results) {
-        // TEMP (Discord research): what the app asks for (persist_mode, restore_data).
-        eprintln!("TEMP share select_sources app {_app_id:?} options {options:?}");
         let Ok(session) = server.interface::<_, Session>(&session_handle).await else { return (2, Results::new()) };
         let s = session.get().await;
         s.kinds.store(number(&options, "types").unwrap_or(SCREEN), Relaxed);

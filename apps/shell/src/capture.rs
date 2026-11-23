@@ -28,11 +28,11 @@ use std::thread;
 use std::time::Duration;
 
 use iced::time::Instant;
-use iced::widget::{column, container, image, row, space, text};
-use iced::{Alignment, Element, Length, Subscription, border};
+use iced::widget::{column, container, image, mouse_area, row, space, text};
+use iced::{Alignment, Color, Element, Length, Subscription, border};
 use mp_ui::pic;
 use mp_ui::drop::{self, Item, Pair};
-use mp_ui::style::{BODY, CONTROL, GAP_1, GAP_2, GAP_3, ICON, ICON_LG, LINE_TIGHT, ROUND_LARGE};
+use mp_ui::style::{BODY, CONTROL, GAP_1, GAP_2, GAP_3, GAP_4, ICON, ICON_LG, ICON_XL, LINE_TIGHT, ROUND_LARGE, SMALL, STROKE};
 use mp_ui::{ask, slide, switch};
 use serde_json::json;
 
@@ -57,13 +57,11 @@ const TILE: f32 = 2.0 * GAP_3 + ICON_LG as f32;
 const LENGTH_WORDS: [&str; 3] = ["30 seconds", "1 minute", "2 minutes"];
 const SWITCHES: [&str; 2] = ["Instant replay", "Replay sound"];
 
-/// Which pop-up: the instant replay's, the screenshots', or the share card (`share.rs`:
-/// that screen, or a window by niri's picker; Screen Sharing step 1).
+/// Which pop-up: the instant replay's or the screenshots' (the share card is `share`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Card {
     Record,
     Shot,
-    Share,
 }
 
 /// niri's own screenshots, as his keys Print / Super+Shift+S / Alt+Print.
@@ -108,8 +106,10 @@ pub enum Out {
     Set(Set),
     /// The settings page in (true) or out.
     Page(bool),
-    /// The share card's pick: the screen it is on (none), or one of its windows by niri's id.
-    Share(Option<u64>),
+    /// The share card: a tab shown (0 applications, 1 screens), a tile picked, Go Live.
+    Tab(usize),
+    Choose(Shared),
+    Go,
     Close,
 }
 
@@ -307,7 +307,6 @@ impl Capture {
         let act = |k| Some(Out::Act(k));
         match card {
             Card::Shot => vec![(&p.full, act(Kind::Shot(Shot::Screen))), (&p.region, act(Kind::Shot(Shot::Region))), (&p.window, act(Kind::Shot(Shot::Window))), (&p.files, act(Kind::Files))],
-            Card::Share => vec![(&p.full, Some(Out::Share(None)))],
             Card::Record => {
                 let on = self.want.on;
                 vec![(&p.replay[!on as usize], on.then_some(Out::Act(Kind::Replay))), (&p.settings, Some(Out::Page(true)))]
@@ -320,23 +319,8 @@ impl Capture {
     pub fn view<'a>(&'a self, card: Card, settings: bool, p: &'a Pictures, c: &Colours) -> Element<'a, Out> {
         let row = row(self.tiles(card, p).into_iter().map(|(picture, on)| tile(picture, on, c))).spacing(GAP_2);
         let inside: Element<'a, Out> = match card {
-            Card::Shot | Card::Share => row.into(),
+            Card::Shot => row.into(),
             Card::Record => slide::slide(vec![row.into(), self.settings(p, c)], settings as usize).into(),
-        };
-        ask::over(ask::bare(inside, c), Out::Close, c)
-    }
-
-    /// The share card (his picks 2026-11-22): this screen's tile, and under it this
-    /// screen's windows, a row each (the drop-down's rows: the bar's program picture and
-    /// the window's name), the list no wider than the side panel, a longer name cut at
-    /// its edge. Discord on Wayland can't list them itself: the desktop's card does.
-    pub fn share<'a>(&'a self, p: &'a Pictures, windows: Vec<Item<'a, Out>>, c: &Colours) -> Element<'a, Out> {
-        let row = row(self.tiles(Card::Share, p).into_iter().map(|(picture, on)| tile(picture, on, c))).spacing(GAP_2);
-        let inside: Element<'a, Out> = if windows.is_empty() {
-            row.into()
-        } else {
-            let w = drop::width(&windows).min(crate::side::WIDTH);
-            column![row, container(drop::menu(windows, None, *c)).width(w).clip(true)].spacing(GAP_2).into()
         };
         ask::over(ask::bare(inside, c), Out::Close, c)
     }
@@ -371,4 +355,62 @@ fn tile<'a>(picture: &image::Handle, on: Option<Out>, c: &Colours) -> Element<'a
             container(container(inside).center_y(Length::Fill)).height(TILE).padding([0.0, GAP_3]).style(move |_| container::Style { background: Some(face.into()), border: border::rounded(ROUND_LARGE), ..Default::default() }).into()
         }
     }
+}
+
+/// What a share card's tile shares: a screen by niri's name, a window by niri's id.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Shared {
+    Screen(String),
+    Window(u64),
+}
+
+/// A share card's tile: its picture (plain `ink`, lit `on_accent`), name, and what it shares.
+pub struct ShareTile<'a> {
+    pub picture: &'a Pair,
+    pub name: &'a str,
+    pub is: Shared,
+}
+
+/// The share card (his picks 2026-11-22, Discord's Screen Share window for its layout):
+/// Applications and Screens as Caelestia's tabs (`mp_ui::tabs`), the shown tab's tiles two
+/// across (the program's or a screen's picture on a face in the screen's own `shape`, its
+/// name under it: no live pictures, his pick), a hairline, Cancel and Go Live at the foot. A
+/// click picks a tile (its face `accent`); Go Live shares it, greyed till one is picked. A
+/// box's width (`ask::WIDTH`); Esc or a click off it cancels. The tiles' room is as tall as
+/// the longer tab's (`most` tiles) on both, so the card keeps its size and the tabs stay under
+/// the pointer (his ask 2026-11-22); taller than the screen (`room`) less the bar above and
+/// below, it scrolls.
+pub fn share<'a>(tabs: [&'a Pair; 2], tab: usize, tiles: Vec<ShareTile<'a>>, picked: Option<&Shared>, shape: f32, most: usize, room: f32, c: &Colours) -> Element<'a, Out> {
+    let wide = ask::WIDTH - 2.0 * GAP_3;
+    let (w, h) = (((wide - GAP_4) / 2.0).floor(), (((wide - GAP_4) / 2.0).floor() * shape).round());
+    let rows = most.div_ceil(2) as f32;
+    let tall = rows * (h + GAP_2 + SMALL * LINE_TIGHT) + (rows - 1.0).max(0.0) * GAP_3;
+    // The rest of the card: tabs, foot (hairline, buttons), the gaps between, its padding.
+    let rest = mp_ui::tabs::height() + STROKE + CONTROL + 3.0 * GAP_3 + 2.0 * GAP_3;
+    let tall = tall.min(room - 2.0 * mp_ui::style::BAR - rest).max(0.0).ceil();
+    let tile = |t: ShareTile<'a>| -> Element<'a, Out> {
+        let on = picked == Some(&t.is);
+        let (face, words) = if on { (c.accent, c.on_accent) } else { (c.wash, c.ink) };
+        let picture = container(image(t.picture.get(on)).width(ICON_XL as f32).height(ICON_XL as f32)).center_x(w);
+        let face = ask::press(picture, h, 0.0, face, words, Out::Choose(t.is.clone()));
+        // Centred, or from its start when longer than the tile (then cut at its edge).
+        let fits = drop::text_width_at(t.name, SMALL, text::Shaping::Auto) <= w;
+        let name = text(t.name).size(SMALL).line_height(LINE_TIGHT).color(c.muted).wrapping(text::Wrapping::None);
+        let name = container(name).width(w).align_x(if fits { Alignment::Center } else { Alignment::Start }).clip(true);
+        mouse_area(column![face, name].spacing(GAP_2)).on_press(Out::Choose(t.is)).interaction(iced::mouse::Interaction::Pointer).into()
+    };
+    let mut lines: Vec<Element<'a, Out>> = Vec::new();
+    let mut tiles = tiles.into_iter();
+    while let Some(first) = tiles.next() {
+        lines.push(row(std::iter::once(tile(first)).chain(tiles.next().map(tile))).spacing(GAP_4).into());
+    }
+    let go = if picked.is_some() { ask::choice("Go Live", c.accent, c.on_accent, Out::Go) } else { ask::choice("Go Live", c.wash, c.faint, Out::Go) };
+    let buttons = row![space().width(Length::Fill), ask::choice("Cancel", Color::TRANSPARENT, c.ink, Out::Close), go].spacing(GAP_2);
+    let hairline = c.hairline;
+    let line = container(space()).width(Length::Fill).height(STROKE).style(move |_| container::background(hairline));
+    let foot = column![line, buttons].spacing(GAP_3);
+    let tabs = mp_ui::tabs::tabs(vec![(tabs[0], "Applications"), (tabs[1], "Screens")], tab, Out::Tab, c);
+    let grid = mp_ui::scroll::list(column(lines).spacing(GAP_3), *c).height(tall);
+    let inside = column![tabs, grid, foot].spacing(GAP_3).width(wide);
+    ask::over(ask::bare(inside, c), Out::Close, c)
 }
