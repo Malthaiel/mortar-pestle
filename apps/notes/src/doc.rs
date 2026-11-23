@@ -1,0 +1,643 @@
+//! A page read into what Notes draws (M&P Notes plan, step 1 piece B): pulldown-cmark
+//! 0.13 (CommonMark, GitHub's tables, ticks, strike and footnotes, Obsidian's
+//! `[[links]]`, maths kept as written) plus Obsidian's own marks done here:
+//! `==highlights==`, `#tags`, `%%comments%%` (hidden), and a single line break kept as
+//! one (Obsidian's "strict line breaks" is off by default). Raw HTML, maths and mermaid
+//! stay their plain text, in code. `page` draws what this reads.
+
+use std::collections::HashMap;
+
+use pulldown_cmark::{Event, LinkType, Options, Parser, Tag, TagEnd};
+
+pub use pulldown_cmark::Alignment;
+
+/// How a stretch of words looks.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Marks {
+    pub bold: bool,
+    pub italic: bool,
+    pub strike: bool,
+    /// Inline code; also raw HTML and maths, shown as written.
+    pub code: bool,
+    /// `==highlighted==`.
+    pub mark: bool,
+    pub tag: bool,
+    /// A footnote's number.
+    pub note: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Run {
+    pub text: String,
+    pub marks: Marks,
+    /// Its place in `Doc::links`.
+    pub link: Option<usize>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Inline {
+    Run(Run),
+    /// `![[a.png|300]]`, `![a](a.png)`: its link, the width asked, its words (the name
+    /// as written: what shows while it is a page, `![[Note]]`, not a picture).
+    Picture { link: usize, width: Option<f32>, words: String },
+}
+
+pub type Line = Vec<Inline>;
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Block {
+    Para(Line),
+    /// `at`: the page's headings counted in order (`Doc::headings`).
+    Heading { level: u8, line: Line, at: usize },
+    List { start: Option<u64>, items: Vec<Item> },
+    Quote(Vec<Block>),
+    /// `at`: the page's code blocks counted in order (the copy button's).
+    Code { text: String, at: usize },
+    /// `at`: the page's tables counted in order.
+    Table { align: Vec<Alignment>, head: Vec<Line>, rows: Vec<Vec<Line>>, at: usize },
+    Rule,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Item {
+    pub tick: Option<bool>,
+    pub blocks: Vec<Block>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Target {
+    /// `[[page#heading]]`, `[a](page.md#heading)`: the page as written (empty: this page).
+    Page { page: String, heading: Option<String> },
+    /// A web address (`https:`, `mailto:`).
+    Web(String),
+    /// A footnote, by its place in `Doc::notes`.
+    Note(usize),
+}
+
+#[derive(Debug, Default)]
+pub struct Doc {
+    pub blocks: Vec<Block>,
+    pub links: Vec<Target>,
+    /// Each heading's words made a key (`key`), in order.
+    pub headings: Vec<String>,
+    /// The footnotes in the order first referred to.
+    pub notes: Vec<Vec<Block>>,
+}
+
+/// Where a block goes while it is read: a level's own blocks, or a list's items.
+enum Level {
+    Quote(Vec<Block>),
+    List(Option<u64>, Vec<Item>),
+    Item(Option<bool>, Vec<Block>),
+    Note(String, Vec<Block>),
+}
+
+struct Table {
+    align: Vec<Alignment>,
+    head: Vec<Line>,
+    rows: Vec<Vec<Line>>,
+    row: Vec<Line>,
+}
+
+#[derive(Default)]
+struct Reader {
+    doc: Doc,
+    levels: Vec<Level>,
+    line: Option<Line>,
+    bold: u32,
+    italic: u32,
+    strike: u32,
+    mark: bool,
+    link: Option<usize>,
+    /// Inside `[[a#b]]` with no `|`: its words are the link as written.
+    plain_wiki: bool,
+    /// Inside a picture: its link and words.
+    picture: Option<(usize, String)>,
+    code: Option<String>,
+    codes: usize,
+    tables: usize,
+    table: Option<Table>,
+    meta: bool,
+    numbers: HashMap<String, usize>,
+    defined: HashMap<String, Vec<Block>>,
+}
+
+/// A page's words read.
+pub fn read(source: &str) -> Doc {
+    let text = uncomment(source);
+    let options = Options::ENABLE_TABLES | Options::ENABLE_FOOTNOTES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS | Options::ENABLE_MATH | Options::ENABLE_WIKILINKS;
+    let mut r = Reader::default();
+    for event in Parser::new_ext(&text, options) {
+        r.event(event);
+    }
+    r.flush();
+    let mut doc = r.doc;
+    let mut notes: Vec<(usize, Vec<Block>)> = r.defined.into_iter().map(|(label, blocks)| (r.numbers.get(&label).copied().unwrap_or(usize::MAX), blocks)).collect();
+    notes.sort_by_key(|(n, _)| *n);
+    doc.notes = notes.into_iter().map(|(_, b)| b).collect();
+    doc
+}
+
+impl Reader {
+    fn event(&mut self, event: Event) {
+        if self.meta {
+            if let Event::End(TagEnd::MetadataBlock(_)) = event {
+                self.meta = false;
+            }
+            return;
+        }
+        if let Some(code) = &mut self.code {
+            match event {
+                Event::Text(t) | Event::Html(t) => code.push_str(&t),
+                Event::End(TagEnd::CodeBlock | TagEnd::HtmlBlock) => {
+                    let mut text = self.code.take().unwrap_or_default();
+                    if text.ends_with('\n') {
+                        text.pop();
+                    }
+                    self.codes += 1;
+                    self.push(Block::Code { text, at: self.codes - 1 });
+                }
+                _ => {}
+            }
+            return;
+        }
+        match event {
+            Event::Start(tag) => self.start(tag),
+            Event::End(end) => self.end(end),
+            Event::Text(t) => {
+                if let Some((_, words)) = &mut self.picture {
+                    words.push_str(&t);
+                } else if self.plain_wiki {
+                    // `[[Page#Heading]]` reads "Page > Heading", Obsidian's way.
+                    let t = t.trim_end_matches('\\');
+                    let shown = match t.split_once('#') {
+                        Some(("", h)) => h.to_string(),
+                        Some((p, h)) => format!("{p} > {}", h.replace('#', " > ")),
+                        None => t.to_string(),
+                    };
+                    self.words(&shown, Marks::default());
+                } else {
+                    self.words(&t, Marks::default());
+                }
+            }
+            Event::Code(t) | Event::InlineMath(t) => self.words(&t, Marks { code: true, ..Default::default() }),
+            Event::DisplayMath(t) => self.words(&t, Marks { code: true, ..Default::default() }),
+            Event::Html(t) | Event::InlineHtml(t) => {
+                let tag = t.trim().to_ascii_lowercase();
+                match tag.as_str() {
+                    "<br>" | "<br/>" | "<br />" => self.words("\n", Marks::default()),
+                    "<mark>" => self.mark = true,
+                    "</mark>" => self.mark = false,
+                    _ => self.words(t.trim_end_matches('\n'), Marks { code: true, ..Default::default() }),
+                }
+            }
+            Event::SoftBreak | Event::HardBreak => self.words("\n", Marks::default()),
+            Event::Rule => {
+                self.flush();
+                self.push(Block::Rule);
+            }
+            Event::TaskListMarker(done) => {
+                if let Some(Level::Item(tick, _)) = self.levels.iter_mut().rev().find(|l| matches!(l, Level::Item(..))) {
+                    *tick = Some(done);
+                }
+            }
+            Event::FootnoteReference(label) => {
+                let next = self.numbers.len();
+                let n = *self.numbers.entry(label.to_string()).or_insert(next);
+                let link = self.target(Target::Note(n));
+                self.line.get_or_insert_with(Vec::new).push(Inline::Run(Run { text: format!("[{}]", n + 1), marks: Marks { note: true, ..Default::default() }, link: Some(link) }));
+            }
+        }
+    }
+
+    fn start(&mut self, tag: Tag) {
+        match tag {
+            Tag::Paragraph | Tag::Heading { .. } => {
+                self.flush();
+                self.line = Some(Vec::new());
+            }
+            Tag::BlockQuote(_) => {
+                self.flush();
+                self.levels.push(Level::Quote(Vec::new()));
+            }
+            Tag::CodeBlock(_) | Tag::HtmlBlock => {
+                self.flush();
+                self.code = Some(String::new());
+            }
+            Tag::List(start) => {
+                self.flush();
+                self.levels.push(Level::List(start, Vec::new()));
+            }
+            Tag::Item => self.levels.push(Level::Item(None, Vec::new())),
+            Tag::FootnoteDefinition(label) => {
+                self.flush();
+                self.levels.push(Level::Note(label.to_string(), Vec::new()));
+            }
+            Tag::Table(align) => {
+                self.flush();
+                self.table = Some(Table { align, head: Vec::new(), rows: Vec::new(), row: Vec::new() });
+            }
+            Tag::TableHead | Tag::TableRow => {
+                if let Some(t) = &mut self.table {
+                    t.row.clear();
+                }
+            }
+            Tag::TableCell => self.line = Some(Vec::new()),
+            Tag::Emphasis => self.italic += 1,
+            Tag::Strong => self.bold += 1,
+            Tag::Strikethrough => self.strike += 1,
+            Tag::Link { link_type, dest_url, .. } => {
+                let target = target(&dest_url, link_type);
+                self.link = Some(self.target(target));
+                self.plain_wiki = matches!(link_type, LinkType::WikiLink { has_pothole: false });
+            }
+            Tag::Image { link_type, dest_url, .. } => {
+                let target = target(&dest_url, link_type);
+                let link = self.target(target);
+                let words = if matches!(link_type, LinkType::WikiLink { has_pothole: true }) { String::new() } else { dest_url.to_string() };
+                // A wiki picture's words are its size (`![[a.png|300]]`); its name shows.
+                self.picture = Some((link, if matches!(link_type, LinkType::WikiLink { .. }) { String::new() } else { words }));
+                if let LinkType::WikiLink { .. } = link_type {
+                    self.picture = Some((link, format!("{}\u{0}", dest_url.trim_end_matches('\\'))));
+                }
+            }
+            Tag::MetadataBlock(_) => self.meta = true,
+            Tag::Superscript | Tag::Subscript | Tag::DefinitionList | Tag::DefinitionListTitle | Tag::DefinitionListDefinition => {}
+        }
+    }
+
+    fn end(&mut self, end: TagEnd) {
+        match end {
+            TagEnd::Paragraph => {
+                if let Some(line) = self.line.take() {
+                    let line = finish(line);
+                    if !line.is_empty() {
+                        self.push(Block::Para(line));
+                    }
+                }
+            }
+            TagEnd::Heading(level) => {
+                let line = finish(self.line.take().unwrap_or_default());
+                let words: String = line.iter().filter_map(|i| if let Inline::Run(r) = i { Some(r.text.as_str()) } else { None }).collect();
+                self.doc.headings.push(key(&words));
+                self.push(Block::Heading { level: level as u8, line, at: self.doc.headings.len() - 1 });
+            }
+            TagEnd::BlockQuote(_) => {
+                self.flush();
+                if let Some(Level::Quote(blocks)) = self.levels.pop() {
+                    self.push(Block::Quote(blocks));
+                }
+            }
+            TagEnd::List(_) => {
+                self.flush();
+                if let Some(Level::List(start, items)) = self.levels.pop() {
+                    self.push(Block::List { start, items });
+                }
+            }
+            TagEnd::Item => {
+                self.flush();
+                if let Some(Level::Item(tick, blocks)) = self.levels.pop()
+                    && let Some(Level::List(_, items)) = self.levels.last_mut()
+                {
+                    items.push(Item { tick, blocks });
+                }
+            }
+            TagEnd::FootnoteDefinition => {
+                self.flush();
+                if let Some(Level::Note(label, blocks)) = self.levels.pop() {
+                    self.defined.insert(label, blocks);
+                }
+            }
+            TagEnd::TableCell => {
+                let line = finish(self.line.take().unwrap_or_default());
+                if let Some(t) = &mut self.table {
+                    t.row.push(line);
+                }
+            }
+            TagEnd::TableHead => {
+                if let Some(t) = &mut self.table {
+                    t.head = std::mem::take(&mut t.row);
+                }
+            }
+            TagEnd::TableRow => {
+                if let Some(t) = &mut self.table {
+                    let row = std::mem::take(&mut t.row);
+                    t.rows.push(row);
+                }
+            }
+            TagEnd::Table => {
+                if let Some(t) = self.table.take() {
+                    self.tables += 1;
+                    self.push(Block::Table { align: t.align, head: t.head, rows: t.rows, at: self.tables - 1 });
+                }
+            }
+            TagEnd::Emphasis => self.italic = self.italic.saturating_sub(1),
+            TagEnd::Strong => self.bold = self.bold.saturating_sub(1),
+            TagEnd::Strikethrough => self.strike = self.strike.saturating_sub(1),
+            TagEnd::Link => {
+                self.link = None;
+                self.plain_wiki = false;
+            }
+            TagEnd::Image => {
+                if let Some((link, words)) = self.picture.take() {
+                    // Wiki: "name\0size"; markdown: "alt|size" or the address.
+                    let (name, size) = match words.split_once('\u{0}') {
+                        Some((name, size)) => (name.to_string(), size.to_string()),
+                        None => (words.clone(), words.rsplit('|').next().unwrap_or("").to_string()),
+                    };
+                    let width = size.split('x').next().and_then(|w| w.trim().parse::<f32>().ok());
+                    self.line.get_or_insert_with(Vec::new).push(Inline::Picture { link, width, words: name });
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn target(&mut self, t: Target) -> usize {
+        self.doc.links.push(t);
+        self.doc.links.len() - 1
+    }
+
+    /// Words onto the line being read (a tight list item's start one), joining the run
+    /// before when it looks the same.
+    fn words(&mut self, text: &str, extra: Marks) {
+        if let Some((_, words)) = &mut self.picture {
+            // A wiki picture's size words come after the name's `\0`.
+            words.push_str(text);
+            return;
+        }
+        let marks = Marks { bold: self.bold > 0, italic: self.italic > 0, strike: self.strike > 0, mark: self.mark, code: extra.code, ..Default::default() };
+        let line = self.line.get_or_insert_with(Vec::new);
+        if let Some(Inline::Run(last)) = line.last_mut()
+            && last.marks == marks
+            && last.link == self.link
+        {
+            last.text.push_str(text);
+            return;
+        }
+        line.push(Inline::Run(Run { text: text.to_string(), marks, link: self.link }));
+    }
+
+    /// Words left over (a tight list item's) made a paragraph.
+    fn flush(&mut self) {
+        if let Some(line) = self.line.take() {
+            let line = finish(line);
+            if !line.is_empty() {
+                self.push(Block::Para(line));
+            }
+        }
+    }
+
+    fn push(&mut self, block: Block) {
+        match self.levels.last_mut() {
+            Some(Level::Quote(b) | Level::Item(_, b) | Level::Note(_, b)) => b.push(block),
+            Some(Level::List(..)) | None => self.doc.blocks.push(block),
+        }
+    }
+}
+
+/// What a link's address names.
+fn target(dest: &str, kind: LinkType) -> Target {
+    let dest = dest.trim().trim_end_matches('\\');
+    let split = |s: &str| -> (String, Option<String>) {
+        match s.split_once('#') {
+            // `[[Page#H1#H2]]`: the last heading; `#^id` (a block): the page's top.
+            Some((p, h)) => (p.trim().to_string(), h.rsplit('#').next().filter(|h| !h.starts_with('^') && !h.is_empty()).map(str::to_string)),
+            None => (s.to_string(), None),
+        }
+    };
+    match kind {
+        LinkType::WikiLink { .. } => {
+            let (page, heading) = split(dest);
+            Target::Page { page, heading }
+        }
+        LinkType::Email => Target::Web(format!("mailto:{dest}")),
+        _ if scheme(dest) => Target::Web(dest.to_string()),
+        _ => {
+            let (page, heading) = split(&mp_ui::portal::unescape(dest));
+            Target::Page { page, heading }
+        }
+    }
+}
+
+/// `https:`, `mailto:`, `obsidian:`: a scheme before a colon (not a lone drive letter).
+fn scheme(s: &str) -> bool {
+    s.split_once(':').is_some_and(|(sc, _)| sc.len() > 1 && sc.starts_with(|c: char| c.is_ascii_alphabetic()) && sc.chars().all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c)))
+}
+
+/// A heading's words as links name it: lower case, letters and digits, one space
+/// between words (`[[Page#Step 1 — Reading view]]` finds "Step 1 - Reading View").
+pub fn key(words: &str) -> String {
+    words.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ")
+}
+
+/// A line's `==highlights==` and `#tags` found; empty runs dropped.
+fn finish(line: Line) -> Line {
+    tags(highlights(line)).into_iter().filter(|i| !matches!(i, Inline::Run(r) if r.text.is_empty())).collect()
+}
+
+/// `==` pairs across the line's runs (not in code): an opener has words after it, a
+/// closer words before it (Obsidian's); a lone `==` stays as written.
+fn highlights(line: Line) -> Line {
+    let mut cuts: Vec<(usize, usize)> = Vec::new();
+    let mut open: Option<(usize, usize)> = None;
+    // The letters either side of a `==` may sit in the runs either side (`==**a**==`).
+    let first = |i: usize| match line.get(i) {
+        Some(Inline::Run(r)) => r.text.chars().next(),
+        _ => None,
+    };
+    let mut last: Option<char> = None;
+    for (i, inline) in line.iter().enumerate() {
+        let Inline::Run(r) = inline else {
+            last = None;
+            continue;
+        };
+        if r.marks.code {
+            last = r.text.chars().next_back();
+            continue;
+        }
+        let mut from = 0;
+        while let Some(at) = r.text[from..].find("==").map(|a| a + from) {
+            let after = r.text[at + 2..].chars().next().or_else(|| first(i + 1));
+            let before = r.text[..at].chars().next_back().or(last);
+            match open {
+                None if after.is_some_and(|c| !c.is_whitespace() && c != '=') => open = Some((i, at)),
+                Some(o) if before.is_some_and(|c| !c.is_whitespace() && c != '=') => {
+                    cuts.push(o);
+                    cuts.push((i, at));
+                    open = None;
+                }
+                _ => {}
+            }
+            from = at + 2;
+        }
+        last = r.text.chars().next_back().or(last);
+    }
+    if cuts.is_empty() {
+        return line;
+    }
+    let mut out = Vec::new();
+    let mut on = false;
+    for (i, inline) in line.into_iter().enumerate() {
+        let Inline::Run(r) = inline else {
+            out.push(inline);
+            continue;
+        };
+        let mut from = 0;
+        for &(_, at) in cuts.iter().filter(|(c, _)| *c == i) {
+            out.push(Inline::Run(Run { text: r.text[from..at].to_string(), marks: Marks { mark: r.marks.mark || on, ..r.marks }, link: r.link }));
+            on = !on;
+            from = at + 2;
+        }
+        out.push(Inline::Run(Run { text: r.text[from..].to_string(), marks: Marks { mark: r.marks.mark || on, ..r.marks }, link: r.link }));
+    }
+    out
+}
+
+/// `#tags` cut out of plain words (not code or links): `#` at a word's start, then
+/// letters, digits, `_`, `-`, `/`, not digits alone (Obsidian's).
+fn tags(line: Line) -> Line {
+    let mut out = Vec::new();
+    for inline in line {
+        let Inline::Run(r) = inline else {
+            out.push(inline);
+            continue;
+        };
+        if r.marks.code || r.link.is_some() || r.marks.note || !r.text.contains('#') {
+            out.push(Inline::Run(r));
+            continue;
+        }
+        let mut from = 0;
+        let mut scan = 0;
+        while let Some(at) = r.text[scan..].find('#').map(|a| a + scan) {
+            let start = r.text[..at].chars().next_back().is_none_or(char::is_whitespace);
+            let len: usize = r.text[at + 1..].chars().take_while(|c| c.is_alphanumeric() || "_-/".contains(*c)).map(char::len_utf8).sum();
+            let name = &r.text[at + 1..at + 1 + len];
+            if start && len > 0 && !name.chars().all(|c| c.is_ascii_digit()) {
+                out.push(Inline::Run(Run { text: r.text[from..at].to_string(), ..r.clone() }));
+                out.push(Inline::Run(Run { text: r.text[at..at + 1 + len].to_string(), marks: Marks { tag: true, ..r.marks }, link: None }));
+                from = at + 1 + len;
+            }
+            scan = at + 1 + len;
+        }
+        out.push(Inline::Run(Run { text: r.text[from..].to_string(), ..r }));
+    }
+    out
+}
+
+/// The page with its `%%comments%%` taken out (they may run over lines), outside
+/// fenced code and `inline code`.
+fn uncomment(source: &str) -> std::borrow::Cow<'_, str> {
+    if !source.contains("%%") {
+        return source.into();
+    }
+    let mut out = String::with_capacity(source.len());
+    let (mut hidden, mut fence) = (false, false);
+    for line in source.split_inclusive('\n') {
+        let t = line.trim_start();
+        if !hidden && (t.starts_with("```") || t.starts_with("~~~")) {
+            fence = !fence;
+        }
+        if fence {
+            out.push_str(line);
+            continue;
+        }
+        let mut chars = line.char_indices().peekable();
+        let mut tick = false;
+        while let Some((i, c)) = chars.next() {
+            if c == '`' && !hidden {
+                tick = !tick;
+            } else if c == '%' && !tick && line[i + 1..].starts_with('%') {
+                chars.next();
+                hidden = !hidden;
+                continue;
+            }
+            if !hidden || c == '\n' {
+                out.push(c);
+            }
+        }
+    }
+    out.into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn runs(b: &Block) -> Vec<(String, Marks, Option<usize>)> {
+        let line = match b {
+            Block::Para(l) | Block::Heading { line: l, .. } => l,
+            _ => panic!("not words: {b:?}"),
+        };
+        line.iter().filter_map(|i| if let Inline::Run(r) = i { Some((r.text.clone(), r.marks, r.link)) } else { None }).collect()
+    }
+
+    #[test]
+    fn marks_tags_comments() {
+        let d = read("---\naliases: [x]\n---\n# Top\nA ==lit **bold**== b #todo c#no #12 %%gone%% end `==not==`\n");
+        assert_eq!(d.headings, ["top"]);
+        let r = runs(&d.blocks[1]);
+        let lit = Marks { mark: true, ..Default::default() };
+        assert_eq!(r[0], ("A ".into(), Marks::default(), None));
+        assert_eq!(r[1], ("lit ".into(), lit, None));
+        assert_eq!(r[2], ("bold".into(), Marks { bold: true, ..lit }, None));
+        assert_eq!(r[4].0, "#todo");
+        assert!(r[4].1.tag);
+        let rest: String = r[5..].iter().map(|x| x.0.as_str()).collect();
+        assert_eq!(rest, " c#no #12  end ==not==");
+    }
+
+    #[test]
+    fn links_and_lines() {
+        let d = read("[[Plans/A#Step 1|go]] [[B#C]] [[#Here]] [w](https://x.org) [f](My%20Page.md#Top)\nnext\n\n| a | b |\n|---|---|\n| [[T\\|t]] | 2 |\n");
+        assert_eq!(d.links[0], Target::Page { page: "Plans/A".into(), heading: Some("Step 1".into()) });
+        assert_eq!(d.links[1], Target::Page { page: "B".into(), heading: Some("C".into()) });
+        assert_eq!(d.links[2], Target::Page { page: "".into(), heading: Some("Here".into()) });
+        assert_eq!(d.links[3], Target::Web("https://x.org".into()));
+        assert_eq!(d.links[4], Target::Page { page: "My Page.md".into(), heading: Some("Top".into()) });
+        assert_eq!(d.links[5], Target::Page { page: "T".into(), heading: None });
+        let words: String = runs(&d.blocks[0]).iter().map(|x| x.0.as_str()).collect();
+        assert_eq!(words, "go B > C Here w f\nnext");
+        let Block::Table { rows, .. } = &d.blocks[1] else { panic!() };
+        assert!(matches!(&rows[0][0][0], Inline::Run(r) if r.text == "t" && r.link == Some(5)));
+    }
+
+    #[test]
+    fn lists_ticks_code_notes_pictures() {
+        let d = read("- [x] done\n- [ ] open\n  - inner\n\n```rust\nfn a() {}\n```\nA note[^n].\n\n[^n]: The note.\n\n![[pic.png|300]] ![[Note]]\n");
+        let Block::List { items, .. } = &d.blocks[0] else { panic!() };
+        assert_eq!((items[0].tick, items[1].tick), (Some(true), Some(false)));
+        assert!(matches!(items[1].blocks[1], Block::List { .. }));
+        assert_eq!(d.blocks[1], Block::Code { text: "fn a() {}".into(), at: 0 });
+        assert_eq!(d.notes.len(), 1);
+        let Block::Para(l) = &d.blocks[3] else { panic!() };
+        assert!(matches!(&l[0], Inline::Picture { width: Some(w), words, .. } if *w == 300.0 && words == "pic.png"));
+        assert!(matches!(&l[2], Inline::Picture { width: None, words, .. } if words == "Note"));
+    }
+}
+
+/// Every page under `NOTES_SWEEP` read, none may stop the reader (a crash check on a
+/// real vault: `NOTES_SWEEP=~/Documents/Citadel cargo test -p mp-notes -- --ignored`).
+#[cfg(test)]
+#[test]
+#[ignore]
+fn sweep() {
+    fn pages(d: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
+            let p = e.path();
+            if e.file_name().to_string_lossy().starts_with('.') {
+                continue;
+            }
+            if p.is_dir() {
+                pages(&p, out);
+            } else if p.extension().is_some_and(|x| x == "md") {
+                out.push(p);
+            }
+        }
+    }
+    let mut all = Vec::new();
+    pages(std::path::Path::new(&std::env::var("NOTES_SWEEP").expect("NOTES_SWEEP")), &mut all);
+    let t = std::time::Instant::now();
+    let blocks: usize = all.iter().map(|p| read(&std::fs::read_to_string(p).unwrap_or_default()).blocks.len()).sum();
+    eprintln!("{} pages, {blocks} blocks, {:?}", all.len(), t.elapsed());
+}

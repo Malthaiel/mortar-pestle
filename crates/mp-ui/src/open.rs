@@ -135,7 +135,7 @@ fn unhandled(mime: &str) -> String {
 }
 
 /// The program for a type: its own, else its parents', else plain text's for text.
-fn program(mime: &'static str) -> Option<Entry> {
+fn program(mime: &str) -> Option<Entry> {
     let mut types = vec![mime];
     types.extend(parents(mime));
     if mime.starts_with("text/") && !types.contains(&"text/plain") {
@@ -226,6 +226,15 @@ fn programs(mime: &str) -> Vec<String> {
         add(desktop::group(&read(&d.join("applications/mimeinfo.cache")), "MIME Cache").get(mime).unwrap_or(&""));
     }
     out
+}
+
+/// A web address (`https:`, `mailto:`) in the program its scheme belongs to
+/// (`x-scheme-handler/<scheme>` in `mimeapps.list`, as a browser claims it): Notes'
+/// links (M&P Notes step 1 piece B).
+pub fn web(address: &str) -> Result<(), String> {
+    let scheme = address.split_once(':').map(|(s, _)| s.to_ascii_lowercase()).filter(|s| !s.is_empty()).ok_or_else(|| format!("\u{201c}{address}\u{201d} is not an address"))?;
+    let d = program(&format!("x-scheme-handler/{scheme}")).ok_or_else(|| format!("There is no app installed for \u{201c}{scheme}\u{201d} addresses"))?;
+    niri::spawn(d.command_address(address))
 }
 
 /// A folder in a new foot window (the File Explorer's step 6 Open in Terminal).

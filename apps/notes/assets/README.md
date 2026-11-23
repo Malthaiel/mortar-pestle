@@ -2,4 +2,5 @@ Icons: Boxicons v3 Filled (free set) with their Tabler partners (Tabler Icons 3.
 Header: chevron-left / chevron-right (back, forward).
 Side list: chevron-right / chevron-down (a folder shut, open), folder (a vault, the switcher and its menu), chevron-up (the switcher opens its menu upward), folder-plus (Open Folder as Vault), check (the vault shown).
 Licence: https://docs.boxicons.com/free (as stated inside each file).
-Font: Rubik, from `crates/mp-ui` (shared by every app).
+Page (piece B): copy (a code block's copy button, `muted`), check (it turns `safe` for a second once pressed, Obsidian's; and the round tick's check, `on_accent`).
+Font: Rubik, from `crates/mp-ui` (shared by every app). RubikItalic.ttf: Rubik's own italic (googlefonts/rubik `Rubik-Italic[wght].ttf`, the same release as mp-ui's Rubik.ttf, SIL Open Font License 1.1, see `crates/mp-ui/assets/OFL.txt`), trimmed with pyftsubset to U+0000-024F, 0300-036F, 2000-206F, 20A0-20CF, 2100-214F, 2190-21FF (355 KB to 111 KB; iced copies each font into the heap), Notes only (his pick 2026-11-22). Code: Noto Sans Mono Regular, not carried: dots' `install.sh` links the system file into `~/.config/mp-shell/fonts/`.

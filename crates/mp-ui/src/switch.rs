@@ -18,11 +18,13 @@ use iced::advanced::widget::{Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
 use iced::time::Instant;
 use iced::widget::canvas::{Frame, LineCap, Path, Stroke};
+use iced::widget::{container, image, space};
 use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector, border, window};
 
 use crate::colours::Colours;
+use crate::icon::Pair;
 use crate::motion::{self, Tween};
-use crate::style::{CONTROL, GAP_1, GAP_3, HOVER};
+use crate::style::{CONTROL, GAP_1, GAP_3, HOVER, ICON, ROUND_FULL};
 
 /// The track's size: a control's height (Caelestia's: body text and a small padding
 /// each side), 1.7 times as wide, in whole pixels.
@@ -144,6 +146,25 @@ impl Switch {
         let o = Vector::new(thumb.center_x() - MARK / 2.0, thumb.center_y() - MARK / 2.0);
         renderer.with_translation(o, |renderer| renderer.draw_geometry(frame.into_geometry()));
     }
+}
+
+/// The round tick (the approved new part of the calendar's tasks, Calendar Panel step 3;
+/// moved here when Notes' ticked lines became its second user, M&P Notes step 1 piece B):
+/// an icon's size, a `faint` ring 2 thick while not done, `accent` with `check`'s lit
+/// picture (`on_accent`) once done, as a switch. Its owner makes it pressable.
+pub fn tick<'a, Message: 'a>(done: bool, check: &Pair, c: &Colours) -> Element<'a, Message> {
+    let side = ICON as f32;
+    let inside: Element<'a, Message> = if done { image(check.get(true)).width(side).height(side).into() } else { space().into() };
+    let (accent, faint) = (c.accent, c.faint);
+    container(inside)
+        .width(side)
+        .height(side)
+        .style(move |_| container::Style {
+            background: done.then(|| accent.into()),
+            border: border::rounded(ROUND_FULL).color(if done { accent } else { faint }).width(2.0),
+            ..Default::default()
+        })
+        .into()
 }
 
 /// The switch as a widget: `on` drawn, `flip` sent on a release over it after a press

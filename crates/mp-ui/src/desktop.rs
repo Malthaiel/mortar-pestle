@@ -132,13 +132,25 @@ impl Entry {
     /// own file, other codes nothing; the files at the end when no code takes them
     /// (GIO's way); inside foot when `Terminal=true`.
     pub fn command(&self, files: &[PathBuf]) -> Vec<String> {
-        let paths = || files.iter().map(|p| p.to_string_lossy().into_owned());
+        let paths = files.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+        self.fill(paths, files.iter().map(|p| portal::address(p)).collect())
+    }
+
+    /// The words that start it on one web address (`https:`, `mailto:`): every file
+    /// code takes the address as it is, as GIO hands a browser a link (Notes' links,
+    /// M&P Notes step 1 piece B).
+    pub fn command_address(&self, address: &str) -> Vec<String> {
+        self.fill(vec![address.into()], vec![address.into()])
+    }
+
+    /// `command`'s words: `paths` for `%f` / `%F`, `addresses` for `%u` / `%U`.
+    fn fill(&self, paths: Vec<String>, addresses: Vec<String>) -> Vec<String> {
         let mut taken = false;
         let mut out = words(&self.exec, |code| match code {
             'f' | 'F' | 'u' | 'U' => {
                 taken = true;
-                let n = if matches!(code, 'f' | 'u') { 1 } else { files.len() };
-                if matches!(code, 'f' | 'F') { paths().take(n).collect() } else { files.iter().take(n).map(|p| portal::address(p)).collect() }
+                let n = if matches!(code, 'f' | 'u') { 1 } else { paths.len() };
+                if matches!(code, 'f' | 'F') { paths.iter().take(n).cloned().collect() } else { addresses.iter().take(n).cloned().collect() }
             }
             'i' if !self.icon.is_empty() => vec!["--icon".into(), self.icon.clone()],
             'c' => vec![self.name.clone()],
@@ -146,7 +158,7 @@ impl Entry {
             _ => Vec::new(),
         });
         if !taken {
-            out.extend(paths());
+            out.extend(paths);
         }
         if self.terminal {
             out.insert(0, "foot".into());

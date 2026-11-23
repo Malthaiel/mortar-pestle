@@ -1,18 +1,21 @@
 //! M&P Notes (`mp-notes`, people see "Notes"; M&P Notes plan): our own Obsidian, built
 //! from scratch with Obsidian as the reference. Any folder is a vault (`tree::vaults`);
 //! its folders and pages in the side list on the left, the vault switcher at its foot,
-//! Back / Forward and where the page sits along the top, the page on the right. Step 1
-//! piece A: the window, the vaults and the side list; a page shows as its plain text
-//! until piece B draws it. One window; a second start hands its file over (`bus`).
+//! Back / Forward and where the page sits along the top, the page on the right, drawn
+//! as Obsidian's reading view (`page`, piece B), its links followed (`links`). One
+//! window; a second start hands its file over (`bus`).
 
 mod bus;
+mod doc;
+mod links;
+mod page;
 mod tree;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use iced::keyboard::{Key, Modifiers, key::Named};
-use iced::widget::{Column, column, container, image, mouse_area, row, space, stack, text};
+use iced::widget::{Column, Id, column, container, image, mouse_area, operation, row, scrollable, space, stack, text};
 use iced::{Alignment, ContentFit, Element, Length, Point, Rectangle, Size, Subscription, Task, mouse, window};
 use mp_ui::bar::{self, Bar};
 use mp_ui::colours::{self, Colours};
@@ -21,9 +24,11 @@ use mp_ui::icon::Pair;
 use mp_ui::measured::measured;
 use mp_ui::pill::Highlight;
 use mp_ui::seam::{self, Seam};
-use mp_ui::style::{BODY, CONTROL, GAP_1, GAP_2, GAP_3, GAP_4, ICON, ICON_SM, LINE, LINE_TIGHT, TITLE};
+use mp_ui::style::{BODY, CONTROL, GAP_1, GAP_2, GAP_3, GAP_4, ICON, ICON_SM, LINE_TIGHT};
 use mp_ui::{FONT_TTF, MEDIUM, ask, pic, scroll};
 
+use links::{Dest, Index};
+use page::{Act, Look, Page, Spot};
 use tree::{Entry, Kind};
 
 /// The window's name to niri.
@@ -34,6 +39,14 @@ const APP_ID: &str = "mp-notes";
 const SIDE: f32 = 300.0;
 const SIDE_MIN: f32 = 200.0;
 const SIDE_MOST: f32 = 0.8;
+/// Rubik's own slanted letters, trimmed to the Latin ones (`assets/README.md`), Notes only.
+const ITALIC_TTF: &[u8] = include_bytes!("../assets/RubikItalic.ttf");
+/// Obsidian's copy button shows its check this long (`setTimeout(..., 1e3)`).
+const COPIED: std::time::Duration = std::time::Duration::from_secs(1);
+
+fn page_id() -> Id {
+    Id::new("page")
+}
 
 fn main() -> iced::Result {
     mp_ui::only_our_font();
@@ -53,7 +66,7 @@ fn main() -> iced::Result {
         .title(|_: &Notes| "Notes".to_string())
         .subscription(Notes::subscription)
         .style(|s: &Notes, _| iced::theme::Style { background_color: s.colours.ground, text_color: s.colours.ink })
-        .settings(iced::Settings { fonts: vec![FONT_TTF.into()], default_font: MEDIUM, default_text_size: BODY.into(), ..Default::default() })
+        .settings(iced::Settings { fonts: vec![FONT_TTF.into(), ITALIC_TTF.into()], default_font: MEDIUM, default_text_size: BODY.into(), ..Default::default() })
         .window(window::Settings { platform_specific: window::settings::PlatformSpecific { application_id: APP_ID.into(), ..Default::default() }, ..Default::default() })
         .run()
 }
@@ -67,6 +80,10 @@ struct Pictures {
     add: Pair,
     check: Pair,
     up: Pair,
+    /// The round tick's check (`on_accent`), the code block's copy picture and its check.
+    tick: Pair,
+    copy: Pair,
+    copied: Pair,
 }
 
 impl Pictures {
@@ -83,6 +100,9 @@ impl Pictures {
             add: p(pic!("bx-folder-plus", "tb-folder-plus"), ICON),
             check: p(pic!("bx-check", "tb-check"), ICON),
             up: m(pic!("bx-chevron-up", "tb-chevron-up"), ICON_SM),
+            tick: Pair::new(pic!("bx-check", "tb-check"), ICON, c.on_accent, c.on_accent),
+            copy: Pair::new(pic!("bx-copy", "tb-copy"), ICON, c.muted, c.ink),
+            copied: Pair::new(pic!("bx-check", "tb-check"), ICON, c.safe, c.safe),
         }
     }
 }
@@ -90,7 +110,7 @@ impl Pictures {
 /// What the page area holds.
 enum Shown {
     Nothing,
-    Text(String),
+    Page(Box<Page>),
     Picture(image::Handle),
     /// It couldn't be read: why.
     Unread(String),
@@ -116,6 +136,26 @@ struct Notes {
     menu: bool,
     /// A box that only tells (a PDF with no app): its title and words.
     note: Option<(String, String)>,
+    /// Where the vault's links go; its aliases read again when `stale`.
+    index: Index,
+    stale: bool,
+    /// The page's measured places (`page::Spot`): their tops.
+    spots: HashMap<Spot, f32>,
+    /// Where to scroll once the place is measured.
+    jump: Option<Jump>,
+    /// The code block under the pointer; the one just copied (and which copy).
+    code_in: Option<usize>,
+    copied: Option<(usize, u64)>,
+    copies: u64,
+}
+
+/// A scroll waiting for the page's layout.
+#[derive(Debug, Clone, PartialEq)]
+enum Jump {
+    Top,
+    /// A heading's words (`doc::key`).
+    Heading(String),
+    Note(usize),
 }
 
 #[derive(Debug, Clone)]
@@ -136,6 +176,9 @@ enum Message {
     Key(Key, Modifiers),
     Mouse(mouse::Button),
     CloseNote,
+    Page(Act),
+    Aliases(Vec<(String, PathBuf)>),
+    CopyDone(u64),
 }
 
 impl Notes {
@@ -159,6 +202,13 @@ impl Notes {
             switch: Rectangle::default(),
             menu: false,
             note: None,
+            index: Index::default(),
+            stale: false,
+            spots: HashMap::new(),
+            jump: None,
+            code_in: None,
+            copied: None,
+            copies: 0,
         };
         match start {
             Some(p) => notes.go(p, true),
@@ -168,12 +218,15 @@ impl Notes {
                 }
             }
         }
-        (notes, Task::none())
+        let task = notes.after();
+        (notes, task)
     }
 
     fn set_root(&mut self, root: PathBuf) {
         self.tree = tree::read(&root);
         self.open.clear();
+        self.index = Index::new(&root, self.tree.iter().filter(|e| e.kind != Kind::Folder).map(|e| e.path.clone()));
+        self.stale = true;
         self.root = Some(root);
     }
 
@@ -200,8 +253,84 @@ impl Notes {
         if record && self.page.as_ref() != Some(&path) {
             self.leave();
         }
-        self.shown = read(&path);
+        self.shown = self.read(&path);
         self.page = Some(path);
+        self.spots.clear();
+        self.jump = Some(Jump::Top);
+    }
+
+    /// A page drawn, a picture, or why it couldn't be read.
+    fn read(&self, path: &Path) -> Shown {
+        match tree::kind(path) {
+            Some(Kind::Picture) => page::picture(path, None).map_or_else(|| Shown::Unread("This picture can't be read".into()), Shown::Picture),
+            _ => match std::fs::read_to_string(path) {
+                Ok(t) => Shown::Page(Box::new(Page::new(path, &t, &self.index, self.room(), &self.colours))),
+                Err(e) => Shown::Unread(e.to_string()),
+            },
+        }
+    }
+
+    /// The room the page's words had last (measured), else Obsidian's line width.
+    fn room(&self) -> f32 {
+        match &self.shown {
+            Shown::Page(p) => p.room,
+            _ => page::LINE_WIDTH,
+        }
+    }
+
+    /// What waits on the page's layout or a reading off the window's thread.
+    fn after(&mut self) -> Task<Message> {
+        let mut tasks = Vec::new();
+        if std::mem::take(&mut self.stale) {
+            let pages = self.index.pages();
+            tasks.push(mp_ui::off(move || links::aliases(pages), |a| Message::Aliases(a.unwrap_or_default())));
+        }
+        let to = match (&self.jump, &self.shown) {
+            (Some(Jump::Top), _) => Some(0.0),
+            (Some(j), Shown::Page(p)) => {
+                let spot = match j {
+                    Jump::Heading(k) => p.doc.headings.iter().position(|h| h == k).map(Spot::Heading),
+                    Jump::Note(n) => Some(Spot::Note(*n)),
+                    Jump::Top => None,
+                };
+                match spot {
+                    // Not on the page: stay at its top.
+                    None => Some(0.0),
+                    Some(s) => self.spots.get(&s).zip(self.spots.get(&Spot::Top)).map(|(y, top)| y - top),
+                }
+            }
+            _ => None,
+        };
+        if let Some(y) = to {
+            self.jump = None;
+            tasks.push(operation::scroll_to(page_id(), scrollable::AbsoluteOffset { x: None, y: Some(y.max(0.0)) }));
+        }
+        Task::batch(tasks)
+    }
+
+    /// A link on the page followed.
+    fn follow(&mut self, link: usize) -> Task<Message> {
+        let Shown::Page(p) = &self.shown else { return Task::none() };
+        match p.dests.get(link).cloned() {
+            Some(Dest::File(path, heading)) => match tree::kind(&path) {
+                Some(Kind::Page | Kind::Picture) => {
+                    self.go(path, true);
+                    if let Some(h) = heading {
+                        self.jump = Some(Jump::Heading(doc::key(&h)));
+                    }
+                }
+                _ => return self.update(Message::Pick(path, Kind::Other)),
+            },
+            Some(Dest::Here(h)) => self.jump = Some(Jump::Heading(doc::key(&h))),
+            Some(Dest::Note(n)) => self.jump = Some(Jump::Note(n)),
+            Some(Dest::Web(a)) => {
+                if let Err(why) = mp_ui::open::web(&a) {
+                    self.note = Some((format!("Could Not Open \u{201c}{a}\u{201d}"), why));
+                }
+            }
+            Some(Dest::Missing) | None => {}
+        }
+        Task::none()
     }
 
     /// The page shown goes onto Back's list, Forward's list emptied.
@@ -218,6 +347,11 @@ impl Notes {
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
+        let task = self.step(message);
+        Task::batch([task, self.after()])
+    }
+
+    fn step(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Bus(path) => self.go(path, true),
             Message::Pick(path, kind) => match kind {
@@ -248,11 +382,42 @@ impl Notes {
                 }
             }
             Message::Changed => {
-                if let Some(root) = &self.root {
-                    self.tree = tree::read(root);
+                if let Some(root) = self.root.clone() {
+                    let open = std::mem::take(&mut self.open);
+                    self.set_root(root);
+                    self.open = open;
                 }
-                if let Some(page) = &self.page {
-                    self.shown = read(page);
+                if let Some(page) = self.page.clone() {
+                    self.shown = self.read(&page);
+                }
+            }
+            Message::Aliases(a) => {
+                self.index.set_aliases(a);
+                if let (Shown::Page(p), Some(path)) = (&mut self.shown, &self.page) {
+                    p.refind(path, &self.index, &self.colours);
+                }
+            }
+            Message::Page(Act::Link(link)) => return self.follow(link),
+            Message::Page(Act::CodeIn(at)) => self.code_in = at,
+            Message::Page(Act::Copy(at)) => {
+                let Shown::Page(p) = &self.shown else { return Task::none() };
+                let words = code_text(&p.doc.blocks, at).unwrap_or_default();
+                self.copies += 1;
+                self.copied = Some((at, self.copies));
+                let n = self.copies;
+                return Task::batch([iced::clipboard::write(words), mp_ui::off(move || std::thread::sleep(COPIED), move |_| Message::CopyDone(n))]);
+            }
+            Message::CopyDone(n) => {
+                if self.copied.is_some_and(|(_, c)| c == n) {
+                    self.copied = None;
+                }
+            }
+            Message::Page(Act::Spot(spot, r)) => {
+                self.spots.insert(spot, r.y);
+                if let (Spot::Top, Shown::Page(p)) = (spot, &mut self.shown)
+                    && (p.room - r.width).abs() >= 1.0
+                {
+                    p.room = r.width;
                 }
             }
             Message::Colours => {
@@ -453,22 +618,25 @@ impl Notes {
         }
         match &self.shown {
             Shown::Nothing => space().into(),
-            Shown::Text(t) => scroll::list(container(text(t.as_str()).size(TITLE).line_height(LINE).color(c.ink)).padding([0.0, GAP_4]).width(Length::Fill), c).height(Length::Fill).into(),
+            Shown::Page(p) => {
+                let look = Look { c, check: &self.pictures.tick, copy: &self.pictures.copy, copied: &self.pictures.copied, hover: self.code_in, done: self.copied.map(|(at, _)| at) };
+                let drawn = container(p.view(&look).map(Message::Page)).padding([0.0, GAP_4]).width(Length::Fill).align_x(Alignment::Center);
+                scroll::list(drawn, c).id(page_id()).height(Length::Fill).into()
+            }
             Shown::Picture(h) => container(image(h.clone()).content_fit(ContentFit::ScaleDown)).center(Length::Fill).into(),
             Shown::Unread(why) => container(text(why.as_str()).size(BODY).color(c.muted)).center(Length::Fill).into(),
         }
     }
 }
 
-/// A page's words or a picture, as the page area shows it.
-fn read(path: &Path) -> Shown {
-    match tree::kind(path) {
-        Some(Kind::Picture) => Shown::Picture(image::Handle::from_path(path)),
-        _ => match std::fs::read_to_string(path) {
-            Ok(t) => Shown::Text(t),
-            Err(e) => Shown::Unread(e.to_string()),
-        },
-    }
+/// The words of the page's code block `at` (counted as `doc` counts them).
+fn code_text(blocks: &[doc::Block], at: usize) -> Option<String> {
+    blocks.iter().find_map(|b| match b {
+        doc::Block::Code { text, at: a } if *a == at => Some(text.clone()),
+        doc::Block::Quote(inner) => code_text(inner, at),
+        doc::Block::List { items, .. } => items.iter().find_map(|i| code_text(&i.blocks, at)),
+        _ => None,
+    })
 }
 
 /// Keys the window didn't take, the mouse's back / forward buttons, and where the

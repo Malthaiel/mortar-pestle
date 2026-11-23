@@ -9,8 +9,8 @@
 //! bottom. A right-click on a row opens Delete / Duplicate (`mp_ui::drop`).
 
 use iced::widget::text::{Rich, Span};
-use iced::widget::{Id, column, container, mouse_area, row, space, text};
-use iced::{Alignment, Element, Length, border, mouse};
+use iced::widget::{Id, column, mouse_area, row, space, text};
+use iced::{Alignment, Element, Length, mouse};
 
 use super::Act;
 use super::ics::Day;
@@ -19,7 +19,7 @@ use crate::colours::Colours;
 use crate::popups;
 use mp_ui::MEDIUM;
 use mp_ui::icon::Pair;
-use mp_ui::style::{BODY, CONTROL, GAP_2, ICON, ROUND_FULL, SMALL};
+use mp_ui::style::{BODY, CONTROL, GAP_2, ICON, SMALL};
 
 const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -70,21 +70,6 @@ pub fn rows(store: &Store, picked: Day, today: Day) -> Vec<Row> {
     rows
 }
 
-/// The round tick: a ring while not done, the accent with its check once done.
-fn tick<'a>(done: bool, check: &Pair, c: Colours) -> Element<'a, Act> {
-    let side = ICON as f32;
-    let inside: Element<'a, Act> = if done { iced::widget::image(check.get(true)).width(side).height(side).into() } else { space().into() };
-    container(inside)
-        .width(side)
-        .height(side)
-        .style(move |_| container::Style {
-            background: done.then(|| c.accent.into()),
-            border: border::rounded(ROUND_FULL).color(if done { c.accent } else { c.faint }).width(2.0),
-            ..Default::default()
-        })
-        .into()
-}
-
 /// The box's insides, `width` across: the field, then the rows (past three they scroll,
 /// gliding on the wheel: the box is held to `tallest`).
 pub fn view<'a>(rows: Vec<Row>, draft: &'a str, typing: bool, plus: &Pair, check: &Pair, c: Colours, width: f32) -> Element<'a, Act> {
@@ -99,7 +84,7 @@ pub fn view<'a>(rows: Vec<Row>, draft: &'a str, typing: bool, plus: &Pair, check
         } else {
             text(name).size(BODY).font(MEDIUM).color(c.ink).into()
         };
-        let ticker = mouse_area(tick(r.done, check, c)).on_press(Act::Tick(r.at, r.day, !r.done)).interaction(mouse::Interaction::Pointer);
+        let ticker = mouse_area(mp_ui::switch::tick(r.done, check, &c)).on_press(Act::Tick(r.at, r.day, !r.done)).interaction(mouse::Interaction::Pointer);
         let line = row![ticker, name, space::horizontal()].push(when).spacing(GAP_2).align_y(Alignment::Center).height(CONTROL);
         mouse_area(line).on_right_press(Act::Menu(r.at, r.day)).into()
     });

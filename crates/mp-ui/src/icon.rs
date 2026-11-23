@@ -85,6 +85,27 @@ pub fn svg(data: &[u8], size: u32, colour: Color) -> image::Handle {
     image::Handle::from_rgba(size, size, pixels)
 }
 
+/// A picture drawn from SVG in its own colours (Notes' `.svg` pictures, M&P Notes
+/// step 1 piece B), at its own size, never wider than `most` (the room it is shown in,
+/// so a huge drawing costs no more than it shows); none when it can't be read.
+pub fn drawing(data: &[u8], most: Option<u32>) -> Option<image::Handle> {
+    let tree = usvg::Tree::from_data(data, &usvg::Options::default()).ok()?;
+    let own = tree.size();
+    let scale = most.map_or(1.0, |m| (m as f32 / own.width()).min(1.0));
+    let (w, h) = ((own.width() * scale).ceil() as u32, (own.height() * scale).ceil() as u32);
+    let mut pixmap = tiny_skia::Pixmap::new(w.max(1), h.max(1))?;
+    resvg::render(&tree, tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
+    let pixels: Vec<u8> = pixmap
+        .pixels()
+        .iter()
+        .flat_map(|p| {
+            let c = p.demultiply();
+            [c.red(), c.green(), c.blue(), c.alpha()]
+        })
+        .collect();
+    Some(image::Handle::from_rgba(pixmap.width(), pixmap.height(), pixels))
+}
+
 /// The blank columns left and right of a picture's drawing (alpha under 64 counts as
 /// blank), so a gap can be measured to what is drawn (his "make the space even").
 pub fn side_blank(picture: &image::Handle) -> (f32, f32) {

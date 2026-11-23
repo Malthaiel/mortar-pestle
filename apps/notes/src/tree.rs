@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 pub enum Kind {
     Folder,
     Page,
-    /// A picture Notes draws itself (PNG, JPEG).
+    /// A picture Notes draws itself (PNG, JPEG, SVG).
     Picture,
     /// A file its usual app opens (a PDF, other pictures).
     Other,
@@ -29,8 +29,8 @@ pub struct Entry {
 pub fn kind(path: &Path) -> Option<Kind> {
     match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
         "md" => Some(Kind::Page),
-        "png" | "jpg" | "jpeg" => Some(Kind::Picture),
-        "pdf" | "svg" | "gif" | "webp" | "bmp" | "avif" => Some(Kind::Other),
+        "png" | "jpg" | "jpeg" | "svg" => Some(Kind::Picture),
+        "pdf" | "gif" | "webp" | "bmp" | "avif" => Some(Kind::Other),
         _ => None,
     }
 }
