@@ -18,7 +18,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use iced::keyboard::{Key, Modifiers, key::Named};
-use iced::widget::{Id, column, container, image, mouse_area, operation, row, scrollable, space, stack, text, text_input};
+use iced::widget::{Id, column, container, image, mouse_area, operation, row, scrollable, space, stack, text};
 use iced::{Alignment, Color, Element, Length, Point, Rectangle, Size, Subscription, Task, border, mouse, window};
 use mp_ui::bar::{self, Bar};
 use mp_ui::colours::{self, Colours};
@@ -1114,16 +1114,7 @@ impl Files {
     fn address_box<'a>(&'a self, id: window::Id, w: &'a Win, typed: &'a str) -> Element<'a, Message> {
         let c = self.colours;
         let (face, words) = if w.bad { (c.warn, c.ground) } else { (c.ground, c.ink) };
-        let input = text_input("", typed)
-            .id(w.address_id.clone())
-            .on_input(move |t| Message::Typed(id, t))
-            .on_submit(Message::Submit(id))
-            .size(BODY)
-            .font(MEDIUM)
-            .line_height(LINE_TIGHT)
-            .padding(0)
-            .width(Length::Fill)
-            .style(move |_, _| text_input::Style { background: Color::TRANSPARENT.into(), border: border::rounded(0), icon: Color::TRANSPARENT, placeholder: words, value: words, selection: c.faint });
+        let input = mp_ui::field::on("", typed, words, &c).id(w.address_id.clone()).on_input(move |t| Message::Typed(id, t)).on_submit(Message::Submit(id));
         let field = container(input).padding([0.0, GAP_2]).width(Length::Fill).height(bar::SLOT).align_y(Alignment::Center).style(move |_| container::Style {
             background: Some(face.into()),
             border: border::rounded(bar::SLOT / 2.0),

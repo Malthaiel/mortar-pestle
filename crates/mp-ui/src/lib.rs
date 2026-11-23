@@ -3,7 +3,7 @@
 //! scrolling list, the edge that sizes a side column, where a widget was laid out, the desktop's Open window, the frame's boxes
 //! and the top box that holds widgets, pages that slide, the tab row, the on / off switch, text turned sideways,
 //! the menu that melts out of the frame (`blob`), the desktop's shortcuts (`keys`) and their key boxes,
-//! the search field, blocking work off the window's thread (`off`), and the font (Rubik).
+//! the typing line (`field`) and the search field, blocking work off the window's thread (`off`), and the font (Rubik).
 
 // The raw pieces the shared parts wrap (the root clippy.toml) are used here, and only
 // here: every app takes the part instead (Default Components plan).
@@ -19,6 +19,7 @@ pub mod desktop;
 pub mod drag;
 pub mod drawer;
 pub mod drop;
+pub mod field;
 pub mod icon;
 pub mod keycap;
 pub mod keys;

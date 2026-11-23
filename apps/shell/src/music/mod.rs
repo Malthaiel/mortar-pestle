@@ -32,8 +32,8 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
 
-use iced::widget::{Id, column, container, image, mouse_area, operation, row, scrollable, space, stack, text, text_input};
-use iced::{Alignment, Color, Element, Event, Length, Padding, Point, Rectangle, Subscription, Task, Vector, border, event, keyboard, mouse, window};
+use iced::widget::{Id, column, container, image, mouse_area, operation, row, scrollable, space, stack, text};
+use iced::{Alignment, Element, Event, Length, Padding, Point, Rectangle, Subscription, Task, Vector, border, event, keyboard, mouse, window};
 use iced_exwlshell::actions::{IcedXdgWindowSettings, RegionActionCB};
 use iced_exwlshell::reexport::{Anchor, KeyboardInteractivity, Layer, LayerSize, NewLayerShellSettings, OutputOption};
 use iced_exwlshell::to_layer_message;
@@ -607,7 +607,7 @@ impl Pictures {
     fn new(c: &Colours) -> Self {
         let mark = |svg: &[u8]| Pair::new(svg, ICON, c.ink, c.ink);
         Self {
-            search: Pair::new(pic!("bx-search", "tb-search"), ICON, c.ink, c.ink),
+            search: mp_ui::search::glass(c),
             view: [mark(pic!("bx-music", "tb-music")), mark(pic!("bx-file-detail", "tb-file-description")), mark(pic!("bx-grid", "tb-layout-grid"))],
             new: mark(pic!("bx-plus-big", "tb-plus")),
             window: mark(pic!("bx-window", "tb-app-window")),
@@ -2732,16 +2732,14 @@ impl Library {
         self.words_pic = Some((flat.turned(), iced::Size::new(line, shown), key));
     }
 
-    /// A search box (Windows' `.icon-bar-field`): the glass, gap 8 (10 here), the
-    /// words in a box as wide as its placeholder and the caret after it (the internet's
-    /// across the Search page, 2026-11-06), as tall as a bar's items (`bar::SLOT`), its
-    /// picture where theirs sit. `wash`, the whole of it `pin_live` while typing. The wall's
-    /// is kept at no width (`wall_bar`).
     /// Your typing is in search box `f` on surface `s`.
     fn typing_in(&self, f: Field, s: Surface) -> bool {
         self.typing == Some(f) && self.at == s
     }
 
+    /// A search box: the shared one (`mp_ui::search::field`), its words as wide as its
+    /// placeholder and the caret after it on the small box's wall, across the Search page
+    /// (the internet's, 2026-11-06) and the window.
     pub fn field(&self, f: Field, s: Surface) -> Element<'_, Message> {
         let c = self.colours;
         let typing = self.typing_in(f, s);
@@ -2749,31 +2747,10 @@ impl Library {
             Field::Wall => ("Search", &self.query),
             Field::Web => ("Search", &self.web_query),
         };
-        let input = text_input(placeholder, value)
-            .id(field_id(f, s))
-            .on_input(move |q| Message::Query(f, q))
-            // Measured as a text box draws: kerning made "Search" wider than plain
-            // shaping measured it, and cut its last letter.
-            .width(if f == Field::Web || s == Surface::Window { Length::Fill } else { search_width().into() })
-            .size(BODY)
-            .font(MEDIUM)
-            .line_height(LINE_TIGHT)
-            .padding(0)
-            .style(move |_, _| text_input::Style {
-                background: Color::TRANSPARENT.into(),
-                border: border::rounded(0),
-                icon: Color::TRANSPARENT,
-                placeholder: c.muted,
-                value: c.ink,
-                selection: c.faint,
-            });
-        let edge = (SLOT - ICON as f32) / 2.0;
-        container(row![image(self.pictures.search.get(typing)).width(ICON as f32).height(ICON as f32), input].spacing(GAP_2).align_y(Alignment::Center))
-            .padding([0.0, edge])
-            .height(SLOT)
-            .align_y(Alignment::Center)
-            .style(move |_| container::Style { background: Some(if typing { c.pin_live } else { c.wash }.into()), border: border::rounded(SLOT / 2.0), ..Default::default() })
-            .into()
+        // Measured as a text box draws: kerning made "Search" wider than plain shaping
+        // measured it, and cut its last letter.
+        let width = if f == Field::Web || s == Surface::Window { Length::Fill } else { search_width().into() };
+        mp_ui::search::field(field_id(f, s), placeholder, value, move |q| Message::Query(f, q), None, typing, width, &self.pictures.search, &c)
     }
 
     /// The cover wall: the tiles shown, `grid`'s count a row, the gap between them all

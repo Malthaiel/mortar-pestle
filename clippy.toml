@@ -10,7 +10,7 @@
 # for those two beside this list.
 disallowed-methods = [
     { path = "iced::widget::scrollable", reason = "every list scrolls one way: the shared bar and glide", replacement = "mp_ui::scroll::list (or scroll::sideways)" },
-    { path = "iced::widget::text_input", reason = "every typing box is the shared one", replacement = "mp_ui::search::field" },
+    { path = "iced::widget::text_input", reason = "every typing box is the shared one", replacement = "mp_ui::field::bare / field::on / field::boxed, or mp_ui::search::field" },
     { path = "iced::theme::palette::is_dark", reason = "dark or light is mp-theme's `mode`, read, never guessed from a colour", replacement = "mp_ui::colours" },
     { path = "libc::sigwait", reason = "mp-theme's tap and the other signals come through the shared listener", replacement = "mp_ui::colours::changes" },
     { path = "libc::sigaction", reason = "mp-theme's tap and the other signals come through the shared listener", replacement = "mp_ui::colours::changes" },

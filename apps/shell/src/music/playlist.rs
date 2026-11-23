@@ -16,11 +16,10 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use iced::widget::{Id, container, image, mouse_area, space, text_input};
-use iced::{Color, Element, Length, Task, border, mouse};
-use mp_ui::MEDIUM;
+use iced::widget::{Id, container, image, mouse_area, space};
+use iced::{Element, Task, border, mouse};
 
-use mp_ui::style::{LINE_TIGHT, TITLE};
+use mp_ui::style::TITLE;
 
 use crate::music::download::{Job, Want};
 use crate::music::library::{self, Album, Playlist, Row};
@@ -986,19 +985,14 @@ impl Library {
     /// Enter keeps it, Esc or a click off leaves it as it was.
     fn name_field(&self, s: crate::music::Surface) -> Element<'_, Message> {
         let c = self.colours;
-        text_input("Name", self.naming.as_deref().unwrap_or_default())
+        mp_ui::field::bare("Name", self.naming.as_deref().unwrap_or_default(), &c)
             .id(name_id(s))
             .on_input(Message::Naming)
             .on_submit(Message::Rename)
             .size(TITLE)
-            .font(MEDIUM)
-            .line_height(LINE_TIGHT)
-            .padding(0)
-            .width(Length::Fill)
             // In the middle, as the title it stands in for (his item 6, 2026-11-12: the
             // typed name sat at the left); one too long for the box starts at its left.
             .align_x(iced::alignment::Horizontal::Center)
-            .style(move |_, _| text_input::Style { background: Color::TRANSPARENT.into(), border: border::rounded(0), icon: Color::TRANSPARENT, placeholder: c.faint, value: c.ink, selection: c.faint })
             .into()
     }
 }

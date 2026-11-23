@@ -23,8 +23,8 @@ use iced::advanced::text::{self, Renderer as _};
 use iced::advanced::widget::{Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
 use iced::alignment::Vertical;
-use iced::widget::{Id, column, container, mouse_area, pin, row, space, stack, text_input};
-use iced::{Color, Element, Event, Length, Pixels, Point, Rectangle, Renderer, Size, Theme, border, window};
+use iced::widget::{Id, column, container, mouse_area, pin, row, space, stack};
+use iced::{Element, Event, Length, Pixels, Point, Rectangle, Renderer, Size, Theme, border, window};
 
 use super::Act;
 use super::ics::{self, Day, When};
@@ -373,15 +373,8 @@ impl Widget<Act, Theme, Renderer> for Hours {
 }
 
 /// The new event's name box, over its block: `on_accent` words on the block's accent.
-fn name_box<'a>(name: &'a str, c: Colours) -> text_input::TextInput<'a, Act> {
-    text_input("Add a title", name).id(name_id()).on_input(Act::Name).on_submit(Act::Named).size(BODY).font(MEDIUM).line_height(LINE_TIGHT).padding([GAP_1, GAP_2]).style(move |_, _| text_input::Style {
-        background: Color::TRANSPARENT.into(),
-        border: border::rounded(0),
-        icon: Color::TRANSPARENT,
-        placeholder: Color { a: mp_ui::style::FADED, ..c.on_accent },
-        value: c.on_accent,
-        selection: c.faint,
-    })
+fn name_box<'a>(name: &'a str, c: Colours) -> iced::widget::TextInput<'a, Act> {
+    mp_ui::field::on("Add a title", name, c.on_accent, &c).id(name_id()).on_input(Act::Name).on_submit(Act::Named).padding([GAP_1, GAP_2])
 }
 
 /// The hours box's insides: the day's all-day pills (when it has some), then the hours,

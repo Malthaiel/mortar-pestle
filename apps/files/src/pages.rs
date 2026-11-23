@@ -4,9 +4,8 @@
 //! menus, and the boxes (rename under the file, new folder, delete forever, empty
 //! the Bin, a name clash), all `mp_ui::ask`.
 
-use iced::widget::{column, container, image, mouse_area, progress_bar, row, space, stack, text, text_input};
+use iced::widget::{column, container, image, mouse_area, progress_bar, row, space, stack, text};
 use iced::{Alignment, Color, Element, Length, Point, border, mouse, window};
-use mp_ui::MEDIUM;
 use mp_ui::ask;
 use mp_ui::bar::{self, Bar};
 use mp_ui::drag::Reorder;
@@ -279,26 +278,10 @@ impl Files {
         }
     }
 
-    /// The text box in a box (rename, new folder): Panel, control height.
+    /// The text box in a box (rename, new folder): the shared one (`field::boxed`).
     fn field<'a>(&self, id: window::Id, w: &'a Win, value: &'a str, placeholder: &'a str) -> Element<'a, Message> {
-        let c = self.colours;
-        let input = text_input(placeholder, value)
-            .id(w.field_id.clone())
-            .on_input(move |t| Message::Field(id, t))
-            .on_submit(Message::Confirm(id))
-            .size(BODY)
-            .font(MEDIUM)
-            .line_height(LINE_TIGHT)
-            .padding(0)
-            .width(Length::Fill)
-            .style(move |_, _| text_input::Style { background: Color::TRANSPARENT.into(), border: border::rounded(0), icon: Color::TRANSPARENT, placeholder: c.faint, value: c.ink, selection: c.faint });
-        container(input)
-            .padding([0.0, GAP_2])
-            .height(CONTROL)
-            .width(Length::Fill)
-            .align_y(Alignment::Center)
-            .style(move |_| container::Style { background: Some(c.wash.into()), border: border::rounded(ROUND_LARGE), ..Default::default() })
-            .into()
+        let line = mp_ui::field::bare(placeholder, value, &self.colours).id(w.field_id.clone()).on_input(move |t| Message::Field(id, t)).on_submit(Message::Confirm(id));
+        mp_ui::field::boxed(line, &self.colours)
     }
 
     /// A box's main choice, still and faded when it can't be taken.
