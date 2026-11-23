@@ -29,9 +29,9 @@ use crate::music::now::{self, Command, Repeat};
 use crate::music::page::{self, COVER, COVER_CORNER, SAVE, Tab};
 use crate::music::playlist::{self, Pic, Slot, Target, youtube_id};
 use crate::music::sliding::{centred, sliding};
-use crate::music::{cookie, wavy};
 use crate::music::words::Words;
 use crate::music::{Library, Message, Place, SECTION_GAP, Surface, box_scroll, boxed, lists, lyrics, off, seek, spot, words};
+use crate::music::{cookie, wavy};
 
 /// The box's height (chat 55's call, his look decides): 300, then "just a pinch" more
 /// for the pages over the playing bar (his ask 2026-11-09), a gap-2.

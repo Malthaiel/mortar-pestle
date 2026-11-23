@@ -103,14 +103,15 @@ pub struct Cava {
 impl Cava {
     pub fn new(rate: u32) -> Cava {
         // `fft_buffer_size`: 512 doubled by the rate's band; the bass's twice that.
-        let size = 512 * match rate {
-            0..=8125 => 1,
-            8126..=16250 => 2,
-            16251..=32500 => 4,
-            32501..=75000 => 8,
-            75001..=150000 => 16,
-            _ => 32,
-        };
+        let size = 512
+            * match rate {
+                0..=8125 => 1,
+                8126..=16250 => 2,
+                16251..=32500 => 4,
+                32501..=75000 => 8,
+                75001..=150000 => 16,
+                _ => 32,
+            };
         let (bass_n, n) = (size * 2, size);
         let half = rate as f64 / 2.0;
         let k = (LOW / HIGH).log10() / (1.0 / (BARS as f64 + 1.0) - 1.0);
@@ -144,21 +145,7 @@ impl Cava {
             let len = if i < bass_bars { bass_n } else { n };
             eq.push(cut[i + 1].powf(0.85) / 2f64.powi(28) / (len as f64).log2() / (upper - lower[i] + 1) as f64);
         }
-        Cava {
-            rate,
-            bass: Fft::new(bass_n),
-            treble: Fft::new(n),
-            bins,
-            bass_bars,
-            eq,
-            sens: 1.0,
-            sens_init: true,
-            peak: [0.0; BARS],
-            fall: [0.0; BARS],
-            prev: [0.0; BARS],
-            mem: [0.0; BARS],
-            samples: vec![0.0; bass_n],
-        }
+        Cava { rate, bass: Fft::new(bass_n), treble: Fft::new(n), bins, bass_bars, eq, sens: 1.0, sens_init: true, peak: [0.0; BARS], fall: [0.0; BARS], prev: [0.0; BARS], mem: [0.0; BARS], samples: vec![0.0; bass_n] }
     }
 
     /// One frame over `samples`: the bars, 0 to 1.

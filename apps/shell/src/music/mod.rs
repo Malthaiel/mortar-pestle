@@ -23,8 +23,8 @@ mod search;
 mod seek;
 mod sliding;
 mod stats;
-pub(crate) mod web;
 mod wavy;
+pub(crate) mod web;
 mod words;
 
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -1837,7 +1837,11 @@ impl Library {
                 continue;
             }
             let here = self.spot();
-            if back { self.ahead.push(here) } else { self.back.push(here) }
+            if back {
+                self.ahead.push(here)
+            } else {
+                self.back.push(here)
+            }
             let mut tasks = Vec::new();
             if s.aside != self.aside {
                 self.aside = s.aside;
@@ -2300,8 +2304,7 @@ impl Library {
         }
         if !self.web.contains_key(&key) {
             let kept = web::cover_at(&g.id, 1200);
-            let album =
-                Album { key: key.clone(), artist: g.artist, title: g.title, year: g.year, added: SystemTime::now(), songs: Vec::new(), cover: kept.is_file().then_some(kept), release: String::new(), group: g.id };
+            let album = Album { key: key.clone(), artist: g.artist, title: g.title, year: g.year, added: SystemTime::now(), songs: Vec::new(), cover: kept.is_file().then_some(kept), release: String::new(), group: g.id };
             self.web.insert(key.clone(), album);
         }
         self.go(Place::Album(key))

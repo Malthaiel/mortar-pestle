@@ -159,7 +159,11 @@ impl<Message> Widget<Message, Theme, Renderer> for Wavy<'_> {
                 }
                 let to = if s.press.is_some() { s.drag } else { s.sent.map_or(heard, |(to, _)| to) };
                 // A jump (a seek, a new song) glides; the steady going on is followed.
-                if (to - s.fill.value(at)).abs() > 0.01 { s.fill.go(to, at) } else { s.fill.follow(to) }
+                if (to - s.fill.value(at)).abs() > 0.01 {
+                    s.fill.go(to, at)
+                } else {
+                    s.fill.follow(to)
+                }
                 s.speed.go(if self.now.playing { 1.0 } else { 0.0 }, at);
                 let dt = s.last.map_or(0.0, |l| at.saturating_duration_since(l).as_secs_f32().min(0.1));
                 s.last = Some(at);
@@ -231,7 +235,11 @@ fn paint(w: f32, fill: f32, handle: f32, phase: f32, c: &Colours, can: bool) -> 
     let mut x = LINE / 2.0;
     while x <= filled - LINE / 2.0 {
         let y = mid + AMP * (WAVES * std::f32::consts::TAU * x / length + phase * std::f32::consts::TAU).sin();
-        if wave.is_empty() { wave.move_to(x, y) } else { wave.line_to(x, y) }
+        if wave.is_empty() {
+            wave.move_to(x, y)
+        } else {
+            wave.line_to(x, y)
+        }
         x += 1.0;
     }
     if let Some(wave) = wave.finish() {
