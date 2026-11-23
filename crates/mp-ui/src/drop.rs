@@ -9,16 +9,21 @@
 //! his picks 2026-11-09): rows 32, names 13, 8 in from the sides, a picture 4 from
 //! its name, 6 round the rows, a section break 10; `layer`'s menu Noctalia's popup
 //! shadow under it, no line round it (his ask 2026-11-09, late). The pictures stay 16
-//! (the buttons' own; Noctalia's menu marks are 12).
+//! (the buttons' own; Noctalia's menu marks are 12). A list of values (the calendar's
+//! times, Calendar Panel step 5) has rows with no picture (`Plain`); a menu longer than
+//! `MOST` rows, or than its window, scrolls (the shared list's bar and glide), and
+//! `show` opens it at its picked row.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use iced::advanced::text::{self, Paragraph as _};
-use iced::widget::{column, container, image, mouse_area, opaque, pin, row, space, text as label};
-use iced::{Alignment, Color, Element, Length, Padding, Pixels, Point, Renderer, Shadow, Size, Vector, border};
+use iced::widget::scrollable::AbsoluteOffset;
+use iced::widget::{Id, Row as Across, column, container, image, mouse_area, opaque, operation, pin, row, space, text as label};
+use iced::{Alignment, Color, Element, Length, Padding, Pixels, Point, Renderer, Shadow, Size, Task, Vector, border};
 
 use crate::colours::Colours;
 use crate::pill::Highlight;
+use crate::scroll;
 use crate::style::{BODY, CONTROL_SM, GAP_1, GAP_2, GAP_3, ICON, ICON_SM, LINE_TIGHT, MENU_INSET, MENU_RULE, ROUND_LARGE, ROUND_MEDIUM, SHADOW_ALPHA, SHADOW_BLUR, SHADOW_DROP, SMALL, STROKE};
 use crate::{BOLD, MEDIUM};
 
@@ -50,15 +55,19 @@ pub fn at_pointer<M>(items: &[Item<'_, M>], at: Point, window: Size) -> Point {
 /// `menu` alone, in a page (the recorder's), has none.
 pub fn layer<'a, M: Clone + 'a>(items: Vec<Item<'a, M>>, check: Option<&Pair>, c: Colours, at: Point, window: Size, close: M) -> Element<'a, M> {
     let wide = width(&items);
+    let (whole, tall) = (full(&items), height(&items).min(window.height));
     let x = at.x.clamp(0.0, (window.width - wide).max(0.0)).round();
-    let y = at.y.max(0.0).round();
+    let y = at.y.clamp(0.0, (window.height - tall).max(0.0)).round();
     let chrome = move |_: &iced::Theme| container::Style {
         background: Some(c.ground.into()),
         border: border::rounded(ROUND_LARGE),
         shadow: Shadow { color: Color { a: SHADOW_ALPHA, ..Color::BLACK }, offset: Vector::new(0.0, SHADOW_DROP), blur_radius: SHADOW_BLUR },
         ..Default::default()
     };
-    let shown = opaque(container(menu(items, check, c)).width(wide).style(chrome));
+    let rows = rows(items, check, c);
+    // Longer than it shows: its rows scroll, a gap in from its rounded ends.
+    let inside = if whole > tall { scroll::smooth(scroll::list(rows, c).id(list_id()).height(tall - 2.0 * MENU_INSET)) } else { rows };
+    let shown = opaque(container(inside).padding(MENU_INSET).width(wide).style(chrome));
     mouse_area(pin(shown).x(x).y(y).width(Length::Fill).height(Length::Fill)).on_press(close.clone()).on_right_press(close).into()
 }
 
@@ -72,11 +81,31 @@ pub struct Row<'a, M> {
     pub pick: M,
 }
 
+/// A row with no picture: one of a list of values (the calendar's times).
+pub struct Plain<'a, M> {
+    pub label: &'a str,
+    pub picked: bool,
+    pub pick: M,
+}
+
 #[allow(clippy::large_enum_variant)] // a handful, made per frame only while open
 pub enum Item<'a, M> {
     Header(&'static str),
     Row(Row<'a, M>),
+    Plain(Plain<'a, M>),
 }
+
+/// A row as drawn: a `Row`'s or a `Plain`'s.
+struct Line<'a, M> {
+    icon: Option<Pair>,
+    label: &'a str,
+    after: Option<Pair>,
+    picked: bool,
+    pick: M,
+}
+
+/// The most rows a menu shows at once; a longer one scrolls.
+pub const MOST: usize = 12;
 
 /// The menu's width as `layer` shows it: its widest row, measured (a header is
 /// always narrower).
@@ -84,19 +113,38 @@ pub fn width<M>(items: &[Item<'_, M>]) -> f32 {
     let widest = items
         .iter()
         .filter_map(|item| match item {
-            Item::Row(r) => Some(text_width_at(r.label, SMALL, text::Shaping::Auto) + if r.after.is_some() { GAP_1 + ICON_SM as f32 } else { 0.0 }),
+            Item::Row(r) => Some(ICON as f32 + GAP_1 + text_width_at(r.label, SMALL, text::Shaping::Auto) + if r.after.is_some() { GAP_1 + ICON_SM as f32 } else { 0.0 }),
+            Item::Plain(p) => Some(text_width_at(p.label, SMALL, text::Shaping::Auto)),
             Item::Header(_) => None,
         })
         .fold(0.0, f32::max);
-    // Inset, row pad, icon, gap, name, gap, check, row pad, inset.
-    (2.0 * MENU_INSET + GAP_2 + ICON as f32 + GAP_1 + widest + GAP_3 + ICON as f32 + GAP_2).ceil()
+    // Inset, row pad, (icon, gap,) name, gap, check, row pad, inset.
+    (2.0 * MENU_INSET + GAP_2 + widest + GAP_3 + ICON as f32 + GAP_2).ceil()
 }
 
 /// The menu's height as `layer` shows it: the inset, a row or header a small
-/// control high, a section break before every header but a first one.
+/// control high, a section break before every header but a first one; at most
+/// `MOST` rows.
 pub fn height<M>(items: &[Item<'_, M>]) -> f32 {
+    full(items).min(2.0 * MENU_INSET + MOST as f32 * CONTROL_SM)
+}
+
+/// The menu's height with every row shown.
+fn full<M>(items: &[Item<'_, M>]) -> f32 {
     let breaks = items.iter().skip(1).filter(|i| matches!(i, Item::Header(_))).count() as f32;
     2.0 * MENU_INSET + items.len() as f32 * CONTROL_SM + breaks * MENU_RULE
+}
+
+/// A long menu's scrolling rows: one menu shows at a time, so one name.
+fn list_id() -> Id {
+    Id::new("mp-ui-drop")
+}
+
+/// The long menu showing, scrolled to row `i` (a list of values, no headers), it a few
+/// rows from the top: a list of times opens at the time set.
+pub fn show<T>(i: usize) -> Task<T> {
+    let y = i.saturating_sub(MOST / 2 - 1) as f32 * CONTROL_SM;
+    operation::scroll_to(list_id(), AbsoluteOffset { x: None, y: Some(y) })
 }
 
 /// A line of body text's width, measured with the shaping it is drawn with (a
@@ -123,16 +171,23 @@ pub fn text_width_at(s: &str, size: f32, shaping: text::Shaping) -> f32 {
 }
 
 pub fn menu<'a, M: Clone + 'a>(items: Vec<Item<'a, M>>, check: Option<&Pair>, c: Colours) -> Element<'a, M> {
+    container(rows(items, check, c)).padding(MENU_INSET).style(move |_| container::Style { background: Some(c.ground.into()), border: border::rounded(ROUND_LARGE), ..Default::default() }).into()
+}
+
+/// The menu's rows, sections and headers, with nothing round them.
+fn rows<'a, M: Clone + 'a>(items: Vec<Item<'a, M>>, check: Option<&Pair>, c: Colours) -> Element<'a, M> {
     let mut parts: Vec<Element<'a, M>> = Vec::new();
-    let mut group: Vec<Row<'a, M>> = Vec::new();
-    let flush = |group: &mut Vec<Row<'a, M>>, parts: &mut Vec<Element<'a, M>>| {
+    // A section's rows, pictured or plain.
+    let mut group: Vec<Line<'a, M>> = Vec::new();
+    let flush = |group: &mut Vec<Line<'a, M>>, parts: &mut Vec<Element<'a, M>>| {
         if group.is_empty() {
             return;
         }
-        let rows: Vec<Row<'a, M>> = std::mem::take(group);
+        let rows = std::mem::take(group);
         let plain: Element<'a, M> = column(rows.iter().map(|r| {
-            let mut name =
-                row![image(r.icon.get(false)).width(ICON as f32).height(ICON as f32), label(r.label).size(SMALL).font(MEDIUM).line_height(LINE_TIGHT).color(c.ink).wrapping(label::Wrapping::None)].spacing(GAP_1).align_y(Alignment::Center);
+            let words = label(r.label).size(SMALL).font(MEDIUM).line_height(LINE_TIGHT).color(c.ink).wrapping(label::Wrapping::None);
+            let picture = r.icon.as_ref().map(|icon| image(icon.get(false)).width(ICON as f32).height(ICON as f32));
+            let mut name = Across::new().push(picture).push(words).spacing(GAP_1).align_y(Alignment::Center);
             if let Some(after) = &r.after {
                 name = name.push(image(after.get(false)).width(ICON_SM as f32).height(ICON_SM as f32));
             }
@@ -148,7 +203,8 @@ pub fn menu<'a, M: Clone + 'a>(items: Vec<Item<'a, M>>, check: Option<&Pair>, c:
     };
     for item in items {
         match item {
-            Item::Row(r) => group.push(r),
+            Item::Row(r) => group.push(Line { icon: Some(r.icon), label: r.label, after: r.after, picked: r.picked, pick: r.pick }),
+            Item::Plain(p) => group.push(Line { icon: None, label: p.label, after: None, picked: p.picked, pick: p.pick }),
             Item::Header(h) => {
                 let first = parts.is_empty() && group.is_empty();
                 flush(&mut group, &mut parts);
@@ -164,7 +220,7 @@ pub fn menu<'a, M: Clone + 'a>(items: Vec<Item<'a, M>>, check: Option<&Pair>, c:
         }
     }
     flush(&mut group, &mut parts);
-    container(column(parts)).padding(MENU_INSET).style(move |_| container::Style { background: Some(c.ground.into()), border: border::rounded(ROUND_LARGE), ..Default::default() }).into()
+    column(parts).into()
 }
 
 #[cfg(test)]

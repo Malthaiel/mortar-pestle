@@ -21,7 +21,7 @@ use mp_ui::MEDIUM;
 use mp_ui::icon::Pair;
 use mp_ui::style::{BODY, CONTROL, GAP_2, ICON, SMALL};
 
-const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+pub(super) const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /// A task as its row shows it.
 pub struct Row {
@@ -86,7 +86,7 @@ pub fn view<'a>(rows: Vec<Row>, draft: &'a str, typing: bool, plus: &Pair, check
         };
         let ticker = mouse_area(mp_ui::switch::tick(r.done, check, &c)).on_press(Act::Tick(r.at, r.day, !r.done)).interaction(mouse::Interaction::Pointer);
         let line = row![ticker, name, space::horizontal()].push(when).spacing(GAP_2).align_y(Alignment::Center).height(CONTROL);
-        mouse_area(line).on_right_press(Act::Menu(r.at, r.day)).into()
+        mouse_area(line).on_press(Act::Open(r.at, r.day)).on_right_press(Act::Menu(r.at, r.day)).into()
     });
     let list = mp_ui::scroll::list(column(list), c);
     column![field, list].spacing(GAP_2).into()

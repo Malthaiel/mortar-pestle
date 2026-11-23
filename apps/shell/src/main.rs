@@ -178,6 +178,8 @@ struct Shell {
     calendar: Option<calendar::Panel>,
     /// The calendar's saved file, read at start and again on each open if it changed.
     calendar_file: calendar::Store,
+    /// Where the calendar's reminders have got to.
+    reminded: calendar::Reminded,
     /// The music box: made on its first open, kept after it shuts (as mp-library ran on).
     /// It holds the top drawer (`Music::view`).
     music: Option<music::Music>,
@@ -576,6 +578,7 @@ impl Shell {
             side: None,
             calendar: None,
             calendar_file: calendar::load(),
+            reminded: calendar::Reminded::new(),
             music: None,
             panel,
             capture: capture::Capture::new(),
@@ -738,6 +741,12 @@ impl Shell {
             }
             Message::Tick => {
                 self.now = clock::now();
+                // The calendar's reminders (Calendar Panel step 5); its file read again
+                // first if another app changed it, never while the panel shows.
+                if self.calendar.is_none() {
+                    self.calendar_file.fresh();
+                }
+                calendar::remind(&self.calendar_file, &mut self.reminded);
                 return self.ask_weather();
             }
             Message::Weather(reading) => self.weather.got(reading),
@@ -1024,7 +1033,7 @@ impl Shell {
     /// pinned one too (his pick 6, Caelestia Menus step 3).
     fn esc(&mut self, id: Id) {
         if let Some(p) = self.calendar.as_mut().filter(|p| p.id == id) {
-            p.escape();
+            p.escape(&mut self.calendar_file);
             return;
         }
         let Some(s) = self.screens.values_mut().find(|s| s.menu == Some(id)) else { return };

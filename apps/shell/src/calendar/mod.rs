@@ -15,21 +15,29 @@
 //! typed, then shuts the panel. Its boxes are the right panel's: 16 from its edge, 12
 //! apart, `ground`, corners 12; the tasks box at most three tasks tall, the hours box
 //! filling the rest (his pick 2026-11-22).
+//!
+//! Step 5: a click on an item slides the two lower boxes over to its details page
+//! (`details.rs`), held open as while typing; Back saves. Changing or deleting one day of
+//! a repeating item (the page, a drag on the hours, the right-click Delete) asks Google's
+//! three choices in a menu at the pointer (his pick 2026-11-22); a click off it changes
+//! nothing. Reminders become notices on the shell's own minute tick (`remind`).
 
 use std::rc::Rc;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use iced::advanced::image;
 use iced::widget::scrollable::AbsoluteOffset;
-use iced::widget::{Column, container, operation, space};
+use iced::widget::{Column, container, operation, space, text_editor};
 use iced::{Element, Length, Point, Rectangle, Size, Task, border, window};
 
 use crate::colours::Colours;
-use crate::{menu, music, notices, side, style};
+use crate::{clock, menu, music, notices, side, style};
 use mp_ui::blob::Frame;
 use mp_ui::icon::Pair;
 use mp_ui::{drawer, drop, pic};
 
 mod day;
+mod details;
 mod ics;
 mod month;
 mod store;
@@ -38,7 +46,8 @@ mod tasks;
 pub use ics::{Day, day_of};
 pub use month::Calendar;
 pub use store::Store;
-use store::{Marks, Scope};
+use details::{Details, Field};
+use store::{Item, Marks, Scope};
 
 /// The calendar file, read when the shell starts.
 pub fn load() -> Store {
@@ -77,6 +86,44 @@ pub enum Act {
     /// A new event's name: what is typed so far, Enter.
     Name(String),
     Named,
+    /// An item's details page (its block, the day it shows on); Back saves.
+    Open(usize, Day),
+    Back,
+    /// The page's changes: its name, All day, a task's Day switch, a row's list and what
+    /// was picked in it, the notes, Delete.
+    Title(String),
+    AllDay(bool),
+    HasDay(bool),
+    List(Field),
+    Start(u32),
+    End(u32),
+    Time(Option<u32>),
+    Repeat(usize),
+    Remind(Option<i64>),
+    Notes(text_editor::Action),
+    Trash,
+    /// Google's three choices, picked.
+    Scope(Scope),
+}
+
+/// A change waiting on the three choices: lines for an item (its block, its day), or
+/// its delete.
+enum Pending {
+    Change(usize, Day, Vec<(String, Option<String>)>),
+    Delete(usize, Day),
+}
+
+/// The menu showing: an item's right-click menu, the three choices (with "this one"; for
+/// a task), a details row's list.
+enum Menu {
+    Item(usize, Day),
+    Scope(Pending, bool, bool),
+    List(Field),
+}
+
+/// Lines as `Store::change` takes them.
+fn refs(set: &[(String, Option<String>)]) -> Vec<(&str, Option<String>)> {
+    set.iter().map(|(k, v)| (k.as_str(), v.clone())).collect()
 }
 
 /// The panel's pictures, made with the shell's (again on a colour change).
@@ -85,6 +132,8 @@ pub struct Pictures {
     check: Pair,
     trash: Pair,
     copy: Pair,
+    /// A list's check by its picked row.
+    mark: Pair,
 }
 
 impl Pictures {
@@ -95,6 +144,7 @@ impl Pictures {
             check: Pair::new(pic!("bx-check", "tb-check"), style::ICON, c.on_accent, c.on_accent),
             trash: pair(pic!("bx-trash", "tb-trash")),
             copy: pair(pic!("bx-copy", "tb-copy")),
+            mark: pair(pic!("bx-check", "tb-check")),
         }
     }
 }
@@ -126,22 +176,30 @@ pub struct Panel {
     pub full: bool,
     /// The part of the sheet that takes the pointer (the drawer's), back after typing.
     pub hit: Rectangle,
-    /// A task's right-click menu: its block, its day, where on the sheet.
-    menu: Option<(usize, Day, Point)>,
+    /// The menu showing, where on the sheet.
+    menu: Option<(Menu, Point)>,
     /// The days that hold something (the month's dots), made again on each change.
     marks: Rc<Marks>,
+    /// The details page: shown, and the last one opened (kept while it slides away).
+    showing: bool,
+    details: Option<Details>,
 }
 
 impl Panel {
     pub fn new(id: window::Id, output: String, key: bool, picked: Day, store: &Store) -> Self {
         let marks = Rc::new(store.marks());
         let (writing, draft, naming, name, held, full, hit, menu) = (false, String::new(), None, String::new(), false, false, Rectangle::default(), None);
-        Self { id, output, edge: !key, over: false, key, entered: false, shut: false, picked, writing, draft, naming, name, held, full, hit, menu, marks }
+        Self { id, output, edge: !key, over: false, key, entered: false, shut: false, picked, writing, draft, naming, name, held, full, hit, menu, marks, showing: false, details: None }
     }
 
-    /// A field has your typing: "Add a task" or a new event's name.
+    /// A field has your typing: "Add a task", a new event's name, or the details page
+    /// (held open, as typing, till Back).
     pub fn typing(&self) -> bool {
-        self.writing || self.naming.is_some()
+        self.writing || self.naming.is_some() || self.showing
+    }
+
+    fn page(&mut self) -> Option<&mut Details> {
+        if self.showing { self.details.as_mut() } else { None }
     }
 
     /// Open while you type or hold a press on the hours, while the pointer is on the
@@ -157,10 +215,13 @@ impl Panel {
     }
 
     /// Esc: a menu closes, else what you typed goes (a new event with it), else the
-    /// panel shuts.
-    pub fn escape(&mut self) {
+    /// details page goes Back (saving), else the panel shuts.
+    pub fn escape(&mut self, store: &mut Store) {
         if self.menu.take().is_some() {
             return;
+        }
+        if self.showing && self.naming.is_none() && !self.writing {
+            return self.back(store);
         }
         if self.naming.take().is_some() {
             self.name.clear();
@@ -180,6 +241,55 @@ impl Panel {
             Act::Day(day) => {
                 self.keep(store);
                 self.picked = day;
+                if let Some(d) = self.page() {
+                    d.act(Act::Day(day), day);
+                }
+            }
+            Act::Open(at, day) => {
+                self.keep(store);
+                self.menu = None;
+                if let Some(d) = Details::open(store, at, day, self.picked) {
+                    self.picked = d.now.day.unwrap_or(self.picked);
+                    (self.details, self.showing) = (Some(d), true);
+                }
+            }
+            Act::Back => self.back(store),
+            Act::List(field) => {
+                let Some(d) = self.page() else { return Task::none() };
+                let (_, at) = d.list(field);
+                self.menu = Some((Menu::List(field), drop::pointer()));
+                return drop::show(at);
+            }
+            Act::Title(_) | Act::AllDay(_) | Act::HasDay(_) | Act::Start(_) | Act::End(_) | Act::Time(_) | Act::Repeat(_) | Act::Remind(_) | Act::Notes(_) => {
+                if !matches!(act, Act::Title(_) | Act::Notes(_)) {
+                    self.menu = None;
+                }
+                let picked = self.picked;
+                if let Some(d) = self.page() {
+                    d.act(act, picked);
+                }
+            }
+            Act::Trash => {
+                let Some(d) = self.page() else { return Task::none() };
+                let (at, day, task) = (d.at, d.day, d.task);
+                if d.repeats {
+                    self.menu = Some((Menu::Scope(Pending::Delete(at, day), true, task), drop::pointer()));
+                } else {
+                    self.change(store, |s| s.delete(at, day, Scope::One));
+                    self.close(false);
+                }
+            }
+            Act::Scope(scope) => {
+                if let Some((Menu::Scope(pending, ..), _)) = self.menu.take() {
+                    let kept = matches!(pending, Pending::Change(..));
+                    match pending {
+                        Pending::Change(at, day, set) => self.change(store, |s| s.change(at, day, scope, &refs(&set))),
+                        Pending::Delete(at, day) => self.change(store, |s| s.delete(at, day, scope)),
+                    }
+                    if self.showing {
+                        self.close(kept);
+                    }
+                }
             }
             Act::Draft(text) => (self.draft, self.writing) = (text, true),
             // Saved; the field stays yours for the next.
@@ -192,38 +302,47 @@ impl Panel {
                 (self.naming, self.name) = (Some((self.picked, start, end)), String::new());
                 return operation::focus(day::name_id());
             }
-            // One day of a repeating event alone till step 5's three choices.
             Act::Move(at, day, by) => {
                 self.held = false;
-                if let Some(i) = store.on(day).into_iter().find(|i| i.at == at) {
-                    let times: Vec<_> = [("DTSTART", i.start), ("DTEND", i.end)].into_iter().filter_map(|(key, w)| Some((key, Some(day::later(w?, by).text())))).collect();
-                    self.change(store, |s| s.change(at, day, Scope::One, &times));
+                if let Some(i) = store.get(at, day) {
+                    let times = [("DTSTART", i.start), ("DTEND", i.end)].into_iter().filter_map(|(key, w)| Some((key.to_string(), Some(day::later(w?, by).text())))).collect();
+                    self.edit(store, &i, day, times);
                 }
             }
             Act::Stretch(at, day, end) => {
                 self.held = false;
-                let end = day::when(day, end as i64).text();
-                self.change(store, |s| s.change(at, day, Scope::One, &[("DTEND", Some(end))]));
+                if let Some(i) = store.get(at, day) {
+                    self.edit(store, &i, day, vec![("DTEND".into(), Some(day::when(day, end as i64).text()))]);
+                }
             }
             Act::Scroll(by) => return operation::scroll_by(day::scroll_id(), AbsoluteOffset { x: 0.0, y: by }),
             Act::Name(text) => self.name = text,
             Act::Named => self.named(store),
             Act::Tick(at, day, done) => self.change(store, |s| s.tick(at, day, done)),
-            Act::Menu(at, day) => self.menu = Some((at, day, drop::pointer())),
+            Act::Menu(at, day) => self.menu = Some((Menu::Item(at, day), drop::pointer())),
+            // One day of a repeating item: the menu turns into the three choices.
             Act::Delete => {
-                // One day of a repeating item: that day alone till step 5's three choices.
-                if let Some((at, day, _)) = self.menu.take() {
-                    self.change(store, |s| s.delete(at, day, Scope::One));
+                if let Some((Menu::Item(at, day), point)) = self.menu.take() {
+                    match store.get(at, day) {
+                        Some(i) if i.repeats => self.menu = Some((Menu::Scope(Pending::Delete(at, day), true, i.task), point)),
+                        _ => self.change(store, |s| s.delete(at, day, Scope::One)),
+                    }
                 }
             }
             Act::Duplicate => {
-                if let Some((at, day, _)) = self.menu.take() {
+                if let Some((Menu::Item(at, day), _)) = self.menu.take() {
                     self.change(store, |s| {
                         s.duplicate(at, day);
                     });
                 }
             }
             Act::CloseMenu => self.menu = None,
+            // A press off the panel while the details page shows: a menu closes, else Back.
+            Act::Pressed if self.showing && !self.hit.contains(drop::pointer()) => {
+                if self.menu.take().is_none() {
+                    self.back(store);
+                }
+            }
             Act::Pressed => return operation::is_focused(tasks::field_id()).then(|task| operation::is_focused(day::name_id()).map(move |name| Act::Focused(task, name))),
             Act::Focused(task, name) => {
                 if !name {
@@ -237,6 +356,45 @@ impl Panel {
             }
         }
         Task::none()
+    }
+
+    /// A change to a shown item: at once, or for one day of a repeating one after the
+    /// three choices (until then it shows as it was).
+    fn edit(&mut self, store: &mut Store, i: &Item, day: Day, set: Vec<(String, Option<String>)>) {
+        if i.repeats {
+            self.menu = Some((Menu::Scope(Pending::Change(i.at, day, set), true, i.task), drop::pointer()));
+        } else {
+            self.change(store, |s| s.change(i.at, day, Scope::One, &refs(&set)));
+        }
+    }
+
+    /// Back from the details page: what changed is saved, a repeating item's after the
+    /// three choices (only the last two when its repeat changed, Google's way).
+    fn back(&mut self, store: &mut Store) {
+        let Some(d) = self.page() else { return };
+        let (set, at, day, task) = (d.lines(), d.at, d.day, d.task);
+        let one = d.now.rule == d.was.rule;
+        if set.is_empty() {
+            return self.close(true);
+        }
+        if d.repeats {
+            self.menu = Some((Menu::Scope(Pending::Change(at, day, set), one, task), drop::pointer()));
+            return;
+        }
+        self.change(store, |s| s.change(at, day, Scope::One, &refs(&set)));
+        self.close(true);
+    }
+
+    /// The page slides away; the month back on its day, or on the item's new one.
+    fn close(&mut self, kept: bool) {
+        self.showing = false;
+        self.menu = None;
+        if let Some(d) = &self.details {
+            self.picked = match d.now.day {
+                Some(on) if kept && d.now.day != d.was.day => on,
+                _ => d.from,
+            };
+        }
     }
 
     /// Your typing ended by a click off the field: what you typed is kept (his pick
@@ -318,21 +476,120 @@ pub fn view<'a, M: 'a>(p: &'a Panel, store: &Store, (today, minute): (Day, u32),
             ..Default::default()
         })
     };
-    let boxes = [card(month.into()).into(), card(list).max_height(tasks::tallest() + 2.0 * style::PANEL_PAD).into(), card(hours).height(Length::Fill).into()];
-    let insides: Element<'a, Act> = Column::with_children(boxes).spacing(music::SECTION_GAP).height(Length::Fill).into();
+    let lower = [card(list).max_height(tasks::tallest() + 2.0 * style::PANEL_PAD).into(), card(hours).height(Length::Fill).into()];
+    let lower: Element<'a, Act> = Column::with_children(lower).spacing(music::SECTION_GAP).height(Length::Fill).into();
+    // The details page beside them, the two lower boxes sliding over to it (the month stays).
+    let page: Element<'a, Act> = match &p.details {
+        Some(d) => card(details::view(d, prev, &pictures.trash, colours)).height(Length::Fill).into(),
+        None => space().into(),
+    };
+    let lower = mp_ui::slide::slide(vec![lower, page], p.showing as usize).gap(music::SECTION_GAP);
+    let insides: Element<'a, Act> = Column::with_children([card(month.into()).into(), lower.into()]).spacing(music::SECTION_GAP).height(Length::Fill).into();
     // The menu at the pointer, in the layer's places (from the content's corner), kept
     // inside the panel's column (the part taking the pointer).
-    let pop: Element<'a, M> = match p.menu.filter(|_| p.open()) {
-        Some((_, _, at)) => {
+    let pop: Element<'a, M> = match p.menu.as_ref().filter(|_| p.open()) {
+        Some((menu, at)) => {
             let row = |icon: &Pair, label, pick| drop::Item::Row(drop::Row { icon: icon.clone(), label, after: None, picked: false, pick });
-            let items = vec![row(&pictures.trash, "Delete", Act::Delete), row(&pictures.copy, "Duplicate", Act::Duplicate)];
+            let items = match menu {
+                Menu::Item(..) => vec![row(&pictures.trash, "Delete", Act::Delete), row(&pictures.copy, "Duplicate", Act::Duplicate)],
+                Menu::Scope(_, one, task) => details::scopes(*one, *task),
+                Menu::List(field) => p.details.as_ref().map(|d| d.list(*field).0).unwrap_or_default(),
+            };
             let frame = Frame::read(screen);
             let (col, corner) = (column(&frame), drawer::left_corner(&frame));
             let room = Size::new(col.x + col.width - corner.x, col.y + col.height - style::BAR - corner.y);
-            let at = drop::at_pointer(&items, at - corner, room);
-            drop::layer(items, None, colours, at, room, Act::CloseMenu).map(on)
+            let at = drop::at_pointer(&items, *at - corner, room);
+            drop::layer(items, Some(&pictures.mark), colours, at, room, Act::CloseMenu).map(on)
         }
         None => space().into(),
     };
     drawer::drawer(insides.map(on), p.open(), screen, colours, on_event).left().over(pop).into()
+}
+
+/// Where reminders have got to: this clock's minute and the world's (minutes since 1970).
+pub struct Reminded {
+    local: i64,
+    real: i64,
+}
+
+fn minutes_now() -> (i64, i64) {
+    let now = clock::now();
+    let real = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64) / 60;
+    (ics::serial(now.date()) * 1440 + now.minute() as i64, real)
+}
+
+impl Reminded {
+    /// From now: reminders already past when the shell starts are skipped.
+    pub fn new() -> Self {
+        let (local, real) = minutes_now();
+        Self { local, real }
+    }
+}
+
+/// Each minute (the shell's clock tick): what reminds you now becomes a notice, its name
+/// over its time ("9 AM – 10 AM", "Tomorrow, 9 AM", "Today").
+pub fn remind(store: &Store, last: &mut Reminded) {
+    let (local, real) = minutes_now();
+    let today = day_of(local.div_euclid(1440));
+    for i in due(store, last, local, real) {
+        notices::post("Calendar", &i.name, &when_words(&i, today));
+    }
+}
+
+/// What reminds you at minute `local` of this clock (`real` of the world's). Only forward
+/// on this clock, so the hour the clocks go back reminds once and the hour they skip
+/// reminds at the jump; after a gap in the world's time (the PC off or asleep) only this
+/// minute's: the ones missed are skipped (his pick 2026-11-22).
+fn due(store: &Store, last: &mut Reminded, local: i64, real: i64) -> Vec<Item> {
+    let from = if real - last.real > 2 { (local - 1).max(last.local) } else { last.local };
+    *last = Reminded { local: last.local.max(local), real };
+    if local > from { store.alarms(from, local) } else { Vec::new() }
+}
+
+/// An item's time as a notice says it, its day only when not today.
+fn when_words(i: &Item, today: Day) -> String {
+    let Some(s) = i.start else { return String::new() };
+    let day = if s.day == today {
+        None
+    } else if s.day == ics::plus(today, 1) {
+        Some("Tomorrow".to_string())
+    } else {
+        Some(format!("{} {}", tasks::MONTHS[s.day.1 as usize], s.day.2))
+    };
+    let time = s.min.map(|m| match i.end.and_then(|e| e.min).filter(|_| !i.task) {
+        Some(e) => format!("{} \u{2013} {}", tasks::clock(m), tasks::clock(e)),
+        None => tasks::clock(m),
+    });
+    match (day, time) {
+        (Some(d), Some(t)) => format!("{d}, {t}"),
+        (Some(d), None) => d,
+        (None, Some(t)) => t,
+        (None, None) => "Today".into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reminders_once_through_clock_changes_and_none_after_sleep() {
+        let path = std::env::temp_dir().join(format!("mp-calendar-remind-{}.ics", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let mut s = Store::load(path);
+        // 1:30 AM on the night the clocks go back (1 November 2026), 2:30 AM on the one they skip (8 March).
+        for (name, start) in [("Back", "20261101T013000"), ("Skipped", "20260308T023000")] {
+            s.add(false, &[("SUMMARY", Some(name.into())), ("DTSTART", Some(start.into())), ("VALARM", Some("PT0M".into()))]);
+        }
+        let m = |d: Day, min: i64| ics::serial(d) * 1440 + min;
+        let ticks = |last: &mut Reminded, list: &[(i64, i64)]| list.iter().flat_map(|&(local, real)| due(&s, last, local, real)).map(|i| i.name).collect::<Vec<_>>();
+        // 1:29 to 1:59, then 1:00 to 1:31 again: once.
+        let (nov1, mar8) = ((2026, 10, 1), (2026, 2, 8));
+        let night: Vec<_> = (89..120).map(|min| (m(nov1, min), min)).chain((60..92).map(|min| (m(nov1, min), min + 60))).collect();
+        assert_eq!(ticks(&mut Reminded { local: m(nov1, 88), real: 88 }, &night), ["Back"]);
+        // 1:59, then 3:00 a minute later: at the jump.
+        assert_eq!(ticks(&mut Reminded { local: m(mar8, 119), real: 0 }, &[(m(mar8, 180), 1)]), ["Skipped"]);
+        // Asleep from 1:00 to 3:00: only the minute it wakes.
+        assert!(ticks(&mut Reminded { local: m(mar8, 60), real: 0 }, &[(m(mar8, 180), 120)]).is_empty());
+    }
 }

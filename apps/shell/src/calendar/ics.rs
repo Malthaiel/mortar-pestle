@@ -203,6 +203,56 @@ impl When {
             Some(_) => name.to_string(),
         }
     }
+
+    /// Minutes since 1970 on this clock (all day: its midnight): what reminders count in.
+    pub fn minutes(&self) -> i64 {
+        serial(self.day) * 1440 + self.min.unwrap_or(0) as i64
+    }
+}
+
+/// A length of time (`-PT10M`, Google's `-P0DT0H10M0S`, `P1W`) in minutes, seconds
+/// dropped; None when it isn't one (a reminder at a set time, which we don't follow).
+pub fn duration(v: &str) -> Option<i64> {
+    let (sign, v) = match v.strip_prefix('-') {
+        Some(rest) => (-1, rest),
+        None => (1, v.strip_prefix('+').unwrap_or(v)),
+    };
+    let (mut secs, mut num, mut time, mut any) = (0i64, String::new(), false, false);
+    for c in v.strip_prefix('P')?.chars() {
+        let unit = match (c, time) {
+            ('0'..='9', _) => {
+                num.push(c);
+                continue;
+            }
+            ('T', false) => {
+                time = true;
+                continue;
+            }
+            ('W', false) => 7 * 86_400,
+            ('D', false) => 86_400,
+            ('H', true) => 3600,
+            ('M', true) => 60,
+            ('S', true) => 1,
+            _ => return None,
+        };
+        secs += num.parse::<i64>().ok()? * unit;
+        num.clear();
+        any = true;
+    }
+    (any && num.is_empty()).then_some(sign * secs / 60)
+}
+
+/// Minutes as a reminder's length: `-PT10M`, `-PT1H`, `-P1D`, `PT9H`.
+pub fn trigger(min: i64) -> String {
+    let (sign, m) = (if min < 0 { "-" } else { "" }, min.abs());
+    if m != 0 && m % 1440 == 0 {
+        return format!("{sign}P{}D", m / 1440);
+    }
+    match (m / 60, m % 60) {
+        (0, m) => format!("{sign}PT{m}M"),
+        (h, 0) => format!("{sign}PT{h}H"),
+        (h, m) => format!("{sign}PT{h}H{m}M"),
+    }
 }
 
 /// Days since 1 January 1970 (Howard Hinnant's `days_from_civil`).
@@ -329,6 +379,17 @@ mod tests {
         assert_eq!(event.get("ATTENDEE"), Some("mailto:sam@example.com"));
         assert_eq!(event.get("DESCRIPTION").map(str::len), Some(70));
         assert_eq!(event.parts[0].get("TRIGGER"), Some("-PT10M"));
+    }
+
+    #[test]
+    fn reminder_lengths() {
+        let read = ["-PT10M", "-P0DT0H10M0S", "PT0S", "-P1D", "-PT1H30M", "P1W", "PT9H", "+PT15M", "-PT90S"].map(duration);
+        assert_eq!(read, [-10, -10, 0, -1440, -90, 10_080, 540, 15, -1].map(Some));
+        assert_eq!(["", "PT", "-PT10", "PT10D", "P1H", "20261124T090000"].map(duration), [None; 6]);
+        for min in [0, -10, -30, -60, -90, -900, -1440, 540, -2880] {
+            assert_eq!(duration(&trigger(min)), Some(min), "{min}");
+        }
+        assert_eq!([0, -10, -60, -1440, 540, -900].map(trigger), ["PT0M", "-PT10M", "-PT1H", "-P1D", "PT9H", "-PT15H"]);
     }
 
     #[test]

@@ -1,19 +1,34 @@
 //! The typing line (Default Components plan step 3): every box you type in writes its
 //! words one way. `bare` is the line alone on a card (no face, no padding: the caller's
 //! box round it), `on` the same line on a coloured face, `boxed` the line in a box's text
-//! field; `search::field` sets the glass beside it. A caller adds its own `id`,
+//! field; `search::field` sets the glass beside it; `area` is `bare` over many lines (a
+//! calendar item's notes, Calendar Panel step 5: iced's own text editor). A caller adds its own `id`,
 //! `on_input`, `on_submit` and, where it differs, `width`, `size`, `align_x`, `padding`.
 
-use iced::widget::{TextInput, container, text_input};
+use iced::advanced::text::highlighter::PlainText;
+use iced::widget::{TextEditor, TextInput, container, text_editor, text_input};
 use iced::{Alignment, Color, Element, Length, border};
 
 use crate::MEDIUM;
 use crate::colours::Colours;
-use crate::style::{BODY, CONTROL, FADED, GAP_2, LINE_TIGHT, ROUND_LARGE};
+use crate::style::{BODY, CONTROL, FADED, GAP_2, LINE, LINE_TIGHT, ROUND_LARGE};
 
 /// The line on a card: the hint `muted` (his pick 2026-11-22), the typed words `ink`.
 pub fn bare<'a, Message: Clone + 'a>(placeholder: &str, value: &str, c: &Colours) -> TextInput<'a, Message> {
     line(placeholder, value, c.muted, c.ink, c.faint)
+}
+
+/// Lines on a card, wrapping: `bare`'s look, at running text's line height. The caller
+/// adds `on_action`, `height` and an `id`.
+pub fn area<'a, Message: Clone + 'a>(placeholder: &'a str, content: &'a text_editor::Content, c: &Colours) -> TextEditor<'a, PlainText, Message> {
+    let (hint, words, picked) = (c.muted, c.ink, c.faint);
+    text_editor(content).placeholder(placeholder).size(BODY).font(MEDIUM).line_height(LINE).padding(0).style(move |_, _| text_editor::Style {
+        background: Color::TRANSPARENT.into(),
+        border: border::rounded(0),
+        placeholder: hint,
+        value: words,
+        selection: picked,
+    })
 }
 
 /// The line on a coloured face (a new event's name on its `accent` block, the address

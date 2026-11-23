@@ -45,6 +45,17 @@ pub struct Item {
     pub done: bool,
     /// One day of a repeating run: a change asks the three choices.
     pub repeats: bool,
+    /// Its reminders: minutes from its start (before it, less than 0).
+    pub remind: Vec<i64>,
+}
+
+/// What the details page reads of an item beyond its `Item` (step 5).
+pub struct Page {
+    pub notes: String,
+    /// Its repeat as written (`RRULE`): the run's, for one day of it.
+    pub rule: Option<String>,
+    /// A task's day line: `DUE`, or `DTSTART` when it has one.
+    pub key: &'static str,
 }
 
 pub struct Store {
@@ -136,15 +147,31 @@ fn deleted(p: &Part) -> impl Iterator<Item = Day> + '_ {
 /// Block `at` as shown `by` days after its own first day.
 fn item(at: usize, p: &Part, first: Option<When>, by: i64, repeats: bool) -> Item {
     let shift = |w: When| When { day: ics::plus(w.day, by), ..w };
+    let end = p.get("DTEND").and_then(ics::when);
     Item {
         at,
         task: p.kind == "VTODO",
         name: p.text("SUMMARY").unwrap_or_default(),
         start: first.map(shift),
-        end: p.get("DTEND").and_then(ics::when).map(shift),
+        end: end.map(shift),
         done: p.get("STATUS") == Some("COMPLETED"),
         repeats,
+        remind: reminders(p, first, end),
     }
+}
+
+/// A block's reminders (`VALARM`s) in minutes from its start: one counted from its end
+/// (`RELATED=END`, our tasks' way: they have only a due time) moved by its length; one
+/// at a set time (not a length) isn't followed.
+fn reminders(p: &Part, start: Option<When>, end: Option<When>) -> Vec<i64> {
+    let Some(start) = start else { return Vec::new() };
+    let length = end.map_or(0, |e| e.minutes() - start.minutes());
+    let trigger = |q: &Part| {
+        let line = q.lines.iter().find(|l| ics::name(l).eq_ignore_ascii_case("TRIGGER"))?;
+        let by = ics::duration(q.get("TRIGGER")?)?;
+        Some(if line.split(':').next().is_some_and(|head| head.contains("RELATED=END")) { by + length } else { by })
+    };
+    p.parts.iter().filter(|q| q.kind == "VALARM").filter_map(trigger).collect()
 }
 
 /// The days that hold something (the month's dots), worked out once per change, so a
@@ -164,7 +191,27 @@ impl Marks {
 
 fn apply(p: &mut Part, set: &Set) {
     for (key, to) in set {
-        p.set(key, to.as_deref());
+        put(p, key, to.as_deref());
+    }
+}
+
+/// A line put on a block. `VALARM` (ours: a reminder's length) is its first reminder
+/// block instead, made, changed or dropped; a task with only a due time counts it from
+/// that (`RELATED=END`, as the standard asks). Other reminders are left as they are.
+fn put(p: &mut Part, key: &str, to: Option<&str>) {
+    if key != "VALARM" {
+        return p.set(key, to);
+    }
+    let first = p.parts.iter().position(|q| q.kind == "VALARM");
+    let trigger = if p.kind == "VTODO" && p.get("DTSTART").is_none() { "TRIGGER;RELATED=END" } else { "TRIGGER" };
+    match (first, to) {
+        (Some(i), Some(to)) => p.parts[i].set(trigger, Some(to)),
+        (None, Some(to)) => {
+            let lines = vec!["ACTION:DISPLAY".into(), "DESCRIPTION:Reminder".into(), format!("{trigger}:{to}")];
+            p.parts.push(Part { kind: "VALARM".into(), lines, parts: Vec::new() });
+        }
+        (Some(i), None) => drop(p.parts.remove(i)),
+        (None, None) => {}
     }
 }
 
@@ -228,6 +275,37 @@ impl Store {
             items.push(item(at, p, Some(first), ics::serial(day) - ics::serial(first.day), rule.is_some() || stands_for(p).is_some()));
         }
         items
+    }
+
+    /// Block `at` as shown on `day` (a repeating one's day, a task's own day): what the
+    /// details page opens on.
+    pub fn get(&self, at: usize, day: Day) -> Option<Item> {
+        let p = self.cal.parts.get(at)?;
+        let first = start(p);
+        let by = match (run(p), first) {
+            (Some(_), Some(f)) => ics::serial(day) - ics::serial(f.day),
+            _ => 0,
+        };
+        Some(item(at, p, first, by, run(p).is_some() || stands_for(p).is_some()))
+    }
+
+    /// The rest the details page shows of block `at` shown on `day`.
+    pub fn page(&self, at: usize, day: Day) -> Page {
+        let p = &self.cal.parts[at];
+        let rule = match self.run_of(at, day) {
+            Some((run_at, ..)) => self.cal.parts[run_at].get("RRULE"),
+            None => p.get("RRULE"),
+        };
+        Page { notes: p.text("DESCRIPTION").unwrap_or_default(), rule: rule.map(str::to_string), key: if p.get("DTSTART").is_some() { "DTSTART" } else { "DUE" } }
+    }
+
+    /// What reminds you after minute `from` up to minute `to` (minutes since 1970 on this
+    /// clock, `When::minutes`), ticked tasks left out. The days round `to` are looked at:
+    /// from the day before (a reminder after its start) to a week on (one a week before).
+    pub fn alarms(&self, from: i64, to: i64) -> Vec<Item> {
+        let today = to.div_euclid(1440);
+        let due = |i: &Item| !i.done && i.start.is_some_and(|s| i.remind.iter().any(|r| (from + 1..=to).contains(&(s.minutes() + r))));
+        (today - 1..=today + 7).flat_map(|d| self.on(ics::day_of(d))).filter(due).collect()
     }
 
     /// The tasks today carries (his pick 14): unticked ones with no day, and unticked
@@ -322,11 +400,19 @@ impl Store {
         let old = self.cal.parts[run_at].get("UID").unwrap_or_default().to_string();
         let new = if split { uid() } else { old.clone() };
         // The run's one-day changes it covers keep their own times (the shown one
-        // takes the change whole) and go with the new run.
+        // takes the change whole) and go with the new run; its repeat is the run's, not
+        // theirs. Its repeat taken off, they go: no run is left for them to change.
+        let covered = |q: &Part| q.get("UID") == Some(old.as_str()) && stands_for(q).is_some_and(|d| scope == Scope::All || d >= day);
+        let off = set.iter().any(|(key, to)| *key == "RRULE" && to.is_none());
+        if off {
+            self.cal.parts.retain(|q| !covered(q));
+        }
+        // The run's place once they've gone.
+        let Some(run_at) = self.cal.parts.iter().position(|q| q.get("UID") == Some(old.as_str()) && run(q).is_some()) else { return };
         for (i, q) in self.cal.parts.iter_mut().enumerate() {
-            if q.get("UID") == Some(old.as_str()) && stands_for(q).is_some_and(|d| scope == Scope::All || d >= day) {
-                for (key, to) in set.iter().filter(|(key, _)| i == at || !TIMES.contains(&ics::name(key))) {
-                    q.set(key, to.as_deref());
+            if !off && covered(q) {
+                for (key, to) in set.iter().filter(|(key, _)| *key != "RRULE" && (i == at || !TIMES.contains(&ics::name(key)))) {
+                    put(q, key, to.as_deref());
                 }
                 q.set("UID", Some(new.as_str()));
             }
@@ -509,6 +595,36 @@ mod tests {
         assert_eq!([19, 20, 21, 22, 23, 25, 26, 27].map(|d| m.has(nov(d))), [true, false, true, false, true, false, true, false]);
         // The same as asking each day.
         assert!((1..=30).map(nov).chain((1..=31).map(|d| (2026, 11, d))).all(|d| m.has(d) == !s.on(d).is_empty()));
+    }
+
+    #[test]
+    fn reminders_are_written_and_found() {
+        let mut s = walk("remind");
+        let walk = at(&s, nov(23));
+        s.change(walk, nov(23), Scope::All, &[("VALARM", Some("-PT10M".into()))]);
+        assert_eq!(s.on(nov(25))[0].remind, [-10]);
+        // A task with only a due time counts from it, as the standard asks.
+        let task = s.add(true, &lines(&[("SUMMARY", "Post"), ("DUE", "20261124T120000")]));
+        s.change(task, nov(24), Scope::One, &[("VALARM", Some("-PT1H".into()))]);
+        assert!(ics::write(&s.cal).contains("TRIGGER;RELATED=END:-PT1H\r\n"));
+        let m = |d, min| ics::serial(nov(d)) * 1440 + min;
+        let names = |from, to| s.alarms(from, to).into_iter().map(|i| i.name).collect::<Vec<_>>();
+        assert_eq!(names(m(24, 529), m(24, 530)), ["Walk"]);
+        assert!(names(m(24, 530), m(24, 531)).is_empty());
+        assert_eq!(names(m(24, 659), m(24, 660)), ["Post"]);
+        s.change(walk, nov(23), Scope::All, &[("VALARM", None)]);
+        assert!(s.on(nov(25))[0].remind.is_empty());
+    }
+
+    #[test]
+    fn a_repeat_taken_off_takes_its_one_day_changes() {
+        let mut s = walk("off");
+        s.change(at(&s, nov(27)), nov(27), Scope::One, &lines(&[("DTSTART", "20261127T100000")]));
+        s.change(at(&s, nov(25)), nov(25), Scope::After, &[("RRULE", None)]);
+        let week: Vec<_> = (23..=28).map(|d| shows(&s, nov(d))).collect();
+        assert_eq!(week, [one("Walk", 540), one("Walk", 540), one("Walk", 540), vec![], vec![], vec![]]);
+        s.change(at(&s, nov(23)), nov(23), Scope::All, &[("RRULE", None)]);
+        assert_eq!((23..=28).map(|d| shows(&s, nov(d)).len()).collect::<Vec<_>>(), [1, 0, 1, 0, 0, 0]);
     }
 
     #[test]

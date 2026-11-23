@@ -38,8 +38,8 @@ use mp_ui::style::{BODY, CONTROL_LG, GAP_1, GAP_2, GAP_3, LINE_TIGHT, ROUND_FULL
 /// An hour's height: the rulebook's large control, so a 15-minute step is 11, whole dots.
 const HOUR: f32 = CONTROL_LG;
 /// Google's step, in minutes; a day's minutes.
-const STEP: u32 = 15;
-const DAY: u32 = 24 * 60;
+pub(super) const STEP: u32 = 15;
+pub(super) const DAY: u32 = 24 * 60;
 /// The line at the time now.
 const NOW: f32 = 2.0;
 /// A block's bottom that stretches it (half the block, on one shorter than two).
@@ -225,6 +225,8 @@ impl Hours {
         let (start, end) = self.place(d);
         match d.what {
             Grab::Empty => Act::New(start, end),
+            // A click on a block, not a drag: its details page (step 5).
+            Grab::Move(i) | Grab::Stretch(i) if !d.moved => Act::Open(self.blocks[i].at, self.day),
             Grab::Move(i) if start != self.blocks[i].start => Act::Move(self.blocks[i].at, self.day, start as i64 - self.blocks[i].start as i64),
             Grab::Stretch(i) if end != self.blocks[i].end => Act::Stretch(self.blocks[i].at, self.day, end),
             _ => Act::Let,
@@ -385,7 +387,7 @@ pub fn view<'a>(items: &[Item], day: Day, now: Option<u32>, new: Option<(u32, u3
     let pills = items.iter().filter(|i| !i.task && i.start.is_some_and(|s| s.min.is_none())).map(|i| {
         let words = iced::widget::text(popups::cut(&i.name, SMALL, width - 2.0 * GAP_3)).size(SMALL).font(MEDIUM).line_height(LINE_TIGHT).color(c.on_accent);
         let pill = container(words).padding([GAP_1, GAP_3]).style(move |_| container::Style { background: Some(c.accent.into()), border: border::rounded(ROUND_FULL), ..Default::default() });
-        mouse_area(pill).on_right_press(Act::Menu(i.at, day)).into()
+        mouse_area(pill).on_press(Act::Open(i.at, day)).on_right_press(Act::Menu(i.at, day)).interaction(iced::mouse::Interaction::Pointer).into()
     });
     let pills: Vec<Element<'a, Act>> = pills.collect();
     // Always one first child, so the list keeps its place as pills come and go.
@@ -406,7 +408,7 @@ mod tests {
     const MON: Day = (2026, 10, 23);
 
     fn event(at: usize, from: u32, to: Option<When>) -> Item {
-        Item { at, task: false, name: format!("e{at}"), start: Some(When { day: MON, min: Some(from) }), end: to, done: false, repeats: false }
+        Item { at, task: false, name: format!("e{at}"), start: Some(When { day: MON, min: Some(from) }), end: to, done: false, repeats: false, remind: Vec::new() }
     }
 
     fn till(min: u32) -> Option<When> {
@@ -444,7 +446,8 @@ mod tests {
         assert_eq!(h.place(&drag(Grab::Move(0), 560, 1440)), (1380, DAY));
         assert_eq!(h.place(&drag(Grab::Stretch(0), 600, 650)), (540, 645));
         assert_eq!(h.place(&drag(Grab::Stretch(0), 600, 0)), (540, 555));
-        assert!(matches!(h.let_go(&drag(Grab::Move(0), 560, 565)), Act::Let));
+        assert!(matches!(h.let_go(&drag(Grab::Move(0), 560, 565)), Act::Open(0, MON)));
+        assert!(matches!(h.let_go(&drag(Grab::Stretch(0), 600, 603)), Act::Open(0, MON)));
         assert!(matches!(h.let_go(&drag(Grab::Move(0), 560, 600)), Act::Move(0, MON, 45)));
     }
 
