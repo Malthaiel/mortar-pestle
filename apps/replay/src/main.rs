@@ -4,18 +4,22 @@
 //! the pointer changed, plus a keyframe every 2 s while it changes and one when it stops, so a
 //! still screen costs next to nothing. What is kept lives on the drive (`ring`).
 //!
-//! For now (move 3.1) it runs for a while, then writes what it kept and/or what it recorded:
-//! `mp-replay --screen DP-1 --keep 120 --for 150 --save kept.mp4 [--record all.mp4] [--sound]`
-//! (`--sound`: the PC's sound too, into the kept stretch; a recording is pictures only for now).
+//! `mp-replay --screen DP-1 [--keep 120] [--sound]` runs until SIGINT / SIGTERM (it finishes a
+//! recording first) and takes its calls on the session bus (`bus`): save the kept stretch, record,
+//! pause, stop. For tests, `--for <s>` ends it after a while and `--save <file>` writes what it
+//! kept at the end. `--sound`: the PC's sound too.
 
+mod bus;
 mod enc;
 mod gpu;
 mod kms;
+mod record;
 mod ring;
 mod save;
 mod sound;
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -32,28 +36,26 @@ struct Args {
     screen: String,
     keep: i64,
     save: Option<PathBuf>,
-    record: Option<PathBuf>,
     sound: bool,
-    secs: u64,
+    secs: Option<u64>,
 }
 
 fn args() -> Result<Args, String> {
     let mut a = std::env::args().skip(1);
-    let (mut screen, mut keep, mut save, mut record, mut secs, mut sound) = (None, 120, None, None, None, false);
+    let (mut screen, mut keep, mut save, mut secs, mut sound) = (None, 120, None, None, false);
     while let Some(flag) = a.next() {
         let mut value = || a.next().ok_or(format!("{flag} wants a value"));
         match flag.as_str() {
             "--screen" => screen = Some(value()?),
             "--keep" => keep = value()?.parse().map_err(|_| "--keep wants whole seconds")?,
             "--save" => save = Some(PathBuf::from(value()?)),
-            "--record" => record = Some(PathBuf::from(value()?)),
             "--sound" => sound = true,
             "--for" => secs = Some(value()?.parse().map_err(|_| "--for wants whole seconds")?),
             _ => return Err(format!("unknown argument {flag}")),
         }
     }
-    let usage = "usage: mp-replay --screen DP-1 [--keep 120] --for 150 [--save kept.mp4] [--record all.mp4] [--sound]";
-    Ok(Args { screen: screen.ok_or(usage)?, keep: keep * 1_000_000, save, record, sound, secs: secs.ok_or(usage)? })
+    let usage = "usage: mp-replay --screen DP-1 [--keep 120] [--sound] [--for 150] [--save kept.mp4]";
+    Ok(Args { screen: screen.ok_or(usage)?, keep: keep * 1_000_000, save, sound, secs })
 }
 
 /// The kept stretch's folder: one per screen in the user's cache (on the drive; never the
@@ -63,12 +65,12 @@ fn kept_dir(screen: &str) -> PathBuf {
     std::env::var_os("XDG_CACHE_HOME").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(home).join("mp-replay").join(screen)
 }
 
-/// Now on the monotonic clock, in µs: every picture's (and later every sound packet's) time.
 /// A kept-stretch write that failed, in words.
 fn ring_err(e: std::io::Error) -> String {
     format!("the kept stretch: {e}")
 }
 
+/// Now on the monotonic clock, in µs: every picture's and every sound packet's time.
 fn now_us() -> i64 {
     let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
     // SAFETY: a valid timespec to fill.
@@ -83,28 +85,59 @@ fn main() {
         libc::mallopt(libc::M_MMAP_THRESHOLD, 131_072);
         libc::mallopt(libc::M_ARENA_MAX, 1);
     }
-    if let Err(e) = args().and_then(|a| run(&a)) {
+    // SIGTERM / SIGINT wait in a signalfd the picture loop reads each tick (as mp-player's poll),
+    // on every thread's mask before the first thread starts.
+    // SAFETY: `set` is a zeroed sigset_t that sigemptyset fills before any call reads it; the
+    // calls take no other memory of ours.
+    let sig = unsafe {
+        let mut set: libc::sigset_t = std::mem::zeroed();
+        libc::sigemptyset(&mut set);
+        libc::sigaddset(&mut set, libc::SIGTERM);
+        libc::sigaddset(&mut set, libc::SIGINT);
+        #[allow(clippy::disallowed_methods, reason = "the stop signals of a program with no window: mp_ui::colours::hold is mp-theme's tap in a windowed app, and mp-ui needs a drawing engine (mp-player keeps the same line)")]
+        libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut());
+        libc::signalfd(-1, &set, libc::SFD_CLOEXEC | libc::SFD_NONBLOCK)
+    };
+    if sig < 0 {
+        eprintln!("mp-replay: signalfd: {}", std::io::Error::last_os_error());
+        std::process::exit(1);
+    }
+    if let Err(e) = args().and_then(|a| run(&a, sig)) {
         eprintln!("mp-replay: {e}");
         std::process::exit(1);
     }
 }
 
-fn run(args: &Args) -> Result<(), String> {
+/// SIGTERM or SIGINT came (`sig`, a non-blocking signalfd).
+fn stopped(sig: i32) -> bool {
+    let mut info = [0u8; 128];
+    // SAFETY: 128 writable bytes, one signalfd_siginfo.
+    unsafe { libc::read(sig, info.as_mut_ptr().cast(), info.len()) > 0 }
+}
+
+fn run(args: &Args, sig: i32) -> Result<(), String> {
+    let bus = bus::start()?;
     let screen = kms::Screen::open(&args.screen)?;
     let mut helper = kms::Helper::start(&screen.path)?;
     let mut gpu = gpu::Gpu::new(&screen.path)?;
     let first = helper.grab(screen.connector)?.screen.ok_or("the screen shows nothing")?;
     let (width, height) = (first.width, first.height);
     let mut enc = enc::Encoder::new(gpu.ffmpeg, width, height)?;
-    let pictures = enc::Params::of(enc.codec);
-    let mut out = args.record.as_deref().map(|p| save::Mp4::create(p, &[&pictures])).transpose()?;
     let dir = kept_dir(&args.screen);
-    let ring = Arc::new(Mutex::new(ring::Ring::new(dir.clone(), args.keep, NET).map_err(|e| format!("{}: {e}", dir.display()))?));
-    let sound = args.sound.then(|| sound::Sound::start(ring.clone())).transpose()?;
+    let ring = ring::Ring::new(dir.clone(), args.keep, NET).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let kept = Arc::new(Mutex::new(record::Kept { ring, rec: None }));
+    let (sound, heard) = match args.sound {
+        true => sound::Sound::start(kept.clone()).map(|(s, p)| (Some(s), Some(p)))?,
+        false => (None, None),
+    };
+    let streams: Arc<[enc::Params]> = [Some(enc::Params::of(enc.codec)), heard].into_iter().flatten().collect();
+    let key_now = Arc::new(AtomicBool::new(false));
+    bus.serve(bus::Replay { kept: Arc::downgrade(&kept), streams: streams.clone(), key: key_now.clone() });
     eprintln!("mp-replay: {} {width}x{height}: {}", args.screen, screen.describe());
 
     let tick = Duration::from_secs(1) / RATE;
-    let end = Instant::now() + Duration::from_secs(args.secs);
+    let begun = Instant::now();
+    let end = args.secs.map(|s| begun + Duration::from_secs(s));
     let mut next = Instant::now();
     let (mut screen_fb, mut pointer) = (0, kms::Pointer { fb: 0, x: i32::MIN, y: i32::MIN });
     let (mut shown, mut cursor) = (None, None);
@@ -116,10 +149,9 @@ fn run(args: &Args) -> Result<(), String> {
         (packets, bytes, keys) = (packets + 1, bytes + p.size as usize, keys + key as u64);
         // SAFETY: the packet FFmpeg just filled holds `size` bytes at `data`.
         let data = unsafe { std::slice::from_raw_parts(p.data, p.size as usize) };
-        ring.lock().unwrap().push(p.pts, data, key, false).map_err(ring_err)?;
-        out.as_mut().map_or(Ok(()), |o| o.write(p, 0))
+        kept.lock().unwrap().push(p.pts, data, key, false)
     };
-    while Instant::now() < end {
+    while !stopped(sig) && end.is_none_or(|e| Instant::now() < e) {
         next += tick;
         match next.checked_duration_since(Instant::now()) {
             Some(wait) => std::thread::sleep(wait),
@@ -130,13 +162,15 @@ fn run(args: &Args) -> Result<(), String> {
         let changed = fb != screen_fb || at.fb != pointer.fb;
         let t = now_us();
         let due = t.saturating_sub(last_key) >= KEY_EVERY;
+        // A recording starting or going on wants one now, still screen or not (`record`).
+        let asked = key_now.swap(false, Relaxed);
         // One keyframe per still stretch: a repeat only when pictures went out since the last
         // one, so a clip can start inside the stillness on it (`ring`) and a still screen keeps
         // and writes nothing more.
-        if !changed && at == pointer && !(due && dirty) {
+        if !changed && at == pointer && !(due && dirty) && !asked {
             continue;
         }
-        let key = due;
+        let key = due || asked;
         if changed {
             let grab = helper.grab(screen.connector)?;
             grabs += 1;
@@ -157,10 +191,18 @@ fn run(args: &Args) -> Result<(), String> {
             screen_fb = fb;
         }
         pointer = at;
-        let Some(s) = shown else { continue };
+        let Some(s) = shown else {
+            // Nothing shown yet to make that keyframe of: ask again next tick.
+            key_now.fetch_or(asked, Relaxed);
+            continue;
+        };
         let mut pic = enc.picture()?;
         gpu.paint(&mut pic, s, cursor.map(|c| (c, at.x, at.y)))?;
         enc.send(t, key)?;
+        // Its time, now: its packet may come out of the encoder only with the next picture.
+        if asked && let Some(r) = &mut kept.lock().unwrap().rec {
+            r.went_on(t);
+        }
         sent += 1;
         if key {
             last_key = t;
@@ -172,23 +214,20 @@ fn run(args: &Args) -> Result<(), String> {
     enc.packets(&mut put)?;
     drop(put);
     let now = now_us();
-    let sounds = sound.map(sound::Sound::stop);
-    if let Some(o) = out {
-        o.finish(now)?;
+    if let Some(s) = sound {
+        s.stop();
     }
-    eprintln!("mp-replay: {} s: {sent} pictures ({grabs} grabs), {packets} packets ({keys} key), {:.1} MB", args.secs, bytes as f64 / 1e6);
-    if let Some(path) = &args.save {
-        let clip = ring.lock().unwrap().clip(now).ok_or("nothing kept yet")?;
-        let streams: Vec<&enc::Params> = [Some(&pictures), sounds.as_ref()].into_iter().flatten().collect();
-        let mut file = save::Mp4::create(path, &streams)?;
-        let mut buf = Vec::new();
-        for p in clip.packets.iter().filter(|p| !p.sound || sounds.is_some()) {
-            clip.read(p, &mut buf).map_err(ring_err)?;
-            file.write_bytes(&buf, p.pts, p.key, p.sound as usize)?;
+    let rec = kept.lock().unwrap().rec.take();
+    if let Some(r) = rec {
+        match r.stop(now) {
+            Ok(path) => eprintln!("mp-replay: the recording ended with the replay: {}", path.display()),
+            Err(e) => eprintln!("mp-replay: the recording: {e}"),
         }
-        file.finish(now)?;
-        let n = clip.packets.iter().filter(|p| p.sound).count();
-        eprintln!("mp-replay: saved {:.1} s: {} pictures, {n} sound packets", (now - clip.start) as f64 / 1e6, clip.packets.len() - n);
+    }
+    eprintln!("mp-replay: {} s: {sent} pictures ({grabs} grabs), {packets} packets ({keys} key), {:.1} MB", begun.elapsed().as_secs(), bytes as f64 / 1e6);
+    if let Some(path) = &args.save {
+        let clip = kept.lock().unwrap().ring.clip(now).ok_or("nothing kept yet")?;
+        eprintln!("mp-replay: {}", save::clip(&clip, &streams, path, now)?);
     }
     Ok(())
 }

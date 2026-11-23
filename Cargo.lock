@@ -1822,6 +1822,7 @@ dependencies = [
  "ffmpeg-sys-next",
  "libc",
  "pulseaudio",
+ "zbus",
 ]
 
 [[package]]

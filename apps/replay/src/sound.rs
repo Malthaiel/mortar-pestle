@@ -2,12 +2,12 @@
 //! speakers get), read from the sound server (PipeWire's PulseAudio side) through the
 //! `pulseaudio` crate's plain wire format as mp-shell's sound box reads it, squeezed to opus by
 //! FFmpeg's libopus, every packet stamped on the monotonic clock beside the pictures and kept in
-//! the same ring. When the default output changes, the recording moves to the new one's monitor
+//! the same ring (and a recording, `record`). When the default output changes, the recording moves to the new one's monitor
 //! (as today's recorder does). One thread, waiting on the server between blocks.
 
 use crate::enc::{Params, av_err};
-use crate::ring::Ring;
-use crate::{now_us, ring_err};
+use crate::now_us;
+use crate::record::Kept;
 use ffmpeg_sys_next as ff;
 use pulseaudio::protocol::{self as pa, Command, SubscriptionMask, TagStructRead, TagStructReader};
 use std::ffi::CString;
@@ -33,14 +33,14 @@ const BLOCK_MS: u32 = 100;
 const DRIFT: i64 = 40_000;
 
 pub struct Sound {
-    /// The opus stream's settings, for a file's header.
-    pub params: Params,
     sock: UnixStream,
     thread: JoinHandle<()>,
 }
 
 impl Sound {
-    pub fn start(ring: Arc<Mutex<Ring>>) -> Result<Sound, String> {
+    /// Starts hearing the default output into `kept`; with the opus stream's settings, for a
+    /// file's header.
+    pub fn start(kept: Arc<Mutex<Kept>>) -> Result<(Sound, Params), String> {
         let opus = Opus::new()?;
         let params = Params::of(opus.codec);
         let (sock, version) = connect().map_err(|e| format!("sound server: {e}"))?;
@@ -48,20 +48,18 @@ impl Sound {
         let thread = std::thread::Builder::new()
             .name("sound".into())
             .spawn(move || {
-                if let Err(e) = listen(sock, version, opus, &ring) {
+                if let Err(e) = listen(sock, version, opus, &kept) {
                     eprintln!("mp-replay: sound stopped: {e}");
                 }
             })
             .map_err(|e| format!("sound thread: {e}"))?;
-        Ok(Sound { params, sock: stop, thread })
+        Ok((Sound { sock: stop, thread }, params))
     }
 
-    /// Ends the connection (the thread's read fails) and waits for the thread; the stream's
-    /// settings stay for a file's header.
-    pub fn stop(self) -> Params {
+    /// Ends the connection (the thread's read fails) and waits for the thread.
+    pub fn stop(self) {
         let _ = self.sock.shutdown(Shutdown::Both);
         let _ = self.thread.join();
-        self.params
     }
 }
 
@@ -83,7 +81,7 @@ fn connect() -> Result<(BufReader<UnixStream>, u16), Box<dyn std::error::Error>>
 }
 
 /// Reads the connection until it ends: the server's answers and notices, and our stream's blocks.
-fn listen(mut sock: BufReader<UnixStream>, version: u16, mut opus: Opus, ring: &Mutex<Ring>) -> Result<(), String> {
+fn listen(mut sock: BufReader<UnixStream>, version: u16, mut opus: Opus, kept: &Mutex<Kept>) -> Result<(), String> {
     let mut seq = 2;
     let mut send = |sock: &mut BufReader<UnixStream>, c: &Command| {
         seq += 1;
@@ -96,8 +94,7 @@ fn listen(mut sock: BufReader<UnixStream>, version: u16, mut opus: Opus, ring: &
     let (mut pending, mut at) = (Vec::new(), None::<i64>);
     let (mut blocks, mut resets) = (0u64, 0u64);
     let block = |frames: usize| (frames as i64 * 1_000_000) / RATE as i64;
-    loop {
-        let Ok(desc) = pa::read_descriptor(&mut sock) else { break };
+    while let Ok(desc) = pa::read_descriptor(&mut sock) {
         payload.resize(desc.length as usize, 0);
         if sock.read_exact(&mut payload).is_err() {
             break;
@@ -119,7 +116,7 @@ fn listen(mut sock: BufReader<UnixStream>, version: u16, mut opus: Opus, ring: &
             let mut used = 0;
             while pending.len() - used >= size {
                 let t = at.expect("set above");
-                opus.encode(&pending[used..used + size], t, |data, pts| ring.lock().unwrap().push(pts, data, false, true).map_err(ring_err))?;
+                opus.encode(&pending[used..used + size], t, |data, pts| kept.lock().unwrap().push(pts, data, false, true))?;
                 at = Some(t + block(opus.frame_size));
                 used += size;
             }

@@ -7,7 +7,8 @@ license.workspace = true
 publish = false
 
 # The instant replay (Replay Engine plan, step 2): keeps the last stretch of one screen
-# in memory and writes an mp4 on request; replaces gpu-screen-recorder for that one job.
+# on the drive and writes an mp4 on request, and records with pause; replaces
+# gpu-screen-recorder for that one job.
 [dependencies]
 # Vulkan through our own device with only the two queues used (each queue costs ~2.9 MB
 # on this card; FFmpeg's own device opens 14). `loaded`: libvulkan opens at start.
@@ -21,6 +22,8 @@ libc.workspace = true
 # The PC's sound (the default output's monitor), read as mp-shell's sound box and mp-player read
 # the sound server: the plain wire format, no libpulse.
 pulseaudio.workspace = true
+# The strip's calls (save, record, pause, stop) on the session bus: the zbus every app builds.
+zbus = { workspace = true, features = ["service"] }
 
 [lints]
 workspace = true

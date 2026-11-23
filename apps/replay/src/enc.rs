@@ -25,11 +25,14 @@ pub fn av_err(code: i32) -> String {
 }
 
 /// A copy of an encoder's stream settings (size, codec, headers), for a file's header; unlike
-/// the encoder it may go to another thread.
+/// the encoder it may go to (and be shared with) another thread.
 pub struct Params(pub *mut ff::AVCodecParameters);
 
 // SAFETY: an owned copy no one else points at, freed once in Drop.
 unsafe impl Send for Params {}
+// SAFETY: never written after `of`; a file's header only reads it (avcodec_parameters_copy), so
+// the bus thread and the picture loop may share one.
+unsafe impl Sync for Params {}
 
 impl Params {
     pub fn of(codec: *const ff::AVCodecContext) -> Params {
@@ -98,6 +101,13 @@ impl Encoder {
             let mut opts: *mut ff::AVDictionary = ptr::null_mut();
             ff::av_dict_set(&mut opts, c"rc_mode".as_ptr(), c"cqp".as_ptr(), 0);
             ff::av_dict_set(&mut opts, c"qp".as_ptr(), QP.as_ptr(), 0);
+            // One tray (FFmpeg's default two): each picture's packet comes out as it is sent. With
+            // two, the newest stayed inside till the next picture (seconds on a still screen), so a
+            // clip or a recording could end one picture short. Measured 2026-11-23: -16.8 MB on the
+            // desktop (one 14.3 MB output buffer less), -13.5 during his full-screen video; the send
+            // now waits for the encode (11.7 ms a picture on average, 20.4 at most) and 60 a second
+            // still held: 2367 gaps, every one a whole tick (his pick 2026-11-12, move 4.3).
+            ff::av_dict_set(&mut opts, c"async_depth".as_ptr(), c"1".as_ptr(), 0);
             let e = ff::avcodec_open2(c, codec, &mut opts);
             let unused = ff::av_dict_iterate(opts, ptr::null());
             let unused = (!unused.is_null()).then(|| CStr::from_ptr((*unused).key).to_string_lossy().into_owned());
