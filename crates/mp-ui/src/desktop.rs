@@ -20,6 +20,12 @@ pub fn xdg(var: &str, default: &str) -> PathBuf {
     std::env::var_os(var).filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| home().join(default))
 }
 
+/// `$XDG_RUNTIME_DIR` (`/tmp` when unset): notes that go at log-out. `mp-tap` and the
+/// replay engine read it themselves: they don't link mp-ui (no window kit in the player).
+pub fn runtime() -> PathBuf {
+    std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/tmp"))
+}
+
 /// `$XDG_DATA_HOME`, then `$XDG_DATA_DIRS` (the spec's default when unset): where
 /// desktop entries, icon themes and the type files live, the user's first.
 pub fn data_dirs() -> Vec<PathBuf> {

@@ -11,10 +11,10 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
-use iced::widget::{column, container, image, mouse_area, row, space, text};
-use iced::{Alignment, Element, Length, Task, mouse};
+use iced::widget::{column, container, image, row, space, text};
+use iced::{Alignment, Element, Length, Task};
 use mp_ui::colours::{self, Colours};
-use mp_ui::style::{BODY, GAP_2, GAP_3, GAP_4, HEADER, LINE_TIGHT, ROUND_LARGE, ROUND_LARGER, SMALL};
+use mp_ui::style::{BODY, GAP_2, GAP_3, GAP_4, HEADER, LINE_TIGHT, ROUND_LARGE, ROUND_LARGER};
 use mp_ui::{ask, cover, scroll};
 
 use crate::Message;
@@ -246,15 +246,14 @@ impl Page {
         column![title, scroll::list(body, *c).height(Length::Fill)].spacing(GAP_2).into()
     }
 
-    /// One tile: the picture (its room kept while it is read), its name under it.
+    /// One tile (`mp_ui::tile`): the picture (its room kept while it is read), its name under it.
     fn tile_view<'a>(&self, p: &'a Picture, c: &Colours) -> Element<'a, Message> {
         let (w, h) = (p.width as f32, TILE as f32);
         let face: Element<'a, Message> = match &p.tile {
             Some(tile) => image(tile.clone()).width(w).height(h).into(),
             None => space().width(w).height(h).into(),
         };
-        let name = text(p.name.as_str()).size(SMALL).line_height(LINE_TIGHT).color(c.muted).width(w).align_x(Alignment::Center);
-        mouse_area(column![face, name].spacing(GAP_2)).on_press(Message::Wallpaper(p.path.clone())).interaction(mouse::Interaction::Pointer).into()
+        mp_ui::tile::named(face, p.name.as_str(), w, Message::Wallpaper(p.path.clone()), c)
     }
 }
 

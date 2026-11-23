@@ -173,12 +173,8 @@ fn live(pid: i32) -> Option<Live> {
     Some(Live { pid, since, paused_ms, paused_at, inside: false })
 }
 
-fn runtime() -> PathBuf {
-    PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").unwrap_or_else(|| "/tmp".into()))
-}
-
 fn note_path() -> PathBuf {
-    runtime().join("mp-shell-recording")
+    mp_ui::desktop::runtime().join("mp-shell-recording")
 }
 
 /// The pause note: the pid, ms paused before, the pause now's start (0: none).
@@ -406,7 +402,7 @@ pub fn sync() {
     if w.on && !kept && !w.screen.is_empty() {
         let dir = folder();
         let _ = fs::create_dir_all(&dir);
-        let (dir, sock) = (dir.to_string_lossy().into_owned(), runtime().join(format!("mp-replay-{}.sock", now_ms())).to_string_lossy().into_owned());
+        let (dir, sock) = (dir.to_string_lossy().into_owned(), mp_ui::desktop::runtime().join(format!("mp-replay-{}.sock", now_ms())).to_string_lossy().into_owned());
         let secs = w.secs.to_string();
         let mut command: Vec<String> = ["gpu-screen-recorder", "-w", &w.screen, "-f", "60", "-k", "hevc_vulkan", "-c", "mp4", "-r", &secs, "-ro", &dir, "-ipc", &sock, "-v", "no"].map(String::from).into();
         if w.sound {

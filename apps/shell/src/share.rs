@@ -12,6 +12,8 @@
 //! `/usr/share/dbus-1/interfaces/org.freedesktop.impl.portal.{ScreenCast,Session,Request}.xml`.
 
 use std::collections::HashMap;
+use std::fs;
+use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::thread;
@@ -90,6 +92,7 @@ fn wake() {
 
 async fn run() -> zbus::Result<()> {
     let conn = zbus::connection::Builder::session().serve_at(PATH, Cast).build().await?;
+    adopt(&conn).await;
     // A strip started again takes the name from the one before, as the notices do.
     conn.request_name_with_flags(NAME, RequestNameFlags::REPLACE_EXISTING).await?;
     std::future::pending::<()>().await;
@@ -146,6 +149,7 @@ impl Cast {
         match cast(conn, &target, pointer).await {
             Ok(running) => {
                 let reply = reply(&running, &target);
+                note(session_handle.as_str(), Some(running.session.as_str()));
                 session.get().await.niri.lock().unwrap().replace(running.session.clone());
                 watch(conn.clone(), running.session, session_handle);
                 (0, reply)
@@ -203,6 +207,7 @@ impl Session {
         if let Some(niri) = niri {
             stop(conn, niri).await;
         }
+        note(self.path.as_str(), None);
         let _ = server.remove::<Session, _>(&self.path).await;
     }
 
@@ -285,6 +290,48 @@ async fn stop(conn: &Connection, niri: OwnedObjectPath) {
     }
 }
 
+/// The shares running, a line each: the portal's session, then niri's. TRAP: niri ends a
+/// cast only when told (it doesn't watch who made it), and the portal sends the app's
+/// "done" to whoever holds our name now. A strip restarted mid-share (a rebuild) forgot
+/// its shares, answered "unknown object" and niri cast on for no one (2026-11-22, measured
+/// in the portal's log); so each running share is noted here and `adopt` serves it again.
+/// In the runtime folder: it goes at log-out, as niri's casts do.
+fn ledger() -> PathBuf {
+    mp_ui::desktop::runtime().join("mp-shell-shares")
+}
+
+static LEDGER: Mutex<()> = Mutex::new(());
+
+/// Notes the portal session `ours` running as niri's `niri`, or (`None`) drops it.
+fn note(ours: &str, niri: Option<&str>) {
+    let _held = LEDGER.lock().unwrap();
+    let file = ledger();
+    let mut lines: Vec<String> = fs::read_to_string(&file).unwrap_or_default().lines().filter(|l| l.split(' ').next() != Some(ours)).map(String::from).collect();
+    if let Some(niri) = niri {
+        lines.push(format!("{ours} {niri}"));
+    }
+    if let Err(e) = fs::write(&file, lines.join("\n")) {
+        eprintln!("mp-shell: share: noting a share: {e}");
+    }
+}
+
+/// The shares a strip before this one left running (`ledger`), served again so the app's
+/// "done" still stops niri's cast; one niri has already ended is dropped. niri answers
+/// "unknown object" to a session it no longer has (a Ping would not tell: it answers on
+/// any path).
+async fn adopt(conn: &Connection) {
+    for line in fs::read_to_string(ledger()).unwrap_or_default().lines() {
+        let Some((Ok(ours), Ok(niri))) = line.split_once(' ').map(|(a, b)| (OwnedObjectPath::try_from(a), OwnedObjectPath::try_from(b))) else { continue };
+        let alive = conn.call_method(Some(NIRI), niri.as_str(), Some("org.freedesktop.DBus.Introspectable"), "Introspect", &()).await.is_ok();
+        let session = Session { path: ours.clone(), kinds: AtomicU32::new(SCREEN), pointer: AtomicU32::new(HIDDEN), niri: Mutex::new(Some(niri.clone())) };
+        if alive && matches!(conn.object_server().at(&ours, session).await, Ok(None)) {
+            watch(conn.clone(), niri, ours);
+        } else {
+            note(ours.as_str(), None);
+        }
+    }
+}
+
 /// niri's cast ending by itself (its window closed, its screen unplugged) ends the app's
 /// session, with the Closed the portal's rules ask for; one the app closed first is gone
 /// already, so nothing is sent.
@@ -293,8 +340,13 @@ fn watch(conn: Connection, niri: OwnedObjectPath, ours: OwnedObjectPath) {
         let watched = zbus::block_on(async {
             let mut closed = niri_signal(&conn, niri.as_str(), NIRI_SESSION, "Closed").await?;
             closed.next().await;
-            if conn.object_server().remove::<Session, _>(&ours).await? {
-                Session::closed(&SignalEmitter::new(&conn, ours)?).await?;
+            note(ours.as_str(), None);
+            // TRAP: zbus 6 answers a session already gone with InterfaceNotFound, not
+            // `false` (it logged a false error after every app-first stop till 2026-11-22).
+            match conn.object_server().remove::<Session, _>(&ours).await {
+                Ok(_) => Session::closed(&SignalEmitter::new(&conn, ours)?).await?,
+                Err(zbus::Error::InterfaceNotFound) => {}
+                Err(e) => return Err(e),
             }
             zbus::Result::Ok(())
         });

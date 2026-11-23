@@ -28,11 +28,11 @@ use std::thread;
 use std::time::Duration;
 
 use iced::time::Instant;
-use iced::widget::{column, container, image, mouse_area, row, space, text};
+use iced::widget::{column, container, image, row, space, text};
 use iced::{Alignment, Color, Element, Length, Subscription, border};
 use mp_ui::pic;
 use mp_ui::drop::{self, Item, Pair};
-use mp_ui::style::{BODY, CONTROL, GAP_1, GAP_2, GAP_3, GAP_4, ICON, ICON_LG, ICON_XL, LINE_TIGHT, ROUND_LARGE, SMALL, STROKE};
+use mp_ui::style::{BODY, CONTROL, GAP_1, GAP_2, GAP_3, GAP_4, ICON, ICON_LG, ICON_XL, LINE_TIGHT, ROUND_LARGE, STROKE};
 use mp_ui::{ask, slide, switch};
 use serde_json::json;
 
@@ -384,7 +384,7 @@ pub fn share<'a>(tabs: [&'a Pair; 2], tab: usize, tiles: Vec<ShareTile<'a>>, pic
     let wide = ask::WIDTH - 2.0 * GAP_3;
     let (w, h) = (((wide - GAP_4) / 2.0).floor(), (((wide - GAP_4) / 2.0).floor() * shape).round());
     let rows = most.div_ceil(2) as f32;
-    let tall = rows * (h + GAP_2 + SMALL * LINE_TIGHT) + (rows - 1.0).max(0.0) * GAP_3;
+    let tall = rows * mp_ui::tile::height(h) + (rows - 1.0).max(0.0) * GAP_3;
     // The rest of the card: tabs, foot (hairline, buttons), the gaps between, its padding.
     let rest = mp_ui::tabs::height() + STROKE + CONTROL + 3.0 * GAP_3 + 2.0 * GAP_3;
     let tall = tall.min(room - 2.0 * mp_ui::style::BAR - rest).max(0.0).ceil();
@@ -393,11 +393,7 @@ pub fn share<'a>(tabs: [&'a Pair; 2], tab: usize, tiles: Vec<ShareTile<'a>>, pic
         let (face, words) = if on { (c.accent, c.on_accent) } else { (c.wash, c.ink) };
         let picture = container(image(t.picture.get(on)).width(ICON_XL as f32).height(ICON_XL as f32)).center_x(w);
         let face = ask::press(picture, h, 0.0, face, words, Out::Choose(t.is.clone()));
-        // Centred, or from its start when longer than the tile (then cut at its edge).
-        let fits = drop::text_width_at(t.name, SMALL, text::Shaping::Auto) <= w;
-        let name = text(t.name).size(SMALL).line_height(LINE_TIGHT).color(c.muted).wrapping(text::Wrapping::None);
-        let name = container(name).width(w).align_x(if fits { Alignment::Center } else { Alignment::Start }).clip(true);
-        mouse_area(column![face, name].spacing(GAP_2)).on_press(Out::Choose(t.is)).interaction(iced::mouse::Interaction::Pointer).into()
+        mp_ui::tile::named(face, t.name, w, Out::Choose(t.is), c)
     };
     let mut lines: Vec<Element<'a, Out>> = Vec::new();
     let mut tiles = tiles.into_iter();
