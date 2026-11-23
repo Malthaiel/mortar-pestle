@@ -132,31 +132,31 @@ fn roles(json: &str) -> HashMap<&str, Rgb> {
 /// The dark and the light set Caelestia's colour helper makes from `picture`, as its
 /// test window shows them: the picture set, its colours made "dynamic" (from the
 /// picture; that needs a picture first), the picture again (only then does it pick how
-/// colourful a set to make), then each mode. Its state and cache are our own folders,
-/// so its picture, picks and saved sets stay ours. ~0.5 s the first time, ~0.35 s after
-/// (measured 2026-11-21).
+/// colourful a set to make), then each mode, its scheme printed after each. All in one
+/// start of the helper (our wrapper's `;` between commands and `json` printing the
+/// scheme): ~0.2 s for a new picture, ~0.08 s after; five starts took ~0.5 / ~0.35 s
+/// (measured 2026-11-22, the same colours). Its state and cache are our own folders,
+/// so its picture, picks and saved sets stay ours.
 fn from_picture(picture: &str, state: &str, cache: &str) -> Result<(Colours, Colours), String> {
     let data = env::var("XDG_DATA_HOME").unwrap_or(format!("{}/.local/share", home()));
     let helper = format!("{data}/caelestia-cli/bin/caelestia");
-    let run = |args: &[&str]| {
-        let status = Command::new(&helper).args(args).env("XDG_STATE_HOME", state).env("XDG_CACHE_HOME", cache).stdout(Stdio::null()).status();
-        match status {
-            Ok(s) if s.success() => Ok(()),
-            Ok(_) => Err(format!("caelestia {} failed", args.join(" "))),
-            Err(e) => Err(format!("{helper}: {e}")),
-        }
+    let p = picture;
+    let steps = ["wallpaper", "-f", p, ";", "scheme", "set", "-n", "dynamic", ";", "wallpaper", "-f", p, ";", "scheme", "set", "-m", "dark", ";", "json", ";", "scheme", "set", "-m", "light", ";", "json"];
+    let out = Command::new(&helper).args(steps).env("XDG_STATE_HOME", state).env("XDG_CACHE_HOME", cache).stderr(Stdio::inherit()).output();
+    let out = out.map_err(|e| format!("{helper}: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("{helper} {} failed", steps.join(" ")));
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let printed: Vec<&str> = text.lines().filter(|l| l.starts_with('{')).collect();
+    let set = |json: &str| {
+        let found = roles(json);
+        from_caelestia(|r| found.get(r).copied()).ok_or_else(|| format!("{helper}: a colour is missing"))
     };
-    let scheme = format!("{state}/caelestia/scheme.json");
-    let set = |mode: &str| {
-        run(&["scheme", "set", "-m", mode])?;
-        let json = fs::read_to_string(&scheme).map_err(|e| format!("{scheme}: {e}"))?;
-        let found = roles(&json);
-        from_caelestia(|r| found.get(r).copied()).ok_or(format!("{scheme}: a colour is missing"))
-    };
-    run(&["wallpaper", "-f", picture])?;
-    run(&["scheme", "set", "-n", "dynamic"])?;
-    run(&["wallpaper", "-f", picture])?;
-    Ok((set("dark")?, set("light")?))
+    match printed[..] {
+        [.., dark, light] => Ok((set(dark)?, set(light)?)),
+        _ => Err(format!("{helper}: no scheme printed")),
+    }
 }
 
 /// One mode's set back from colours.toml (`[dark]` / `[light]`), as `colours_toml`
