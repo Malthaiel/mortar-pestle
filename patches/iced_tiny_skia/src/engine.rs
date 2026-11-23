@@ -44,8 +44,19 @@ impl Engine {
         let mut thin = *quad;
         let quad = &mut thin;
         let first = quad.bounds * transformation;
-        if (first.height - 1.0).abs() < 0.01 && quad.border.width == 0.0 && <[f32; 4]>::from(quad.border.radius) == [0.0; 4] && quad.shadow.color.a == 0.0 {
+        let plain = quad.border.width == 0.0 && <[f32; 4]>::from(quad.border.radius) == [0.0; 4] && quad.shadow.color.a == 0.0;
+        if (first.height - 1.0).abs() < 0.01 && plain {
             quad.bounds.y += (first.y.floor() - first.y) / transformation.scale_factor();
+        }
+        // Ours (2026-11-23): a plain box's left and right sides on whole pixels, as a
+        // browser snaps a background. Two boxes meeting at a part pixel each half
+        // covered it and the page showed through as a dark line (M&P Notes: a
+        // highlight holding a bold word or a picture is one face per piece).
+        let (left, right) = (first.x.round(), (first.x + first.width).round());
+        if plain && right > left {
+            let scale = transformation.scale_factor();
+            quad.bounds.x += (left - first.x) / scale;
+            quad.bounds.width = (right - left) / scale;
         }
         let physical_bounds = quad.bounds * transformation;
 

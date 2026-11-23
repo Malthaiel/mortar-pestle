@@ -75,6 +75,11 @@ const TAG_FACE: [f32; 2] = [-0.75, 0.75];
 const MARK_FACE: [f32; 2] = [-0.6875, 0.5625];
 /// A tag's face: the accent at Obsidian's 10% (`--tag-background`), over the page.
 const TAG_TINT: f32 = 0.1;
+/// The picture after a web link, of the words' size: Obsidian's `background-size:
+/// .825em`, its drawing 28 of its 32 box (`public/external-link.svg`: a path 3 to 28,
+/// a stroke 3), Boxicons' arrow 18 of its 24 (measured on the font), so the two draw
+/// as wide. Its gap before is Boxicons' own 3 in 24 (Obsidian's: 0.11em).
+const WEB_SIZE: f32 = 0.825 * (28.0 / 32.0) / (18.0 / 24.0);
 
 /// What the page tells the window.
 #[derive(Debug, Clone)]
@@ -240,7 +245,7 @@ impl Page {
             }
             mp_ui::rich(spans, size).font(font).line_height(Pixels(tall)).color(ink).wrapping(Wrapping::WordOrGlyph).on_link_click(Act::Link).into()
         };
-        for i in line {
+        for (k, i) in line.iter().enumerate() {
             match i {
                 Inline::Picture { link, width, .. } if self.pictures.contains_key(link) => {
                     if !spans.is_empty() {
@@ -252,7 +257,12 @@ impl Page {
                     }
                     parts.push(p.into());
                 }
-                _ => place(&mut spans, self.inline_words(i, font, size, tall, done, &l.c)),
+                _ => {
+                    place(&mut spans, self.inline_words(i, font, size, tall, done, &l.c));
+                    if let Some(arrow) = self.web_end(line, k, size, &l.c) {
+                        spans.push(arrow);
+                    }
+                }
             }
         }
         if !spans.is_empty() {
@@ -298,11 +308,29 @@ impl Page {
         if m.note {
             s = s.size(small);
         }
+        if m.icon {
+            s = s.font(crate::icons::FONT);
+        }
         let s = match r.link {
             Some(link) => self.span_link(s, link, c),
             None => s,
         };
         (s, side)
+    }
+
+    /// Obsidian's picture after a web link (`.external-link`), when `line[k]` is the
+    /// link's last run: a box with an arrow out of it, as wide drawn as Obsidian's
+    /// (`WEB_SIZE`), pressable as the link, no line; `ink` like every other picture in
+    /// the words (his ask 2026-11-23: "white like the rest of the icons"; Obsidian's is
+    /// a fixed grey).
+    fn web_end<'a>(&self, line: &[Inline], k: usize, size: f32, c: &Colours) -> Option<Span<'a, usize>> {
+        let Some(Inline::Run(Run { link: Some(link), .. })) = line.get(k) else { return None };
+        let Some(Dest::Web(_)) = self.dests.get(*link) else { return None };
+        if matches!(line.get(k + 1), Some(Inline::Run(n)) if n.link == Some(*link)) {
+            return None;
+        }
+        let arrow = crate::icons::letter(crate::icons::WEB)?;
+        Some(Span::new(arrow.to_string()).font(crate::icons::FONT).size(size * WEB_SIZE).color(c.ink).link(*link))
     }
 
     /// Words made a link: `accent`, underlined; dimmed and not pressable when it goes nowhere.

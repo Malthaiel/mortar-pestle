@@ -24,6 +24,8 @@ pub struct Marks {
     pub tag: bool,
     /// A footnote's number.
     pub note: bool,
+    /// A picture typed as `:name:`: its text is the picture's letter (`icons`).
+    pub icon: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -431,11 +433,11 @@ pub fn key(words: &str) -> String {
     words.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ")
 }
 
-/// A line's `==highlights==`, bare web addresses and `#tags` found, its lone footnote
-/// marks bared (`lone_notes`), its words glued where Obsidian doesn't break them
-/// (`glue`); empty runs dropped.
+/// A line's `==highlights==`, `:pictures:`, bare web addresses and `#tags` found, its
+/// lone footnote marks bared (`lone_notes`), its words glued where Obsidian doesn't
+/// break them (`glue`); empty runs dropped.
 fn finish(line: Line, links: &mut Vec<Target>) -> Line {
-    tags(webs(highlights(lone_notes(line)), links))
+    tags(webs(pictures(highlights(lone_notes(line))), links))
         .into_iter()
         .filter_map(|i| match i {
             Inline::Run(r) if r.text.is_empty() => None,
@@ -619,6 +621,42 @@ fn highlights(line: Line) -> Line {
     out
 }
 
+/// `:name:` in words made that picture (Notes Icons plan, his ask 2026-11-23: "add
+/// icons wherever i want ... a cozy fire (fire-icon)", the code his pick): the word
+/// between two colons, when Boxicons has a picture of that name, becomes its one letter
+/// in the picture font, in the look of the words round it (a link's, a highlight's);
+/// anything else stays as written (`10:30:45`). Not in code or a footnote's number.
+/// Before `webs`, so an address's own colons are never read as a code's.
+fn pictures(line: Line) -> Line {
+    let mut out = Vec::new();
+    for inline in line {
+        let Inline::Run(r) = inline else {
+            out.push(inline);
+            continue;
+        };
+        if r.marks.code || r.marks.note || r.text.matches(':').count() < 2 {
+            out.push(Inline::Run(r));
+            continue;
+        }
+        let (mut from, mut scan) = (0, 0);
+        while let Some(open) = r.text[scan..].find(':').map(|a| a + scan) {
+            let Some(close) = r.text[open + 1..].find(':').map(|a| a + open + 1) else { break };
+            match crate::icons::letter(&r.text[open + 1..close]) {
+                Some(letter) => {
+                    out.push(Inline::Run(Run { text: r.text[from..open].to_string(), ..r.clone() }));
+                    out.push(Inline::Run(Run { text: letter.to_string(), marks: Marks { icon: true, ..r.marks }, link: r.link }));
+                    from = close + 1;
+                    scan = close + 1;
+                }
+                // The closing colon may open the next code (`a:b:fire:`).
+                None => scan = close,
+            }
+        }
+        out.push(Inline::Run(Run { text: r.text[from..].to_string(), ..r }));
+    }
+    out
+}
+
 /// `#tags` cut out of plain words (not code or links): `#` at a word's start, then
 /// letters, digits, `_`, `-`, `/`, not digits alone (Obsidian's).
 fn tags(line: Line) -> Line {
@@ -760,6 +798,21 @@ mod tests {
         );
         assert!(r.iter().any(|x| x.1.code && x.0 == "C\u{2060}:\u{2060}\\\u{2060}x\u{2060}/\u{2060}y a\u{2060}-b"));
         assert!(r.iter().any(|x| x.1.tag && x.0 == "#n/\u{2060}t"));
+    }
+
+    /// `:name:` codes (Notes Icons plan): a Boxicon's name becomes its letter in the
+    /// words' look; the rest, code, times and addresses stay as written.
+    #[test]
+    fn picture_codes() {
+        let fire = crate::icons::letter("fire").unwrap().to_string();
+        let d = read("a cozy fire :fire: at 10:30:45, x:no-such:fire: **:fire:** ==:fire:== [go :fire:](https://e.org:8080/a:b) `:fire:` :Fire:\n");
+        let r = runs(&d.blocks[0]);
+        let shown: Vec<(String, Marks, Option<usize>)> = r.iter().filter(|x| x.1.icon).cloned().collect();
+        let i = Marks { icon: true, ..Default::default() };
+        assert_eq!(shown, [(fire.clone(), i, None), (fire.clone(), i, None), (fire.clone(), Marks { bold: true, ..i }, None), (fire.clone(), Marks { mark: true, ..i }, None), (fire.clone(), i, Some(0))]);
+        let words: String = r.iter().map(|x| if x.1.icon { "*".into() } else { x.0.replace(JOIN, "") }).collect();
+        assert_eq!(words, "a cozy fire * at 10:30:45, x:no-such* * * go * :fire: :Fire:");
+        assert_eq!(d.links, [Target::Web("https://e.org:8080/a:b".into())]);
     }
 }
 

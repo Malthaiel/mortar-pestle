@@ -7,6 +7,7 @@
 
 mod bus;
 mod doc;
+mod icons;
 mod links;
 mod page;
 mod tree;
@@ -66,7 +67,7 @@ fn main() -> iced::Result {
         .title(|_: &Notes| "Notes".to_string())
         .subscription(Notes::subscription)
         .style(|s: &Notes, _| iced::theme::Style { background_color: s.colours.ground, text_color: s.colours.ink })
-        .settings(iced::Settings { fonts: vec![FONT_TTF.into(), ITALIC_TTF.into()], default_font: MEDIUM, default_text_size: BODY.into(), ..Default::default() })
+        .settings(iced::Settings { fonts: vec![FONT_TTF.into(), ITALIC_TTF.into(), icons::FONT_TTF.into()], default_font: MEDIUM, default_text_size: BODY.into(), ..Default::default() })
         .window(window::Settings { platform_specific: window::settings::PlatformSpecific { application_id: APP_ID.into(), ..Default::default() }, ..Default::default() })
         .run()
 }
