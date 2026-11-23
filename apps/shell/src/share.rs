@@ -2,8 +2,9 @@
 //! is the desktop's screen-share helper, `mp` to xdg-desktop-portal (`mp.portal` in its
 //! system folder, `ScreenCast=mp` in dots' `niri-portals.conf`; the GNOME one would have
 //! brought 63 packages). An app (Discord) asks the portal, the portal asks here, and the
-//! share card shows on every screen (`capture::Card::Share`): that screen, or a window
-//! picked with niri's own picker. niri then casts it itself (`org.gnome.Mutter.ScreenCast`,
+//! share card shows on every screen (`capture::Card::Share`): that screen, or one of the
+//! windows on it from the card's list (Discord on Wayland can't list them itself: the
+//! desktop's card does, his pick 2026-11-22). niri then casts it itself (`org.gnome.Mutter.ScreenCast`,
 //! a picture only when something changed) and the app is handed niri's PipeWire stream.
 //! Nothing is remembered: the card shows on every share (his pick). One bus connection
 //! on its own thread, as `notices.rs`; the rules are the portal's own,
@@ -35,12 +36,11 @@ const METADATA: u32 = 4;
 
 type Results = HashMap<String, OwnedVariant>;
 
-/// What the card picked: a screen by niri's name, a window (niri's picker comes next),
-/// or nothing.
+/// What the card picked: a screen by niri's name, a window by niri's id, or nothing.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Pick {
     Screen(String),
-    Window,
+    Window(u64),
     Cancel,
 }
 
@@ -108,6 +108,8 @@ impl Cast {
 
     /// What the app takes (a screen, a window) and how the pointer shows.
     async fn select_sources(&self, _handle: OwnedObjectPath, session_handle: OwnedObjectPath, _app_id: String, options: Results, #[zbus(object_server)] server: &ObjectServer) -> (u32, Results) {
+        // TEMP (Discord research): what the app asks for (persist_mode, restore_data).
+        eprintln!("TEMP share select_sources app {_app_id:?} options {options:?}");
         let Ok(session) = server.interface::<_, Session>(&session_handle).await else { return (2, Results::new()) };
         let s = session.get().await;
         s.kinds.store(number(&options, "types").unwrap_or(SCREEN), Relaxed);
@@ -116,7 +118,7 @@ impl Cast {
     }
 
     /// The share: the card, then niri's cast of what it picked. Cancelled (Esc, a click
-    /// off the card, niri's picker left, the portal's Close) answers 1.
+    /// off the card, the portal's Close) answers 1.
     #[allow(clippy::too_many_arguments)]
     async fn start(&self, handle: OwnedObjectPath, session_handle: OwnedObjectPath, _app_id: String, _parent_window: String, _options: Results, #[zbus(connection)] conn: &Connection, #[zbus(object_server)] server: &ObjectServer) -> (u32, Results) {
         let Ok(session) = server.interface::<_, Session>(&session_handle).await else { return (2, Results::new()) };
@@ -139,10 +141,7 @@ impl Cast {
         }
         let target = match pick {
             Pick::Screen(name) => Target::Screen(name),
-            Pick::Window => match window().await {
-                Some(id) => Target::Window(id),
-                None => return (1, Results::new()),
-            },
+            Pick::Window(id) => Target::Window(id),
             Pick::Cancel => return (1, Results::new()),
         };
         match cast(conn, &target, pointer).await {
@@ -279,15 +278,6 @@ async fn cast(conn: &Connection, target: &Target, pointer: u32) -> zbus::Result<
         stop(conn, path).await;
     }
     running
-}
-
-/// niri's own picker, off the bus thread (it waits for the click).
-async fn window() -> Option<u64> {
-    let (tx, rx) = oneshot::channel();
-    thread::spawn(move || {
-        let _ = tx.send(mp_ui::niri::pick_window());
-    });
-    rx.await.ok().flatten()
 }
 
 async fn stop(conn: &Connection, niri: OwnedObjectPath) {

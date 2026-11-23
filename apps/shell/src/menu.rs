@@ -156,6 +156,9 @@ pub enum MenuEvent {
     /// The parts of the surface that take the mouse: each shown menu's box (the bar's
     /// menu and the side panel share one, `popout.rs`).
     Hit(Vec<Rectangle>),
+    /// The side panel set off out of the frame (true) or back into it (false), read from
+    /// its own slide (`popout.rs`): the bar and its menu hold it out, never bring it back.
+    Out(bool),
     Closed,
 }
 

@@ -138,6 +138,14 @@ pub fn focused_window() -> Option<u64> {
     ask("FocusedWindow")?["id"].as_u64()
 }
 
+/// niri's windows with their names, asked on the caller's thread (the bar keeps no names:
+/// a renamed window wakes nothing, `Window`): id, workspace, program and name.
+pub fn named_windows() -> Vec<(u64, Option<u64>, String, String)> {
+    let Some(Value::Array(windows)) = ask("Windows") else { return Vec::new() };
+    let name = |w: &Value, k: &str| w[k].as_str().unwrap_or_default().to_string();
+    windows.iter().filter_map(|w| Some((w["id"].as_u64()?, w["workspace_id"].as_u64(), name(w, "app_id"), name(w, "title")))).collect()
+}
+
 /// niri's screens by name (`DP-1`): its model (`LG ULTRAGEAR+`) and its size in
 /// logical pixels; asked on the caller's thread.
 pub fn screens() -> Vec<(String, String, u64)> {

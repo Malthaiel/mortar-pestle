@@ -198,10 +198,21 @@ struct Shell {
 }
 
 /// The share cards while a share waits on them: each card's surface and screen (niri's
-/// name), their pictures made once for all.
+/// name), their pictures made once for all, and the windows they list as they opened.
 struct Sharing {
     cards: Vec<(Id, String)>,
     pictures: capture::Pictures,
+    windows: Vec<Shared>,
+    /// The bar's program pictures (`category.rs`) at a drop-down row's size and colour.
+    programs: Vec<icon::Pair>,
+}
+
+/// A window a share card lists: niri's id, its screen, name and program picture.
+struct Shared {
+    id: u64,
+    output: String,
+    name: String,
+    picture: usize,
 }
 
 /// The capture pop-up while it shows: made on open, dropped on close.
@@ -242,6 +253,11 @@ struct Panel {
     /// step 3: the two are one blob, the menu over its top).
     bar: bool,
     menu: bool,
+    /// On its way back into the frame (its own word, `MenuEvent::Out`): the bar and its
+    /// menu hold it no more, so the pointer reaching them then never brings it back (his
+    /// find 2026-11-22: from the panel to a window and up onto the bar, it slid out again).
+    /// Reached in the same moment as it is left, it was not yet on its way: they hold it.
+    leaving: bool,
     /// The recorder box's screenshot button pressed: taken once the panel is gone.
     shot: Option<capture::Shot>,
 }
@@ -1036,7 +1052,7 @@ impl Shell {
                 let output = s.output().to_string();
                 // The pointer on the bar's menu holds the side panel under it, as the bar does.
                 if let Some(p) = self.side.as_mut().filter(|p| p.output == output) {
-                    p.menu = on;
+                    p.menu = on && !p.leaving;
                 }
                 return Task::batch([self.sheet_keys(&output), self.hover(id)]);
             }
@@ -1051,7 +1067,8 @@ impl Shell {
                 }
                 return self.close_sheet(&output);
             }
-            MenuEvent::Closed => {}
+            // The side panel's word, heard on its own channel (`side_event`).
+            MenuEvent::Closed | MenuEvent::Out(_) => {}
         }
         Task::none()
     }
@@ -1369,7 +1386,7 @@ impl Shell {
         let faces = notices::group_pictures(&list, &mut drawn);
         let bar = self.bar_over.is_some_and(|b| self.screens.values().any(|s| s.strip == b && s.output() == name));
         let menu = self.screens.values().any(|s| s.output() == name && s.menu_over);
-        self.side = Some(Panel { band, corner: !band && !bell, over: false, bell, bar, menu, list, faces, drawn, pictures: side::Pictures::new(&self.colours), output: name.clone(), shut: false, pinned: false, shot: None });
+        self.side = Some(Panel { band, corner: !band && !bell, over: false, bell, bar, menu, leaving: false, list, faces, drawn, pictures: side::Pictures::new(&self.colours), output: name.clone(), shut: false, pinned: false, shot: None });
         let Some(s) = self.screens.values_mut().find(|s| s.output() == name) else { return Task::none() };
         // Opened by the bell, the pointer on the bar: the keys at once.
         if s.menu.is_none() {
@@ -1406,6 +1423,7 @@ impl Shell {
                 return Task::batch([self.sheet_keys(&output), strip.map_or_else(Task::none, |id| self.hover(id))]);
             }
             MenuEvent::Dismiss => p.shut = true,
+            MenuEvent::Out(out) => p.leaving = !out,
             // The switches: dark / light (mp-theme taps the shell back), do not disturb.
             MenuEvent::Pick(0) => niri::act(json!({ "Spawn": { "command": ["mp-theme", "toggle"] } })),
             MenuEvent::Pick(side::PIN) => p.pinned = !p.pinned,
@@ -1501,7 +1519,7 @@ impl Shell {
         let Some(s) = self.screens.values().find(|s| s.strip == strip) else { return Task::none() };
         let output = s.output().to_string();
         if let Some(p) = self.side.as_mut().filter(|p| p.output == output) {
-            p.bar = on;
+            p.bar = on && !p.leaving;
         }
         self.sheet_keys(&output)
     }
@@ -1527,7 +1545,24 @@ impl Shell {
             made.push(Task::done(Message::NewLayerShell { settings: capture_layer(screen, keys), id }));
             cards.push((id, output));
         }
-        self.sharing = Some(Sharing { cards, pictures: capture::Pictures::new(&self.colours) });
+        // The windows read now (the bar keeps no names), each on its workspace's screen,
+        // in the bar's order: its workspaces left to right, then as they opened.
+        let d = niri::desktop();
+        let mut windows: Vec<(u64, Shared)> = niri::named_windows()
+            .into_iter()
+            .filter_map(|(id, workspace, app_id, title)| {
+                let w = d.workspaces.iter().find(|w| Some(w.id) == workspace)?;
+                let picture = self.programs.get(&app_id).copied().unwrap_or_else(|| category::index(category::pick(&app_id, "")));
+                // Leading picture signs off (Claude Code's spinner, as niri's title strips did).
+                let title = title.trim_start_matches(|c: char| !(c.is_alphanumeric() || c.is_ascii_punctuation())).to_string();
+                let name = if title.is_empty() { app_id } else { title };
+                Some((w.idx, Shared { id, output: w.output.clone(), name, picture }))
+            })
+            .collect();
+        windows.sort_by_key(|(idx, w)| (*idx, w.id));
+        let c = &self.colours;
+        let programs = category::pictures().iter().map(|(_, svg)| icon::Pair::new(svg, style::ICON, c.ink, c.ink)).collect();
+        self.sharing = Some(Sharing { cards, pictures: capture::Pictures::new(c), windows: windows.into_iter().map(|(_, w)| w).collect(), programs });
         Task::batch(made)
     }
 
@@ -1541,8 +1576,8 @@ impl Shell {
     fn share_card(&mut self, id: Id, out: capture::Out) -> Task<Message> {
         let Some(sharing) = &self.sharing else { return Task::none() };
         let pick = match out {
-            capture::Out::Share { window: true } => share::Pick::Window,
-            capture::Out::Share { window: false } => match sharing.cards.iter().find(|(card, _)| *card == id) {
+            capture::Out::Share(Some(window)) => share::Pick::Window(window),
+            capture::Out::Share(None) => match sharing.cards.iter().find(|(card, _)| *card == id) {
                 Some((_, output)) => share::Pick::Screen(output.clone()),
                 None => return Task::none(),
             },
@@ -1558,8 +1593,15 @@ impl Shell {
         if let Some(c) = self.capturing.as_ref().filter(|c| c.id == id) {
             return self.capture.view(c.card, c.settings, &c.pictures, &self.colours).map(Message::Capture);
         }
-        if let Some(sharing) = self.sharing.as_ref().filter(|s| s.cards.iter().any(|(card, _)| *card == id)) {
-            return self.capture.view(capture::Card::Share, false, &sharing.pictures, &self.colours).map(move |out| Message::ShareCard(id, out));
+        if let Some((sharing, output)) = self.sharing.as_ref().and_then(|s| Some((s, &s.cards.iter().find(|(card, _)| *card == id)?.1))) {
+            // This screen's windows, when the app takes a window.
+            let windows = if share::windows() {
+                let mine = sharing.windows.iter().filter(|w| w.output == *output);
+                mine.map(|w| mp_ui::drop::Item::Row(mp_ui::drop::Row { icon: sharing.programs[w.picture].clone(), label: w.name.as_str(), after: None, picked: false, pick: capture::Out::Share(Some(w.id)) })).collect()
+            } else {
+                Vec::new()
+            };
+            return self.capture.share(&sharing.pictures, windows, &self.colours).map(move |out| Message::ShareCard(id, out));
         }
         if let Some(music) = self.music.as_ref().filter(|m| m.shows_window(id)) {
             return music.window_view();

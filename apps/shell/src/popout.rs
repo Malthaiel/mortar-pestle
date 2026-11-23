@@ -443,6 +443,7 @@ impl<Message> Popout<'_, Message> {
             // Grown out of a menu it slides smooth, out and back (his pick 2026-11-21).
             side.out.go_with(if part.open { 1.0 } else { 0.0 }, now, if side.grow { motion::EFFECTS_SLOW } else { motion::SPATIAL });
             side.target = Some(part.open);
+            shell.publish((part.on_event)(MenuEvent::Out(part.open)));
         }
         // Faded out on closing: the insides go.
         if s.alive && !self.open && s.alpha.value(now) <= 0.0 && !s.alpha.moving(now) {

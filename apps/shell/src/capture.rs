@@ -108,8 +108,8 @@ pub enum Out {
     Set(Set),
     /// The settings page in (true) or out.
     Page(bool),
-    /// The share card's pick: the screen it is on, or a window.
-    Share { window: bool },
+    /// The share card's pick: the screen it is on (none), or one of its windows by niri's id.
+    Share(Option<u64>),
     Close,
 }
 
@@ -307,7 +307,7 @@ impl Capture {
         let act = |k| Some(Out::Act(k));
         match card {
             Card::Shot => vec![(&p.full, act(Kind::Shot(Shot::Screen))), (&p.region, act(Kind::Shot(Shot::Region))), (&p.window, act(Kind::Shot(Shot::Window))), (&p.files, act(Kind::Files))],
-            Card::Share => vec![(&p.full, Some(Out::Share { window: false })), (&p.window, crate::share::windows().then_some(Out::Share { window: true }))],
+            Card::Share => vec![(&p.full, Some(Out::Share(None)))],
             Card::Record => {
                 let on = self.want.on;
                 vec![(&p.replay[!on as usize], on.then_some(Out::Act(Kind::Replay))), (&p.settings, Some(Out::Page(true)))]
@@ -322,6 +322,21 @@ impl Capture {
         let inside: Element<'a, Out> = match card {
             Card::Shot | Card::Share => row.into(),
             Card::Record => slide::slide(vec![row.into(), self.settings(p, c)], settings as usize).into(),
+        };
+        ask::over(ask::bare(inside, c), Out::Close, c)
+    }
+
+    /// The share card (his picks 2026-11-22): this screen's tile, and under it this
+    /// screen's windows, a row each (the drop-down's rows: the bar's program picture and
+    /// the window's name), the list no wider than the side panel, a longer name cut at
+    /// its edge. Discord on Wayland can't list them itself: the desktop's card does.
+    pub fn share<'a>(&'a self, p: &'a Pictures, windows: Vec<Item<'a, Out>>, c: &Colours) -> Element<'a, Out> {
+        let row = row(self.tiles(Card::Share, p).into_iter().map(|(picture, on)| tile(picture, on, c))).spacing(GAP_2);
+        let inside: Element<'a, Out> = if windows.is_empty() {
+            row.into()
+        } else {
+            let w = drop::width(&windows).min(crate::side::WIDTH);
+            column![row, container(drop::menu(windows, None, *c)).width(w).clip(true)].spacing(GAP_2).into()
         };
         ask::over(ask::bare(inside, c), Out::Close, c)
     }

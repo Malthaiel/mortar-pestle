@@ -45,13 +45,6 @@ pub fn spawn(command: Vec<String>) -> Result<(), String> {
     act(json!({ "Spawn": { "command": command } }))
 }
 
-/// A window picked with niri's own picker (the pointer turns to a cross, a click on a
-/// window picks it): its id, none for Esc or a click on no window. Waits for the click.
-/// niri answers `PickWindow` with `PickedWindow`, so `ask` can't read it.
-pub fn pick_window() -> Option<u64> {
-    request(&Value::from("PickWindow")).ok()?.get("PickedWindow")?.get("id")?.as_u64()
-}
-
 /// The first window of the program named `app_id`, as niri lists it (`id`, `pid`,
 /// `is_focused`, `workspace_id`...); with `pid`, only that process's.
 pub fn window(app_id: &str, pid: Option<u32>) -> Option<Value> {
