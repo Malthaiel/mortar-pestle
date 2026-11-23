@@ -163,9 +163,11 @@ fn lists() -> Vec<Id> {
 }
 
 /// What the panel keeps that lives on its surface, read off it as it shuts (before it is
-/// dropped: a read runs once the surfaces are built again): its lists' scroll spots.
-pub fn read_kept() -> Task<Vec<(Id, Vector)>> {
-    mp_ui::scroll::spots(lists())
+/// dropped: a read runs once the surfaces are built again): its lists' scroll spots and
+/// the box that had your typing (`mp_ui::field::which`).
+pub fn read_kept() -> Task<(Vec<(Id, Vector)>, Option<Id>)> {
+    let fields = vec![tasks::field_id(), day::name_id(), details::title_id(), details::notes_id()];
+    mp_ui::scroll::spots(lists()).then(move |spots| mp_ui::field::which(fields.clone()).map(move |typed| (spots.clone(), typed)))
 }
 
 /// Where the panel is, a step of the mouse's Back and Forward: the day picked, the month
@@ -183,9 +185,13 @@ struct Spot {
 /// the music box's reopen-as-shut rule): the day picked, a details page left open with
 /// what you changed on it (still saved only by Back), each list's scroll spot (`lists`,
 /// read off the surface as it goes: `mp_ui::scroll::spots`; `Panel::kept`), the month
-/// shown, the steps Back and Forward walk. A menu, a new event's name
-/// and the typing go, as in the music box. Anything new in the panel keeps its state
-/// here too.
+/// shown, the steps Back and Forward walk, the words typed in "Add a task" and a new
+/// event with the name typed so far (in their boxes, unsaved, as the music box's search
+/// words: his asks 2026-11-23, "dont save it as a task just keep the letters in the type
+/// box", then the same for the event's name), and the box your typing was in, which gets
+/// the keys back as it opens (`typed`, read off the surface as it goes: his ask
+/// 2026-11-23, "type without having to click in the same box"). A menu goes. Anything
+/// new in the panel keeps its state here too.
 #[derive(Default)]
 pub struct Kept {
     picked: Option<Day>,
@@ -194,6 +200,10 @@ pub struct Kept {
     month: Option<(i32, u32)>,
     behind: Vec<Spot>,
     ahead: Vec<Spot>,
+    draft: String,
+    naming: Option<(Day, u32, u32)>,
+    name: String,
+    pub typed: Option<Id>,
 }
 
 impl Kept {
@@ -220,10 +230,11 @@ pub struct Panel {
     pub shut: bool,
     /// The day picked: where it was last time (`Kept`), else today.
     pub picked: Day,
-    /// You are typing in "Add a task": held open with the keys; what you typed.
+    /// You are typing in "Add a task"; what you typed (kept in its box when it shuts).
     writing: bool,
     draft: String,
-    /// A new event you are naming: its day and stretch (minutes), what you typed.
+    /// A new event you are naming: its day and stretch (minutes), what you typed (kept,
+    /// unsaved, when it shuts).
     naming: Option<(Day, u32, u32)>,
     name: String,
     /// A press held on the hours (a drag): held open till let go.
@@ -241,6 +252,9 @@ pub struct Panel {
     /// whether it was put back so, so the hours don't scroll to their first hour.
     pub back: Vec<(Id, Vector)>,
     reopened: bool,
+    /// The box that had your typing as it shut: given the keys back on its first layout
+    /// (`main.rs` takes it).
+    pub typed: Option<Id>,
     /// The month shown (the month part turns it and says so: `Act::Month`); a day picked
     /// brings its own.
     month: (i32, u32),
@@ -253,16 +267,17 @@ impl Panel {
     /// Opened on `output` where it was when it last shut (`kept`), else on `today`.
     pub fn new(id: window::Id, output: String, key: bool, kept: Kept, today: Day, store: &Store) -> Self {
         let marks = Rc::new(store.marks());
-        let (writing, draft, naming, name, held, hit, menu) = (false, String::new(), None, String::new(), false, Rectangle::default(), None);
+        let writing = kept.typed == Some(tasks::field_id());
+        let (draft, naming, name, held, hit, menu) = (kept.draft, kept.naming, kept.name, false, Rectangle::default(), None);
         let (picked, showing, reopened) = (kept.picked.unwrap_or(today), kept.page.is_some(), !kept.spots.is_empty());
         let (month, behind, ahead) = (kept.month.unwrap_or((picked.0, picked.1)), kept.behind, kept.ahead);
-        Self { id, output, edge: !key, over: false, key, entered: false, shut: false, picked, writing, draft, naming, name, held, hit, menu, marks, showing, details: kept.page, back: kept.spots, reopened, month, behind, ahead }
+        Self { id, output, edge: !key, over: false, key, entered: false, shut: false, picked, writing, draft, naming, name, held, hit, menu, marks, showing, details: kept.page, back: kept.spots, reopened, typed: kept.typed, month, behind, ahead }
     }
 
     /// Shut: what it keeps for the next open (`Kept`; the spots come after, read off
     /// the surface: `read_kept`).
     pub fn kept(self) -> Kept {
-        Kept { picked: Some(self.picked), page: self.details.filter(|_| self.showing), spots: Vec::new(), month: Some(self.month), behind: self.behind, ahead: self.ahead }
+        Kept { picked: Some(self.picked), page: self.details.filter(|_| self.showing), spots: Vec::new(), month: Some(self.month), behind: self.behind, ahead: self.ahead, draft: self.draft, naming: self.naming, name: self.name, typed: None }
     }
 
     fn spot(&self, store: &Store) -> Spot {
@@ -316,14 +331,6 @@ impl Panel {
         {
             (self.details, self.showing) = (Some(d), true);
         }
-    }
-
-    /// The pointer gone off it (it shuts, typing or not: his ask 2026-11-23, "when my
-    /// mouse leaves the left panel ... goes away"): your typing ends as on a click off,
-    /// a task or a new event's name kept.
-    pub fn left(&mut self, store: &mut Store) {
-        self.keep(store);
-        self.named(store);
     }
 
     fn page(&mut self) -> Option<&mut Details> {
@@ -754,5 +761,24 @@ mod tests {
         assert_eq!(ticks(&mut Reminded { local: m(mar8, 119), real: 0 }, &[(m(mar8, 180), 1)]), ["Skipped"]);
         // Asleep from 1:00 to 3:00: only the minute it wakes.
         assert!(ticks(&mut Reminded { local: m(mar8, 60), real: 0 }, &[(m(mar8, 180), 120)]).is_empty());
+    }
+
+    /// Typing in "Add a task" and naming a new event, then the pointer off the panel (it
+    /// shuts) and back: the words are in their boxes again and nothing was saved (round 4
+    /// had saved both as the pointer left).
+    #[test]
+    fn leaving_keeps_typed_words_unsaved() {
+        let path = std::env::temp_dir().join(format!("mp-calendar-leave-{}.ics", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let mut s = Store::load(path.clone());
+        let today = (2026, 10, 23);
+        let mut p = Panel::new(window::Id::unique(), "DP-1".into(), false, Kept::default(), today, &s);
+        for act in [Act::Draft("milk".into()), Act::New(540, 600), Act::Name("lunch".into())] {
+            let _ = p.act(act, &mut s);
+        }
+        let p = Panel::new(window::Id::unique(), "DP-1".into(), false, p.kept(), today, &s);
+        assert_eq!((p.draft.as_str(), p.naming, p.name.as_str()), ("milk", Some((today, 540, 600)), "lunch"));
+        assert!(s.on(today).is_empty());
+        let _ = std::fs::remove_file(&path);
     }
 }

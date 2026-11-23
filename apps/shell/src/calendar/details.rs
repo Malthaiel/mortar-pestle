@@ -77,8 +77,13 @@ pub struct Details {
 }
 
 /// The page's name field.
-fn title_id() -> iced::widget::Id {
+pub(super) fn title_id() -> iced::widget::Id {
     iced::widget::Id::new("calendar-details-name")
+}
+
+/// The page's notes (an id so your typing there comes back after a close: `read_kept`).
+pub(super) fn notes_id() -> iced::widget::Id {
+    iced::widget::Id::new("calendar-details-notes")
 }
 
 /// Every 15 minutes of a day and its end (24:00, "12 AM"), as the clock writes them.
@@ -273,7 +278,7 @@ pub fn view<'a>(d: &'a Details, back: &image::Handle, trash: &Pair, c: Colours) 
     }
     let hairline = c.hairline;
     let rule = container(space()).height(STROKE).width(Length::Fill).style(move |_| container::background(hairline));
-    let notes = field::area("Add notes", &d.notes, &c).on_action(Act::Notes).height(Length::Fill);
+    let notes = field::area("Add notes", &d.notes, &c).id(notes_id()).on_action(Act::Notes).height(Length::Fill);
     column(rows).push(container(rule).padding([GAP_2, 0.0])).push(notes).height(Length::Fill).into()
 }
 

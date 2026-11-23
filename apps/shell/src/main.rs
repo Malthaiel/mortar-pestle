@@ -494,7 +494,7 @@ enum Message {
     Cal(calendar::Act),
     /// What the left panel keeps, read off it as it shut: its lists' scroll spots. Then
     /// it goes.
-    CalShut(Vec<(iced::widget::Id, iced::Vector)>),
+    CalShut(Vec<(iced::widget::Id, iced::Vector)>, Option<iced::widget::Id>),
     /// The mouse's Back (or Forward) on a surface (the left panel's walks its steps).
     CalWalk(Id, bool),
     /// What the side panel keeps, read off it as it shut (its list's spot, the opened
@@ -889,7 +889,7 @@ impl Shell {
             Message::Side(event) => return self.side_event(event),
             Message::Left(event) => return self.left_event(event),
             Message::Cal(act) => return self.calendar_act(act),
-            Message::CalShut(spots) => return self.left_shut(spots),
+            Message::CalShut(spots, typed) => return self.left_shut(spots, typed),
             Message::CalWalk(id, back) => {
                 if let Some(p) = self.calendar.as_mut().filter(|p| p.id == id && p.over) {
                     p.walk(back, &mut self.calendar_file);
@@ -1300,7 +1300,14 @@ impl Shell {
         let Some(s) = self.screens.values().find(|s| s.calendar_zone == id) else { return Task::none() };
         let output = s.output().to_string();
         match &mut self.calendar {
-            Some(p) if p.output == output => p.edge = on,
+            // The keys follow the strip too: a pointer pushed against the screen's edge
+            // sits on this strip, not the panel (its pointer part stops at the frame's
+            // strip, `drawer` Look.pointer), so typing went to the window under it till
+            // the pointer moved in (his find 2026-11-23).
+            Some(p) if p.output == output => {
+                p.edge = on;
+                return keys(p.id, p.edge || p.over);
+            }
             Some(_) => {}
             None if on => return self.open_left(output, false),
             None => {}
@@ -1322,8 +1329,9 @@ impl Shell {
             exclusive_zone: Some(-1),
             size: LayerSize::fill_height(width as u32),
             margin: Some(Margin { top: style::BAR as i32, ..Default::default() }),
-            // Its keys (Esc) only while the pointer is on it.
-            keyboard_interactivity: KeyboardInteractivity::None,
+            // Its keys only while the pointer is on it or its edge strip: opened from the
+            // strip, the pointer is there (`left_hover`).
+            keyboard_interactivity: keyboard(!key),
             output_option: OutputOption::Output(s.info.wl_output()),
             namespace: Some("mp-shell-calendar".into()),
             ..Default::default()
@@ -1377,34 +1385,37 @@ impl Shell {
             mp_ui::drawer::Event::Hover(on) => {
                 p.over = on;
                 p.entered |= on;
-                if !p.open() {
-                    p.left(&mut self.calendar_file);
-                }
-                return keys(p.id, on);
+                // Leaving is not a click off: half-typed words (a task, a new event's
+                // name) stay in their boxes, unsaved (`calendar::Kept`). Saving them here
+                // turned his test letters into tasks (his ask 2026-11-23: "dont save it as
+                // a task just keep the letters in the type box").
+                return keys(p.id, on || p.edge);
             }
             mp_ui::drawer::Event::Hit(hit) => {
                 p.hit = hit;
-                // Its first layout: the lists back where they were when it shut.
+                // Its first layout: the lists back where they were when it shut, and your
+                // typing in the box it was in (his ask 2026-11-23).
                 let back = mp_ui::scroll::back(&std::mem::take(&mut p.back));
-                return Task::batch([input_region(p.id, vec![hit]), back]);
+                let typed = p.typed.take().map_or_else(Task::none, iced::widget::operation::focus);
+                return Task::batch([input_region(p.id, vec![hit]), back, typed]);
             }
             // Gone in: what it keeps read off it while it still shows (`left_shut` then
             // drops it). A read runs only after the surfaces are built again from the
             // shell, so one sent as the panel was dropped found nothing (chat 9's spots,
             // found 2026-11-23 in iced_exwlshell's `run_action`): read first, drop after.
-            mp_ui::drawer::Event::Closed if !p.open() => return calendar::read_kept().map(Message::CalShut),
+            mp_ui::drawer::Event::Closed if !p.open() => return calendar::read_kept().map(|(spots, typed)| Message::CalShut(spots, typed)),
             mp_ui::drawer::Event::Closed => {}
         }
         Task::none()
     }
 
-    /// The left panel's kept spots read: kept for the next open, and the panel gone,
-    /// unless the pointer came back on it meanwhile.
-    fn left_shut(&mut self, spots: Vec<(iced::widget::Id, iced::Vector)>) -> Task<Message> {
+    /// The left panel's kept spots and typing box read: kept for the next open, and the
+    /// panel gone, unless the pointer came back on it meanwhile.
+    fn left_shut(&mut self, spots: Vec<(iced::widget::Id, iced::Vector)>, typed: Option<iced::widget::Id>) -> Task<Message> {
         let Some(p) = self.calendar.take_if(|p| !p.open()) else { return Task::none() };
         let id = p.id;
         self.calendar_kept = p.kept();
-        self.calendar_kept.spots = spots;
+        (self.calendar_kept.spots, self.calendar_kept.typed) = (spots, typed);
         iced::window::close(id)
     }
 

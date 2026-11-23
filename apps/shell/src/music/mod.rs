@@ -673,6 +673,9 @@ struct Library {
     ahead: Vec<Spot>,
     /// The box's lists' scroll spots as it last shut, put back as it opens.
     spots: Vec<(Id, Vector)>,
+    /// The box that had your typing as it last shut, given the keys back as it opens
+    /// (his ask 2026-11-23: "type without having to click in the same box").
+    typed: Option<Id>,
     /// Songs' words by `words::key`, fetched while the box is open.
     words: HashMap<String, words::Words>,
     /// Albums opened off the internet, by key (`Artist/Title`, as a folder).
@@ -852,7 +855,9 @@ enum Message {
     /// it shut.
     Back,
     Forward,
-    Spots(Vec<(Id, Vector)>),
+    /// What the box keeps, read off it as it went in (`read_kept`): its lists' spots and
+    /// the box that had the keys. Then it goes.
+    Kept(Vec<(Id, Vector)>, Option<Id>),
     Sort(Sort),
     Files(bool),
     Close,
@@ -993,6 +998,7 @@ impl Library {
             back: Vec::new(),
             ahead: Vec::new(),
             spots: Vec::new(),
+            typed: None,
             words: HashMap::new(),
             stats: stats::Stats::default(),
             web: HashMap::new(),
@@ -1609,7 +1615,14 @@ impl Library {
             // The mouse's Back and Forward walk the steps (his asks, chat 58 and 2026-11-12).
             Message::Back => return self.walk(true),
             Message::Forward => return self.walk(false),
-            Message::Spots(spots) => self.spots = spots,
+            // Unless the pointer came back on it meanwhile.
+            Message::Kept(spots, typed) => {
+                let hold = self.hold();
+                if self.top.as_ref().is_some_and(|t| !t.open(hold)) {
+                    (self.spots, self.typed) = (spots, typed);
+                    return self.drop_top();
+                }
+            }
             Message::Sort(s) => {
                 // Picking the current one again flips it; Custom has no direction.
                 self.descending = if s == self.sort && s != Sort::Custom { !self.descending } else { s.descending() };
@@ -1733,18 +1746,36 @@ impl Library {
                 if !std::mem::take(&mut t.fresh) {
                     return region;
                 }
-                return Task::batch([region, mp_ui::scroll::back(&self.spots)]);
+                // Your typing back in the box it was in, then asked, so the box lights.
+                let typed = match self.typed.take() {
+                    Some(id) => operation::focus(id).chain(self.ask_focus()),
+                    None => Task::none(),
+                };
+                return Task::batch([region, mp_ui::scroll::back(&self.spots), typed]);
             }
-            drawer::Event::Closed if !t.open(hold) => return self.drop_top(),
+            drawer::Event::Closed if !t.open(hold) => return self.read_kept(),
             drawer::Event::Closed => {}
         }
         Task::none()
     }
 
-    /// Shut: the surface goes; the pages, tab, search words and lists stay, and each
-    /// list's scroll spot is read off it first (his ask 2026-11-12: "closing it keeps
-    /// the panel on the same screen"). A menu, a name being typed and the typing line
-    /// go (his pick: the box waits for a click to type).
+    /// Gone in: what it keeps read off it WHILE IT STILL SHOWS, each list's scroll spot
+    /// (his ask 2026-11-12: "closing it keeps the panel on the same screen") and the box
+    /// that had your typing, to get the keys back as it opens (his ask 2026-11-23, "type
+    /// without having to click in the same box", over his earlier pick "the box waits for
+    /// a click to type"); `Message::Kept` then drops it. A read runs only once the
+    /// surfaces are built again: sent from `drop_top`, after `self.top.take()`, it walked
+    /// an empty surface and found nothing (logged 2026-11-23: 0 lists, no box), so the
+    /// box had reopened at the top all along. Esc lets go of the keys first, so a box
+    /// shut by Esc opens without them.
+    fn read_kept(&self) -> Task<Message> {
+        let fields = vec![field_id(Field::Wall, Surface::Drawer), field_id(Field::Web, Surface::Drawer), playlist::name_id(Surface::Drawer)];
+        mp_ui::scroll::spots(lists(Surface::Drawer).to_vec()).then(move |spots| mp_ui::field::which(fields.clone()).map(move |typed| Message::Kept(spots.clone(), typed)))
+    }
+
+    /// Shut: the surface goes; the pages, tab, search words and lists stay (what it
+    /// keeps off the surface is read first: `read_kept`). A menu goes; a playlist's name
+    /// being typed stays.
     fn drop_top(&mut self) -> Task<Message> {
         let Some(t) = self.top.take() else { return Task::none() };
         *OPEN.lock().unwrap() = None;
@@ -1759,9 +1790,9 @@ impl Library {
             library::save_shown(&key, &format!("{:?}", self.tab));
         }
         if self.at == Surface::Drawer {
-            (self.open, self.typing, self.naming, self.hovered) = (None, None, None, None);
+            (self.open, self.typing, self.hovered) = (None, None, None);
         }
-        mp_ui::scroll::spots(lists(Surface::Drawer).to_vec()).map(Message::Spots).chain(window::close(t.id))
+        window::close(t.id)
     }
 
     /// Super+M, the Start menu's Music row and the box's button (his picks, Music Window

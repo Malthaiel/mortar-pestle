@@ -67,6 +67,39 @@ pub fn focused(id: iced::widget::Id) -> iced::Task<bool> {
     iced::advanced::widget::operate(Focused { id, on: false })
 }
 
+/// Which of fields `ids` has the keys, ALWAYS answered: None when none does (iced's
+/// `find_focused` gives no answer then: the trap above). A panel reads it as it shuts
+/// and gives that box the keys back on its first layout (`operation::focus`), so your
+/// typing goes straight on where you left it (his ask 2026-11-23: "type without having
+/// to click in the same box"; the calendar and the music box). Only `ids`: a field on
+/// another surface may have the keys.
+pub fn which(ids: Vec<iced::widget::Id>) -> iced::Task<Option<iced::widget::Id>> {
+    iced::advanced::widget::operate(Which { ids, on: None })
+}
+
+struct Which {
+    ids: Vec<iced::widget::Id>,
+    on: Option<iced::widget::Id>,
+}
+
+impl iced::advanced::widget::Operation<Option<iced::widget::Id>> for Which {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation<Option<iced::widget::Id>>)) {
+        operate(self);
+    }
+
+    fn focusable(&mut self, id: Option<&iced::widget::Id>, _: iced::Rectangle, state: &mut dyn iced::advanced::widget::operation::Focusable) {
+        if state.is_focused()
+            && let Some(id) = id.filter(|id| self.ids.contains(id))
+        {
+            self.on = Some(id.clone());
+        }
+    }
+
+    fn finish(&self) -> iced::advanced::widget::operation::Outcome<Option<iced::widget::Id>> {
+        iced::advanced::widget::operation::Outcome::Some(self.on.clone())
+    }
+}
+
 struct Focused {
     id: iced::widget::Id,
     on: bool,
@@ -85,5 +118,42 @@ impl iced::advanced::widget::Operation<bool> for Focused {
 
     fn finish(&self) -> iced::advanced::widget::operation::Outcome<bool> {
         iced::advanced::widget::operation::Outcome::Some(self.on)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iced::advanced::widget::Operation;
+    use iced::advanced::widget::operation::{Focusable, Outcome};
+    use iced::widget::Id;
+
+    struct On(bool);
+
+    impl Focusable for On {
+        fn is_focused(&self) -> bool {
+            self.0
+        }
+        fn focus(&mut self) {}
+        fn unfocus(&mut self) {}
+    }
+
+    /// Answers even when no field has the keys (iced's own reader goes silent then), and
+    /// only for the fields asked about.
+    #[test]
+    fn which_always_answers_and_only_for_its_ids() {
+        let answer = |seen: &[(&'static str, bool)]| {
+            let mut w = Which { ids: vec![Id::new("a"), Id::new("b")], on: None };
+            for (id, on) in seen {
+                w.focusable(Some(&Id::new(*id)), iced::Rectangle::default(), &mut On(*on));
+            }
+            match w.finish() {
+                Outcome::Some(found) => found,
+                _ => panic!("no answer"),
+            }
+        };
+        assert_eq!(answer(&[("a", false), ("b", false)]), None);
+        assert_eq!(answer(&[("other", true), ("a", false)]), None);
+        assert_eq!(answer(&[("a", false), ("b", true)]), Some(Id::new("b")));
     }
 }
