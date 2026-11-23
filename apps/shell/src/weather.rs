@@ -161,7 +161,7 @@ fn sky(icon: &str) -> Sky {
 
 /// `~/.cache/mp-shell/weather`: the last reading as "<seconds since 1970> <°F> <sky>".
 fn file() -> PathBuf {
-    crate::apps::xdg("XDG_CACHE_HOME", ".cache").join("mp-shell/weather")
+    mp_ui::desktop::xdg("XDG_CACHE_HOME", ".cache").join("mp-shell/weather")
 }
 
 #[cfg(test)]

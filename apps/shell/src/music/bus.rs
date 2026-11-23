@@ -43,10 +43,8 @@ pub fn calls() -> Subscription<Call> {
         let (tx, rx) = mpsc::unbounded();
         thread::spawn(move || {
             let serve = async {
-                // zbus's default asks "take it, and let it be taken": a second start
-                // stole the name (found in mp-files 2026-11-03). Neither: it ends below.
-                let builder = zbus::connection::Builder::session().allow_name_replacements(false).replace_existing_names(false);
-                let _conn = builder.serve_at(PATH, Music(tx)).name(NAME).build().await?;
+                // Held alone (`mp_ui::bus`): a second strip's ask ends below.
+                let _conn = mp_ui::bus::alone().serve_at(PATH, Music(tx)).name(NAME).build().await?;
                 std::future::pending::<zbus::Result<()>>().await
             };
             // Another copy holding the name (NameTaken) takes the shortcut; the strip

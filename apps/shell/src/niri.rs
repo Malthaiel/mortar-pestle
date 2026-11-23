@@ -1,12 +1,12 @@
 //! niri: what its own config says, so the shell matches the windows, and its
-//! windows and workspaces, read live from its socket.
+//! windows and workspaces, read live from its socket (`mp_ui::niri`).
 
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::net::UnixStream;
 use std::sync::Mutex;
 use std::thread;
 
 use iced::Subscription;
+use mp_ui::niri::{ask, connect};
 use serde_json::Value;
 
 /// A window as niri reports it: only what the bar draws (which workspace holds it, and
@@ -40,10 +40,6 @@ pub static DESKTOP: Mutex<Desktop> = Mutex::new(Desktop { windows: Vec::new(), w
 
 pub fn desktop() -> Desktop {
     DESKTOP.lock().unwrap().clone()
-}
-
-fn connect() -> std::io::Result<UnixStream> {
-    UnixStream::connect(std::env::var_os("NIRI_SOCKET").ok_or(std::io::ErrorKind::NotFound)?)
 }
 
 /// Fires whenever `DESKTOP` changes: only what the strip draws is kept in it, so a
@@ -142,25 +138,6 @@ pub fn focused_window() -> Option<u64> {
     ask("FocusedWindow")?["id"].as_u64()
 }
 
-/// The shell's own window named `app_id` (the big music window): niri's id for it, and
-/// whether it has the keyboard. Asked on the caller's thread.
-pub fn own_window(app_id: &str) -> Option<(u64, bool)> {
-    let pid = u64::from(std::process::id());
-    let Value::Array(windows) = ask("Windows")? else { return None };
-    let w = windows.iter().find(|w| w["app_id"] == app_id && w["pid"].as_u64() == Some(pid))?;
-    Some((w["id"].as_u64()?, w["is_focused"].as_bool().unwrap_or(false)))
-}
-
-/// One request (`"Outputs"`) on a connection of its own, on the caller's thread.
-fn ask(what: &str) -> Option<Value> {
-    let mut s = connect().ok()?;
-    s.write_all(format!("\"{what}\"\n").as_bytes()).ok()?;
-    let mut line = String::new();
-    BufReader::new(s).read_line(&mut line).ok()?;
-    let mut reply: Value = serde_json::from_str(&line).ok()?;
-    Some(reply["Ok"][what].take())
-}
-
 /// niri's screens by name (`DP-1`): its model (`LG ULTRAGEAR+`) and its size in
 /// logical pixels; asked on the caller's thread.
 pub fn screens() -> Vec<(String, String, u64)> {
@@ -176,16 +153,11 @@ pub fn screens() -> Vec<(String, String, u64)> {
     out
 }
 
-/// Asks niri to do something (`{"FocusWindow":{"id":3}}`) on its own connection:
-/// the event stream's takes no more requests. Off the drawing thread.
+/// Asks niri to do something (`{"FocusWindow":{"id":3}}`), off the drawing thread
+/// (`mp_ui::niri::act` waits for niri's answer).
 pub fn act(action: Value) {
     thread::spawn(move || {
-        let request = serde_json::json!({ "Action": action }).to_string() + "\n";
-        let mut reply = String::new();
-        if let Err(e) = connect().and_then(|mut s| {
-            s.write_all(request.as_bytes())?;
-            BufReader::new(s).read_line(&mut reply)
-        }) {
+        if let Err(e) = mp_ui::niri::act(action) {
             eprintln!("mp-shell: niri action: {e}");
         }
     });

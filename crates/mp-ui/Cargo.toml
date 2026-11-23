@@ -17,9 +17,11 @@ resvg.workspace = true
 image.workspace = true
 # The colours-changed tap (SIGUSR2 held + waited for), as the shell's own signals.
 libc.workspace = true
-# The desktop's Open window (`portal`), asked over the session bus: the zbus the shell
-# already builds.
-zbus.workspace = true
+# The desktop's Open window (`portal`), asked over the session bus, and one copy of a
+# program on it (`bus`, serving its calls): the zbus the shell already builds.
+zbus = { workspace = true, features = ["service"] }
+# niri's answers on its socket (`niri`): the serde_json every app builds.
+serde_json.workspace = true
 
 [lints]
 workspace = true

@@ -43,8 +43,7 @@ fn uid() -> u32 {
 }
 
 pub fn home_bin() -> PathBuf {
-    let data = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| crate::places::home().join(".local/share"));
-    data.join("Trash")
+    mp_ui::desktop::xdg("XDG_DATA_HOME", ".local/share").join("Trash")
 }
 
 fn ready(root: &Path) -> io::Result<()> {
@@ -125,7 +124,7 @@ pub fn bin(path: &Path) -> io::Result<Binned> {
     ready(&home)?;
     let (root, named) = if fs::metadata(&home)?.dev() == dev { (home, path.to_path_buf()) } else { drive_bin(path, dev)? };
     let base = path.file_name().map(|n| n.to_string_lossy().into_owned()).ok_or_else(|| io::Error::other("no name"))?;
-    let body = format!("[Trash Info]\nPath={}\nDeletionDate={}\n", folder::address(&named).trim_start_matches("file://"), stamp(now()));
+    let body = format!("[Trash Info]\nPath={}\nDeletionDate={}\n", mp_ui::portal::address(&named).trim_start_matches("file://"), stamp(now()));
     for n in 1.. {
         let b = Binned { root: root.clone(), name: nth(&base, n), from: path.to_path_buf() };
         // The info first, made only if new: it claims the name (the spec's way).
@@ -178,7 +177,7 @@ pub fn delete(path: &Path) -> io::Result<()> {
 fn roots() -> Vec<(PathBuf, Option<PathBuf>)> {
     let mut out = vec![(home_bin(), None)];
     let mounts = fs::read_to_string("/proc/self/mounts").unwrap_or_default();
-    for top in mounts.lines().filter_map(|l| l.split(' ').nth(1)).map(|t| PathBuf::from(folder::unescape(&t.replace("\\040", " ")))) {
+    for top in mounts.lines().filter_map(|l| l.split(' ').nth(1)).map(|t| PathBuf::from(mp_ui::portal::unescape(&t.replace("\\040", " ")))) {
         for root in [top.join(".Trash").join(uid().to_string()), top.join(format!(".Trash-{}", uid()))] {
             if root.join("info").is_dir() && !out.iter().any(|(r, _)| *r == root) {
                 out.push((root, Some(top.clone())));
@@ -198,7 +197,7 @@ pub fn list() -> Vec<Item> {
             let text = fs::read_to_string(e.path()).unwrap_or_default();
             let field = |k: &str| text.lines().find_map(|l| l.strip_prefix(k)).map(str::trim);
             let Some(path) = field("Path=") else { continue };
-            let path = PathBuf::from(folder::unescape(path));
+            let path = PathBuf::from(mp_ui::portal::unescape(path));
             let from = match &top {
                 Some(top) if path.is_relative() => top.join(path),
                 _ => path,

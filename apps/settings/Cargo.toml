@@ -11,8 +11,6 @@ publish = false
 [dependencies]
 mp-ui = { path = "../../crates/mp-ui" }
 iced = { workspace = true, features = ["tiny-skia", "wayland", "thread-pool", "crisp", "advanced", "image-without-codecs"] }
-# niri's answer (its window list) on its socket.
-serde_json.workspace = true
 # The Wallpaper page's pictures (JPEG, PNG): `image`, already built in under mp-ui's
 # covers with the same readers, so nothing new is compiled.
 image.workspace = true

@@ -11,8 +11,6 @@
 mod inhibit;
 mod wallpaper;
 
-use std::io::{BufRead, BufReader, Write};
-use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::Arc;
@@ -27,7 +25,6 @@ use mp_ui::keys::{self, Bind, Combo, Key, Mods};
 use mp_ui::pill::Highlight;
 use mp_ui::style::{BODY, CONTROL, GAP_1, GAP_2, GAP_3, HEADER, ICON, LINE_TIGHT, PANEL_PAD, ROUND_LARGE, SMALL};
 use mp_ui::{FONT_TTF, MEDIUM, ask, drop, keycap, pic, scroll, search};
-use serde_json::{Value, json};
 
 /// The window's name to niri (its window rules match it).
 const APP_ID: &str = "mp-settings";
@@ -57,14 +54,13 @@ fn main() -> iced::Result {
     colours::hold();
     // SAFETY: this thread's mask only, before any thread starts; they inherit it.
     unsafe { libc::pthread_sigmask(libc::SIG_BLOCK, &usr1(), std::ptr::null_mut()) };
-    if let Some(open) = open_window() {
+    if let Some(open) = mp_ui::niri::focus(APP_ID) {
         if start == Tab::Keybinds
             && let Some(pid) = open["pid"].as_i64()
         {
             // SAFETY: a signal to the open Settings, which waits for it in `show_keys`.
             unsafe { libc::kill(pid as libc::pid_t, libc::SIGUSR1) };
         }
-        niri(json!({ "Action": { "FocusWindow": { "id": open["id"] } } }));
         return Ok(());
     }
     // niri's file kept in step with this build's list (a new build may bring a shortcut).
@@ -77,22 +73,6 @@ fn main() -> iced::Result {
         .style(|s: &Settings, _| iced::theme::Style { background_color: s.colours.ground, text_color: s.colours.ink })
         .settings(iced::Settings { fonts: vec![FONT_TTF.into()], default_font: MEDIUM, default_text_size: BODY.into(), ..Default::default() })
         .run()
-}
-
-/// One request on niri's socket (niri-ipc's protocol: one JSON line each way): the
-/// reply's `Ok`.
-fn niri(request: Value) -> Option<Value> {
-    let mut socket = UnixStream::connect(std::env::var_os("NIRI_SOCKET")?).ok()?;
-    socket.write_all(format!("{request}\n").as_bytes()).ok()?;
-    let mut line = String::new();
-    BufReader::new(socket).read_line(&mut line).ok()?;
-    let mut reply: Value = serde_json::from_str(&line).ok()?;
-    Some(reply["Ok"].take())
-}
-
-/// The open Settings window as niri lists it (`id`, `pid`), if one is open.
-fn open_window() -> Option<Value> {
-    niri(json!("Windows"))?["Windows"].as_array()?.iter().find(|w| w["app_id"] == APP_ID).cloned()
 }
 
 fn usr1() -> libc::sigset_t {
@@ -142,8 +122,8 @@ struct Screen {
 /// The screens niri shows, by plug name, each worded "3440 x 1440, 240 Hz" (two worded
 /// alike: their model names instead).
 fn screens() -> Vec<Screen> {
-    let outputs = niri(json!("Outputs"));
-    let Some(outputs) = outputs.as_ref().and_then(|o| o["Outputs"].as_object()) else { return Vec::new() };
+    let outputs = mp_ui::niri::ask("Outputs");
+    let Some(outputs) = outputs.as_ref().and_then(|o| o.as_object()) else { return Vec::new() };
     let mut screens: Vec<(Screen, String)> = outputs
         .iter()
         .filter_map(|(name, o)| {
@@ -167,10 +147,10 @@ fn main_screen_file() -> PathBuf {
 /// The size of the screen this window is on (niri: the window, its workspace, that
 /// workspace's screen): the Wallpaper page's big picture takes its shape.
 fn this_screen() -> Option<(u32, u32)> {
-    let me = open_window()?;
-    let workspaces = niri(json!("Workspaces"))?;
-    let output = workspaces["Workspaces"].as_array()?.iter().find(|w| w["id"] == me["workspace_id"])?["output"].as_str()?.to_owned();
-    let size = &niri(json!("Outputs"))?["Outputs"][&output]["logical"];
+    let me = mp_ui::niri::window(APP_ID, Some(std::process::id()))?;
+    let workspaces = mp_ui::niri::ask("Workspaces")?;
+    let output = workspaces.as_array()?.iter().find(|w| w["id"] == me["workspace_id"])?["output"].as_str()?.to_owned();
+    let size = &mp_ui::niri::ask("Outputs")?[&output]["logical"];
     Some((size["width"].as_u64()? as u32, size["height"].as_u64()? as u32))
 }
 

@@ -9,7 +9,6 @@ mod bin;
 mod bus;
 mod folder;
 mod kind;
-mod open;
 mod ops;
 mod pages;
 mod places;
@@ -70,7 +69,7 @@ fn main() -> iced::Result {
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let service = args.iter().any(|a| a == "--bus");
-    let first = args.iter().find(|a| !a.starts_with("--")).map(|a| folder::from_arg(a)).unwrap_or_else(places::home);
+    let first = args.iter().find(|a| !a.starts_with("--")).map(|a| mp_ui::portal::path(a)).unwrap_or_else(mp_ui::desktop::home);
     if bus::take().is_err() {
         if !service {
             bus::show(&first);
@@ -604,7 +603,7 @@ impl Files {
                 let tasks: Vec<Task<Message>> = paths
                     .into_iter()
                     .map(|p| {
-                        let parent = p.parent().map(Path::to_path_buf).unwrap_or_else(places::home);
+                        let parent = p.parent().map(Path::to_path_buf).unwrap_or_else(mp_ui::desktop::home);
                         self.window(parent, p.file_name().map(|n| n.to_string_lossy().into_owned()))
                     })
                     .collect();
@@ -766,7 +765,7 @@ impl Files {
                 }
             }
             Message::Page(id, page) => {
-                let folder = self.windows.get(&id).map(|w| w.folder.clone()).unwrap_or_else(places::home);
+                let folder = self.windows.get(&id).map(|w| w.folder.clone()).unwrap_or_else(mp_ui::desktop::home);
                 return self.show(id, page, folder, true);
             }
             Message::Held(m) => self.held = m,
@@ -946,7 +945,7 @@ impl Files {
     fn submit(&mut self, id: window::Id) -> Task<Message> {
         let Some(w) = self.windows.get_mut(&id) else { return Task::none() };
         let Some(t) = w.address.as_deref() else { return Task::none() };
-        let to = folder::typed(t, &w.folder, &places::home());
+        let to = folder::typed(t, &w.folder, &mp_ui::desktop::home());
         let (folder, pick) = match std::fs::metadata(&to) {
             Ok(m) if m.is_dir() => (to, None),
             Ok(_) => match (to.parent(), to.file_name()) {
@@ -996,10 +995,10 @@ impl Files {
         }
         // The Bin's own folder watched while a window shows it.
         if let Some((&id, _)) = self.windows.iter().find(|(_, w)| w.page == Page::Bin) {
-            all.push(folder::changes(id, bin::home_bin().join("info")).map(|_| Message::BinChanged));
+            all.push(mp_ui::watch::changes(id, vec![bin::home_bin().join("info")]).map(|_| Message::BinChanged));
         }
         for (&id, w) in &self.windows {
-            all.push(folder::changes(id, w.folder.clone()).map(Message::Changed));
+            all.push(mp_ui::watch::changes(id, vec![w.folder.clone()]).map(Message::Changed));
             all.push(w.seam.subscription().with(id).map(|(id, m)| Message::Seam(id, m)));
         }
         Subscription::batch(all)
@@ -1055,7 +1054,7 @@ impl Files {
             Bar::new(vec![button(&pic.back, Message::Back(id), !w.back.is_empty()), button(&pic.forward, Message::Forward(id), !w.forward.is_empty())], vec![bar::icon(pic.back.get(true)), bar::icon(pic.forward.get(true))], None, None, &c)
                 .across();
         // The path: Home and what's inside it, or the disk's top ("/") down.
-        let home = places::home();
+        let home = mp_ui::desktop::home();
         let mut pieces: Vec<(String, PathBuf)> = Vec::new();
         let (start, rest) = match w.folder.strip_prefix(&home) {
             _ if w.page == Page::Recents => (("Recents".to_string(), w.folder.clone()), PathBuf::new()),
@@ -1299,7 +1298,7 @@ fn row_height(side: u32) -> f32 {
 }
 
 fn show_name(folder: &Path) -> String {
-    if folder == places::home() {
+    if folder == mp_ui::desktop::home() {
         return "Home".into();
     }
     folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "/".into())

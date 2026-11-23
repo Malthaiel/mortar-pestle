@@ -1817,10 +1817,9 @@ fn open_settings() {
 }
 
 /// A program started by niri (`Spawn`), so it is niri's child, not the shell's;
-/// one made for a terminal starts inside foot.
+/// one made for a terminal starts inside foot (its `command` says so).
 fn launch(app: &apps::App) {
-    let command: Vec<&str> = app.terminal.then_some("foot").into_iter().chain(app.exec.iter().map(String::as_str)).collect();
-    niri::act(json!({ "Spawn": { "command": command } }));
+    niri::act(json!({ "Spawn": { "command": app.command } }));
 }
 
 #[cfg(test)]

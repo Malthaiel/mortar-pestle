@@ -6,16 +6,11 @@
 //! hidden rule (a leading dot, a trailing `~`, or a line in the folder's `.hidden`)
 //! and its "simple" sizes and dates.
 
-use std::cmp::Ordering;
 use std::ffi::OsString;
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use iced::Subscription;
-use iced::futures::StreamExt;
-use iced::futures::channel::mpsc;
-use iced::window;
+use mp_ui::sort::natural;
 
 use crate::kind::{self, Kind};
 
@@ -108,36 +103,6 @@ pub fn order(entries: &mut [Entry], sort: Sort) {
     });
 }
 
-/// Runs of digits compare as numbers ("file2" < "file10"), the rest letter by letter.
-pub fn natural(a: &str, b: &str) -> Ordering {
-    let (mut a, mut b) = (a.as_bytes(), b.as_bytes());
-    loop {
-        match (a.first(), b.first()) {
-            (None, None) => return Ordering::Equal,
-            (None, _) => return Ordering::Less,
-            (_, None) => return Ordering::Greater,
-            (Some(x), Some(y)) if x.is_ascii_digit() && y.is_ascii_digit() => {
-                let run = |s: &[u8]| s.iter().take_while(|c| c.is_ascii_digit()).count();
-                let (na, nb) = (run(a), run(b));
-                let (da, db) = (&a[..na], &b[..nb]);
-                let trim = |d: &[u8]| d.iter().position(|&c| c != b'0').map_or(&d[d.len()..], |i| &d[i..]).to_vec();
-                let (ta, tb) = (trim(da), trim(db));
-                let by = ta.len().cmp(&tb.len()).then_with(|| ta.cmp(&tb)).then_with(|| na.cmp(&nb));
-                if by != Ordering::Equal {
-                    return by;
-                }
-                (a, b) = (&a[na..], &b[nb..]);
-            }
-            (Some(x), Some(y)) => {
-                if x != y {
-                    return x.cmp(y);
-                }
-                (a, b) = (&a[1..], &b[1..]);
-            }
-        }
-    }
-}
-
 /// GNOME's "simple" size (`g_format_size`, steps of 1000): "1 byte", "512 bytes",
 /// "4.2 kB", "12.3 MB"; a folder's "1 item", "7 items".
 pub fn size(d: &Details, dir: bool) -> String {
@@ -187,14 +152,6 @@ pub fn local(secs: i64) -> libc::tm {
     }
 }
 
-/// The folder a start argument names: a path or a `file://` address.
-pub fn from_arg(arg: &str) -> PathBuf {
-    match arg.strip_prefix("file://") {
-        Some(rest) => PathBuf::from(unescape(rest)),
-        None => PathBuf::from(arg),
-    }
-}
-
 /// What a typed address (Ctrl+L) names: `~` is home, a `file://` address its path,
 /// anything not starting at `/` is inside `here`; `.` and `..` read as written
 /// (a link isn't followed, so the path shown stays the one typed).
@@ -202,7 +159,7 @@ pub fn typed(t: &str, here: &Path, home: &Path) -> PathBuf {
     let t = t.trim();
     let p = match t.strip_prefix('~') {
         Some(rest) if rest.is_empty() || rest.starts_with('/') => home.join(rest.trim_start_matches('/')),
-        _ => from_arg(t),
+        _ => mp_ui::portal::path(t),
     };
     let mut out = PathBuf::new();
     for part in here.join(p).components() {
@@ -217,21 +174,6 @@ pub fn typed(t: &str, here: &Path, home: &Path) -> PathBuf {
     out
 }
 
-pub use mp_ui::portal::unescape;
-
-/// A path as a `file://` address, unsafe bytes as `%xx`.
-pub fn address(path: &Path) -> String {
-    let mut out = String::from("file://");
-    for &c in path.as_os_str().as_encoded_bytes() {
-        if c.is_ascii_alphanumeric() || b"/-_.~".contains(&c) {
-            out.push(c as char);
-        } else {
-            out.push_str(&format!("%{c:02X}"));
-        }
-    }
-    out
-}
-
 fn say(e: &std::io::Error) -> String {
     match e.kind() {
         std::io::ErrorKind::PermissionDenied => "You don't have permission to open this folder".into(),
@@ -240,87 +182,14 @@ fn say(e: &std::io::Error) -> String {
     }
 }
 
-/// A word each time the folder really changes (a name made, gone or moved; a file
-/// saved or its details changed), 200 ms batched, while the window shows it. Our own
-/// inotify: `notify`'s watch also heard every open and read of a file there (923
-/// wake-ups in 10 s on Home, nothing changed) and its debouncer ticked 20 times a
-/// second (measured 2026-11-03); this one sleeps until a real change.
-pub fn changes(id: window::Id, folder: PathBuf) -> Subscription<window::Id> {
-    Subscription::run_with((id, folder), |(id, folder)| {
-        let (tx, rx) = mpsc::unbounded();
-        let id = *id;
-        let watch = Watch::start(folder, tx);
-        rx.map(move |()| {
-            let _ = &watch;
-            id
-        })
-    })
-}
-
-/// The watching thread; dropped (the window shut or moved on), it's told to end.
-struct Watch(Option<OwnedFd>);
-
-impl Watch {
-    fn start(folder: &Path, tx: mpsc::UnboundedSender<()>) -> Self {
-        // SAFETY: plain calls; each descriptor made here is owned right away.
-        let made = unsafe {
-            let notes = libc::inotify_init1(libc::IN_CLOEXEC | libc::IN_NONBLOCK);
-            let bell = libc::eventfd(0, libc::EFD_CLOEXEC);
-            (notes >= 0 && bell >= 0).then(|| (OwnedFd::from_raw_fd(notes), OwnedFd::from_raw_fd(bell)))
-        };
-        let Some((notes, bell)) = made else { return Self(None) };
-        let Ok(path) = std::ffi::CString::new(folder.as_os_str().as_encoded_bytes()) else { return Self(None) };
-        let mask = libc::IN_CREATE | libc::IN_DELETE | libc::IN_MOVED_FROM | libc::IN_MOVED_TO | libc::IN_CLOSE_WRITE | libc::IN_ATTRIB | libc::IN_DELETE_SELF | libc::IN_MOVE_SELF;
-        // SAFETY: a valid descriptor and a NUL-ended path.
-        if unsafe { libc::inotify_add_watch(notes.as_raw_fd(), path.as_ptr(), mask) } < 0 {
-            return Self(None);
-        }
-        let Ok(ring) = bell.try_clone() else { return Self(None) };
-        std::thread::spawn(move || {
-            let mut buf = [0u8; 4096];
-            let drain = |buf: &mut [u8]| {
-                // SAFETY: reads into our own buffer from our own descriptor.
-                while unsafe { libc::read(notes.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len()) } > 0 {}
-            };
-            loop {
-                let mut fds = [libc::pollfd { fd: notes.as_raw_fd(), events: libc::POLLIN, revents: 0 }, libc::pollfd { fd: ring.as_raw_fd(), events: libc::POLLIN, revents: 0 }];
-                // SAFETY: two pollfds we own; no timeout, so it sleeps till one is told.
-                if unsafe { libc::poll(fds.as_mut_ptr(), 2, -1) } < 0 || fds[1].revents != 0 {
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(200));
-                drain(&mut buf);
-                if tx.unbounded_send(()).is_err() {
-                    break;
-                }
-            }
-        });
-        Self(Some(bell))
-    }
-}
-
-impl Drop for Watch {
-    fn drop(&mut self) {
-        if let Some(bell) = &self.0 {
-            // SAFETY: writes the eventfd's 8-byte count from our own value.
-            unsafe { libc::write(bell.as_raw_fd(), (&1u64 as *const u64).cast(), 8) };
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn people_count() {
-        let mut v = vec!["file10", "file2", "File1", "a", "file02"];
-        v.sort_by(|a, b| natural(&a.to_lowercase(), &b.to_lowercase()));
-        assert_eq!(v, ["a", "File1", "file2", "file02", "file10"]);
+    fn simple_sizes() {
         assert_eq!(size(&Details { size: 4_200, modified: None }, false), "4.2 kB");
         assert_eq!(size(&Details { size: 1, modified: None }, true), "1 item");
-        assert_eq!(unescape("/home/a%20b"), "/home/a b");
-        assert_eq!(address(Path::new("/home/a b")), "file:///home/a%20b");
     }
 
     /// Fable Sweep F2: the details are read in the order the names came, the list

@@ -12,8 +12,10 @@
 pub mod ask;
 pub mod bar;
 pub mod blob;
+pub mod bus;
 pub mod colours;
 pub mod cover;
+pub mod desktop;
 pub mod drag;
 pub mod drawer;
 pub mod drop;
@@ -22,6 +24,8 @@ pub mod keycap;
 pub mod keys;
 pub mod measured;
 pub mod motion;
+pub mod niri;
+pub mod open;
 pub mod pill;
 pub mod portal;
 pub mod scroll;
@@ -29,9 +33,11 @@ pub mod search;
 pub mod seam;
 pub mod shape;
 pub mod slide;
+pub mod sort;
 pub mod style;
 pub mod switch;
 pub mod turned;
+pub mod watch;
 
 use iced::Font;
 

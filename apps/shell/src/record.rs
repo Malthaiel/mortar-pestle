@@ -34,7 +34,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use iced::Color;
 use serde_json::json;
 
-use crate::{apps, clock, niri, notices};
+use crate::{clock, niri, notices};
 
 /// When the last clip landed on the disk (ms since 1970): the replay picture shows a
 /// check for a moment after.
@@ -240,7 +240,7 @@ fn rename(path: &str, word: &str) -> PathBuf {
 }
 
 pub fn folder() -> PathBuf {
-    apps::home().join("Videos/Recordings")
+    mp_ui::desktop::home().join("Videos/Recordings")
 }
 
 /// A recording or clip in the folder: where, and what and when as the box's row says it.
@@ -440,8 +440,8 @@ pub fn save() {
 /// Where niri saves screenshots: its `screenshot-path`'s folder (his config), else
 /// niri's default.
 pub fn shots_folder() -> PathBuf {
-    let home = apps::home();
-    let config = std::env::var_os("NIRI_CONFIG").map(PathBuf::from).unwrap_or_else(|| apps::xdg("XDG_CONFIG_HOME", ".config").join("niri/config.kdl"));
+    let home = mp_ui::desktop::home();
+    let config = std::env::var_os("NIRI_CONFIG").map(PathBuf::from).unwrap_or_else(|| mp_ui::desktop::xdg("XDG_CONFIG_HOME", ".config").join("niri/config.kdl"));
     let set = fs::read_to_string(config).ok().and_then(|text| text.lines().map(str::trim).find_map(|l| l.strip_prefix("screenshot-path")).and_then(|v| v.trim().strip_prefix('"')?.split('"').next().map(String::from)));
     let path = set.map_or_else(|| home.join("Pictures/Screenshots/x"), |p| p.strip_prefix("~/").map_or_else(|| PathBuf::from(&p), |rest| home.join(rest)));
     path.parent().map_or(path.clone(), Path::to_path_buf)

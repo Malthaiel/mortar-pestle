@@ -11,12 +11,9 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::thread;
 
 use iced::Subscription;
 use iced::futures::channel::mpsc::{self, UnboundedReceiver, UnboundedSender};
-
-use crate::folder;
 
 const NAME: &str = "org.freedesktop.FileManager1";
 const PATH: &str = "/org/freedesktop/FileManager1";
@@ -45,55 +42,24 @@ impl Manager {
 }
 
 fn paths(uris: &[String]) -> Vec<PathBuf> {
-    uris.iter().map(|u| folder::from_arg(u)).collect()
+    uris.iter().map(|u| mp_ui::portal::path(u)).collect()
 }
 
 static CALLS: Mutex<Option<UnboundedReceiver<Call>>> = Mutex::new(None);
 
-/// Another File Explorer holds the name.
-pub struct Taken;
-
-/// Takes the name, or says another program has it. With no session bus the program
-/// runs alone.
-pub fn take() -> Result<(), Taken> {
+/// Takes the name, or says another File Explorer has it (`mp_ui::bus::take`).
+pub fn take() -> Result<(), mp_ui::bus::Taken> {
     let (tx, rx) = mpsc::unbounded();
-    let (said, heard) = std::sync::mpsc::channel::<Result<(), bool>>();
-    thread::spawn(move || {
-        zbus::block_on(async {
-            // zbus asks for a name with "take it, and let it be taken" by default:
-            // every new start then stole it and ran a copy of its own (measured
-            // 2026-11-03). Neither, so a second start finds it taken and hands over.
-            let builder = zbus::connection::Builder::session().allow_name_replacements(false).replace_existing_names(false);
-            match builder.serve_at(PATH, Manager(tx)).name(NAME).build().await {
-                Ok(_conn) => {
-                    let _ = said.send(Ok(()));
-                    std::future::pending::<()>().await;
-                }
-                Err(zbus::Error::NameTaken) => {
-                    let _ = said.send(Err(true));
-                }
-                Err(e) => {
-                    eprintln!("mp-files: session bus: {e}");
-                    let _ = said.send(Err(false));
-                }
-            }
-        })
-    });
-    match heard.recv() {
-        Ok(Ok(())) => {
-            *CALLS.lock().unwrap() = Some(rx);
-            Ok(())
-        }
-        Ok(Err(true)) => Err(Taken),
-        _ => Ok(()),
-    }
+    mp_ui::bus::take(NAME, PATH, Manager(tx))?;
+    *CALLS.lock().unwrap() = Some(rx);
+    Ok(())
 }
 
 /// Asks the running File Explorer for a window on `folder`.
 pub fn show(folder: &Path) {
     let call = async {
         let conn = zbus::Connection::session().await?;
-        conn.call_method(Some(NAME), PATH, Some(NAME), "ShowFolders", &(vec![folder::address(folder)], "")).await
+        conn.call_method(Some(NAME), PATH, Some(NAME), "ShowFolders", &(vec![mp_ui::portal::address(folder)], "")).await
     };
     if let Err(e) = zbus::block_on(call) {
         eprintln!("mp-files: the running File Explorer didn't answer: {e}");

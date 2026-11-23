@@ -49,7 +49,7 @@ fn main() -> iced::Result {
         libc::mallopt(libc::M_MMAP_THRESHOLD, 131_072);
     }
     let first = std::env::args().skip(1).find(|a| !a.starts_with("--"));
-    let folder = format!("{}/.local/share/mp-browser", std::env::var("HOME").unwrap_or_default());
+    let folder = mp_ui::desktop::xdg("XDG_DATA_HOME", ".local/share").join("mp-browser").to_string_lossy().into_owned();
     let c = colours::load();
     if !engine::start(&folder, first.as_deref().unwrap_or("about:blank"), refresh(), is_dark(&c), c.ground) {
         eprintln!("mp-browser: the engine did not start");

@@ -30,12 +30,12 @@ pub struct Album {
 }
 
 pub fn music() -> PathBuf {
-    crate::apps::home().join("Music")
+    mp_ui::desktop::home().join("Music")
 }
 
 /// `~/.local/share`: the Library's own files and the bin live under it.
 fn share() -> PathBuf {
-    crate::apps::xdg("XDG_DATA_HOME", ".local/share")
+    mp_ui::desktop::xdg("XDG_DATA_HOME", ".local/share")
 }
 
 fn data() -> PathBuf {

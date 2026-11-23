@@ -30,7 +30,7 @@ const READING: usize = 2;
 
 /// The folder the tiles come from (Caelestia's `wallpaperDir` default too).
 pub fn folder() -> PathBuf {
-    PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("Pictures/Wallpapers")
+    mp_ui::desktop::home().join("Pictures/Wallpapers")
 }
 
 /// The record of the picture on now: one line, read by mp-wallpaper.

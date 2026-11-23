@@ -18,7 +18,7 @@ use mp_ui::style::{BODY, CONTROL, FADED, GAP_1, GAP_2, GAP_3, ICON, LINE, LINE_T
 use crate::acts::{key, name_note};
 use crate::ops::{Kind, Pick};
 use crate::recents::Act;
-use crate::{Ask, DATE_W, DRAG_PICTURE, Do, Drag, Files, Message, Page, ROWS, Spot, Target, Win, folder, kind, landing, places, row_height, show_name};
+use crate::{Ask, DATE_W, DRAG_PICTURE, Do, Drag, Files, Message, Page, ROWS, Spot, Target, Win, folder, kind, landing, row_height, show_name};
 
 const WHERE_W: f32 = 220.0;
 
@@ -211,7 +211,7 @@ impl Files {
         let line = row_height(side);
         let head = |s: &'static str, width: Length| container(text(s).size(SMALL).color(c.faint)).width(width);
         let header = row![space().width(side as f32), head("Name", Length::Fill), head("Original Location", Length::Fixed(WHERE_W)), head("Deleted", Length::Fixed(DATE_W))].spacing(GAP_3).padding([GAP_2, GAP_3]);
-        let home = places::home();
+        let home = mp_ui::desktop::home();
         let list = self.long(id, w, self.binned.len(), line, move |at| {
             let item = &self.binned[at];
             let name = item.binned.from.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();

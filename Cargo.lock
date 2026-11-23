@@ -1790,6 +1790,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mp-notes"
+version = "0.1.0"
+dependencies = [
+ "iced",
+ "mp-ui",
+ "zbus",
+]
+
+[[package]]
 name = "mp-player"
 version = "0.1.0"
 dependencies = [
@@ -1822,7 +1831,6 @@ dependencies = [
  "image",
  "libc",
  "mp-ui",
- "serde_json",
  "wayland-client",
  "wayland-protocols",
 ]
@@ -1869,6 +1877,7 @@ dependencies = [
  "image",
  "libc",
  "resvg",
+ "serde_json",
  "zbus",
 ]
 

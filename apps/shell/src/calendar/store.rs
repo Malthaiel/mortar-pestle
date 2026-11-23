@@ -64,7 +64,7 @@ fn empty() -> Part {
 
 /// `~/.local/share/mp-calendar/calendar.ics`, beside the music library's own folder.
 pub fn path() -> PathBuf {
-    crate::apps::xdg("XDG_DATA_HOME", ".local/share").join("mp-calendar/calendar.ics")
+    mp_ui::desktop::xdg("XDG_DATA_HOME", ".local/share").join("mp-calendar/calendar.ics")
 }
 
 fn modified(path: &Path) -> Option<SystemTime> {

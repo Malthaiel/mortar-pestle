@@ -55,7 +55,7 @@ pub struct Video {
 
 /// `~/.cache/mp-library`.
 pub fn cache() -> PathBuf {
-    crate::apps::xdg("XDG_CACHE_HOME", ".cache").join("mp-library")
+    mp_ui::desktop::xdg("XDG_CACHE_HOME", ".cache").join("mp-library")
 }
 
 /// The last MusicBrainz ask: each one waits a second after it.

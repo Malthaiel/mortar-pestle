@@ -415,8 +415,8 @@ mod tests {
     fn every_line_is_a_named_row() {
         let binds = defaults(DESKTOP);
         // dots' 96 binds before the move, less niri's escape hatch kept there, plus the
-        // left panel's Super+C (Calendar Panel step 2).
-        assert_eq!(binds.len(), 96);
+        // left panel's Super+C (Calendar Panel step 2) and Notes' Super+N (M&P Notes step 1).
+        assert_eq!(binds.len(), 97);
         assert!(binds.iter().all(|b| b.default.is_some() && !b.group.is_empty()));
         let mut names: Vec<&str> = binds.iter().map(|b| b.name.as_str()).collect();
         names.sort_unstable();

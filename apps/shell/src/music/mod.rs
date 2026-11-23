@@ -1787,8 +1787,8 @@ impl Library {
             let load = if self.top.is_none() { self.open_on() } else { Task::none() };
             return Task::batch([open, load]);
         };
-        match crate::niri::own_window(APP_ID) {
-            Some((niri, false)) => crate::niri::act(serde_json::json!({ "FocusWindow": { "id": niri } })),
+        match mp_ui::niri::window(APP_ID, Some(std::process::id())) {
+            Some(w) if w["is_focused"] != true => crate::niri::act(serde_json::json!({ "FocusWindow": { "id": w["id"] } })),
             _ => {
                 self.window_gone();
                 return window::close(id);

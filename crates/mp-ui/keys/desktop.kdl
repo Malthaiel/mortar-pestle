@@ -20,6 +20,8 @@ Mod+M hotkey-overlay-title="Music window" { spawn "busctl" "--user" "call" "dev.
 Mod+C hotkey-overlay-title="Calendar" { spawn "pkill" "-RTMIN+1" "-x" "mp-shell"; }
 // The File Explorer (mp-files): a second start hands its folder to the one running.
 Mod+E hotkey-overlay-title="File Explorer" { spawn "mp-files"; }
+// Notes (mp-notes): a second start brings its window forward.
+Mod+N hotkey-overlay-title="Notes" { spawn "mp-notes"; }
 Mod+I hotkey-overlay-title="Settings" { spawn "mp-settings"; }
 Mod+L hotkey-overlay-title="Lock the screen" { spawn "swaylock" "-f"; }
 Mod+Shift+L hotkey-overlay-title="Colours: dark / light" { spawn "mp-theme" "toggle"; }

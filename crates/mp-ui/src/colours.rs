@@ -3,7 +3,7 @@
 //! taps every M&P program that holds SIGUSR2 once it has written new ones (`hold` +
 //! `changes`; the shell waits for it among its own signals).
 
-use std::{env, fs, path::PathBuf};
+use std::{fs, path::PathBuf};
 
 use iced::futures::channel::mpsc;
 use iced::{Color, Subscription};
@@ -63,7 +63,7 @@ pub struct Colours {
 
 /// `$XDG_CONFIG_HOME`, else `~/.config`.
 pub fn config_dir() -> PathBuf {
-    env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(env::var_os("HOME").unwrap_or_default()).join(".config"))
+    crate::desktop::xdg("XDG_CONFIG_HOME", ".config")
 }
 
 pub fn load() -> Colours {

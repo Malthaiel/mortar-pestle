@@ -1,0 +1,19 @@
+[package]
+name = "mp-notes"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+# M&P Notes (M&P Notes plan): our own Obsidian, any folder of `.md` pages read as a
+# vault, built from scratch with Obsidian as the reference. Started on demand (Super+N,
+# a `.md` opened from the File Explorer), gone with its window.
+[dependencies]
+mp-ui = { path = "../../crates/mp-ui" }
+iced = { workspace = true, features = ["tiny-skia", "wayland", "thread-pool", "crisp", "advanced", "image-without-codecs"] }
+# One Notes for every start (`bus.rs`): the zbus every other app builds.
+zbus = { workspace = true, features = ["service"] }
+
+[lints]
+workspace = true

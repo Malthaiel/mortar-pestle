@@ -387,7 +387,7 @@ mod tests {
         assert_eq!(dropped(&d.join("a/x.txt"), &d.join("b")), Kind::Copy);
         fs::set_permissions(d.join("a"), fs::Permissions::from_mode(0o755)).unwrap();
         // Another drive (the temp folder is tmpfs, home is btrfs).
-        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap();
+        let home = mp_ui::desktop::home();
         if fs::metadata(&home).unwrap().dev() != fs::metadata(&d).unwrap().dev() {
             assert_eq!(dropped(&d.join("a/x.txt"), &home), Kind::Copy);
         }
