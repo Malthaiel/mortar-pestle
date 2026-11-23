@@ -270,14 +270,14 @@ impl Reader {
         match end {
             TagEnd::Paragraph => {
                 if let Some(line) = self.line.take() {
-                    let line = finish(line);
+                    let line = finish(line, &mut self.doc.links);
                     if !line.is_empty() {
                         self.push(Block::Para(line));
                     }
                 }
             }
             TagEnd::Heading(level) => {
-                let line = finish(self.line.take().unwrap_or_default());
+                let line = finish(self.line.take().unwrap_or_default(), &mut self.doc.links);
                 let words: String = line.iter().filter_map(|i| if let Inline::Run(r) = i { Some(r.text.as_str()) } else { None }).collect();
                 self.doc.headings.push(key(&words));
                 self.push(Block::Heading { level: level as u8, line, at: self.doc.headings.len() - 1 });
@@ -309,7 +309,7 @@ impl Reader {
                 }
             }
             TagEnd::TableCell => {
-                let line = finish(self.line.take().unwrap_or_default());
+                let line = finish(self.line.take().unwrap_or_default(), &mut self.doc.links);
                 if let Some(t) = &mut self.table {
                     t.row.push(line);
                 }
@@ -381,7 +381,7 @@ impl Reader {
     /// Words left over (a tight list item's) made a paragraph.
     fn flush(&mut self) {
         if let Some(line) = self.line.take() {
-            let line = finish(line);
+            let line = finish(line, &mut self.doc.links);
             if !line.is_empty() {
                 self.push(Block::Para(line));
             }
@@ -431,9 +431,101 @@ pub fn key(words: &str) -> String {
     words.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ")
 }
 
-/// A line's `==highlights==` and `#tags` found; empty runs dropped.
-fn finish(line: Line) -> Line {
-    tags(highlights(line)).into_iter().filter(|i| !matches!(i, Inline::Run(r) if r.text.is_empty())).collect()
+/// A line's `==highlights==`, bare web addresses and `#tags` found, its words glued
+/// where Obsidian doesn't break them (`glue`); empty runs dropped.
+fn finish(line: Line, links: &mut Vec<Target>) -> Line {
+    tags(webs(highlights(line), links))
+        .into_iter()
+        .filter_map(|i| match i {
+            Inline::Run(r) if r.text.is_empty() => None,
+            Inline::Run(mut r) => {
+                r.text = glue(&r.text, r.marks.code);
+                Some(Inline::Run(r))
+            }
+            other => Some(other),
+        })
+        .collect()
+}
+
+/// The word joiner: zero wide (in the code letters and Rubik's fallback), no line may
+/// break either side of it. Selecting and copying (piece D) must take them out again.
+pub const JOIN: char = '\u{2060}';
+
+/// `text` with a joiner wherever our line breaker (UAX 14) would break and Obsidian's
+/// (Chromium's) doesn't, as seen on Obsidian 1.15.1 here (2026-11-22): never after a
+/// `/` (a path, a link's `Plans/Page`, a `#nested/tag` moves down whole), and code only
+/// at a space or after a `-` (`C:\Users\...` moves down whole; ours broke after `C:`).
+fn glue(text: &str, code: bool) -> String {
+    let mut out = String::with_capacity(text.len() + 4);
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        out.push(c);
+        let held = if code { !c.is_whitespace() && c != '-' } else { c == '/' };
+        if held && chars.peek().is_some_and(|n| !n.is_whitespace()) {
+            out.push(JOIN);
+        }
+    }
+    out
+}
+
+/// Bare web addresses made links, GitHub's autolinks as Obsidian draws them (checked on
+/// its screen, 2026-11-22): `https://` / `http://` / `www.` (opened as `https://`) or a
+/// mail address, from a word's start (or after `*_~(`) to a space or `<`, less what ends
+/// a sentence (`?!.,:*_~'"`) and a `)` with no `(` before it in the address.
+fn webs(line: Line, links: &mut Vec<Target>) -> Line {
+    let mut out = Vec::new();
+    for inline in line {
+        let Inline::Run(r) = inline else {
+            out.push(inline);
+            continue;
+        };
+        if r.marks.code || r.link.is_some() || !(r.text.contains("://") || r.text.contains("www.") || r.text.contains('@')) {
+            out.push(Inline::Run(r));
+            continue;
+        }
+        let (mut from, mut at) = (0, 0);
+        while let Some(c) = r.text[at..].chars().next() {
+            let start = r.text[..at].chars().next_back().is_none_or(|b| b.is_whitespace() || "*_~(".contains(b));
+            if start && let Some((len, address)) = web(&r.text[at..]) {
+                out.push(Inline::Run(Run { text: r.text[from..at].to_string(), ..r.clone() }));
+                links.push(Target::Web(address));
+                out.push(Inline::Run(Run { text: r.text[at..at + len].to_string(), marks: r.marks, link: Some(links.len() - 1) }));
+                at += len;
+                from = at;
+            } else {
+                at += c.len_utf8();
+            }
+        }
+        out.push(Inline::Run(Run { text: r.text[from..].to_string(), ..r }));
+    }
+    out
+}
+
+/// The bare address `s` starts with: its length and where it goes.
+fn web(s: &str) -> Option<(usize, String)> {
+    let mut word = &s[..s.find(|c: char| c.is_whitespace() || c == '<').unwrap_or(s.len())];
+    loop {
+        let mut cut = word.trim_end_matches(|c| "?!.,:*_~'\"".contains(c));
+        if cut.ends_with(')') && cut.matches(')').count() > cut.matches('(').count() {
+            cut = &cut[..cut.len() - 1];
+        }
+        if cut.len() == word.len() {
+            break;
+        }
+        word = cut;
+    }
+    let lead = |p: &str| word.get(..p.len()).is_some_and(|w| w.eq_ignore_ascii_case(p));
+    // A domain: letters, digits, `-`, `_`, with a dot in it.
+    let domain = |d: &str| d.contains('.') && !d.starts_with('.') && d.chars().all(|c| c.is_alphanumeric() || "-_.".contains(c));
+    let host = |rest: &str| rest.split(['/', '?', '#']).next().unwrap_or_default().to_string();
+    if let Some(p) = ["https://", "http://"].into_iter().find(|p| lead(p)) {
+        return domain(&host(&word[p.len()..])).then(|| (word.len(), word.to_string()));
+    }
+    if lead("www.") {
+        return domain(&host(word)).then(|| (word.len(), format!("https://{word}")));
+    }
+    let (name, at) = word.split_once('@')?;
+    (!name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || ".+-_".contains(c)) && domain(at) && !at.ends_with(['-', '_'])).then(|| (word.len(), format!("mailto:{word}")))
 }
 
 /// `==` pairs across the line's runs (not in code): an opener has words after it, a
@@ -583,7 +675,7 @@ mod tests {
         assert_eq!(r[2], ("bold".into(), Marks { bold: true, ..lit }, None));
         assert_eq!(r[4].0, "#todo");
         assert!(r[4].1.tag);
-        let rest: String = r[5..].iter().map(|x| x.0.as_str()).collect();
+        let rest: String = r[5..].iter().map(|x| x.0.replace(JOIN, "")).collect();
         assert_eq!(rest, " c#no #12  end ==not==");
     }
 
@@ -613,6 +705,25 @@ mod tests {
         let Block::Para(l) = &d.blocks[3] else { panic!() };
         assert!(matches!(&l[0], Inline::Picture { width: Some(w), words, .. } if *w == 300.0 && words == "pic.png"));
         assert!(matches!(&l[2], Inline::Picture { width: None, words, .. } if words == "Note"));
+    }
+
+    /// Obsidian 1.15.1's own drawing of these, seen 2026-11-22.
+    #[test]
+    fn bare_addresses_and_slashes() {
+        let d = read("See www.a.org. (https://b.com/x_(y)) and http://c.net/p?q=1, me@d.io too; not http://localhost or a@b\n`C:\\x/y a-b` #n/t\n");
+        let r = runs(&d.blocks[0]);
+        let linked: Vec<(String, Target)> = r.iter().filter_map(|x| Some((x.0.replace(JOIN, ""), d.links[x.2?].clone()))).collect();
+        assert_eq!(
+            linked,
+            [
+                ("www.a.org".into(), Target::Web("https://www.a.org".into())),
+                ("https://b.com/x_(y)".into(), Target::Web("https://b.com/x_(y)".into())),
+                ("http://c.net/p?q=1".into(), Target::Web("http://c.net/p?q=1".into())),
+                ("me@d.io".into(), Target::Web("mailto:me@d.io".into())),
+            ]
+        );
+        assert!(r.iter().any(|x| x.1.code && x.0 == "C\u{2060}:\u{2060}\\\u{2060}x\u{2060}/\u{2060}y a\u{2060}-b"));
+        assert!(r.iter().any(|x| x.1.tag && x.0 == "#n/\u{2060}t"));
     }
 }
 

@@ -136,9 +136,8 @@ struct Notes {
     menu: bool,
     /// A box that only tells (a PDF with no app): its title and words.
     note: Option<(String, String)>,
-    /// Where the vault's links go; its aliases read again when `stale`.
+    /// Where the vault's links go.
     index: Index,
-    stale: bool,
     /// The page's measured places (`page::Spot`): their tops.
     spots: HashMap<Spot, f32>,
     /// Where to scroll once the place is measured.
@@ -177,7 +176,6 @@ enum Message {
     Mouse(mouse::Button),
     CloseNote,
     Page(Act),
-    Aliases(Vec<(String, PathBuf)>),
     CopyDone(u64),
 }
 
@@ -203,7 +201,6 @@ impl Notes {
             menu: false,
             note: None,
             index: Index::default(),
-            stale: false,
             spots: HashMap::new(),
             jump: None,
             code_in: None,
@@ -226,7 +223,6 @@ impl Notes {
         self.tree = tree::read(&root);
         self.open.clear();
         self.index = Index::new(&root, self.tree.iter().filter(|e| e.kind != Kind::Folder).map(|e| e.path.clone()));
-        self.stale = true;
         self.root = Some(root);
     }
 
@@ -281,10 +277,6 @@ impl Notes {
     /// What waits on the page's layout or a reading off the window's thread.
     fn after(&mut self) -> Task<Message> {
         let mut tasks = Vec::new();
-        if std::mem::take(&mut self.stale) {
-            let pages = self.index.pages();
-            tasks.push(mp_ui::off(move || links::aliases(pages), |a| Message::Aliases(a.unwrap_or_default())));
-        }
         let to = match (&self.jump, &self.shown) {
             (Some(Jump::Top), _) => Some(0.0),
             (Some(j), Shown::Page(p)) => {
@@ -389,12 +381,6 @@ impl Notes {
                 }
                 if let Some(page) = self.page.clone() {
                     self.shown = self.read(&page);
-                }
-            }
-            Message::Aliases(a) => {
-                self.index.set_aliases(a);
-                if let (Shown::Page(p), Some(path)) = (&mut self.shown, &self.page) {
-                    p.refind(path, &self.index, &self.colours);
                 }
             }
             Message::Page(Act::Link(link)) => return self.follow(link),

@@ -66,6 +66,17 @@ pub fn off<T: Send + 'static, M: Send + 'static>(work: impl FnOnce() -> T + Send
     iced::Task::perform(async move { rx.await.ok() }, done)
 }
 
+/// Words of more than one size on a line (a page's code and tags among its words): use
+/// this, never `Rich::with_spans`. cosmic-text 0.15 takes a line's height only from the
+/// spans that carry a size of their own (`shape.rs`, `line_height_opt`), so a line with
+/// one smaller span shrank to that span's height and the boxes of two such lines
+/// overlapped (M&P Notes, 2026-11-22, his find). Every span here carries one: its own
+/// or the text's `size`.
+pub fn rich<'a, L: Clone, M>(spans: Vec<iced::widget::text::Span<'a, L>>, size: f32) -> iced::widget::text::Rich<'a, L, M> {
+    let spans: Vec<_> = spans.into_iter().map(|s| if s.size.is_some() { s } else { s.size(size) }).collect();
+    iced::widget::text::Rich::with_spans(spans).size(size)
+}
+
 /// Points the drawing kit's font lookup at `~/.config/mp-shell/fonts.conf`, which
 /// names only our own folder, so the start doesn't read every font in
 /// `/usr/share/fonts` (388 MB from disk, measured 2026-10-30). Call first thing
