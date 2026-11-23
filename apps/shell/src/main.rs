@@ -767,10 +767,7 @@ impl Shell {
 
     fn handle(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::PopShut(id) => {
-                self.esc(id);
-                return self.settle_left();
-            }
+            Message::PopShut(id) => self.esc(id),
             Message::Tick => {
                 self.now = clock::now();
                 // The calendar's reminders (Calendar Panel step 5); its file read again
@@ -897,7 +894,6 @@ impl Shell {
                 if let Some(p) = self.calendar.as_mut().filter(|p| p.id == id && p.over) {
                     p.walk(back, &mut self.calendar_file);
                 }
-                return self.settle_left();
             }
             Message::SideKept(kept) => return self.side_shut(kept),
             Message::CalendarKey => return self.calendar_key(),
@@ -1354,7 +1350,7 @@ impl Shell {
         if let Some(p) = &mut self.calendar {
             p.show(day, &mut self.calendar_file);
         }
-        Task::batch([close, open, self.settle_left()])
+        Task::batch([close, open])
     }
 
     /// Super+C: the left panel on niri's focused screen (the pointer's), held, or shut
@@ -1381,14 +1377,16 @@ impl Shell {
             mp_ui::drawer::Event::Hover(on) => {
                 p.over = on;
                 p.entered |= on;
-                return keys(p.id, on || p.typing());
+                if !p.open() {
+                    p.left(&mut self.calendar_file);
+                }
+                return keys(p.id, on);
             }
             mp_ui::drawer::Event::Hit(hit) => {
                 p.hit = hit;
                 // Its first layout: the lists back where they were when it shut.
                 let back = mp_ui::scroll::back(&std::mem::take(&mut p.back));
-                let region = if p.full { Task::none() } else { input_region(p.id, vec![hit]) };
-                return Task::batch([region, back]);
+                return Task::batch([input_region(p.id, vec![hit]), back]);
             }
             // Gone in: what it keeps read off it while it still shows (`left_shut` then
             // drops it). A read runs only after the surfaces are built again from the
@@ -1413,35 +1411,7 @@ impl Shell {
     /// The left panel's insides (Calendar Panel step 3): a day, a task, your typing.
     fn calendar_act(&mut self, act: calendar::Act) -> Task<Message> {
         let Some(p) = &mut self.calendar else { return Task::none() };
-        let task = p.act(act, &mut self.calendar_file).map(Message::Cal);
-        Task::batch([task, self.settle_left()])
-    }
-
-    /// The left panel's sheet follows your typing (the music box's `settle`): while you
-    /// type it holds the keys and spans the screen, see-through, taking the pointer
-    /// everywhere, so a click off the panel lands on it and ends the typing (with the keys
-    /// held niri tells no one of a click on a window); after, back to its column.
-    fn settle_left(&mut self) -> Task<Message> {
-        let Some(p) = &mut self.calendar else { return Task::none() };
-        if p.typing() == p.full {
-            return Task::none();
-        }
-        p.full = p.typing();
-        let Some(s) = self.screens.values().find(|s| s.output() == p.output) else { return Task::none() };
-        let (anchor, size) = if p.full {
-            (Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right, LayerSize::FILL)
-        } else {
-            (Anchor::Top | Anchor::Bottom | Anchor::Left, LayerSize::fill_height(mp_ui::drawer::left_room(side::WIDTH, s.size(), &self.colours) as u32))
-        };
-        let whole = Rectangle::new(iced::Point::ORIGIN, Size::new(100_000.0, 100_000.0));
-        let region = input_region(p.id, vec![if p.full { whole } else { p.hit }]);
-        // Down off a pointer resting on a window: that window takes the keys (niri gives
-        // them back to the one crossed on the way in). The sheet's top is the bar's edge.
-        if !p.full {
-            let hit = p.hit;
-            niri::focus_under(p.id, Some(p.output.clone()), move |at, _| (!hit.contains(at)).then(|| at + iced::Vector::new(0.0, style::BAR)));
-        }
-        Task::batch([Task::done(Message::LayoutChange { id: p.id, anchor, size }), region, keys(p.id, p.full || p.over)])
+        p.act(act, &mut self.calendar_file).map(Message::Cal)
     }
 
     /// The pointer came onto or left a side-panel zone: opens the panel when none shows,

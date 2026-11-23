@@ -301,9 +301,9 @@ fn here() -> Surface {
 
 /// The box shut on purpose (Esc, its shortcut) under a resting pointer: the window that
 /// will be under it takes the keys (`crate::niri::focus_under`). The box hangs from the
-/// bar's edge in the middle of the screen, `width` wide (none: spanning it, while you type).
-fn shut_keys(t: &Top, width: Option<f32>) {
-    crate::niri::focus_under(t.id, t.output.clone(), move |at, screen| Some(Point::new(at.x + width.map_or(0.0, |w| (screen - w) / 2.0), at.y + mp_ui::style::BAR)));
+/// bar's edge in the middle of the screen, `width` wide.
+fn shut_keys(t: &Top, width: f32) {
+    crate::niri::focus_under(t.id, t.output.clone(), move |at, screen| Some(Point::new(at.x + (screen - width) / 2.0, at.y + mp_ui::style::BAR)));
 }
 
 /// The surface's room: the pages (`main_page::H` tall) over the room
@@ -332,7 +332,6 @@ struct Top {
     /// outside the box is heard); the whole surface taking the pointer (typing or a
     /// menu); the box's part of the surface.
     exclusive: bool,
-    full: bool,
     whole: bool,
     hit: Option<Rectangle>,
     /// Not laid out yet: the lists' spots go back on its first layout.
@@ -817,7 +816,7 @@ enum Message {
     Query(Field, String),
     /// Any left click anywhere on a surface (whether a widget took it), and whether a
     /// search box has the keys after it.
-    Pressed(Surface, bool),
+    Pressed(bool),
     /// The wall's glass: its box opens over the bar; the bar laid out.
     OpenSearch(Surface),
     WallBar(Rectangle),
@@ -1475,17 +1474,12 @@ impl Library {
             Message::Query(Field::Web, q) => return self.typed(q),
             // A click off a box lets go of the keys (the box does that itself) and
             // keeps its words: with none, the same as Esc (his call 2026-10-31).
-            Message::Pressed(s, captured) => {
-                // While you type the surface spans the screen, while a menu shows the whole
-                // surface takes the pointer: a click on nothing there shuts the menu, else
-                // (typing, off the box) the box (a press on a menu row or its click-off
-                // layer is taken by them).
-                if !captured
-                    && self.open.take().is_none()
-                    && s == Surface::Drawer
-                    && let Some(t) = self.top.as_mut().filter(|t| t.full && !t.over)
-                {
-                    t.shut = true;
+            Message::Pressed(captured) => {
+                // While a menu shows the whole surface takes the pointer: a click on nothing
+                // there shuts the menu (a press on a menu row or its click-off layer is
+                // taken by them).
+                if !captured {
+                    self.open = None;
                 }
                 return self.ask_focus();
             }
@@ -1507,7 +1501,7 @@ impl Library {
                     && let Some(t) = &mut self.top
                 {
                     t.shut = true;
-                    shut_keys(t, (!t.full).then_some(box_width));
+                    shut_keys(t, box_width);
                 }
                 return self.ask_focus();
             }
@@ -1661,7 +1655,7 @@ impl Library {
             bus::Call::Key => match &mut self.top {
                 Some(t) if t.open(hold) => {
                     t.shut = true;
-                    shut_keys(t, (!t.full).then_some(box_width));
+                    shut_keys(t, box_width);
                 }
                 // Closing: opened again, as by the key.
                 Some(t) => (t.key, t.entered, t.shut) = (true, false, false),
@@ -1696,7 +1690,7 @@ impl Library {
         let output_option = output.clone().map_or(OutputOption::Active, OutputOption::OutputName);
         // Opened from the music zone, the pointer still on it: the keys at once.
         let bar = on_bar(&self.button, &output);
-        self.top = Some(Top { id, key, entered: false, over: false, output, button: bar, shut: false, exclusive: bar, full: false, whole: false, hit: None, fresh: true });
+        self.top = Some(Top { id, key, entered: false, over: false, output, button: bar, shut: false, exclusive: bar, whole: false, hit: None, fresh: true });
         let settings = NewLayerShellSettings {
             anchor: Anchor::Top,
             layer: Layer::Top,
@@ -1854,15 +1848,12 @@ impl Library {
         Task::none()
     }
 
-    /// A text box has your typing (the desktop's Open window over it lets go).
-    fn typing_held(&self) -> bool {
-        self.at == Surface::Drawer && (self.typing.is_some() || self.naming.is_some()) && !self.picking
-    }
-
-    /// What keeps the box open whatever the pointer does: your typing, the desktop's
-    /// Open window, which sits over the screen while you pick, a menu.
+    /// What keeps the box open whatever the pointer does: the desktop's Open window,
+    /// which sits over the screen while you pick, a menu. Not your typing any more (his
+    /// ask 2026-11-23: the box goes when the pointer leaves, search box or not; the
+    /// screen-wide see-through sheet that caught a click off went with it).
     fn hold(&self) -> bool {
-        self.at == Surface::Drawer && (self.typing_held() || self.picking || self.open.is_some())
+        self.at == Surface::Drawer && (self.picking || self.open.is_some())
     }
 
     /// Asks which text box has the keys (after a click or Esc).
@@ -1884,12 +1875,10 @@ impl Library {
     /// while pointed at).
     fn settle(&mut self) -> Task<Message> {
         // A menu holds the keys too (Esc) and the whole surface takes the pointer (its
-        // rows, a click round the box shuts it), but only your typing spans
-        // the screen: a menu fits the surface and stays while the pointer is away (his call
-        // 2026-11-03), and a size change that moves the surface's corner flashes the old
-        // picture there.
-        let keys = self.typing_held() || (self.at == Surface::Drawer && self.open.is_some());
-        let (typing, surface, picking) = (self.typing_held(), self.surface(), self.picking);
+        // rows, a click round the box shuts it); it fits the surface and stays while the
+        // pointer is away (his call 2026-11-03).
+        let keys = self.at == Surface::Drawer && self.open.is_some();
+        let picking = self.picking;
         let Some(t) = &mut self.top else { return Task::none() };
         let mut tasks = Vec::new();
         let exclusive = keys || ((t.over || t.button) && !picking);
@@ -1897,17 +1886,6 @@ impl Library {
             t.exclusive = exclusive;
             let keyboard_interactivity = if exclusive { KeyboardInteractivity::Exclusive } else { KeyboardInteractivity::None };
             tasks.push(Task::done(Message::KeyboardInteractivityChange { id: t.id, keyboard_interactivity }));
-        }
-        if typing != t.full {
-            t.full = typing;
-            let (anchor, size) = if typing { (Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right, LayerSize::FILL) } else { (Anchor::Top, surface) };
-            tasks.push(Task::done(Message::LayoutChange { id: t.id, anchor, size }));
-            // Down off a pointer resting on a window: that window takes the keys, as the
-            // left panel's (`crate::niri::focus_under`). The sheet's top is the bar's edge
-            // (the strip reserves `BAR`).
-            if !typing && !t.over {
-                crate::niri::focus_under(t.id, t.output.clone(), |at, _| Some(at + Vector::new(0.0, mp_ui::style::BAR)));
-            }
         }
         if keys != t.whole {
             t.whole = keys;
@@ -2504,7 +2482,7 @@ impl Library {
             event::listen_with(|event, status, id| {
                 let s = surface_of(id)?;
                 match event {
-                    Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => Some(Message::Pressed(s, status == event::Status::Captured)),
+                    Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => Some(Message::Pressed(status == event::Status::Captured)),
                     Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Back)) => Some(Message::Back),
                     Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Forward)) => Some(Message::Forward),
                     Event::Mouse(mouse::Event::CursorLeft) => {

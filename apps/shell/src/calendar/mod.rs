@@ -228,8 +228,6 @@ pub struct Panel {
     name: String,
     /// A press held on the hours (a drag): held open till let go.
     held: bool,
-    /// The sheet spans the screen (while typing; `main.rs` makes it so).
-    pub full: bool,
     /// The part of the sheet that takes the pointer (the drawer's), back after typing.
     pub hit: Rectangle,
     /// The menu showing, where on the sheet.
@@ -255,10 +253,10 @@ impl Panel {
     /// Opened on `output` where it was when it last shut (`kept`), else on `today`.
     pub fn new(id: window::Id, output: String, key: bool, kept: Kept, today: Day, store: &Store) -> Self {
         let marks = Rc::new(store.marks());
-        let (writing, draft, naming, name, held, full, hit, menu) = (false, String::new(), None, String::new(), false, false, Rectangle::default(), None);
+        let (writing, draft, naming, name, held, hit, menu) = (false, String::new(), None, String::new(), false, Rectangle::default(), None);
         let (picked, showing, reopened) = (kept.picked.unwrap_or(today), kept.page.is_some(), !kept.spots.is_empty());
         let (month, behind, ahead) = (kept.month.unwrap_or((picked.0, picked.1)), kept.behind, kept.ahead);
-        Self { id, output, edge: !key, over: false, key, entered: false, shut: false, picked, writing, draft, naming, name, held, full, hit, menu, marks, showing, details: kept.page, back: kept.spots, reopened, month, behind, ahead }
+        Self { id, output, edge: !key, over: false, key, entered: false, shut: false, picked, writing, draft, naming, name, held, hit, menu, marks, showing, details: kept.page, back: kept.spots, reopened, month, behind, ahead }
     }
 
     /// Shut: what it keeps for the next open (`Kept`; the spots come after, read off
@@ -320,22 +318,24 @@ impl Panel {
         }
     }
 
-    /// A field has your typing: "Add a task" or a new event's name. Not the details
-    /// page: it held the panel open (and the keys, the sheet over the whole screen) with
-    /// the pointer long gone (his ask 2026-11-23); it is kept for the next open instead.
-    pub fn typing(&self) -> bool {
-        self.writing || self.naming.is_some()
+    /// The pointer gone off it (it shuts, typing or not: his ask 2026-11-23, "when my
+    /// mouse leaves the left panel ... goes away"): your typing ends as on a click off,
+    /// a task or a new event's name kept.
+    pub fn left(&mut self, store: &mut Store) {
+        self.keep(store);
+        self.named(store);
     }
 
     fn page(&mut self) -> Option<&mut Details> {
         if self.showing { self.details.as_mut() } else { None }
     }
 
-    /// Open while you type or hold a press on the hours, while the pointer is on the
-    /// edge's strip or the panel, or, opened by Super+C or a clock day, till it has come
-    /// in and left (the music box's `Top::open`).
+    /// Open while you hold a press on the hours, while the pointer is on the edge's
+    /// strip or the panel, or, opened by Super+C or a clock day, till it has come in and
+    /// left (the music box's `Top::open`). Your typing no longer holds it (his ask
+    /// 2026-11-23): the screen-wide see-through sheet that caught a click off is gone.
     pub fn open(&self) -> bool {
-        !self.shut && (self.typing() || self.held || (self.key && !self.entered) || self.edge || self.over)
+        !self.shut && (self.held || (self.key && !self.entered) || self.edge || self.over)
     }
 
     /// Super+C or a clock day while it shows or goes: held again, as just opened so.
