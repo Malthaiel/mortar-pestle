@@ -773,6 +773,14 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
         let side = self.side.as_ref().zip(s.side.as_ref()).is_some_and(|(part, side)| part.page.clickable(&*side.page));
         if menu || side { mouse::Interaction::Pointer } else { mouse::Interaction::default() }
     }
+
+    /// The side panel's page by its name, so what it keeps is read off it as it shuts
+    /// (`menu::read`, `side::kept`).
+    fn operate(&mut self, tree: &mut Tree, layout: Layout<'_>, _renderer: &Renderer, operation: &mut dyn iced::advanced::widget::Operation) {
+        if let Some(side) = tree.state.downcast_mut::<State>().side.as_mut() {
+            operation.custom(Some(&side::id()), layout.bounds(), side.page.as_mut());
+        }
+    }
 }
 
 impl<'a, Message: 'a> From<Popout<'a, Message>> for Element<'a, Message> {

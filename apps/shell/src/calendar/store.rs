@@ -291,6 +291,19 @@ impl Store {
         Some(item(at, p, first, by, run(p).is_some() || stands_for(p).is_some()))
     }
 
+    /// Block `at`'s `UID`: its name whatever moves round it (a block's place changes as
+    /// others are deleted or split).
+    pub fn uid(&self, at: usize) -> Option<String> {
+        self.cal.parts.get(at)?.get("UID").map(String::from)
+    }
+
+    /// The block now named `uid` as shown on `day`: that day's own change when it has
+    /// one, else the item itself (a run, a one-time item, a task with no day).
+    pub fn find(&self, uid: &str, day: Day) -> Option<usize> {
+        let ours = || self.cal.parts.iter().enumerate().filter(|(_, p)| p.get("UID") == Some(uid));
+        ours().find(|(_, p)| stands_for(p) == Some(day)).or_else(|| ours().find(|(_, p)| stands_for(p).is_none())).map(|(at, _)| at)
+    }
+
     /// The rest the details page shows of block `at` shown on `day`.
     pub fn page(&self, at: usize, day: Day) -> Page {
         let p = &self.cal.parts[at];

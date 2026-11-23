@@ -174,6 +174,9 @@ struct Shell {
     popups: Vec<notices::Notice>,
     /// The side panel (or the switches alone) while it shows.
     side: Option<Panel>,
+    /// Where the side panel was as it last shut, for the next open (the reopen-as-shut
+    /// rule, his pick 2026-11-23).
+    side_kept: side::Kept,
     /// The left panel, the calendar, while it shows (Calendar Panel plan step 2); while
     /// shut, where it was, for the next open (`calendar::Kept`).
     calendar: Option<calendar::Panel>,
@@ -403,8 +406,9 @@ struct Screen {
     groups: [Rectangle; 3],
     music_over: bool,
     /// The sheet the bar's menu and the side panel are drawn on, while either shows or
-    /// closes (`popout.rs`), and the pointer on the menu.
+    /// closes (`popout.rs`), its width as last asked, and the pointer on the menu.
     menu: Option<Id>,
+    sheet_width: f32,
     menu_over: bool,
     /// The bar's menu all the way in (shut, or not opened on this sheet): the sheet goes
     /// once the side panel is gone too.
@@ -488,8 +492,14 @@ enum Message {
     /// The left panel's own (its sheet, `mp_ui::drawer`), a day picked in it, Super+C.
     Left(mp_ui::drawer::Event),
     Cal(calendar::Act),
-    /// The left panel's lists' scroll spots, read as it shut.
-    CalSpots(Vec<(iced::widget::Id, iced::Vector)>),
+    /// What the left panel keeps, read off it as it shut: its lists' scroll spots. Then
+    /// it goes.
+    CalShut(Vec<(iced::widget::Id, iced::Vector)>),
+    /// The mouse's Back (or Forward) on a surface (the left panel's walks its steps).
+    CalWalk(Id, bool),
+    /// What the side panel keeps, read off it as it shut (its list's spot, the opened
+    /// cards). Then it goes.
+    SideKept(Option<side::Kept>),
     CalendarKey,
     /// niri's windows or workspaces changed.
     Niri,
@@ -580,6 +590,7 @@ impl Shell {
             start: None,
             popups: Vec::new(),
             side: None,
+            side_kept: side::Kept::default(),
             calendar: None,
             calendar_kept: calendar::Kept::default(),
             calendar_file: calendar::load(),
@@ -607,21 +618,37 @@ impl Shell {
         // While the bar's menu or the side panel shows: Esc on their sheet shuts them (it
         // hears keys only while the pointer is on one of them or the bar; Esc typed in the
         // music box leaves them be).
+        // The pointer kept per surface for `niri::focus_under`.
         let pop = popped.then(|| {
             iced::event::listen_with(|event, _, id| match event {
                 iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape), .. }) => Some(Message::PopShut(id)),
+                iced::Event::Mouse(mouse::Event::CursorMoved { position }) => {
+                    mp_ui::drop::keep_pointer_on(id, position);
+                    None
+                }
+                iced::Event::Mouse(mouse::Event::CursorLeft) => {
+                    mp_ui::drop::lose_pointer(id);
+                    None
+                }
                 _ => None,
             })
         });
         // While the capture pop-up shows (it holds the keyboard): Esc closes it.
         // While the left panel shows: the pointer kept for a task's right-click menu
         // (`drop::pointer`), and each press asks whether "Add a task" kept your typing.
+        // The mouse's Back and Forward walk its steps (the music box's, his ask 2026-11-23).
         let left = self.calendar.is_some().then(|| {
-            iced::event::listen_with(|event, _, _| match event {
+            iced::event::listen_with(|event, _, id| match event {
                 iced::Event::Mouse(mouse::Event::CursorMoved { position }) => {
-                    mp_ui::drop::keep_pointer(position);
+                    mp_ui::drop::keep_pointer_on(id, position);
                     None
                 }
+                iced::Event::Mouse(mouse::Event::CursorLeft) => {
+                    mp_ui::drop::lose_pointer(id);
+                    None
+                }
+                iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Back)) => Some(Message::CalWalk(id, true)),
+                iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Forward)) => Some(Message::CalWalk(id, false)),
                 iced::Event::Mouse(mouse::Event::ButtonPressed(_)) => Some(Message::Cal(calendar::Act::Pressed)),
                 _ => None,
             })
@@ -780,6 +807,7 @@ impl Shell {
                     groups: [Rectangle::default(); 3],
                     music_over: false,
                     menu: None,
+                    sheet_width: 0.0,
                     menu_over: false,
                     menu_in: true,
                     shown: Pop::Clock,
@@ -864,7 +892,14 @@ impl Shell {
             Message::Side(event) => return self.side_event(event),
             Message::Left(event) => return self.left_event(event),
             Message::Cal(act) => return self.calendar_act(act),
-            Message::CalSpots(spots) => self.calendar_kept.spots = spots,
+            Message::CalShut(spots) => return self.left_shut(spots),
+            Message::CalWalk(id, back) => {
+                if let Some(p) = self.calendar.as_mut().filter(|p| p.id == id && p.over) {
+                    p.walk(back, &mut self.calendar_file);
+                }
+                return self.settle_left();
+            }
+            Message::SideKept(kept) => return self.side_shut(kept),
             Message::CalendarKey => return self.calendar_key(),
             Message::Notices => {
                 self.popups = notices::popups();
@@ -1044,6 +1079,9 @@ impl Shell {
     fn esc(&mut self, id: Id) {
         if let Some(p) = self.calendar.as_mut().filter(|p| p.id == id) {
             p.escape(&mut self.calendar_file);
+            if p.shut {
+                left_keys(p);
+            }
             return;
         }
         let Some(s) = self.screens.values_mut().find(|s| s.menu == Some(id)) else { return };
@@ -1052,6 +1090,10 @@ impl Shell {
         if let Some(p) = self.side.as_mut().filter(|p| p.output == output) {
             p.shut = true;
         }
+        // Shut under a resting pointer: the window there takes the keys (the sheet is
+        // pinned to the screen's right edge, its top on the bar's edge).
+        let width = s.sheet_width;
+        niri::focus_under(id, Some(output), move |at, screen| Some(iced::Point::new(screen - width + at.x, at.y + style::BAR)));
     }
 
     fn menu_event(&mut self, id: Id, event: MenuEvent) -> Task<Message> {
@@ -1071,6 +1113,7 @@ impl Shell {
             MenuEvent::Dismiss => self.pop_shut(),
             // Its sheet's size, held to land with its next picture (our exwlshellev).
             MenuEvent::Size(size) => {
+                s.sheet_width = size.width;
                 let size = LayerSize::px(size.width as u32, size.height as u32);
                 return Task::done(Message::LayoutChange { id, anchor: Anchor::Top | Anchor::Right, size });
             }
@@ -1318,7 +1361,10 @@ impl Shell {
     /// when it shows.
     fn calendar_key(&mut self) -> Task<Message> {
         match &mut self.calendar {
-            Some(p) if p.open() => p.shut = true,
+            Some(p) if p.open() => {
+                p.shut = true;
+                left_keys(p);
+            }
             Some(p) => p.again(),
             None => {
                 if let Some(output) = niri::focused_output() {
@@ -1344,16 +1390,24 @@ impl Shell {
                 let region = if p.full { Task::none() } else { input_region(p.id, vec![hit]) };
                 return Task::batch([region, back]);
             }
-            // Gone in: kept for the next open, its lists' spots read off it first.
-            mp_ui::drawer::Event::Closed if !p.open() => {
-                let Some(p) = self.calendar.take() else { return Task::none() };
-                let id = p.id;
-                self.calendar_kept = p.kept();
-                return mp_ui::scroll::spots(calendar::lists()).map(Message::CalSpots).chain(iced::window::close(id));
-            }
+            // Gone in: what it keeps read off it while it still shows (`left_shut` then
+            // drops it). A read runs only after the surfaces are built again from the
+            // shell, so one sent as the panel was dropped found nothing (chat 9's spots,
+            // found 2026-11-23 in iced_exwlshell's `run_action`): read first, drop after.
+            mp_ui::drawer::Event::Closed if !p.open() => return calendar::read_kept().map(Message::CalShut),
             mp_ui::drawer::Event::Closed => {}
         }
         Task::none()
+    }
+
+    /// The left panel's kept spots read: kept for the next open, and the panel gone,
+    /// unless the pointer came back on it meanwhile.
+    fn left_shut(&mut self, spots: Vec<(iced::widget::Id, iced::Vector)>) -> Task<Message> {
+        let Some(p) = self.calendar.take_if(|p| !p.open()) else { return Task::none() };
+        let id = p.id;
+        self.calendar_kept = p.kept();
+        self.calendar_kept.spots = spots;
+        iced::window::close(id)
     }
 
     /// The left panel's insides (Calendar Panel step 3): a day, a task, your typing.
@@ -1381,6 +1435,12 @@ impl Shell {
         };
         let whole = Rectangle::new(iced::Point::ORIGIN, Size::new(100_000.0, 100_000.0));
         let region = input_region(p.id, vec![if p.full { whole } else { p.hit }]);
+        // Down off a pointer resting on a window: that window takes the keys (niri gives
+        // them back to the one crossed on the way in). The sheet's top is the bar's edge.
+        if !p.full {
+            let hit = p.hit;
+            niri::focus_under(p.id, Some(p.output.clone()), move |at, _| (!hit.contains(at)).then(|| at + iced::Vector::new(0.0, style::BAR)));
+        }
         Task::batch([Task::done(Message::LayoutChange { id: p.id, anchor, size }), region, keys(p.id, p.full || p.over)])
     }
 
@@ -1479,20 +1539,25 @@ impl Shell {
                 p.shut = true;
             }
             MenuEvent::Pick(_) => notices::set_quiet(!notices::quiet()),
-            MenuEvent::Closed if !p.open() => {
-                let (shot, output) = (p.shot, p.output.clone());
-                *slot = None;
-                notices::panel(false);
-                let close = self.close_sheet(&output);
-                // niri's shot once it is all the way in and its sheet asked away when
-                // nothing else is on it (the window shot: niri's focused one, as the panel
-                // never takes it).
-                let Some(shot) = shot else { return close };
-                return close.chain(Task::done(Message::CaptureRun(capture::Kind::Shot(shot), output, None)));
-            }
+            // Gone in: what it keeps read off it first, while it still shows (the left
+            // panel's `Closed`), then it goes (`side_shut`).
+            MenuEvent::Closed if !p.open() => return menu::read(side::id(), side::kept).map(Message::SideKept),
             _ => {}
         }
         Task::none()
+    }
+
+    /// The side panel's place read as it shut (`side::Kept`): kept for the next open, and
+    /// the panel gone, unless it opened again meanwhile.
+    fn side_shut(&mut self, kept: Option<side::Kept>) -> Task<Message> {
+        let Some(p) = self.side.take_if(|p| !p.open()) else { return Task::none() };
+        self.side_kept = kept.unwrap_or_default();
+        notices::panel(false);
+        let close = self.close_sheet(&p.output);
+        // niri's shot once it is all the way in and its sheet asked away when nothing else
+        // is on it (the window shot: niri's focused one, as the panel never takes it).
+        let Some(shot) = p.shot else { return close };
+        close.chain(Task::done(Message::CaptureRun(capture::Kind::Shot(shot), p.output, None)))
     }
 
     /// The capture pop-up on screen `output`, made on open (Left Strip Return step 5): the
@@ -1700,7 +1765,7 @@ impl Shell {
                 .iter()
                 .map(|(pop, b)| {
                     let body: Box<dyn menu::Page> = match pop {
-                        Pop::Clock => Box::new(calendar::Calendar { today: self.now.date(), picked: None, width: None, marks: None, colours: *c, prev: prev.clone(), next: next.clone() }),
+                        Pop::Clock => Box::new(calendar::Calendar { today: self.now.date(), picked: None, month: None, width: None, marks: None, colours: *c, prev: prev.clone(), next: next.clone() }),
                         Pop::Bluetooth => Box::new(bluetooth_menu::Menu { bt: bt.clone(), colours: *c, pictures: &self.pictures.bt_menu }),
                         Pop::Sound => Box::new(audio::Audio { sound: sound.clone(), colours: *c }),
                         Pop::Power => Box::new(menu::Buttons { pictures: self.pictures.power_buttons.clone(), colours: *c }),
@@ -1726,6 +1791,7 @@ impl Shell {
                 colours: self.colours,
                 cards: &self.pictures.notices,
                 pictures: &p.pictures,
+                kept: &self.side_kept,
             };
             return popout.side(Box::new(body), p.open(), Message::Side).into();
         }
@@ -1916,6 +1982,13 @@ fn blink(d: &bluetooth::Device, now: iced::time::Instant) -> Option<f32> {
 /// for one opened from the top bar, on its screen's bar; let go otherwise (his asks
 /// 2026-11-12, Pop-up Title Strips; the strip that showed it went in Search Look step 3,
 /// the holding stays).
+/// The left panel shut on purpose (Esc, Super+C) under a resting pointer: the window
+/// that will be under it takes the keys (`niri::focus_under`; its sheet's top is the
+/// bar's edge, its left the screen's).
+fn left_keys(p: &calendar::Panel) {
+    niri::focus_under(p.id, Some(p.output.clone()), |at, _| Some(at + iced::Vector::new(0.0, style::BAR)));
+}
+
 fn keys(id: Id, want: bool) -> Task<Message> {
     Task::done(Message::KeyboardInteractivityChange { id, keyboard_interactivity: keyboard(want) })
 }

@@ -14,6 +14,7 @@
 //! `MOST` rows, or than its window, scrolls (the shared list's bar and glide), and
 //! `show` opens it at its picked row.
 
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use iced::advanced::text::{self, Paragraph as _};
@@ -41,6 +42,29 @@ pub fn keep_pointer(at: Point) {
 pub fn pointer() -> Point {
     let bits = POINTER.load(Ordering::Relaxed);
     Point::new(f32::from_bits((bits >> 32) as u32), f32::from_bits(bits as u32))
+}
+
+/// The surface the pointer last moved on, with the spot (`keep_pointer_on`).
+static ON: Mutex<Option<(iced::window::Id, Point)>> = Mutex::new(None);
+
+/// `keep_pointer` for an app of several surfaces (the strip): the spot and the surface
+/// it is on, so a part reading it knows whose places they are (`pointer_on`).
+pub fn keep_pointer_on(id: iced::window::Id, at: Point) {
+    keep_pointer(at);
+    *ON.lock().unwrap() = Some((id, at));
+}
+
+/// The pointer gone off surface `id`: `pointer_on` gives none for it till it is back.
+pub fn lose_pointer(id: iced::window::Id) {
+    let mut on = ON.lock().unwrap();
+    if on.is_some_and(|(was, _)| was == id) {
+        *on = None;
+    }
+}
+
+/// The pointer on surface `id` (its own places), none when it is on another or none.
+pub fn pointer_on(id: iced::window::Id) -> Option<Point> {
+    ON.lock().unwrap().filter(|(on, _)| *on == id).map(|(_, at)| at)
 }
 
 /// A right-click's menu place: its top-left corner at the pointer (Windows'

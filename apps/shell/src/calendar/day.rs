@@ -13,7 +13,8 @@
 //! Making and changing, on 15-minute steps (Google's): a click on an empty hour makes a
 //! 1-hour event there with its name box (the panel's naming); a press dragged over empty
 //! hours, start to end; a block dragged moves it on its day; its bottom edge dragged
-//! stretches it; a right-click opens Delete / Duplicate. The drag lives in the widget
+//! stretches it, its top edge pulls its start (his ask 2026-11-23: "from the top or
+//! bottom"); a right-click opens Delete / Duplicate. The drag lives in the widget
 //! (the block drawn where it would go): the panel hears only that it began (held open)
 //! and, once let go, what changed. Held at the box's top or bottom edge the hours scroll
 //! by themselves (every list's way, `mp_ui::scroll::styled`, twice the wheel's pace: his
@@ -49,7 +50,8 @@ pub(super) const STEP: u32 = 15;
 pub(super) const DAY: u32 = 24 * 60;
 /// The line at the time now.
 const NOW: f32 = 2.0;
-/// A block's bottom that stretches it (half the block, on one shorter than two).
+/// A block's top and bottom that pull its start and end (a third of a block shorter
+/// than three, so a middle is left to move it by).
 const GRIP: f32 = GAP_2;
 /// The hour boxes' corners where two meet: Settings' middle rows' (his ask 2026-11-22,
 /// over the square ones first built).
@@ -173,12 +175,24 @@ fn words(content: String, size: f32, bounds: Size, align_x: text::Alignment) -> 
     text::Text { content, bounds, size: Pixels(size), line_height: LINE_TIGHT.into(), font: MEDIUM, align_x, align_y: Vertical::Center, shaping: text::Shaping::Basic, wrapping: text::Wrapping::None }
 }
 
-/// What a press holds.
+/// What a press holds: nothing (a new event), a block to move, its bottom (its end) or
+/// its top (its start).
 #[derive(Clone, Copy, PartialEq)]
 enum Grab {
     Empty,
     Move(usize),
     Stretch(usize),
+    Start(usize),
+}
+
+impl Grab {
+    /// The block it holds.
+    fn block(self) -> Option<usize> {
+        match self {
+            Grab::Empty => None,
+            Grab::Move(i) | Grab::Stretch(i) | Grab::Start(i) => Some(i),
+        }
+    }
 }
 
 /// A press held: from where (down the hours), to where now; past one step it is a drag.
@@ -237,7 +251,7 @@ impl Hours {
     fn shown(&self, i: usize, drag: Option<Drag>, b: Rectangle) -> Rectangle {
         let k = &self.blocks[i];
         let (start, end) = match drag {
-            Some(d) if d.what == Grab::Move(i) || d.what == Grab::Stretch(i) => self.place(&d),
+            Some(d) if d.what.block() == Some(i) => self.place(&d),
             _ => (k.start, k.end),
         };
         self.area(k, start, end, b)
@@ -250,13 +264,20 @@ impl Hours {
         Rectangle { x, y: top, width: (b.x + right).round() - x - STROKE, height: ((b.y + y(end)).round() - top - STROKE).max(STROKE) }
     }
 
-    /// The block under `p` (from the top left), and whether on its bottom.
-    fn under(&self, p: Point, b: Rectangle) -> Option<(usize, bool)> {
+    /// What a press at `p` (from the top left) would hold: a block's top, bottom or
+    /// middle, or nothing.
+    fn under(&self, p: Point, b: Rectangle) -> Grab {
         let p = Point::new(p.x + b.x, p.y + b.y);
-        self.blocks.iter().enumerate().find_map(|(i, k)| {
+        let found = self.blocks.iter().enumerate().find_map(|(i, k)| {
             let r = self.area(k, k.start, k.end, b);
-            r.contains(p).then(|| (i, p.y > r.y + r.height - GRIP.min(r.height / 2.0)))
-        })
+            let grip = GRIP.min(r.height / 3.0);
+            r.contains(p).then_some(match p.y {
+                y if y > r.y + r.height - grip => Grab::Stretch(i),
+                y if y < r.y + grip => Grab::Start(i),
+                _ => Grab::Move(i),
+            })
+        });
+        found.unwrap_or(Grab::Empty)
     }
 
     /// Where a press puts what it holds, as it stands: a click, an hour from the hour
@@ -283,12 +304,16 @@ impl Hours {
                 let k = &self.blocks[i];
                 (k.start, ((((k.end as f32 + b - a) / STEP as f32).round().max(0.0) as u32) * STEP).max(k.start + STEP).min(DAY))
             }
+            Grab::Start(i) => {
+                let k = &self.blocks[i];
+                (((((k.start as f32 + b - a) / STEP as f32).round().max(0.0) as u32) * STEP).min(k.end - STEP), k.end)
+            }
         }
     }
 
     /// The block held to move: its corners to `BLOCK_HELD` while the press lasts, back to
     /// `BLOCK` after; forgotten once at rest (or once its block is gone). Only a move: a
-    /// stretch by the bottom keeps them (his ask 2026-11-23).
+    /// pull by its top or bottom keeps them (his ask 2026-11-23).
     fn ease(&self, s: &mut State, b: Rectangle, shell: &mut Shell<'_, Act>) {
         let Some((at, corners)) = s.held.as_mut() else { return };
         let Some(i) = self.blocks.iter().position(|k| k.at == *at) else {
@@ -312,10 +337,7 @@ impl Hours {
     /// (his find 2026-11-23). What is drawn and what letting go does read this one flag.
     fn track(&self, d: &mut Drag, to: f32) {
         d.to = to;
-        let lands = match d.what {
-            Grab::Move(i) | Grab::Stretch(i) => self.place(d) != (self.blocks[i].start, self.blocks[i].end),
-            Grab::Empty => false,
-        };
+        let lands = d.what.block().is_some_and(|i| self.place(d) != (self.blocks[i].start, self.blocks[i].end));
         d.moved |= lands || (to - d.from).abs() >= y(STEP);
     }
 
@@ -326,9 +348,10 @@ impl Hours {
         match d.what {
             Grab::Empty => Act::New(start, end),
             // A click on a block, not a drag: its details page (step 5).
-            Grab::Move(i) | Grab::Stretch(i) if !d.moved => Act::Open(self.blocks[i].at, self.day),
+            Grab::Move(i) | Grab::Stretch(i) | Grab::Start(i) if !d.moved => Act::Open(self.blocks[i].at, self.day),
             Grab::Move(i) if start != self.blocks[i].start => Act::Move(self.blocks[i].at, self.day, start as i64 - self.blocks[i].start as i64),
             Grab::Stretch(i) if end != self.blocks[i].end => Act::Stretch(self.blocks[i].at, self.day, end),
+            Grab::Start(i) if start != self.blocks[i].start => Act::Begin(self.blocks[i].at, self.day, start),
             _ => Act::Let,
         }
     }
@@ -390,11 +413,7 @@ impl Widget<Act, Theme, Renderer> for Hours {
             }
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 if let Some(p) = at {
-                    let what = match self.under(p, b) {
-                        Some((i, true)) => Grab::Stretch(i),
-                        Some((i, false)) => Grab::Move(i),
-                        None => Grab::Empty,
-                    };
+                    let what = self.under(p, b);
                     s.drag = Some(Drag { what, from: p.y, to: p.y, moved: false });
                     if let Grab::Move(i) = what {
                         s.held = Some((self.blocks[i].at, Corners::new([BLOCK; 4])));
@@ -406,7 +425,7 @@ impl Widget<Act, Theme, Renderer> for Hours {
                 }
             }
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)) => {
-                if let Some((i, _)) = at.and_then(|p| self.under(p, b)) {
+                if let Some(i) = at.and_then(|p| self.under(p, b).block()) {
                     shell.publish(Act::Menu(self.blocks[i].at, self.day));
                     shell.capture_event();
                 }
@@ -460,7 +479,7 @@ impl Widget<Act, Theme, Renderer> for Hours {
         let held = s.drag.map(|d| (d, self.place(&d)));
         for (i, k) in self.blocks.iter().enumerate() {
             let (start, end) = match held {
-                Some((d, to)) if d.what == Grab::Move(i) || d.what == Grab::Stretch(i) => to,
+                Some((d, to)) if d.what.block() == Some(i) => to,
                 _ => (k.start, k.end),
             };
             let radius = match s.held {
@@ -481,21 +500,17 @@ impl Widget<Act, Theme, Renderer> for Hours {
     }
 
     fn mouse_interaction(&self, tree: &Tree, layout: Layout<'_>, cursor: mouse::Cursor, _viewport: &Rectangle, _renderer: &Renderer) -> mouse::Interaction {
-        let held = |what| match what {
-            Grab::Stretch(_) => mouse::Interaction::ResizingVertically,
-            Grab::Move(_) => mouse::Interaction::Grabbing,
+        let shown = |what, held| match what {
+            Grab::Stretch(_) | Grab::Start(_) => mouse::Interaction::ResizingVertically,
+            Grab::Move(_) if held => mouse::Interaction::Grabbing,
+            Grab::Move(_) => mouse::Interaction::Grab,
             Grab::Empty => mouse::Interaction::Pointer,
         };
         if let Some(d) = tree.state.downcast_ref::<State>().drag {
-            return held(d.what);
+            return shown(d.what, true);
         }
         let b = layout.bounds();
-        match cursor.position_in(b).map(|p| self.under(p, b)) {
-            None => mouse::Interaction::None,
-            Some(Some((_, true))) => mouse::Interaction::ResizingVertically,
-            Some(Some(_)) => mouse::Interaction::Grab,
-            Some(None) => mouse::Interaction::Pointer,
-        }
+        cursor.position_in(b).map_or(mouse::Interaction::None, |p| shown(self.under(p, b), false))
     }
 }
 
@@ -575,6 +590,18 @@ mod tests {
         assert_eq!(h.place(&drag(Grab::Move(0), 560, 1440)), (1380, DAY));
         assert_eq!(h.place(&drag(Grab::Stretch(0), 600, 650)), (540, 645));
         assert_eq!(h.place(&drag(Grab::Stretch(0), 600, 0)), (540, 555));
+        // Its top pulled: the start alone, one step short of its end at most.
+        assert_eq!(h.place(&drag(Grab::Start(0), 540, 510)), (510, 600));
+        assert_eq!(h.place(&drag(Grab::Start(0), 540, 700)), (585, 600));
+        assert_eq!(h.place(&drag(Grab::Start(0), 540, 0)), (0, 600));
+        assert!(matches!(h.let_go(&drag(Grab::Start(0), 540, 510)), Act::Begin(0, MON, 510)));
+        assert!(matches!(h.let_go(&drag(Grab::Start(0), 540, 542)), Act::Open(0, MON)));
+        // A press on its top, middle and bottom.
+        let b = Rectangle::new(Point::ORIGIN, Size::new(300.0, y(DAY)));
+        assert!(h.under(Point::new(10.0, y(540) + 2.0), b) == Grab::Start(0));
+        assert!(h.under(Point::new(10.0, y(570)), b) == Grab::Move(0));
+        assert!(h.under(Point::new(10.0, y(600) - 3.0), b) == Grab::Stretch(0));
+        assert!(h.under(Point::new(10.0, y(700)), b) == Grab::Empty);
         assert!(matches!(h.let_go(&drag(Grab::Move(0), 560, 565)), Act::Open(0, MON)));
         assert!(matches!(h.let_go(&drag(Grab::Stretch(0), 600, 603)), Act::Open(0, MON)));
         assert!(matches!(h.let_go(&drag(Grab::Move(0), 560, 600)), Act::Move(0, MON, 45)));

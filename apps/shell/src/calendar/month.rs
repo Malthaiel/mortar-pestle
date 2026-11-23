@@ -22,7 +22,7 @@ use iced::alignment::Vertical;
 use iced::time::Instant;
 use iced::{Border, Color, Event, Pixels, Point, Rectangle, Renderer, Size, Vector};
 
-use super::ics::{self, Day};
+use super::ics::{self, Day, day_of};
 use super::store::Marks;
 use crate::colours::Colours;
 use crate::menu::{Body, Reply};
@@ -54,6 +54,12 @@ pub struct Calendar {
     pub today: Day,
     /// The day picked (the left panel's): its month comes in. None in the clock menu.
     pub picked: Option<Day>,
+    /// The month shown, kept by its owner (the left panel: each page turned is a step of
+    /// its mouse Back / Forward and kept while it is shut, his asks 2026-11-23): a turn
+    /// here goes at once and is sent as a pick (`pick`), and a new one from the owner
+    /// comes in. None (the clock menu): it turns its own pages, the picked day's month
+    /// coming in.
+    pub month: Option<(i32, u32)>,
     /// As wide as this, its days as big as fit (the left panel's box); none: its own size.
     pub width: Option<f32>,
     /// The days that hold something (the left panel's); none in the clock menu.
@@ -72,6 +78,26 @@ enum Spot {
 }
 
 const SPOTS: [Spot; 3] = [Spot::Prev, Spot::Title, Spot::Next];
+
+/// What a pick off the month is: a day clicked (its serial), or a page turned on a
+/// month its owner keeps (`Calendar::month`), year and month 0-11.
+pub enum Pick {
+    Day(Day),
+    Page((i32, u32)),
+}
+
+/// A page turned, as a pick: this bit set and the top one clear, which no day's serial
+/// has (days after 1970 are far under it, days before have the top bit set).
+const PAGE: usize = 1 << 62;
+
+pub fn pick(i: usize) -> Pick {
+    if i & PAGE != 0 && i >> 63 == 0 {
+        let n = (i & !PAGE) as i32;
+        Pick::Page((n.div_euclid(12), n.rem_euclid(12) as u32))
+    } else {
+        Pick::Day(day_of(i as i64))
+    }
+}
 
 pub struct State {
     /// The month asked for and the month drawn (year, month 0-11): they differ
@@ -139,9 +165,9 @@ impl Calendar {
         (self.today.0, self.today.1)
     }
 
-    /// The month it opens on: the picked day's, else this one.
+    /// The month it opens on: the one kept, else the picked day's, else this one.
     fn start(&self) -> (i32, u32) {
-        self.picked.map_or(self.this_month(), |d| (d.0, d.1))
+        self.month.unwrap_or_else(|| self.picked.map_or(self.this_month(), |d| (d.0, d.1)))
     }
 
     /// A day box's side: as many as fit `width` on whole dots, else its own.
@@ -166,8 +192,17 @@ impl Calendar {
     }
 
     /// The month name takes a click only away from this month (Caelestia's `disabled`).
+    /// The title takes you to today: from another month; in the left panel also from
+    /// another day of this one (his ask 2026-11-23: "click the month button at the top
+    /// to go to the current day within that same month").
     fn live(&self, s: &State, spot: Spot) -> bool {
-        spot != Spot::Title || s.target != self.this_month()
+        spot != Spot::Title || s.target != self.this_month() || (self.month.is_some() && self.picked != Some(self.today))
+    }
+
+    /// A page turned here: it goes at once; a month its owner keeps is told (`pick`).
+    fn turn(&self, s: &mut State, to: (i32, u32), now: Instant) -> Reply {
+        self.change(s, to, now);
+        if self.month.is_some() { Reply::Pick(PAGE | (to.0 * 12 + to.1 as i32) as usize) } else { Reply::Used }
     }
 
     fn change(&self, s: &mut State, to: (i32, u32), now: Instant) {
@@ -218,10 +253,14 @@ impl Body for Calendar {
             s.slide.go_with(0.0, now, motion::SPATIAL);
             s.fade.go_with(1.0, now, motion::EFFECTS);
         }
-        // A new pick (a clock day, or one clicked here): its month comes in.
+        // A month kept by its owner: a new one comes in. Else a new pick (a clock day, or
+        // one clicked here): its month comes in.
+        if let Some(m) = self.month.filter(|m| *m != s.target) {
+            self.change(s, m, now);
+        }
         if self.picked != s.picked {
             s.picked = self.picked;
-            if let Some(d) = self.picked {
+            if let Some(d) = self.picked.filter(|_| self.month.is_none()) {
                 self.change(s, (d.0, d.1), now);
             }
         }
@@ -240,20 +279,20 @@ impl Body for Calendar {
                 let to = match s.hovered {
                     Some(Spot::Prev) => add(s.target, -1),
                     Some(Spot::Next) => add(s.target, 1),
+                    // The left panel's: today picked (its month comes with it).
+                    Some(Spot::Title) if self.month.is_some() => return Reply::Pick(ics::serial(self.today) as usize),
                     Some(Spot::Title) => self.this_month(),
                     None => return Reply::None,
                 };
-                self.change(s, to, now);
-                Reply::Used
+                self.turn(s, to, now)
             }
             Event::Mouse(mouse::Event::WheelScrolled { delta }) if at.is_some() => {
                 // Caelestia: wheel up = the month before.
                 let by = mp_ui::scroll::steps(&mut s.wheel, *delta);
-                if by != 0 {
-                    let to = add(s.target, -by);
-                    self.change(s, to, now);
+                if by == 0 {
+                    return Reply::Used;
                 }
-                Reply::Used
+                self.turn(s, add(s.target, -by), now)
             }
             _ => Reply::None,
         }
@@ -339,6 +378,16 @@ impl Body for Calendar {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_turned_is_never_a_day() {
+        for m in [(2026, 0), (2026, 11), (1969, 5)] {
+            assert!(matches!(pick(PAGE | (m.0 * 12 + m.1 as i32) as usize), Pick::Page(p) if p == m));
+        }
+        for d in [(2026, 10, 23), (1969, 11, 31), (1, 0, 1)] {
+            assert!(matches!(pick(ics::serial(d) as usize), Pick::Day(x) if x == d));
+        }
+    }
 
     #[test]
     fn months() {

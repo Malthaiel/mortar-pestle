@@ -56,3 +56,34 @@ fn line<'a, Message: Clone + 'a>(placeholder: &str, value: &str, hint: Color, wo
         selection: picked,
     })
 }
+
+/// Whether field `id` has the keys, ALWAYS answered: false when no such field shows.
+/// iced's `operation::is_focused` gives no answer for a field not on screen, so a task
+/// waiting on it never goes on: the calendar asked "Add a task", then the new event's
+/// name box (shown only while naming one), and a click off the panel never ended your
+/// typing (his find 2026-11-23, read in the log). Use this for any field that comes and
+/// goes.
+pub fn focused(id: iced::widget::Id) -> iced::Task<bool> {
+    iced::advanced::widget::operate(Focused { id, on: false })
+}
+
+struct Focused {
+    id: iced::widget::Id,
+    on: bool,
+}
+
+impl iced::advanced::widget::Operation<bool> for Focused {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation<bool>)) {
+        operate(self);
+    }
+
+    fn focusable(&mut self, id: Option<&iced::widget::Id>, _: iced::Rectangle, state: &mut dyn iced::advanced::widget::operation::Focusable) {
+        if id == Some(&self.id) {
+            self.on |= state.is_focused();
+        }
+    }
+
+    fn finish(&self) -> iced::advanced::widget::operation::Outcome<bool> {
+        iced::advanced::widget::operation::Outcome::Some(self.on)
+    }
+}

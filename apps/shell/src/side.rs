@@ -310,6 +310,28 @@ pub struct Side<'a> {
     pub colours: Colours,
     pub cards: &'a popups::Pictures,
     pub pictures: &'a Pictures,
+    /// Where it was as it last shut: it opens there (`kept`).
+    pub kept: &'a Kept,
+}
+
+/// What the panel keeps while shut, so it reopens where you were (the reopen-as-shut
+/// rule of every panel, his pick 2026-11-23: it opened at the list's top with every card
+/// shut, its state dropped with it in `popout.rs`): the list's scroll spot and the
+/// opened cards. Read off it as it shuts (`menu::read` by `id`).
+#[derive(Clone, Debug, Default)]
+pub struct Kept {
+    scroll: f32,
+    open: HashSet<String>,
+}
+
+/// The panel's page, by name (`popout.rs` `operate`).
+pub fn id() -> iced::widget::Id {
+    iced::widget::Id::new("side-panel")
+}
+
+/// What `Kept` takes of the page's state.
+pub fn kept(s: &State) -> Kept {
+    Kept { scroll: s.scroll.to().y, open: s.open.clone() }
 }
 
 /// A notice's words, measured once (as the pop-ups').
@@ -635,8 +657,11 @@ impl Body for Side<'_> {
     type State = State;
 
     fn state(&self) -> State {
+        // Where it was (`fit` keeps the spot inside the list once it is measured).
+        let mut scroll = scroll::Glide::default();
+        scroll.set(Vector::new(0.0, self.kept.scroll));
         State {
-            open: HashSet::new(),
+            open: self.kept.open.clone(),
             y: HashMap::new(),
             h: HashMap::new(),
             gx: HashMap::new(),
@@ -646,7 +671,7 @@ impl Body for Side<'_> {
             clearing: Vec::new(),
             lines: HashMap::new(),
             heads: HashMap::new(),
-            scroll: scroll::Glide::default(),
+            scroll,
             bar: scroll::Bar::default(),
             full_h: 0.0,
             over: Over::Nothing,
@@ -661,9 +686,10 @@ impl Body for Side<'_> {
     fn fit(&self, s: &mut State, height: f32) {
         s.height = height;
         // Room given back (a bar menu gone from over it): a list scrolled to its end keeps
-        // its end at the bottom, no blank under it.
+        // its end at the bottom, no blank under it. Not before `size` first measured the
+        // list: its 0 would put a spot kept from the last open (`Kept`) back at the top.
         let most = (s.full_h - self.list_rect(s, Instant::now()).height).max(0.0);
-        if s.scroll.to().y > most {
+        if s.full_h > 0.0 && s.scroll.to().y > most {
             s.scroll.set(Vector::new(0.0, most));
         }
     }

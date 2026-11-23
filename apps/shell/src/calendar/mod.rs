@@ -9,8 +9,10 @@
 //! as the right panel's), and shuts once the pointer is off strip and panel, no wait,
 //! a details page open or not (his ask 2026-11-23); Super+C or a clock day open it held
 //! (the music box's shortcut rule, `Panel::open`); Esc, or Super+C again, shuts it. It
-//! reopens where you were: the day, the details page, each list's scroll spot (`Kept`,
-//! the music box's rule, his ask 2026-11-23). While you type a task or a new event's name it stays,
+//! reopens where you were: the day, the details page, each list's scroll spot, the month
+//! paged to (`Kept`, the music box's rule, his asks 2026-11-23). The mouse's Back and
+//! Forward walk where you have been, the days picked, the months paged to and the details
+//! pages opened (the music box's trail, his asks 2026-11-23: `walk`). While you type a task or a new event's name it stays,
 //! holding the keys, its sheet spanning the screen see-through so a click off the panel
 //! lands on it and ends the typing (the music box's way, `main.rs` `settle_left`); a
 //! press held on the hours holds it too. Esc first closes a menu, then drops what you
@@ -60,8 +62,9 @@ pub fn load() -> Store {
 /// What the panel's insides ask for.
 #[derive(Debug, Clone)]
 pub enum Act {
-    /// A day picked in the month.
+    /// A day picked in the month; a month paged to (year, month 0-11).
     Day(Day),
+    Month((i32, u32)),
     /// "Add a task": what is typed so far, Enter.
     Draft(String),
     Submit,
@@ -78,11 +81,13 @@ pub enum Act {
     Focused(bool, bool),
     /// A press on the hours, holding the panel open till let go; then what it made: a
     /// new event's stretch (minutes of the picked day), a block (its block, its day)
-    /// moved by some minutes or stretched to a minute, or nothing.
+    /// moved by some minutes, stretched to a minute, its start pulled to a minute (his
+    /// ask 2026-11-23: "from the top or bottom"), or nothing.
     Held,
     New(u32, u32),
     Move(usize, Day, i64),
     Stretch(usize, Day, u32),
+    Begin(usize, Day, u32),
     Let,
     /// The hours scrolled by this much (their first picture: to an hour before now, or 8 AM).
     Scroll(f32),
@@ -153,15 +158,32 @@ impl Pictures {
 }
 
 /// The panel's scrolling lists, read as it shuts and put back as it opens.
-pub fn lists() -> Vec<Id> {
+fn lists() -> Vec<Id> {
     vec![day::scroll_id(), tasks::list_id()]
+}
+
+/// What the panel keeps that lives on its surface, read off it as it shuts (before it is
+/// dropped: a read runs once the surfaces are built again): its lists' scroll spots.
+pub fn read_kept() -> Task<Vec<(Id, Vector)>> {
+    mp_ui::scroll::spots(lists())
+}
+
+/// Where the panel is, a step of the mouse's Back and Forward: the day picked, the month
+/// shown and the details page showing (its item by its `UID`, which keeps whatever
+/// moves round it, and the day it shows on).
+#[derive(Clone, Debug, PartialEq)]
+struct Spot {
+    picked: Day,
+    month: (i32, u32),
+    page: Option<(String, Day)>,
 }
 
 /// What the panel keeps while it is shut, so it reopens where you were (his ask
 /// 2026-11-23: "when closed and reopened, to always go back to where the user was",
 /// the music box's reopen-as-shut rule): the day picked, a details page left open with
 /// what you changed on it (still saved only by Back), each list's scroll spot (`lists`,
-/// read off the surface as it goes: `mp_ui::scroll::spots`; `Panel::kept`). A menu, a new event's name
+/// read off the surface as it goes: `mp_ui::scroll::spots`; `Panel::kept`), the month
+/// shown, the steps Back and Forward walk. A menu, a new event's name
 /// and the typing go, as in the music box. Anything new in the panel keeps its state
 /// here too.
 #[derive(Default)]
@@ -169,6 +191,9 @@ pub struct Kept {
     picked: Option<Day>,
     page: Option<Details>,
     pub spots: Vec<(Id, Vector)>,
+    month: Option<(i32, u32)>,
+    behind: Vec<Spot>,
+    ahead: Vec<Spot>,
 }
 
 impl Kept {
@@ -218,6 +243,12 @@ pub struct Panel {
     /// whether it was put back so, so the hours don't scroll to their first hour.
     pub back: Vec<(Id, Vector)>,
     reopened: bool,
+    /// The month shown (the month part turns it and says so: `Act::Month`); a day picked
+    /// brings its own.
+    month: (i32, u32),
+    /// The steps the mouse's Back and Forward walk (`walk`), kept while the shell runs.
+    behind: Vec<Spot>,
+    ahead: Vec<Spot>,
 }
 
 impl Panel {
@@ -226,13 +257,67 @@ impl Panel {
         let marks = Rc::new(store.marks());
         let (writing, draft, naming, name, held, full, hit, menu) = (false, String::new(), None, String::new(), false, false, Rectangle::default(), None);
         let (picked, showing, reopened) = (kept.picked.unwrap_or(today), kept.page.is_some(), !kept.spots.is_empty());
-        Self { id, output, edge: !key, over: false, key, entered: false, shut: false, picked, writing, draft, naming, name, held, full, hit, menu, marks, showing, details: kept.page, back: kept.spots, reopened }
+        let (month, behind, ahead) = (kept.month.unwrap_or((picked.0, picked.1)), kept.behind, kept.ahead);
+        Self { id, output, edge: !key, over: false, key, entered: false, shut: false, picked, writing, draft, naming, name, held, full, hit, menu, marks, showing, details: kept.page, back: kept.spots, reopened, month, behind, ahead }
     }
 
     /// Shut: what it keeps for the next open (`Kept`; the spots come after, read off
-    /// the surface).
+    /// the surface: `read_kept`).
     pub fn kept(self) -> Kept {
-        Kept { picked: Some(self.picked), page: self.details.filter(|_| self.showing), spots: Vec::new() }
+        Kept { picked: Some(self.picked), page: self.details.filter(|_| self.showing), spots: Vec::new(), month: Some(self.month), behind: self.behind, ahead: self.ahead }
+    }
+
+    fn spot(&self, store: &Store) -> Spot {
+        let page = self.details.as_ref().filter(|_| self.showing).and_then(|d| Some((store.uid(d.at)?, d.day)));
+        Spot { picked: self.picked, month: self.month, page }
+    }
+
+    /// After a change from `before`: a new day picked brings its month in; a step of the
+    /// trail, when it moved you (every day picked, month paged to and page opened or
+    /// left, as the music box's every page and tab).
+    fn stepped(&mut self, before: Spot, store: &Store) {
+        if self.picked != before.picked {
+            self.month = (self.picked.0, self.picked.1);
+        }
+        if self.spot(store) != before {
+            self.behind.push(before);
+            self.ahead.clear();
+        }
+    }
+
+    fn trail(&mut self, back: bool) -> &mut Vec<Spot> {
+        if back { &mut self.behind } else { &mut self.ahead }
+    }
+
+    /// The mouse's Back (or Forward): the step before (or after) this one, the music
+    /// box's trail (his ask 2026-11-23: "make the back and fourth mouse buttons work in
+    /// the left panel as well (same as the music panel)"). Typing ends as on a click off
+    /// (kept); a details page showing goes Back first, saved as by its own arrow, and a
+    /// repeating item's three choices come first (the walk waits for them). A step whose
+    /// item has gone since is skipped.
+    pub fn walk(&mut self, back: bool, store: &mut Store) {
+        while self.trail(back).last().is_some_and(|s| s.page.as_ref().is_some_and(|(uid, day)| store.find(uid, *day).is_none())) {
+            self.trail(back).pop();
+        }
+        let Some(to) = self.trail(back).last().cloned() else { return };
+        let here = self.spot(store);
+        self.keep(store);
+        self.named(store);
+        self.menu = None;
+        if self.showing {
+            self.back(store);
+            if self.showing {
+                return;
+            }
+        }
+        self.trail(back).pop();
+        self.trail(!back).push(here);
+        (self.picked, self.month) = (to.picked, to.month);
+        if let Some((uid, day)) = &to.page
+            && let Some(d) = store.find(uid, *day).and_then(|at| Details::open(store, at, *day, to.picked))
+        {
+            (self.details, self.showing) = (Some(d), true);
+        }
     }
 
     /// A field has your typing: "Add a task" or a new event's name. Not the details
@@ -261,6 +346,7 @@ impl Panel {
     /// A clock day: held on that day. A details page left open goes Back first (saved;
     /// a repeating item asks its three choices, then shows its own day).
     pub fn show(&mut self, day: Day, store: &mut Store) {
+        let before = self.spot(store);
         self.again();
         if self.showing {
             self.back(store);
@@ -268,6 +354,7 @@ impl Panel {
         if !self.showing {
             self.picked = day;
         }
+        self.stepped(before, store);
     }
 
     /// Esc: a menu closes, else what you typed goes (a new event with it), else the
@@ -277,7 +364,9 @@ impl Panel {
             return;
         }
         if self.showing && self.naming.is_none() && !self.writing {
-            return self.back(store);
+            let before = self.spot(store);
+            self.back(store);
+            return self.stepped(before, store);
         }
         if self.naming.take().is_some() {
             self.name.clear();
@@ -291,18 +380,28 @@ impl Panel {
         self.shut = true;
     }
 
-    /// What the insides asked for; the saved file changed through `store`.
+    /// What the insides asked for; the saved file changed through `store`; where it
+    /// took you, a step of the trail (`walk`).
     pub fn act(&mut self, act: Act, store: &mut Store) -> Task<Act> {
+        let before = self.spot(store);
+        let task = self.handle(act, store);
+        self.stepped(before, store);
+        task
+    }
+
+    fn handle(&mut self, act: Act, store: &mut Store) -> Task<Act> {
         // Every act the hours send on a release (`day.rs` `let_go`) ends the press held on
         // them, in this one place: Open once didn't, so the panel stayed open after a
         // block's details page, the pointer long gone (his find 2026-11-22).
-        if matches!(act, Act::New(..) | Act::Open(..) | Act::Move(..) | Act::Stretch(..) | Act::Let) {
+        if matches!(act, Act::New(..) | Act::Open(..) | Act::Move(..) | Act::Stretch(..) | Act::Begin(..) | Act::Let) {
             self.held = false;
         }
         match act {
+            // Its month comes with it, even when it was picked already (the title's today
+            // from another month: his find 2026-11-23).
             Act::Day(day) => {
                 self.keep(store);
-                self.picked = day;
+                (self.picked, self.month) = (day, (day.0, day.1));
                 if let Some(d) = self.page() {
                     d.act(Act::Day(day), day);
                 }
@@ -315,6 +414,7 @@ impl Panel {
                     (self.details, self.showing) = (Some(d), true);
                 }
             }
+            Act::Month(month) => self.month = month,
             Act::Back => self.back(store),
             Act::List(field) => {
                 let Some(d) = self.page() else { return Task::none() };
@@ -374,6 +474,12 @@ impl Panel {
                     self.edit(store, &i, day, vec![("DTEND".into(), Some(day::when(day, end as i64).text()))]);
                 }
             }
+            // Its top pulled: the start alone, the end kept.
+            Act::Begin(at, day, start) => {
+                if let Some(i) = store.get(at, day) {
+                    self.edit(store, &i, day, vec![("DTSTART".into(), Some(day::when(day, start as i64).text()))]);
+                }
+            }
             Act::Scroll(by) => return operation::scroll_by(day::scroll_id(), AbsoluteOffset { x: 0.0, y: by }),
             Act::Name(text) => self.name = text,
             Act::Named => self.named(store),
@@ -396,7 +502,8 @@ impl Panel {
                 }
             }
             Act::CloseMenu => self.menu = None,
-            Act::Pressed => return operation::is_focused(tasks::field_id()).then(|task| operation::is_focused(day::name_id()).map(move |name| Act::Focused(task, name))),
+            // `field::focused` answers for a box not shown (the name box, most of the time).
+            Act::Pressed => return mp_ui::field::focused(tasks::field_id()).then(|task| mp_ui::field::focused(day::name_id()).map(move |name| Act::Focused(task, name))),
             Act::Focused(task, name) => {
                 if !name {
                     self.named(store);
@@ -517,8 +624,11 @@ pub fn column(frame: &Frame) -> Rectangle {
 pub fn view<'a, M: 'a>(p: &'a Panel, store: &Store, (today, minute): (Day, u32), colours: Colours, arrows: &[image::Handle; 2], pictures: &'a Pictures, screen: Size, on_event: impl Fn(drawer::Event) -> M + 'a, on: fn(Act) -> M) -> Element<'a, M> {
     let [prev, next] = arrows;
     let width = side::inside() - 2.0 * style::PANEL_PAD;
-    let month = Calendar { today, picked: Some(p.picked), width: Some(width), marks: Some(p.marks.clone()), colours, prev: prev.clone(), next: next.clone() };
-    let month = menu::embed(month, |serial| Act::Day(day_of(serial as i64)));
+    let month = Calendar { today, picked: Some(p.picked), month: Some(p.month), width: Some(width), marks: Some(p.marks.clone()), colours, prev: prev.clone(), next: next.clone() };
+    let month = menu::embed(month, |i| match month::pick(i) {
+        month::Pick::Day(day) => Act::Day(day),
+        month::Pick::Page(m) => Act::Month(m),
+    });
     let list = tasks::view(tasks::rows(store, p.picked, today), &p.draft, p.writing, &pictures.plus, &pictures.check, colours, width);
     let new = p.naming.filter(|(on, ..)| *on == p.picked).map(|(_, start, end)| (start, end));
     let hours = day::view(&store.on(p.picked), p.picked, (p.picked == today).then_some(minute), new, &p.name, colours, width, !p.reopened);

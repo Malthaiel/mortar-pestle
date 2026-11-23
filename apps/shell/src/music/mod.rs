@@ -299,6 +299,13 @@ fn here() -> Surface {
     *HERE.lock().unwrap()
 }
 
+/// The box shut on purpose (Esc, its shortcut) under a resting pointer: the window that
+/// will be under it takes the keys (`crate::niri::focus_under`). The box hangs from the
+/// bar's edge in the middle of the screen, `width` wide (none: spanning it, while you type).
+fn shut_keys(t: &Top, width: Option<f32>) {
+    crate::niri::focus_under(t.id, t.output.clone(), move |at, screen| Some(Point::new(at.x + width.map_or(0.0, |w| (screen - w) / 2.0), at.y + mp_ui::style::BAR)));
+}
+
 /// The surface's room: the pages (`main_page::H` tall) over the room
 /// for their menus (a song's with your playlists outruns the page), which fit the
 /// surface (his call, chat 57; the top area's 50 off it since it went, 2026-11-06).
@@ -1493,12 +1500,14 @@ impl Library {
                 // Esc shuts an open menu, then a playlist's name (it stays as it was), then
                 // the box (his pick), what you typed with it; the big window stays (niri's
                 // close shuts it). A text box lets go of the keys on Esc itself.
+                let box_width = self.surface_size().width;
                 if self.open.take().is_none()
                     && self.naming.take().is_none()
                     && s == Surface::Drawer
                     && let Some(t) = &mut self.top
                 {
                     t.shut = true;
+                    shut_keys(t, (!t.full).then_some(box_width));
                 }
                 return self.ask_focus();
             }
@@ -1647,10 +1656,13 @@ impl Library {
 
     /// The shortcut and the top bar's page buttons. One drawer at a time.
     fn call(&mut self, call: bus::Call) -> Task<Message> {
-        let hold = self.hold();
+        let (hold, box_width) = (self.hold(), self.surface_size().width);
         match call {
             bus::Call::Key => match &mut self.top {
-                Some(t) if t.open(hold) => t.shut = true,
+                Some(t) if t.open(hold) => {
+                    t.shut = true;
+                    shut_keys(t, (!t.full).then_some(box_width));
+                }
                 // Closing: opened again, as by the key.
                 Some(t) => (t.key, t.entered, t.shut) = (true, false, false),
                 None => return Task::batch([self.open_top(crate::niri::focused_output(), true), self.open_on()]),
@@ -1704,9 +1716,13 @@ impl Library {
     /// Caelestia Menus step 2), and for its content and padding with the menus under it.
     /// The compositor cuts it to the screen.
     fn surface(&self) -> LayerSize {
+        let s = self.surface_size();
+        LayerSize::px(s.width as u32, s.height as u32)
+    }
+
+    fn surface_size(&self) -> iced::Size {
         let (c, need) = (content(), drawer::room(size(), &self.colours));
-        let (w, h) = (need.width.max(c.width + 2.0 * drawer::PAD), need.height.max(c.height + 2.0 * drawer::PAD));
-        LayerSize::px(w.ceil() as u32, h.ceil() as u32)
+        iced::Size::new(need.width.max(c.width + 2.0 * drawer::PAD).ceil(), need.height.max(c.height + 2.0 * drawer::PAD).ceil())
     }
 
     fn drawer_event(&mut self, event: drawer::Event) -> Task<Message> {
@@ -1852,9 +1868,9 @@ impl Library {
     /// Asks which text box has the keys (after a click or Esc).
     fn ask_focus(&self) -> Task<Message> {
         let both = [Surface::Drawer, Surface::Window];
-        let mut asks: Vec<Task<Message>> = [Field::Wall, Field::Web].into_iter().flat_map(|f| both.map(|s| operation::is_focused(field_id(f, s)).map(move |on| Message::Focused(f, s, on)))).collect();
+        let mut asks: Vec<Task<Message>> = [Field::Wall, Field::Web].into_iter().flat_map(|f| both.map(|s| mp_ui::field::focused(field_id(f, s)).map(move |on| Message::Focused(f, s, on)))).collect();
         if self.naming.is_some() {
-            asks.extend(both.map(|s| operation::is_focused(playlist::name_id(s)).map(move |on| Message::NameFocused(s, on))));
+            asks.extend(both.map(|s| mp_ui::field::focused(playlist::name_id(s)).map(move |on| Message::NameFocused(s, on))));
         }
         Task::batch(asks)
     }
@@ -1886,6 +1902,12 @@ impl Library {
             t.full = typing;
             let (anchor, size) = if typing { (Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right, LayerSize::FILL) } else { (Anchor::Top, surface) };
             tasks.push(Task::done(Message::LayoutChange { id: t.id, anchor, size }));
+            // Down off a pointer resting on a window: that window takes the keys, as the
+            // left panel's (`crate::niri::focus_under`). The sheet's top is the bar's edge
+            // (the strip reserves `BAR`).
+            if !typing && !t.over {
+                crate::niri::focus_under(t.id, t.output.clone(), |at, _| Some(at + Vector::new(0.0, mp_ui::style::BAR)));
+            }
         }
         if keys != t.whole {
             t.whole = keys;
@@ -2485,8 +2507,12 @@ impl Library {
                     Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => Some(Message::Pressed(s, status == event::Status::Captured)),
                     Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Back)) => Some(Message::Back),
                     Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Forward)) => Some(Message::Forward),
+                    Event::Mouse(mouse::Event::CursorLeft) => {
+                        drop::lose_pointer(id);
+                        None
+                    }
                     Event::Mouse(mouse::Event::CursorMoved { position }) => {
-                        drop::keep_pointer(position);
+                        drop::keep_pointer_on(id, position);
                         *HERE.lock().unwrap() = s;
                         None
                     }

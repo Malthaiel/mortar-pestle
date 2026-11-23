@@ -161,6 +161,42 @@ pub fn screens() -> Vec<(String, String, u64)> {
     out
 }
 
+/// The window under the pointer gets the keys, off the drawing thread: what
+/// focus-follows-mouse would have done. The pointer is read on our `surface` (none when
+/// it is not on it: nothing done), `place` puts it on screen `output` (else niri's active
+/// one, the pointer's) from the screen's width, or none to leave the keys be. niri moves the keys only when the pointer crosses into a window, so
+/// when a see-through sheet of ours spanning the screen goes from under a resting
+/// pointer (the left panel's or the music box's while you type) they went back to the
+/// window crossed on the way in, not the one under the pointer (his find 2026-11-23;
+/// memory `reference_niri_layer_keyboard_focus`). Each window's tile from niri's own
+/// list (`tile_pos_in_workspace_view`: from the screen's top left, niri's whole-screen
+/// workspace view; measured 2026-11-23: windows at 15, 55 = strip 8 + gap 7, bar 48 +
+/// gap 7), on the screen's shown workspace, a floating one first (drawn over the rest).
+/// On no window (the bar, the frame, a gap): nothing.
+/// Also when one of ours holding the keys is shut on purpose (Esc, its shortcut) with
+/// the pointer resting on it (his pick 2026-11-23, the sweep of the same bug).
+pub fn focus_under(surface: iced::window::Id, output: Option<String>, place: impl FnOnce(iced::Point, f32) -> Option<iced::Point> + Send + 'static) {
+    let Some(on) = mp_ui::drop::pointer_on(surface) else { return };
+    thread::spawn(move || {
+        let Some(output) = output.or_else(focused_output) else { return };
+        let width = ask("Outputs").and_then(|o| o[&output]["logical"]["width"].as_f64()).unwrap_or(0.0) as f32;
+        let Some(at) = place(on, width) else { return };
+        let Some(shown) = desktop().workspaces.into_iter().find(|w| w.active && w.output == output).map(|w| w.id) else { return };
+        let Some(Value::Array(windows)) = ask("Windows") else { return };
+        let holds = |w: &&Value| {
+            let (pos, size) = (&w["layout"]["tile_pos_in_workspace_view"], &w["layout"]["tile_size"]);
+            let n = |v: &Value, i: usize| v[i].as_f64().map(|f| f as f32);
+            matches!((n(pos, 0), n(pos, 1), n(size, 0), n(size, 1)), (Some(x), Some(y), Some(w), Some(h)) if (x..x + w).contains(&at.x) && (y..y + h).contains(&at.y))
+        };
+        let under = windows.iter().filter(|w| w["workspace_id"].as_u64() == Some(shown)).filter(holds).max_by_key(|w| w["is_floating"].as_bool());
+        if let Some(id) = under.and_then(|w| w["id"].as_u64())
+            && let Err(e) = mp_ui::niri::act(serde_json::json!({ "FocusWindow": { "id": id } }))
+        {
+            eprintln!("mp-shell: niri focus: {e}");
+        }
+    });
+}
+
 /// Asks niri to do something (`{"FocusWindow":{"id":3}}`), off the drawing thread
 /// (`mp_ui::niri::act` waits for niri's answer).
 pub fn act(action: Value) {
