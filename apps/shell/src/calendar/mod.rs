@@ -237,6 +237,12 @@ impl Panel {
 
     /// What the insides asked for; the saved file changed through `store`.
     pub fn act(&mut self, act: Act, store: &mut Store) -> Task<Act> {
+        // Every act the hours send on a release (`day.rs` `let_go`) ends the press held on
+        // them, in this one place: Open once didn't, so the panel stayed open after a
+        // block's details page, the pointer long gone (his find 2026-11-22).
+        if matches!(act, Act::New(..) | Act::Open(..) | Act::Move(..) | Act::Stretch(..) | Act::Let) {
+            self.held = false;
+        }
         match act {
             Act::Day(day) => {
                 self.keep(store);
@@ -295,22 +301,19 @@ impl Panel {
             // Saved; the field stays yours for the next.
             Act::Submit => self.add(store),
             Act::Held => self.held = true,
-            Act::Let => self.held = false,
+            Act::Let => {}
             // Named in its box, which takes your typing at once.
             Act::New(start, end) => {
-                self.held = false;
                 (self.naming, self.name) = (Some((self.picked, start, end)), String::new());
                 return operation::focus(day::name_id());
             }
             Act::Move(at, day, by) => {
-                self.held = false;
                 if let Some(i) = store.get(at, day) {
                     let times = [("DTSTART", i.start), ("DTEND", i.end)].into_iter().filter_map(|(key, w)| Some((key.to_string(), Some(day::later(w?, by).text())))).collect();
                     self.edit(store, &i, day, times);
                 }
             }
             Act::Stretch(at, day, end) => {
-                self.held = false;
                 if let Some(i) = store.get(at, day) {
                     self.edit(store, &i, day, vec![("DTEND".into(), Some(day::when(day, end as i64).text()))]);
                 }
@@ -476,7 +479,7 @@ pub fn view<'a, M: 'a>(p: &'a Panel, store: &Store, (today, minute): (Day, u32),
             ..Default::default()
         })
     };
-    let lower = [card(list).max_height(tasks::tallest() + 2.0 * style::PANEL_PAD).into(), card(hours).height(Length::Fill).into()];
+    let lower = [card(list).max_height(tasks::tallest() + 2.0 * style::PANEL_PAD).into(), card(hours).padding(day::padding()).height(Length::Fill).into()];
     let lower: Element<'a, Act> = Column::with_children(lower).spacing(music::SECTION_GAP).height(Length::Fill).into();
     // The details page beside them, the two lower boxes sliding over to it (the month stays).
     let page: Element<'a, Act> = match &p.details {

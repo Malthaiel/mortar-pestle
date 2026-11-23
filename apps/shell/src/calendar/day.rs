@@ -1,9 +1,12 @@
 //! The day's hours (Calendar Panel plan step 4, the approved new part), the left panel's
 //! third box under the tasks: Google Calendar's day view on a phone. The day's 24 hours,
 //! each `HOUR` tall, its name ("9 AM", the tasks' 12-hour form) small and `muted` on the
-//! left, a `hairline` across; on today a line in `accent` at the time now (moved by the
-//! shell's own minute tick, nothing of its own); the day's timed events as `accent`
-//! blocks, their name and times `on_accent`, ones at the same time side by side; its
+//! left, each hour a `raised` box joined to the next (`press::joined`, no round where
+//! they meet: his pick 2026-11-22), the gap between them the hour's line; on today a
+//! line in `accent` at the time now (moved by the shell's own minute tick, nothing of its
+//! own); the day's timed events as `accent` blocks inside the boxes, their name and times
+//! `on_accent`, ones at the same time side by side, their corners easing as Settings'
+//! side-list rows while pressed (`press::Corners`); its
 //! all-day events as `accent` pills above the hours.
 //!
 //! Making and changing, on 15-minute steps (Google's): a click on an empty hour makes a
@@ -24,7 +27,7 @@ use iced::advanced::widget::{Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
 use iced::alignment::Vertical;
 use iced::widget::{Id, column, container, mouse_area, pin, row, space, stack};
-use iced::{Element, Event, Length, Pixels, Point, Rectangle, Renderer, Size, Theme, border, window};
+use iced::{Element, Event, Length, Padding, Pixels, Point, Rectangle, Renderer, Size, Theme, border, window};
 
 use super::Act;
 use super::ics::{self, Day, When};
@@ -32,8 +35,10 @@ use super::store::Item;
 use super::tasks::clock;
 use crate::colours::Colours;
 use crate::popups;
+use iced::time::Instant;
 use mp_ui::MEDIUM;
-use mp_ui::style::{BODY, CONTROL_LG, GAP_1, GAP_2, GAP_3, LINE_TIGHT, ROUND_FULL, ROUND_MEDIUM, SMALL, STROKE};
+use mp_ui::press::{self, Corners};
+use mp_ui::style::{BODY, CONTROL_LG, GAP_1, GAP_2, GAP_3, GAP_JOIN, LINE_TIGHT, PANEL_PAD, ROUND_FULL, ROUND_XL, ROUND_XS, SCROLL_BAR, SMALL, STROKE};
 
 /// An hour's height: the rulebook's large control, so a 15-minute step is 11, whole dots.
 const HOUR: f32 = CONTROL_LG;
@@ -44,6 +49,22 @@ pub(super) const DAY: u32 = 24 * 60;
 const NOW: f32 = 2.0;
 /// A block's bottom that stretches it (half the block, on one shorter than two).
 const GRIP: f32 = GAP_2;
+/// The hour boxes' corners where two meet: Settings' middle rows' (his ask 2026-11-22,
+/// over the square ones first built).
+const BETWEEN: f32 = ROUND_XS;
+/// A block's corners (`mp_ui::press`, his asks 2026-11-22): at rest the hour boxes'
+/// own small ones, so a block fills its boxes; held, they round to a lone Settings
+/// row's (cut to half a short block). His "REVERSE" of the first try (28 easing to 4).
+const BLOCK: f32 = BETWEEN;
+const BLOCK_HELD: f32 = ROUND_XL;
+
+/// The hours card's padding (`mod.rs` puts it round them): the panel's, but on the right
+/// only half what the scroll bar leaves of it, so the bar sits in the middle of that
+/// room, clear of the hours (his ask 2026-11-22: it lay over them); `view` gives the
+/// hours the rest.
+pub fn padding() -> Padding {
+    Padding { right: ((PANEL_PAD - SCROLL_BAR) / 2.0).round(), ..Padding::new(PANEL_PAD) }
+}
 
 /// The hours' scrolling list: the panel scrolls it.
 pub fn scroll_id() -> Id {
@@ -74,10 +95,17 @@ fn minute(y: f32) -> f32 {
     y / HOUR * 60.0
 }
 
-/// The hour names' column: the widest name and a gap, measured once.
-fn gutter() -> f32 {
+/// The widest hour name, measured once.
+fn widest() -> f32 {
     static W: OnceLock<f32> = OnceLock::new();
-    *W.get_or_init(|| ((1..24).map(|h| popups::width(&clock(h * 60), SMALL)).fold(0.0, f32::max) + GAP_2).ceil())
+    *W.get_or_init(|| (1..24).map(|h| popups::width(&clock(h * 60), SMALL)).fold(0.0, f32::max).ceil())
+}
+
+/// The hour names' column: the widest name and, to the boxes, as much room as the
+/// card's edge leaves on its left (`padding`), so the space each side of it is even
+/// (his ask 2026-11-22); each name is centred over the widest one's room.
+fn gutter() -> f32 {
+    widest() + padding().left
 }
 
 /// A timed event as the hours lay it out: minutes of its day, its column among the
@@ -150,11 +178,19 @@ struct Drag {
     moved: bool,
 }
 
-#[derive(Default)]
 struct State {
     drag: Option<Drag>,
     /// The first picture scrolled the hours to their hour.
     scrolled: bool,
+    /// The block pressed (its item) and its corners, kept till they are back at rest.
+    held: Option<(usize, Corners)>,
+    now: Instant,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self { drag: None, scrolled: false, held: None, now: Instant::now() }
+    }
 }
 
 struct Hours {
@@ -171,10 +207,27 @@ struct Hours {
 }
 
 impl Hours {
+    /// The blocks' room across: the hour boxes' whole width (his ask 2026-11-22: to
+    /// their edges, so a held block, its corners eased to the boxes', fills them).
+    fn room(&self, b: Rectangle) -> (f32, f32) {
+        (self.gutter, b.width)
+    }
+
     /// Block `k` drawn from `start` to `end`, in its column.
     fn area(&self, k: &Block, start: u32, end: u32, b: Rectangle) -> Rectangle {
-        let w = (b.width - self.gutter) / k.cols as f32;
-        self.span(b, self.gutter + w * k.col as f32, self.gutter + w * (k.col + 1) as f32, start, end)
+        let (left, right) = self.room(b);
+        let w = (right - left) / k.cols as f32;
+        self.span(b, left + w * k.col as f32, left + w * (k.col + 1) as f32, start, end)
+    }
+
+    /// Block `i`'s place as it stands (held ones where the press puts them).
+    fn shown(&self, i: usize, drag: Option<Drag>, b: Rectangle) -> Rectangle {
+        let k = &self.blocks[i];
+        let (start, end) = match drag {
+            Some(d) if d.what == Grab::Move(i) || d.what == Grab::Stretch(i) => self.place(&d),
+            _ => (k.start, k.end),
+        };
+        self.area(k, start, end, b)
     }
 
     /// From `left` to `right` across, `start` to `end` down, whole dots, a line short of
@@ -220,7 +273,26 @@ impl Hours {
         }
     }
 
-    /// What letting go makes.
+    /// The pressed block's corners to `BLOCK_HELD` while its press lasts, back to `BLOCK`
+    /// after; forgotten once at rest (or once its block is gone).
+    fn ease(&self, s: &mut State, b: Rectangle, shell: &mut Shell<'_, Act>) {
+        let Some((at, corners)) = s.held.as_mut() else { return };
+        let Some(i) = self.blocks.iter().position(|k| k.at == *at) else {
+            s.held = None;
+            return;
+        };
+        let r = self.shown(i, s.drag, b);
+        let held = s.drag.is_some_and(|d| d.what == Grab::Move(i) || d.what == Grab::Stretch(i));
+        corners.aim([BLOCK; 4], held.then_some(BLOCK_HELD), r.width.min(r.height) / 2.0, s.now);
+        if corners.moving(s.now) {
+            shell.request_redraw();
+        } else if !held {
+            s.held = None;
+        }
+    }
+
+    /// What letting go makes. Each act it can send ends the panel's hold in one place
+    /// (`mod.rs` `act`, its first lines): a new one goes in that list too.
     fn let_go(&self, d: &Drag) -> Act {
         let (start, end) = self.place(d);
         match d.what {
@@ -234,9 +306,9 @@ impl Hours {
     }
 
     /// An event's block, its name and times on it as they fit: two lines, else one.
-    fn block(&self, renderer: &mut Renderer, r: Rectangle, named: Option<(&str, u32, u32)>) {
+    fn block(&self, renderer: &mut Renderer, r: Rectangle, named: Option<(&str, u32, u32)>, radius: border::Radius) {
         let c = self.colours;
-        renderer.fill_quad(renderer::Quad { bounds: r, border: border::rounded(ROUND_MEDIUM), ..Default::default() }, c.accent);
+        renderer.fill_quad(renderer::Quad { bounds: r, border: iced::Border { radius, ..Default::default() }, ..Default::default() }, c.accent);
         let Some((name, start, end)) = named else { return };
         let room = r.width - 2.0 * GAP_2;
         let (name_h, time_h) = (BODY * LINE_TIGHT, SMALL * LINE_TIGHT);
@@ -274,6 +346,11 @@ impl Widget<Act, Theme, Renderer> for Hours {
         let s = tree.state.downcast_mut::<State>();
         let b = layout.bounds();
         let at = cursor.position_in(b);
+        s.now = match event {
+            Event::Window(window::Event::RedrawRequested(now)) => *now,
+            _ => Instant::now(),
+        };
+        self.ease(s, b, shell);
         match event {
             // The first picture: scrolled to its hour (the viewport is the part shown).
             Event::Window(window::Event::RedrawRequested(_)) if !s.scrolled => {
@@ -288,6 +365,10 @@ impl Widget<Act, Theme, Renderer> for Hours {
                         None => Grab::Empty,
                     };
                     s.drag = Some(Drag { what, from: p.y, to: p.y, moved: false });
+                    if let Grab::Move(i) | Grab::Stretch(i) = what {
+                        s.held = Some((self.blocks[i].at, Corners::new([BLOCK; 4])));
+                        self.ease(s, b, shell);
+                    }
                     shell.publish(Act::Held);
                     shell.capture_event();
                     shell.request_redraw();
@@ -301,6 +382,7 @@ impl Widget<Act, Theme, Renderer> for Hours {
             }
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
                 if let Some(d) = s.drag.take() {
+                    self.ease(s, b, shell);
                     shell.publish(self.let_go(&d));
                     shell.capture_event();
                     shell.request_redraw();
@@ -325,16 +407,24 @@ impl Widget<Act, Theme, Renderer> for Hours {
         let b = layout.bounds();
         let c = self.colours;
         let across = |top: f32, h: f32| Rectangle { x: b.x + self.gutter, y: (b.y + top).round(), width: b.width - self.gutter, height: h };
-        let label = Size::new(self.gutter - GAP_2, SMALL * LINE_TIGHT);
+        let label = Size::new(widest(), SMALL * LINE_TIGHT);
+        // Each hour a `raised` box joined to the next, small corners where they meet
+        // (Settings' middle rows): the gap between them is the hour's line.
         for h in 0..24 {
-            renderer.fill_quad(renderer::Quad { bounds: across(y(h * 60), STROKE), ..Default::default() }, c.hairline);
+            let top = y(h * 60) + if h > 0 { GAP_JOIN / 2.0 } else { 0.0 };
+            let bottom = y((h + 1) * 60) - if h < 23 { GAP_JOIN / 2.0 } else { 0.0 };
+            let [top_left, top_right, bottom_right, bottom_left] = press::joined(h as usize, 24, BETWEEN);
+            let radius = border::Radius { top_left, top_right, bottom_right, bottom_left };
+            renderer.fill_quad(renderer::Quad { bounds: across(top, bottom - top), border: iced::Border { radius, ..Default::default() }, ..Default::default() }, c.raised);
+        }
+        for h in 0..24 {
             if h > 0 {
                 // Its own box as its clip: the engine cuts a word only where that box
                 // runs past the list's edge (a wider clip, the part shown, let the names
                 // scrolled above the box draw over the tasks, 2026-11-22).
-                let at = Point::new(b.x + label.width, b.y + y(h * 60));
+                let at = Point::new(b.x + label.width / 2.0, b.y + y(h * 60));
                 let own = Rectangle::new(Point::new(b.x, at.y - label.height / 2.0), label);
-                renderer.fill_text(words(clock(h * 60), SMALL, label, text::Alignment::Right), at, c.muted, own);
+                renderer.fill_text(words(clock(h * 60), SMALL, label, text::Alignment::Center), at, c.muted, own);
             }
         }
         let held = s.drag.map(|d| (d, self.place(&d)));
@@ -343,12 +433,17 @@ impl Widget<Act, Theme, Renderer> for Hours {
                 Some((d, to)) if d.what == Grab::Move(i) || d.what == Grab::Stretch(i) => to,
                 _ => (k.start, k.end),
             };
-            self.block(renderer, self.area(k, start, end, b), Some((&k.name, start, end)));
+            let radius = match s.held {
+                Some((at, corners)) if at == k.at => corners.radius(s.now),
+                _ => border::radius(BLOCK),
+            };
+            self.block(renderer, self.area(k, start, end, b), Some((&k.name, start, end)), radius);
         }
-        // A drag over empty hours, and the new event being named: across the whole width.
+        // A drag over empty hours, and the new event being named: across the whole room.
         let drawn = held.filter(|(d, _)| d.what == Grab::Empty && d.moved).map(|(_, to)| to);
+        let (left, right) = self.room(b);
         for (start, end) in drawn.into_iter().chain(self.new) {
-            self.block(renderer, self.span(b, self.gutter, b.width, start, end), None);
+            self.block(renderer, self.span(b, left, right, start, end), None, border::radius(BLOCK));
         }
         if let Some(now) = self.now {
             renderer.fill_quad(renderer::Quad { bounds: across(y(now) - NOW / 2.0, NOW), ..Default::default() }, c.accent);
@@ -397,7 +492,8 @@ pub fn view<'a>(items: &[Item], day: Day, now: Option<u32>, new: Option<(u32, u3
         Some((start, _)) => pin(container(name_box(name, c)).width(width - gutter - STROKE)).x(gutter).y(y(start)).into(),
         None => space().into(),
     };
-    let list = mp_ui::scroll::list(stack![hours, field], c).id(scroll_id()).height(Length::Fill);
+    let clear = iced::Padding { right: PANEL_PAD - padding().right, ..iced::Padding::ZERO };
+    let list = mp_ui::scroll::list(container(stack![hours, field]).padding(clear), c).id(scroll_id()).height(Length::Fill);
     column![top, list].into()
 }
 

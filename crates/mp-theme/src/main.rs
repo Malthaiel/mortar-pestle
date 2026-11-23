@@ -76,6 +76,7 @@ struct Colours {
     faint: Rgb,
     hairline: Rgb,
     wash: Rgb,
+    raised: Rgb,
     hover: Rgb,
     pin_live: Rgb,
     side_wash: Rgb,
@@ -97,7 +98,8 @@ const HOVER_LAYER: f64 = 0.08;
 /// and bar its `surface` (`ContentWindow.qml`, round frame and panels alike), cards and
 /// the bar's boxes `surfaceContainer`, text `onSurface` / `onSurfaceVariant` /
 /// `outline`, lines `outlineVariant`, a picked block or a track `secondaryContainer`,
-/// hover its state layer over a card, a live one (typing, pinned) that over a picked
+/// a row one shade off its card `surfaceContainerHigh` (its settings window's rows,
+/// `modules/nexus/NavLocations.qml`; his OK 2026-11-22), hover its state layer over a card, a live one (typing, pinned) that over a picked
 /// block, OK `success`, errors `error`, a mark of where you are or a main button `primary`, the
 /// words and picture on it `onPrimary`. None when a
 /// role is missing.
@@ -112,6 +114,7 @@ fn from_caelestia(role: impl Fn(&str) -> Option<Rgb>) -> Option<Colours> {
         "faint" => role("outline"),
         "hairline" => role("outlineVariant"),
         "wash" | "side-wash" => Some(picked),
+        "raised" => role("surfaceContainerHigh"),
         "hover" | "side-hover" => Some(hover),
         "pin-live" | "side-pin-live" => Some(live),
         "safe" => role("success"),
@@ -186,6 +189,7 @@ impl Colours {
             faint: get("faint")?,
             hairline: get("hairline")?,
             wash: get("wash")?,
+            raised: get("raised")?,
             hover: get("hover")?,
             pin_live: get("pin-live")?,
             side_wash: get("side-wash")?,
@@ -199,7 +203,7 @@ impl Colours {
         })
     }
 
-    fn named(&self) -> [(&'static str, Rgb); 17] {
+    fn named(&self) -> [(&'static str, Rgb); 18] {
         [
             ("ground", self.ground),
             ("frame", self.frame),
@@ -208,6 +212,7 @@ impl Colours {
             ("faint", self.faint),
             ("hairline", self.hairline),
             ("wash", self.wash),
+            ("raised", self.raised),
             ("hover", self.hover),
             ("pin-live", self.pin_live),
             ("side-wash", self.side_wash),
@@ -405,9 +410,11 @@ mod tests {
     use super::*;
 
     // Caelestia's helper on his wallpaper, 2026-11-21 (its scheme.json, cut to the roles
-    // we use): what its test window showed in each mode.
-    const DARK_JSON: &str = r#"{"name": "dynamic", "mode": "dark", "colours": {"surface": "0e0e0e", "surfaceContainer": "1a1a1a", "onSurface": "e5e5e5", "onSurfaceVariant": "ababab", "outline": "767676", "outlineVariant": "484848", "secondaryContainer": "3b3b3b", "onSecondaryContainer": "bfbfbf", "success": "B5CCBA", "error": "d98883", "primary": "c6c6c6", "onPrimary": "404040"}}"#;
-    const LIGHT_JSON: &str = r#"{"name": "dynamic", "mode": "light", "colours": {"surface": "f9f9f9", "surfaceContainer": "eeeeee", "onSurface": "323232", "onSurfaceVariant": "5f5f5f", "outline": "7b7b7b", "outlineVariant": "b2b2b2", "secondaryContainer": "e3e3e3", "onSecondaryContainer": "515151", "success": "4F6354", "error": "8f4b47", "primary": "5e5e5e", "onPrimary": "f7f7f7"}}"#;
+    // we use): what its test window showed in each mode. `surfaceContainerHigh` is not
+    // from that run: added 2026-11-22 with the `raised` place, a grey between the card's
+    // and the picked one's.
+    const DARK_JSON: &str = r#"{"name": "dynamic", "mode": "dark", "colours": {"surface": "0e0e0e", "surfaceContainer": "1a1a1a", "onSurface": "e5e5e5", "onSurfaceVariant": "ababab", "outline": "767676", "outlineVariant": "484848", "secondaryContainer": "3b3b3b", "onSecondaryContainer": "bfbfbf", "surfaceContainerHigh": "242424", "success": "B5CCBA", "error": "d98883", "primary": "c6c6c6", "onPrimary": "404040"}}"#;
+    const LIGHT_JSON: &str = r#"{"name": "dynamic", "mode": "light", "colours": {"surface": "f9f9f9", "surfaceContainer": "eeeeee", "onSurface": "323232", "onSurfaceVariant": "5f5f5f", "outline": "7b7b7b", "outlineVariant": "b2b2b2", "secondaryContainer": "e3e3e3", "onSecondaryContainer": "515151", "surfaceContainerHigh": "e8e8e8", "success": "4F6354", "error": "8f4b47", "primary": "5e5e5e", "onPrimary": "f7f7f7"}}"#;
 
     fn set(json: &str) -> Colours {
         let found = roles(json);
@@ -419,7 +426,7 @@ mod tests {
         // The table he approved 2026-11-21 (dark): hover and the live one are Caelestia's
         // 8% state layer worked out (26 + 0.08 x (229 - 26) = 42 = 0x2a).
         let d = set(DARK_JSON);
-        let want = [("frame", 0x0e0e0e), ("ground", 0x1a1a1a), ("side-tile", 0x1a1a1a), ("ink", 0xe5e5e5), ("muted", 0xababab), ("faint", 0x767676), ("hairline", 0x484848), ("wash", 0x3b3b3b), ("side-wash", 0x3b3b3b), ("hover", 0x2a2a2a), ("side-hover", 0x2a2a2a), ("pin-live", 0x464646), ("side-pin-live", 0x464646), ("safe", 0xb5ccba), ("warn", 0xd98883), ("accent", 0xc6c6c6), ("on-accent", 0x404040)];
+        let want = [("frame", 0x0e0e0e), ("ground", 0x1a1a1a), ("side-tile", 0x1a1a1a), ("ink", 0xe5e5e5), ("muted", 0xababab), ("faint", 0x767676), ("hairline", 0x484848), ("wash", 0x3b3b3b), ("side-wash", 0x3b3b3b), ("raised", 0x242424), ("hover", 0x2a2a2a), ("side-hover", 0x2a2a2a), ("pin-live", 0x464646), ("side-pin-live", 0x464646), ("safe", 0xb5ccba), ("warn", 0xd98883), ("accent", 0xc6c6c6), ("on-accent", 0x404040)];
         assert_eq!(d.named().len(), want.len());
         for (name, hex) in want {
             assert_eq!(d.named().iter().find(|(n, _)| *n == name).unwrap().1, Rgb::hex(hex), "{name}");

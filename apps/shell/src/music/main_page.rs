@@ -22,7 +22,8 @@ use mp_ui::bar::{self, Bar};
 use mp_ui::drop::{self, Item, Pair};
 use mp_ui::measured::measured;
 use mp_ui::pic;
-use mp_ui::style::{BODY, GAP_1, GAP_2, GAP_3, ICON, LINE_TIGHT, SMALL, TITLE};
+use mp_ui::press::{self, Look, Width};
+use mp_ui::style::{BODY, CONTROL_LG, GAP_1, GAP_2, GAP_3, ICON, ICON_LG, LINE_TIGHT, ROUND_FULL, ROUND_MEDIUM, ROUND_SMALL, SMALL, TITLE};
 
 use crate::music::library::{Album, Playlist};
 use crate::music::now::{self, Command, Repeat};
@@ -90,7 +91,8 @@ impl Player {
             pic!("bx-repeat", "tb-repeat"),
             pic!("bx-repeat-one", "tb-repeat-once"),
         ];
-        Self(svgs.map(|d| [c.muted, c.ink].map(|colour| mp_ui::icon::svg(d, ICON, colour))), crate::speaker_pictures().map(|d| mp_ui::icon::svg(d, ICON, c.ink)))
+        // Each player picture `ink` on its `wash` button, `on_accent` on an `accent` one.
+        Self(svgs.map(|d| [c.ink, c.on_accent].map(|colour| mp_ui::icon::svg(d, ICON_LG, colour))), crate::speaker_pictures().map(|d| mp_ui::icon::svg(d, ICON, c.ink)))
     }
 }
 
@@ -455,24 +457,40 @@ impl Library {
         row![song, controls, volume].spacing(GAP_3).height(SONG + below).into()
     }
 
-    /// Shuffle, previous, play / pause, next, repeat (Spotify's order), pictures only
-    /// (his ask 2026-11-08: the pill and the filled squares gone), `SLOT` squares a
-    /// gap-1 apart as the button bar's items, no longer the bar's height. As
-    /// Spotify's, the picture shows the state: shuffle in accent while on, repeat in
-    /// accent while on and turned to repeat-once for one song, pause while the song plays.
+    /// Shuffle, previous, play / pause, next, repeat as Caelestia's media buttons (his
+    /// ask 2026-11-22; `modules/dashboard/media/Details.qml` @0e6da61): a row 4 apart
+    /// across the room, `CONTROL_LG` tall (Caelestia's 48), round `wash` buttons with an
+    /// `ink` picture, play `accent` filling the room between; shuffle and repeat 3/4 as
+    /// wide as tall (Caelestia's 36 of 48), previous and next square. Shuffle on, repeat
+    /// on (turned to repeat-once for one song) and play while a song plays are `accent`
+    /// with corners 12 (Caelestia's `checked`); the one held eases to 8 and grows 24
+    /// wider, its neighbours giving way (`mp_ui::press::row`). Pictures 20 (Caelestia's
+    /// middle three are larger: no rulebook size between 20 and 40).
     fn player_bar(&self) -> Element<'_, Message> {
-        let n = &self.now;
+        let (c, n) = (self.colours, &self.now);
         let pictures = [0, 1, if n.playing { 3 } else { 2 }, 4, if n.repeat == Repeat::Track { 6 } else { 5 }];
         let on = |i: usize| match i {
             SHUFFLE => n.shuffle,
             REPEAT => n.repeat != Repeat::None,
+            PLAY => n.playing,
             _ => false,
         };
-        let buttons = (0..5).map(|i| {
-            let picture = self.pictures.player.0[pictures[i]][on(i) as usize].clone();
-            mouse_area(bar::icon(picture)).on_press(Message::Player(i)).interaction(mouse::Interaction::Pointer).into()
-        });
-        row(buttons).spacing(GAP_1).into()
+        let side = (CONTROL_LG * 0.75).round();
+        let items = (0..5)
+            .map(|i| {
+                let lit = on(i) || i == PLAY;
+                let (face, words) = if lit { (c.accent, c.on_accent) } else { (c.wash, c.ink) };
+                let picture = image(self.pictures.player.0[pictures[i]][lit as usize].clone()).width(ICON_LG as f32).height(ICON_LG as f32);
+                let look = Look { face, words, rest: [if on(i) { ROUND_MEDIUM } else { ROUND_FULL }; 4], held: Some(ROUND_SMALL) };
+                let width = match i {
+                    SHUFFLE | REPEAT => Width::Fixed(side),
+                    PLAY => Width::Fill,
+                    _ => Width::Fixed(CONTROL_LG),
+                };
+                press::item(picture, look, Some(Message::Player(i)), width)
+            })
+            .collect();
+        press::row(items, GAP_1, CONTROL_LG).into()
     }
 
     /// The shown record's save to playlist and send to queue, in the big window only (his

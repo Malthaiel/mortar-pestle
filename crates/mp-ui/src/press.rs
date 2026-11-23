@@ -1,0 +1,385 @@
+//! Caelestia's buttons (his ask 2026-11-22: Settings' side list and rows, the music
+//! box's five player buttons, the calendar's blocks; caelestia-dots/shell @0e6da61
+//! `components/controls/ButtonBase.qml`, `components/StateLayer.qml`,
+//! `plugin/src/Caelestia/Components/buttonrow.cpp`, `modules/nexus/common/ConnectedRect.qml`):
+//! a face whose corners ease (`motion::EFFECTS`, its `RadiusBehavior`) to `held` while a
+//! press lasts and to new rest corners when they change, its colour easing too
+//! (`StyledRect`'s colour animation); the hover patch, its words' colour at `HOVER`,
+//! while the pointer is on it (Caelestia's state layer: no ease); what it holds on top,
+//! centred; its message sent on a release over it after a press on it. A face with no
+//! message is a plain face: no patch, no press (Caelestia's rows with a control inside).
+//! Not copied: the ripple spreading from the press (our renderer can't keep a circle
+//! inside round corners without drawing it dot by dot).
+//!
+//! `row` lays several side by side as Caelestia's `ButtonRow`: the ones `Width::Fill`
+//! share the room the rest leave, and the one held grows `GROW` wider
+//! (`motion::SPATIAL_FAST`, its `FastSpatial`) while its neighbours give the room (one
+//! at an end all of it, one between two half). `joined` gives row `i` of `n` stacked
+//! rows its corners; `Corners` is the easing itself, for a part that draws its own faces
+//! (the calendar's hours).
+
+use iced::advanced::layout::{self, Layout};
+use iced::advanced::widget::{Operation, Tree, Widget, tree};
+use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
+use iced::time::Instant;
+use iced::{Border, Color, Element, Event, Length, Padding, Point, Rectangle, Renderer, Size, Theme, Vector, border, window};
+
+use crate::motion::{self, Tween};
+use crate::style::{HOVER, ROUND_XL};
+
+/// How much wider a held button in a `row` grows: Caelestia's `shapeMorphExpansion`
+/// ("Apparently it's always 24px no matter the width of the button").
+pub const GROW: f32 = 24.0;
+
+/// A face's colours and corners. Corners go top left, top right, bottom right, bottom
+/// left; each is cut to half the face's shorter side (`ROUND_FULL` = round ends).
+#[derive(Debug, Clone, Copy)]
+pub struct Look {
+    pub face: Color,
+    /// What is drawn on it: the hover patch takes this colour.
+    pub words: Color,
+    pub rest: [f32; 4],
+    /// All four while held; `None`: they stay.
+    pub held: Option<f32>,
+}
+
+/// Row `i` of `n` stacked `style::GAP_JOIN` apart (Caelestia's `ConnectedRect`): the
+/// first `ROUND_XL` on top, the last underneath, `between` where two meet.
+pub fn joined(i: usize, n: usize, between: f32) -> [f32; 4] {
+    let top = if i == 0 { ROUND_XL } else { between };
+    let bottom = if i + 1 == n { ROUND_XL } else { between };
+    [top, top, bottom, bottom]
+}
+
+/// Four corners, each gliding to where it is aimed.
+#[derive(Debug, Clone, Copy)]
+pub struct Corners([Tween; 4]);
+
+impl Corners {
+    pub fn new(rest: [f32; 4]) -> Self {
+        Self(rest.map(|r| Tween::new(r, motion::EFFECTS)))
+    }
+
+    /// To `rest`, or every corner to `held` while it is `Some`; both cut to `cap`, half
+    /// the face's shorter side, so a round end eases from where it shows.
+    pub fn aim(&mut self, rest: [f32; 4], held: Option<f32>, cap: f32, now: Instant) {
+        for (t, r) in self.0.iter_mut().zip(rest) {
+            t.go(held.unwrap_or(r).min(cap), now);
+        }
+    }
+
+    pub fn radius(&self, now: Instant) -> border::Radius {
+        let [top_left, top_right, bottom_right, bottom_left] = self.0.map(|t| t.value(now).max(0.0));
+        border::Radius { top_left, top_right, bottom_right, bottom_left }
+    }
+
+    pub fn moving(&self, now: Instant) -> bool {
+        self.0.iter().any(|t| t.moving(now))
+    }
+}
+
+/// A colour easing to each new one (Caelestia's `CAnim`, an effects ease).
+#[derive(Debug, Clone, Copy)]
+struct Fade {
+    from: Color,
+    to: Color,
+    t: Tween,
+}
+
+impl Fade {
+    fn new(c: Color) -> Self {
+        Self { from: c, to: c, t: Tween::new(1.0, motion::EFFECTS) }
+    }
+
+    fn colour(&self, now: Instant) -> Color {
+        let t = self.t.value(now).clamp(0.0, 1.0);
+        let (a, b) = (self.from, self.to);
+        Color { r: a.r + (b.r - a.r) * t, g: a.g + (b.g - a.g) * t, b: a.b + (b.b - a.b) * t, a: a.a + (b.a - a.a) * t }
+    }
+
+    fn go(&mut self, c: Color, now: Instant) {
+        if c != self.to {
+            self.from = self.colour(now);
+            self.to = c;
+            self.t.set(0.0);
+            self.t.go(1.0, now);
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Width {
+    Fixed(f32),
+    Fill,
+}
+
+/// One button of a `row`.
+pub struct Item<'a, M> {
+    inside: Element<'a, M>,
+    look: Look,
+    on: Option<M>,
+    width: Width,
+}
+
+pub fn item<'a, M>(inside: impl Into<Element<'a, M>>, look: Look, on: Option<M>, width: Width) -> Item<'a, M> {
+    Item { inside: inside.into(), look, on, width }
+}
+
+pub struct Press<'a, M> {
+    items: Vec<Item<'a, M>>,
+    spacing: f32,
+    height: Option<f32>,
+    padding: Padding,
+    grow: bool,
+}
+
+/// One button as wide as its place, as tall as what it holds and `padding`.
+pub fn button<'a, M>(inside: impl Into<Element<'a, M>>, look: Look, on: Option<M>) -> Press<'a, M> {
+    Press { items: vec![item(inside, look, on, Width::Fill)], spacing: 0.0, height: None, padding: Padding::ZERO, grow: false }
+}
+
+/// Buttons side by side `spacing` apart, `height` tall, the held one growing.
+pub fn row<'a, M>(items: Vec<Item<'a, M>>, spacing: f32, height: f32) -> Press<'a, M> {
+    Press { items, spacing, height: Some(height), padding: Padding::ZERO, grow: true }
+}
+
+impl<M> Press<'_, M> {
+    /// Round what each button holds.
+    pub fn padding(mut self, padding: impl Into<Padding>) -> Self {
+        self.padding = padding.into();
+        self
+    }
+}
+
+struct One {
+    corners: Corners,
+    face: Fade,
+    grow: Tween,
+}
+
+struct State {
+    ones: Vec<One>,
+    /// Each button's place, from the top left.
+    slots: Vec<Rectangle>,
+    over: Option<usize>,
+    held: Option<usize>,
+    now: Instant,
+}
+
+impl<M> Press<'_, M> {
+    fn cap(slot: Rectangle) -> f32 {
+        slot.width.min(slot.height) / 2.0
+    }
+
+    /// Each button's width: its own or a share of the room left, the held one grown and
+    /// its neighbours narrower by as much (`ButtonRow::relayout`).
+    fn widths(&self, room: f32, grown: impl Fn(usize) -> f32) -> Vec<f32> {
+        let n = self.items.len();
+        let gaps = self.spacing * n.saturating_sub(1) as f32;
+        let fixed: f32 = self.items.iter().filter_map(|i| if let Width::Fixed(w) = i.width { Some(w) } else { None }).sum();
+        let fills = self.items.iter().filter(|i| i.width == Width::Fill).count().max(1) as f32;
+        let share = ((room - gaps - fixed) / fills).max(0.0);
+        (0..n)
+            .map(|i| {
+                let own = match self.items[i].width {
+                    Width::Fixed(w) => w,
+                    Width::Fill => share,
+                };
+                let prev = if i > 0 { grown(i - 1) / if i > 1 { 2.0 } else { 1.0 } } else { 0.0 };
+                let next = if i + 1 < n { grown(i + 1) / if i + 2 < n { 2.0 } else { 1.0 } } else { 0.0 };
+                own + grown(i) - prev - next
+            })
+            .collect()
+    }
+}
+
+impl<M: Clone> Widget<M, Theme, Renderer> for Press<'_, M> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<State>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(State { ones: Vec::new(), slots: Vec::new(), over: None, held: None, now: Instant::now() })
+    }
+
+    fn children(&self) -> Vec<Tree> {
+        self.items.iter().map(|i| Tree::new(&i.inside)).collect()
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        let insides: Vec<&Element<'_, M>> = self.items.iter().map(|i| &i.inside).collect();
+        tree.diff_children(&insides);
+    }
+
+    fn size(&self) -> Size<Length> {
+        let fill = self.items.iter().any(|i| i.width == Width::Fill);
+        Size::new(if fill { Length::Fill } else { Length::Shrink }, self.height.map_or(Length::Shrink, Length::Fixed))
+    }
+
+    fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &layout::Limits) -> layout::Node {
+        let s = tree.state.downcast_ref::<State>();
+        let now = s.now;
+        let grow = self.grow;
+        let grown: Vec<f32> = (0..self.items.len()).map(|i| if grow { s.ones.get(i).map_or(0.0, |o| o.grow.value(now)) } else { 0.0 }).collect();
+        let n = self.items.len();
+        let gaps = self.spacing * n.saturating_sub(1) as f32;
+        let fill = self.items.iter().any(|i| i.width == Width::Fill);
+        let fixed: f32 = self.items.iter().filter_map(|i| if let Width::Fixed(w) = i.width { Some(w) } else { None }).sum();
+        let room = if fill { limits.max().width } else { fixed + gaps };
+        let widths = self.widths(room, |i| grown[i]);
+        let p = self.padding;
+        let most_inside = self.height.map_or(limits.max().height, |h| h - p.y()).max(0.0);
+        // Whole dots: each edge rounded, so the faces don't blur and the gaps stay even.
+        let mut edges = Vec::with_capacity(n);
+        let mut at = 0.0;
+        for w in &widths {
+            let x = f32::round(at);
+            edges.push((x, (f32::round(at + w) - x).max(0.0)));
+            at += w + self.spacing;
+        }
+        let mut nodes: Vec<layout::Node> = self
+            .items
+            .iter_mut()
+            .zip(&mut tree.children)
+            .zip(&edges)
+            .map(|((item, child), &(_, w))| item.inside.as_widget_mut().layout(child, renderer, &layout::Limits::new(Size::ZERO, Size::new((w - p.x()).max(0.0), most_inside))))
+            .collect();
+        let tallest = nodes.iter().map(|n| n.size().height).fold(0.0, f32::max);
+        let h = self.height.unwrap_or(tallest + p.y());
+        let slots: Vec<Rectangle> = edges.iter().map(|&(x, w)| Rectangle::new(Point::new(x, 0.0), Size::new(w, h))).collect();
+        for (node, slot) in nodes.iter_mut().zip(&slots) {
+            let c = node.size();
+            let x = slot.x + p.left + ((slot.width - p.x() - c.width) / 2.0).max(0.0);
+            let y = p.top + ((h - p.y() - c.height) / 2.0).max(0.0);
+            node.move_to_mut(Point::new(x.round(), y.round()));
+        }
+        let s = tree.state.downcast_mut::<State>();
+        if s.ones.len() != n {
+            s.ones = self.items.iter().zip(&slots).map(|(i, &slot)| One { corners: Corners::new(i.look.rest.map(|r| r.min(Self::cap(slot)))), face: Fade::new(i.look.face), grow: Tween::new(0.0, motion::SPATIAL_FAST) }).collect();
+        }
+        s.slots = slots;
+        let width = edges.last().map_or(0.0, |&(x, w)| x + w).max(if fill { room } else { 0.0 });
+        layout::Node::with_children(Size::new(width, h), nodes)
+    }
+
+    fn update(&mut self, tree: &mut Tree, event: &Event, layout: Layout<'_>, cursor: mouse::Cursor, renderer: &Renderer, clipboard: &mut dyn Clipboard, shell: &mut Shell<'_, M>, viewport: &Rectangle) {
+        for ((item, child), l) in self.items.iter_mut().zip(&mut tree.children).zip(layout.children()) {
+            item.inside.as_widget_mut().update(child, event, l, cursor, renderer, clipboard, shell, viewport);
+        }
+        let taken = shell.is_event_captured();
+        let s = tree.state.downcast_mut::<State>();
+        let now = match event {
+            Event::Window(window::Event::RedrawRequested(now)) => *now,
+            _ => Instant::now(),
+        };
+        s.now = now;
+        let corner = layout.bounds().position() - Point::ORIGIN;
+        let over = cursor.position().and_then(|p| s.slots.iter().position(|r| (*r + corner).contains(p))).filter(|&i| self.items.get(i).is_some_and(|it| it.on.is_some()));
+        match event {
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) if !taken && over.is_some() => {
+                s.held = over;
+                shell.capture_event();
+            }
+            // The release is left to others (a taken one starves the widgets after).
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
+                if let Some(i) = s.held.take()
+                    && over == Some(i)
+                    && let Some(on) = self.items[i].on.clone()
+                {
+                    shell.publish(on);
+                }
+            }
+            _ => {}
+        }
+        if s.over != over {
+            s.over = over;
+            shell.request_redraw();
+        }
+        let (mut moving, mut resizing) = (false, false);
+        for (i, (item, one)) in self.items.iter().zip(&mut s.ones).enumerate() {
+            let held = s.held == Some(i);
+            let cap = s.slots.get(i).map_or(f32::MAX, |&r| Self::cap(r));
+            one.corners.aim(item.look.rest, item.look.held.filter(|_| held), cap, now);
+            one.face.go(item.look.face, now);
+            if self.grow {
+                one.grow.go(if held { GROW } else { 0.0 }, now);
+                resizing |= one.grow.moving(now);
+            }
+            moving |= one.corners.moving(now) || one.face.t.moving(now);
+        }
+        if moving || resizing {
+            shell.request_redraw();
+        }
+        if resizing {
+            shell.invalidate_layout();
+        }
+    }
+
+    fn draw(&self, tree: &Tree, renderer: &mut Renderer, theme: &Theme, style: &renderer::Style, layout: Layout<'_>, cursor: mouse::Cursor, viewport: &Rectangle) {
+        let s = tree.state.downcast_ref::<State>();
+        let corner: Vector = layout.bounds().position() - Point::ORIGIN;
+        for (i, ((item, child), l)) in self.items.iter().zip(&tree.children).zip(layout.children()).enumerate() {
+            if let (Some(slot), Some(one)) = (s.slots.get(i), s.ones.get(i)) {
+                let radius = one.corners.radius(s.now);
+                let bounds = *slot + corner;
+                renderer.fill_quad(renderer::Quad { bounds, border: Border { radius, ..Default::default() }, ..Default::default() }, one.face.colour(s.now));
+                if s.over == Some(i) || s.held == Some(i) {
+                    renderer.fill_quad(renderer::Quad { bounds, border: Border { radius, ..Default::default() }, ..Default::default() }, item.look.words.scale_alpha(HOVER));
+                }
+            }
+            item.inside.as_widget().draw(child, renderer, theme, style, l, cursor, viewport);
+        }
+    }
+
+    fn mouse_interaction(&self, tree: &Tree, layout: Layout<'_>, cursor: mouse::Cursor, viewport: &Rectangle, renderer: &Renderer) -> mouse::Interaction {
+        let s = tree.state.downcast_ref::<State>();
+        let corner = layout.bounds().position() - Point::ORIGIN;
+        let inside = self.items.iter().zip(&tree.children).zip(layout.children()).map(|((item, child), l)| item.inside.as_widget().mouse_interaction(child, l, cursor, viewport, renderer)).max().unwrap_or_default();
+        let on = cursor.position().and_then(|p| s.slots.iter().position(|r| (*r + corner).contains(p))).is_some_and(|i| self.items[i].on.is_some());
+        if inside == mouse::Interaction::None && on { mouse::Interaction::Pointer } else { inside }
+    }
+
+    fn operate(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &Renderer, operation: &mut dyn Operation) {
+        for ((item, child), l) in self.items.iter_mut().zip(&mut tree.children).zip(layout.children()) {
+            item.inside.as_widget_mut().operate(child, l, renderer, operation);
+        }
+    }
+}
+
+impl<'a, M: Clone + 'a> From<Press<'a, M>> for Element<'a, M> {
+    fn from(p: Press<'a, M>) -> Self {
+        Element::new(p)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn widths(held: Option<usize>) -> Vec<f32> {
+        let look = Look { face: Color::BLACK, words: Color::WHITE, rest: [0.0; 4], held: None };
+        let one = |w| item(iced::widget::space(), look, None::<()>, w);
+        let p = row(vec![one(Width::Fixed(30.0)), one(Width::Fixed(40.0)), one(Width::Fill), one(Width::Fixed(40.0)), one(Width::Fixed(30.0))], 4.0, 40.0);
+        p.widths(300.0, |i| if Some(i) == held { GROW } else { 0.0 })
+    }
+
+    #[test]
+    fn the_held_one_grows_and_its_neighbours_give_way() {
+        assert_eq!(widths(None), vec![30.0, 40.0, 144.0, 40.0, 30.0]);
+        // Between two: half from each. At an end: all from its one neighbour.
+        assert_eq!(widths(Some(2)), vec![30.0, 28.0, 168.0, 28.0, 30.0]);
+        assert_eq!(widths(Some(0)), vec![54.0, 16.0, 144.0, 40.0, 30.0]);
+        assert_eq!(widths(Some(1)), vec![18.0, 64.0, 132.0, 40.0, 30.0]);
+        for held in [None, Some(0), Some(1), Some(2), Some(3), Some(4)] {
+            assert_eq!(widths(held).iter().sum::<f32>(), 284.0, "the row keeps its width");
+        }
+    }
+
+    #[test]
+    fn joined_rows_round_only_the_outer_ends() {
+        assert_eq!(joined(0, 1, 4.0), [ROUND_XL; 4]);
+        assert_eq!(joined(0, 3, 4.0), [ROUND_XL, ROUND_XL, 4.0, 4.0]);
+        assert_eq!(joined(1, 3, 0.0), [0.0; 4]);
+        assert_eq!(joined(2, 3, 4.0), [4.0, 4.0, ROUND_XL, ROUND_XL]);
+    }
+}

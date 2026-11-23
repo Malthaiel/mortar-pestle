@@ -28,6 +28,7 @@ pub mod motion;
 pub mod niri;
 pub mod open;
 pub mod pill;
+pub mod press;
 pub mod portal;
 pub mod scroll;
 pub mod search;

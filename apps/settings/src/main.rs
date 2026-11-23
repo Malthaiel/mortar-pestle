@@ -17,14 +17,15 @@ use std::sync::Arc;
 
 use iced::futures::channel::mpsc;
 use iced::widget::{Column, Id, column, container, image, mouse_area, row, space, stack, text};
+use iced::border;
 use iced::{Alignment, Color, Element, Length, Size, Subscription, Task, keyboard, mouse, window};
 use mp_ui::bar::{self, Bar};
 use mp_ui::colours::{self, Colours};
 use mp_ui::icon::{self, Pair, Set};
 use mp_ui::keys::{self, Bind, Combo, Key, Mods};
-use mp_ui::pill::Highlight;
-use mp_ui::style::{BODY, CONTROL, GAP_1, GAP_2, GAP_3, HEADER, ICON, LINE_TIGHT, PANEL_PAD, ROUND_LARGE, SMALL};
-use mp_ui::{FONT_TTF, MEDIUM, ask, drop, keycap, pic, scroll, search};
+use mp_ui::press::{self, Look};
+use mp_ui::style::{BODY, GAP_1, GAP_2, GAP_3, GAP_4, GAP_JOIN, HEADER, ICON, ICON_LG, LINE_TIGHT, PANEL_PAD, ROUND_FULL, ROUND_MEDIUM, ROUND_XLARGER, ROUND_XS, SMALL};
+use mp_ui::{FONT_TTF, MEDIUM, ask, keycap, pic, scroll, search};
 
 /// The window's name to niri (its window rules match it).
 const APP_ID: &str = "mp-settings";
@@ -109,7 +110,19 @@ enum Tab {
     Display,
 }
 
-const TABS: [(Tab, &str); 4] = [(Tab::Look, "Look"), (Tab::Wallpaper, "Wallpaper"), (Tab::Keybinds, "Keybinds"), (Tab::Display, "Display")];
+/// The side list's pages: name, the note under it (Caelestia's `description`).
+const TABS: [(Tab, &str, &str); 4] = [(Tab::Look, "Look", "Icons"), (Tab::Wallpaper, "Wallpaper", "Background picture"), (Tab::Keybinds, "Keybinds", "Keyboard shortcuts"), (Tab::Display, "Display", "Main screen for games")];
+
+/// The side list at most this wide, else a third of the window (Caelestia's
+/// `Tokens.sizes.nexus.maxNavWidth`, `modules/nexus/Nexus.qml`).
+const SIDE_MOST: f32 = 600.0;
+
+/// Each page's picture in the side list, `ink` on its `wash` circle, `on_accent` on the
+/// picked page's `accent` one (`apps/settings/assets/README.md`).
+fn page_pictures(c: &Colours) -> [Pair; 4] {
+    let svgs: [&[u8]; 4] = [pic!("bx-palette", "tb-palette"), pic!("bx-image", "tb-photo"), pic!("bx-keyboard", "tb-keyboard"), pic!("bx-desktop", "tb-device-desktop")];
+    svgs.map(|d| Pair::new(d, ICON_LG, c.ink, c.on_accent))
+}
 
 /// A screen on the Display page.
 struct Screen {
@@ -207,6 +220,7 @@ struct Settings {
     hold: Option<inhibit::Hold>,
     glass: Pair,
     reset: Pair,
+    pages: [Pair; 4],
     /// The Display page's screens and saved pick, read each time it is picked.
     screens: Vec<Screen>,
     main: Option<String>,
@@ -261,6 +275,7 @@ impl Settings {
             hold: None,
             glass: search::glass(&c),
             reset: reset_arrow(&c),
+            pages: page_pictures(&c),
             screens: Vec::new(),
             main: None,
             wall: wallpaper::Page::default(),
@@ -365,6 +380,7 @@ impl Settings {
                 self.colours = colours::load();
                 self.glass = search::glass(&self.colours);
                 self.reset = reset_arrow(&self.colours);
+                self.pages = page_pictures(&self.colours);
                 if self.recording.is_none() && self.asking.is_none() {
                     self.binds = keys::desktop();
                 }
@@ -491,7 +507,7 @@ impl Settings {
             Tab::Keybinds => self.keybinds(),
             Tab::Display => self.display(),
         };
-        let both = row![self.side(), container(page).width(Length::Fill).height(Length::Fill)].spacing(PANEL_PAD);
+        let both = row![self.side(), container(page).width(Length::FillPortion(2)).height(Length::Fill)].spacing(PANEL_PAD);
         let both: Element<'_, Message> = container(both).padding(PANEL_PAD).width(Length::Fill).height(Length::Fill).into();
         match self.asking_card() {
             Some(card) => stack![both, ask::over(card, Message::CancelAsk, &self.colours)].into(),
@@ -499,20 +515,36 @@ impl Settings {
         }
     }
 
-    /// Look, Wallpaper, Keybinds and Display on the sliding pill (`pill::Highlight`, the File Explorer side
-    /// list's), as wide as the longer word and its padding.
+    /// Look, Wallpaper, Keybinds and Display as Caelestia's settings side list
+    /// (`modules/nexus/navpane/NavLocations.qml` @0e6da61, his ask 2026-11-22): a row
+    /// each, 4 apart, `raised`, joined (one group: the ends `ROUND_XL`, 4 between), the
+    /// picked one `wash` and round all over (32); held, each eases to 12. In a row, 16
+    /// in: a circle as tall as the words and 1 over each end (`wash`, the picked one's
+    /// `accent`) with the page's picture, then its name over its note (`muted`), 12
+    /// apart. A third of the window, at most `SIDE_MOST`.
     fn side(&self) -> Element<'_, Message> {
         let c = self.colours;
-        let width = TABS.iter().map(|t| drop::text_width(t.1, iced::advanced::text::Shaping::Advanced)).fold(0.0, f32::max).ceil() + 2.0 * GAP_3;
-        let draw = |lit: bool| -> Element<'_, Message> {
-            Column::with_children(TABS.iter().map(|&(tab, words)| {
-                let cell = container(text(words).size(BODY).line_height(LINE_TIGHT).color(c.ink)).padding([0.0, GAP_3]).height(CONTROL).width(Length::Fill).align_y(Alignment::Center);
-                if lit { cell.into() } else { mouse_area(cell).on_press(Message::Tab(tab)).interaction(mouse::Interaction::Pointer).into() }
-            }))
-            .into()
-        };
-        let here = TABS.iter().position(|t| t.0 == self.tab);
-        container(Highlight::new(draw(false), draw(true), here, None, &c)).width(width).into()
+        let circle = (BODY * LINE_TIGHT + SMALL * LINE_TIGHT).ceil() + 2.0;
+        let rows = TABS.iter().zip(&self.pages).enumerate().map(|(i, (&(tab, name, note), picture))| {
+            let lit = tab == self.tab;
+            let face = if lit { c.accent } else { c.wash };
+            let dot = container(image(picture.get(lit)).width(ICON_LG as f32).height(ICON_LG as f32)).center(circle).style(move |_| container::Style { background: Some(face.into()), border: border::rounded(ROUND_FULL), ..Default::default() });
+            let words = column![text(name).size(BODY).line_height(LINE_TIGHT).color(c.ink), text(note).size(SMALL).line_height(LINE_TIGHT).color(c.muted)];
+            let inside = row![dot, words].spacing(GAP_3).align_y(Alignment::Center).width(Length::Fill);
+            let rest = if lit { [ROUND_XLARGER; 4] } else { press::joined(i, TABS.len(), ROUND_XS) };
+            let look = Look { face: if lit { c.wash } else { c.raised }, words: c.ink, rest, held: Some(ROUND_MEDIUM) };
+            press::button(inside, look, Some(Message::Tab(tab))).padding(GAP_4).into()
+        });
+        container(Column::with_children(rows).spacing(GAP_1)).width(Length::FillPortion(1)).max_width(SIDE_MOST).into()
+    }
+
+    /// One of a page's joined rows (Caelestia's `ConnectedRect`): `raised`, row `i` of
+    /// `n`'s corners, what it holds 12 down and 16 across (Caelestia's 12 / 20; 20 is
+    /// not in the rulebook), `on` a click on it (its hover patch with it); `None`: a
+    /// plain face for a row whose control takes the clicks.
+    fn joined<'a>(&self, inside: impl Into<Element<'a, Message>>, i: usize, n: usize, on: Option<Message>) -> Element<'a, Message> {
+        let look = Look { face: self.colours.raised, words: self.colours.ink, rest: press::joined(i, n, ROUND_XS), held: None };
+        press::button(inside, look, on).padding([GAP_3, GAP_4]).into()
     }
 
     /// The Look page: its title, then one row, the name and its note on the left, the
@@ -521,7 +553,7 @@ impl Settings {
         let sets = [(Set::Boxicons, "Boxicons"), (Set::Tabler, "Tabler")];
         let choices = sets.iter().map(|&(set, words)| (words, Message::Pick(set))).collect();
         let icons = self.choice_row("Icons", "The pictures on the bar, in the menus and in the apps", choices, sets.iter().position(|&(set, _)| set == self.set));
-        column![text("Look").size(HEADER).line_height(LINE_TIGHT).color(self.colours.ink), icons].spacing(GAP_2).into()
+        column![text("Look").size(HEADER).line_height(LINE_TIGHT).color(self.colours.ink), self.joined(icons, 0, 1, None)].spacing(GAP_2).into()
     }
 
     /// The Display page: its title, then the main screen row, Fastest then each screen, its
@@ -532,7 +564,7 @@ impl Settings {
         choices.extend(self.screens.iter().map(|s| (s.words.as_str(), Message::MainScreen(Some(s.name.clone())))));
         let lit = self.main.as_ref().and_then(|main| self.screens.iter().position(|s| &s.name == main)).map_or(0, |i| i + 1);
         let main = self.choice_row("Main screen", "Games open at this screen's size", choices, Some(lit));
-        column![text("Display").size(HEADER).line_height(LINE_TIGHT).color(self.colours.ink), main].spacing(GAP_2).into()
+        column![text("Display").size(HEADER).line_height(LINE_TIGHT).color(self.colours.ink), self.joined(main, 0, 1, None)].spacing(GAP_2).into()
     }
 
     /// One setting: its name and note on the left, its choices on the default button bar on
@@ -543,13 +575,14 @@ impl Settings {
         let shown = choices.iter().map(|&(words, _)| word(words).into()).collect();
         let plain = choices.into_iter().map(|(words, pick)| mouse_area(word(words)).on_press(pick).interaction(mouse::Interaction::Pointer).into()).collect();
         let switch = Bar::new(plain, shown, lit, None, &c).across();
-        let name = column![text(name).size(BODY).line_height(LINE_TIGHT).color(c.ink), text(note).size(SMALL).line_height(LINE_TIGHT).color(c.muted)].spacing(GAP_1);
+        // The note in `faint`: Caelestia's rows' `m3outline`.
+        let name = column![text(name).size(BODY).line_height(LINE_TIGHT).color(c.ink), text(note).size(SMALL).line_height(LINE_TIGHT).color(c.faint)].spacing(GAP_1);
         row![container(name).width(Length::Fill), switch].align_y(Alignment::Center).into()
     }
 
     /// The Keybinds page: its title, the search field, the shortcuts in their groups
-    /// (each heading in `faint`, the rows on the hover patch), Reset all under them while
-    /// any row is changed.
+    /// (Caelestia's settings sections: a heading `muted` 8 in and 4 over its rows, the
+    /// rows joined, the groups 16 apart), Reset all under them while any row is changed.
     fn keybinds(&self) -> Element<'_, Message> {
         let c = self.colours;
         let q = self.query.trim().to_lowercase();
@@ -565,11 +598,12 @@ impl Settings {
             container(text("Nothing matches.").size(BODY).color(c.faint)).padding([GAP_2, GAP_3]).into()
         } else {
             Column::with_children(groups.into_iter().map(|(group, rows)| {
-                let heading = container(text(group).size(SMALL).line_height(LINE_TIGHT).color(c.faint)).padding([0.0, GAP_3]);
-                let rows = Column::with_children(rows.into_iter().map(|i| self.row(i)));
-                column![heading, Highlight::hover(rows, &c).corner(ROUND_LARGE)].spacing(GAP_1).into()
+                let heading = container(text(group).size(SMALL).line_height(LINE_TIGHT).color(c.muted)).padding([0.0, GAP_2]);
+                let n = rows.len();
+                let rows = Column::with_children(rows.into_iter().enumerate().map(|(k, i)| self.joined(self.row(i), k, n, Some(Message::Record(i))))).spacing(GAP_JOIN);
+                column![heading, rows].spacing(GAP_1).into()
             }))
-            .spacing(GAP_3)
+            .spacing(GAP_4)
             .into()
         };
         let field = search::field(Id::new("keybinds-search"), "Search", &self.query, Message::Query, None, !self.query.is_empty(), Length::Fill, &self.glass, &c);
@@ -581,7 +615,8 @@ impl Settings {
     }
 
     /// One shortcut: its name, its key boxes (or what recording waits for), and the
-    /// reset arrow while it differs from how it came. A click records new keys.
+    /// reset arrow while it differs from how it came (its joined row: a click records
+    /// new keys).
     fn row(&self, i: usize) -> Element<'_, Message> {
         let c = self.colours;
         let b = &self.binds[i];
@@ -598,8 +633,7 @@ impl Settings {
         } else {
             space::horizontal().width(ICON as f32).into()
         };
-        let line = row![text(b.name.as_str()).size(BODY).line_height(LINE_TIGHT).color(c.ink).width(Length::Fill), boxes, reset].spacing(GAP_3).align_y(Alignment::Center);
-        mouse_area(container(line).padding([0.0, GAP_3]).height(CONTROL).width(Length::Fill).align_y(Alignment::Center)).on_press(Message::Record(i)).interaction(mouse::Interaction::Pointer).into()
+        row![text(b.name.as_str()).size(BODY).line_height(LINE_TIGHT).color(c.ink).width(Length::Fill), boxes, reset].spacing(GAP_3).align_y(Alignment::Center).into()
     }
 
     /// The box asking before a change: a clash names the row holding the keys; Reset all

@@ -32,6 +32,9 @@ pub const GAP_1: f32 = 4.0;
 pub const GAP_2: f32 = 8.0;
 pub const GAP_3: f32 = 12.0;
 pub const GAP_4: f32 = 16.0;
+/// Joined rows apart (Caelestia's `spacing.extraSmall / 2`, its settings pages; the
+/// day's hours; his OK 2026-11-22).
+pub const GAP_JOIN: f32 = 2.0;
 /// Icons: Noctalia's row glyph (body 14), its button and bar glyph (`baseGlyphSize`
 /// 16, the picture's bar), its header glyph (20).
 pub const ICON_SM: u32 = 14;
@@ -52,11 +55,19 @@ pub const ICON_XL: u32 = 40;
 /// box's shorter side (`iced_tiny_skia`), so `ROUND_FULL` is as round as each box
 /// allows (Caelestia's `INT_MAX`): the top bar's boxes and patches, button bars and
 /// their pills, a bar panel's rows, scroll bars, a calendar's days.
+/// Caelestia's `extraSmall` and `small`: joined rows where they meet (`ConnectedRect`),
+/// and a button while held (`ButtonBase` `pressedRadius`; `mp_ui::press`, his OK
+/// 2026-11-22).
+pub const ROUND_XS: f32 = 4.0;
+pub const ROUND_SMALL: f32 = 8.0;
 pub const ROUND_MEDIUM: f32 = 12.0;
 pub const ROUND_LARGE: f32 = 16.0;
 /// Caelestia's `largeIncreased`: the power menu's buttons at rest (`SessionButton`).
 pub const ROUND_LARGER: f32 = 20.0;
 pub const ROUND_XL: f32 = 28.0;
+/// Caelestia's `extraLargeIncreased`: the picked row of Settings' side list
+/// (`modules/nexus/navpane/NavLocations.qml`, his OK 2026-11-22).
+pub const ROUND_XLARGER: f32 = 32.0;
 pub const ROUND_FULL: f32 = f32::MAX;
 /// How far a menu melts into the frame it grows out of: the radius of the round fillet
 /// joining them (`blob`), Caelestia's `border.smoothing` (caelestia-dots/shell

@@ -31,6 +31,9 @@ pub struct Colours {
     pub hairline: Color,
     /// On a card: the picked one's block; a pill's track.
     pub wash: Color,
+    /// On a card: a row one shade off it (Caelestia's `surfaceContainerHigh`: its
+    /// settings window's rows, the day's hours; `mp_ui::press`).
+    pub raised: Color,
     /// On a card: under the pointer.
     pub hover: Color,
     /// On a card: the live one among squares already in `wash`.
@@ -83,6 +86,7 @@ pub fn load() -> Colours {
         faint: get("faint"),
         hairline: get("hairline"),
         wash: get("wash"),
+        raised: get("raised"),
         hover: get("hover"),
         pin_live: get("pin-live"),
         side_wash: get("side-wash"),
