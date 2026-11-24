@@ -128,6 +128,8 @@ fn page_pictures(c: &Colours) -> [Pair; 4] {
 struct Screen {
     /// Its plug name as niri and the X bridge know it (`DP-1`).
     name: String,
+    /// Its own name (`mp_ui::niri::screen_name`): what the pick saves, never the plug.
+    id: String,
     /// Its button's words.
     words: String,
 }
@@ -143,7 +145,7 @@ fn screens() -> Vec<Screen> {
             let mode = &o["modes"][o["current_mode"].as_u64()? as usize];
             let hz = (mode["refresh_rate"].as_u64()? + 500) / 1000;
             let words = format!("{} x {}, {hz} Hz", mode["width"].as_u64()?, mode["height"].as_u64()?);
-            Some((Screen { name: name.clone(), words }, o["model"].as_str().unwrap_or(name).to_owned()))
+            Some((Screen { name: name.clone(), words, id: mp_ui::niri::screen_name(o) }, o["model"].as_str().unwrap_or(name).to_owned()))
         })
         .collect();
     screens.sort_by(|a, b| a.0.name.cmp(&b.0.name));
@@ -151,7 +153,8 @@ fn screens() -> Vec<Screen> {
     screens.into_iter().zip(alike).map(|((s, model), alike)| if alike { Screen { words: model, ..s } } else { s }).collect()
 }
 
-/// The main screen pick: one plug name (`DP-2`); no file = the fastest screen. Our X bridge
+/// The main screen pick: one screen's own name (`Screen::id`; a plug name saved
+/// before 2026-11-24 still counts); no file = the fastest screen. Our X bridge
 /// (`~/Code/xwayland-satellite`, `RunData::main_screen_file`) reads it and watches it.
 fn main_screen_file() -> PathBuf {
     colours::config_dir().join("mp-ui/main-screen")
@@ -561,8 +564,8 @@ impl Settings {
     /// uses the fastest then).
     fn display(&self) -> Element<'_, Message> {
         let mut choices = vec![("Fastest", Message::MainScreen(None))];
-        choices.extend(self.screens.iter().map(|s| (s.words.as_str(), Message::MainScreen(Some(s.name.clone())))));
-        let lit = self.main.as_ref().and_then(|main| self.screens.iter().position(|s| &s.name == main)).map_or(0, |i| i + 1);
+        choices.extend(self.screens.iter().map(|s| (s.words.as_str(), Message::MainScreen(Some(s.id.clone())))));
+        let lit = self.main.as_ref().and_then(|main| self.screens.iter().position(|s| [&s.id, &s.name].contains(&main))).map_or(0, |i| i + 1);
         let main = self.choice_row("Main screen", "Games open at this screen's size", choices, Some(lit));
         column![text("Display").size(HEADER).line_height(LINE_TIGHT).color(self.colours.ink), self.joined(main, 0, 1, None)].spacing(GAP_2).into()
     }

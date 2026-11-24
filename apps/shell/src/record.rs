@@ -81,7 +81,7 @@ pub struct Want {
     pub on: bool,
     pub secs: u32,
     pub sound: bool,
-    /// niri's name for the screen it films.
+    /// niri's plug of the screen it films (`DP-2`), now; saved by the screen's own name.
     pub screen: String,
 }
 
@@ -347,23 +347,27 @@ fn want_path() -> PathBuf {
     crate::apps::state("replay")
 }
 
-/// His replay choices: `on 30 mute DP-1`; none saved yet = on, 30 s, no sound, the
-/// biggest screen.
+/// His replay choices: `on 30 mute LG Electronics LG ULTRAGEAR+`, the screen by its own name
+/// (`mp_ui::niri::screen_name`), handed back as the plug it is on now; none saved
+/// yet = on, 30 s, no sound. A screen not plugged in, or a plug name saved before
+/// 2026-11-24, = the biggest screen.
 pub fn want() -> Want {
     let text = fs::read_to_string(want_path()).unwrap_or_default();
-    let mut w = text.split_whitespace();
+    let mut w = text.trim().splitn(4, ' ');
     let (on, secs, sound, screen) = (w.next(), w.next().and_then(|s| s.parse().ok()), w.next(), w.next());
+    let plug = screen.and_then(|s| niri::screen_ids().into_iter().find(|(_, id)| id == s)).map(|(plug, _)| plug);
     Want {
         on: on != Some("off"),
         secs: secs.filter(|s| LENGTHS.contains(s)).unwrap_or(LENGTHS[0]),
         sound: sound == Some("sound"),
-        screen: screen.map(String::from).unwrap_or_else(|| niri::screens().into_iter().max_by_key(|s| s.2).map(|s| s.0).unwrap_or_default()),
+        screen: plug.unwrap_or_else(|| niri::screens().into_iter().max_by_key(|s| s.2).map(|s| s.0).unwrap_or_default()),
     }
 }
 
-/// Keeps his new choices, then brings the replay in line with them.
+/// Keeps his new choices, the screen by its own name, then brings the replay in line.
 pub fn set_want(w: &Want) {
-    let text = format!("{} {} {} {}\n", if w.on { "on" } else { "off" }, w.secs, if w.sound { "sound" } else { "mute" }, w.screen);
+    let id = niri::screen_ids().into_iter().find(|(plug, _)| *plug == w.screen).map_or_else(|| w.screen.clone(), |(_, id)| id);
+    let text = format!("{} {} {} {id}\n", if w.on { "on" } else { "off" }, w.secs, if w.sound { "sound" } else { "mute" });
     let path = want_path();
     if let Err(e) = path.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| fs::write(&path, text)) {
         eprintln!("mp-shell: replay: {}: {e}", path.display());

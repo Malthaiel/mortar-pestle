@@ -35,6 +35,17 @@ pub fn ask(what: &str) -> Option<Value> {
     request(&Value::from(what)).ok()?.get_mut(what).map(Value::take)
 }
 
+/// A screen's own name from its entry in `ask("Outputs")`: maker and model, `LG Electronics LG
+/// ULTRAGEAR+`. Save this, never the plug (`DP-2`): a cable moved to another socket takes the
+/// plug's name to the other screen (the two swapped at a start, 2026-11-23, and the replay's
+/// saved `DP-1` filmed the small one). No serial: our X bridge, which reads Settings' main
+/// screen pick, hears none (niri's wl_output says `make - model - plug`), so two identical
+/// screens share one name.
+pub fn screen_name(output: &Value) -> String {
+    let field = |k: &str| output[k].as_str().unwrap_or("Unknown").trim().to_owned();
+    format!("{} {}", field("make"), field("model"))
+}
+
 /// An action (`json!({"FocusWindow": {"id": 3}})`), done when it returns.
 pub fn act(action: Value) -> Result<(), String> {
     request(&json!({ "Action": action })).map(|_| ())

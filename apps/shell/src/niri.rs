@@ -161,6 +161,12 @@ pub fn screens() -> Vec<(String, String, u64)> {
     out
 }
 
+/// Each screen's plug (`DP-2`) and its own name (`mp_ui::niri::screen_name`), the one to save.
+pub fn screen_ids() -> Vec<(String, String)> {
+    let Some(Value::Object(outputs)) = ask("Outputs") else { return Vec::new() };
+    outputs.iter().map(|(plug, o)| (plug.clone(), mp_ui::niri::screen_name(o))).collect()
+}
+
 /// The window under the pointer gets the keys, off the drawing thread: what
 /// focus-follows-mouse would have done. The pointer is read on our `surface` (none when
 /// it is not on it: nothing done), `place` puts it on screen `output` (else niri's active
