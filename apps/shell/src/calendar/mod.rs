@@ -36,6 +36,7 @@ use iced::widget::{Column, Id, container, operation, space, text_editor};
 use iced::{Element, Length, Point, Rectangle, Size, Task, Vector, border, window};
 
 use crate::colours::Colours;
+use crate::hold::Hold;
 use crate::{clock, menu, music, notices, side, style};
 use mp_ui::blob::Frame;
 use mp_ui::icon::Pair;
@@ -220,14 +221,9 @@ pub struct Panel {
     pub id: window::Id,
     /// niri's name for its screen.
     pub output: String,
-    /// The pointer on the left edge's strip, on the panel.
-    pub edge: bool,
-    pub over: bool,
-    /// Opened by Super+C or a clock day: held till the pointer has come in and left.
-    pub key: bool,
-    pub entered: bool,
-    /// Shut on purpose (Esc, Super+C, the music box opening over it), though held.
-    pub shut: bool,
+    /// Why it shows (the left edge's strip, the pointer on it, Super+C or a clock day, shut
+    /// on purpose): the rule the right panel and the music box share (`crate::hold`).
+    pub hold: Hold,
     /// The day picked: where it was last time (`Kept`), else today.
     pub picked: Day,
     /// You are typing in "Add a task"; what you typed (kept in its box when it shuts).
@@ -271,7 +267,7 @@ impl Panel {
         let (draft, naming, name, held, hit, menu) = (kept.draft, kept.naming, kept.name, false, Rectangle::default(), None);
         let (picked, showing, reopened) = (kept.picked.unwrap_or(today), kept.page.is_some(), !kept.spots.is_empty());
         let (month, behind, ahead) = (kept.month.unwrap_or((picked.0, picked.1)), kept.behind, kept.ahead);
-        Self { id, output, edge: !key, over: false, key, entered: false, shut: false, picked, writing, draft, naming, name, held, hit, menu, marks, showing, details: kept.page, back: kept.spots, reopened, typed: kept.typed, month, behind, ahead }
+        Self { id, output, hold: Hold::new(key, !key), picked, writing, draft, naming, name, held, hit, menu, marks, showing, details: kept.page, back: kept.spots, reopened, typed: kept.typed, month, behind, ahead }
     }
 
     /// Shut: what it keeps for the next open (`Kept`; the spots come after, read off
@@ -337,24 +333,23 @@ impl Panel {
         if self.showing { self.details.as_mut() } else { None }
     }
 
-    /// Open while you hold a press on the hours, while the pointer is on the edge's
-    /// strip or the panel, or, opened by Super+C or a clock day, till it has come in and
-    /// left (the music box's `Top::open`). Your typing no longer holds it (his ask
-    /// 2026-11-23): the screen-wide see-through sheet that caught a click off is gone.
+    /// Open as every panel is (`Hold::open`), and while you hold a press on the hours.
+    /// Your typing no longer holds it (his ask 2026-11-23): the screen-wide see-through
+    /// sheet that caught a click off is gone.
     pub fn open(&self) -> bool {
-        !self.shut && (self.held || (self.key && !self.entered) || self.edge || self.over)
+        self.hold.open(self.held)
     }
 
-    /// Super+C or a clock day while it shows or goes: held again, as just opened so.
-    pub fn again(&mut self) {
-        (self.key, self.entered, self.shut) = (true, false, false);
+    /// Super+C: shut when it shows (true), else held again (`Hold::press`).
+    pub fn press(&mut self) -> bool {
+        self.hold.press(self.held)
     }
 
     /// A clock day: held on that day. A details page left open goes Back first (saved;
     /// a repeating item asks its three choices, then shows its own day).
     pub fn show(&mut self, day: Day, store: &mut Store) {
         let before = self.spot(store);
-        self.again();
+        self.hold.again();
         if self.showing {
             self.back(store);
         }
@@ -384,7 +379,7 @@ impl Panel {
             self.draft.clear();
             return;
         }
-        self.shut = true;
+        self.hold.shut = true;
     }
 
     /// What the insides asked for; the saved file changed through `store`; where it

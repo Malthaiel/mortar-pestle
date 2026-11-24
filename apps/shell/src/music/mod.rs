@@ -46,6 +46,7 @@ use mp_ui::pic;
 use mp_ui::style::{BODY, CONTROL, GAP_1, GAP_2, GAP_3, ICON, ICON_LG, ICON_SM, LINE_TIGHT, ROUND_XL};
 use mp_ui::{MEDIUM, cover, turned};
 
+use crate::hold::Hold;
 use library::{Album, Playlist};
 use mp_ui::drop::{self, Item, Pair};
 use now::Now;
@@ -315,19 +316,16 @@ const BODY_HEIGHT: f32 = 720.0;
 /// `useHoverIntent`), and the surface's state as last sent.
 struct Top {
     id: window::Id,
-    /// Opened by the shortcut: it stays until the shortcut or Esc, or until the
-    /// pointer, once it came in, leaves (Windows' shortcut-to-hover handover).
-    key: bool,
-    entered: bool,
-    over: bool,
-    /// Its screen (none: niri's active one, the pointer's), and the pointer on that
-    /// screen's music zone: open, holding the keys (Caelestia Menus step 2, his pick 1,
-    /// as the bar's menus open; until then the whole bar held it, his asks 2026-11-12).
+    /// Why it shows, the rule both side panels share (`crate::hold`): its edge strip is
+    /// the pointer on its screen's music zone (open, holding the keys: Caelestia Menus
+    /// step 2, his pick 1, as the bar's menus open; until then the whole bar held it, his
+    /// asks 2026-11-12); opened by the shortcut it stays until the shortcut or Esc, or
+    /// until the pointer, once it came in, leaves (Windows' shortcut-to-hover handover);
+    /// shut by the shortcut, Esc or another bar button's menu, till the pointer next
+    /// comes onto the music zone.
+    hold: Hold,
+    /// Its screen (none: niri's active one, the pointer's).
     output: Option<String>,
-    button: bool,
-    /// Closed by the shortcut, Esc, a click outside while you type, or another bar
-    /// button's menu: till the pointer next comes onto the music zone.
-    shut: bool,
     /// The keyboard held; the surface spanning the screen (while you type, so a click
     /// outside the box is heard); the whole surface taking the pointer (typing or a
     /// menu); the box's part of the surface.
@@ -339,12 +337,10 @@ struct Top {
 }
 
 impl Top {
-    /// Open while the pointer is on the box or the music zone, or, opened by the
-    /// shortcut or a click, till the pointer has come in and left; at once shut otherwise
-    /// (Caelestia's, no grace since step 2). `hold`: you are typing in it, a menu shows,
-    /// or the desktop's Open window is up.
+    /// Open as every panel is (`Hold::open`; at once shut otherwise: Caelestia's, no
+    /// grace since step 2). `hold`: a menu shows, or the desktop's Open window is up.
     fn open(&self, hold: bool) -> bool {
-        !self.shut && ((self.key && !self.entered) || self.over || self.button || hold)
+        self.hold.open(hold)
     }
 }
 
@@ -635,6 +631,9 @@ struct Library {
     side: f32,
     /// The open box, while it shows.
     top: Option<Top>,
+    /// The box on its way to another screen's music zone: that screen, once what it
+    /// keeps has been read off it and it has gone (`Message::Kept`).
+    to: Option<String>,
     /// The screen whose music zone the pointer is on (`Message::Button`).
     button: Option<String>,
     /// The wall's search words, and the internet's; the wall's as drawn in its bar,
@@ -1054,6 +1053,7 @@ impl Library {
             covers: HashMap::new(),
             side: wall().1,
             top: None,
+            to: None,
             button: None,
             query: String::new(),
             web_query: String::new(),
@@ -1107,31 +1107,34 @@ impl Library {
             // As Esc short of shutting the box: nothing of Music's holds the drawer, nor
             // sits over the panel it slid to.
             Message::Button(screen) => {
-                let came = screen.is_some() && screen != self.button;
                 self.button = screen.clone();
                 let Some(output) = screen else {
                     if let Some(t) = &mut self.top {
-                        t.button = false;
+                        t.hold.edge(false);
                     }
+                    // Off the zone again before it moved there: it only goes.
+                    self.to = None;
                     return Task::none();
                 };
                 match &mut self.top {
                     // Resting on the music zone opens the box under it, on Music.
                     None => return Task::batch([self.open_top(Some(output), false), self.open_on()]),
-                    // Another screen's: the box goes from the one it was on.
+                    // Another screen's: the box goes from the one it was on and opens
+                    // here, what it keeps read off it first (`Message::Kept`; dropped at
+                    // once before 2026-11-24, its lists came back where they were the time
+                    // before and your typing was lost). The side panels move so too.
                     Some(t) if t.output.as_ref().is_some_and(|o| *o != output) => {
-                        return self.drop_top().chain(Task::batch([self.open_top(Some(output), false), self.open_on()]));
+                        t.hold.shut = true;
+                        self.to = Some(output);
+                        return self.read_kept();
                     }
-                    Some(t) => {
-                        t.button = true;
-                        // Shut by Esc or another menu: open again once the pointer comes back.
-                        t.shut &= !came;
-                    }
+                    // Shut by Esc or another menu: open again once the pointer comes back.
+                    Some(t) => t.hold.edge(true),
                 }
             }
             Message::Shut => {
                 if let Some(t) = &mut self.top {
-                    t.shut = true;
+                    t.hold.shut = true;
                 }
             }
             Message::Away if self.at == Surface::Window => {}
@@ -1157,7 +1160,7 @@ impl Library {
             // The box's button: the box slides away (his pick) as the window comes.
             Message::BigWindow => {
                 if let Some(t) = &mut self.top {
-                    t.shut = true;
+                    t.hold.shut = true;
                 }
                 return self.big_window();
             }
@@ -1411,7 +1414,7 @@ impl Library {
                 self.open = None;
                 if !self.picking && !std::mem::replace(&mut self.importing, true) {
                     if let Some(t) = &mut self.top {
-                        t.shut = true;
+                        t.hold.shut = true;
                     }
                     let pick = || mp_ui::portal::open("Import a playlist", Some(("Playlists", &["text/csv", "text/plain"])), false).pop();
                     return off(pick, |path| Message::Imported(path.flatten()));
@@ -1506,7 +1509,7 @@ impl Library {
                     && s == Surface::Drawer
                     && let Some(t) = &mut self.top
                 {
-                    t.shut = true;
+                    t.hold.shut = true;
                     shut_keys(t, box_width);
                 }
                 return self.ask_focus();
@@ -1620,8 +1623,13 @@ impl Library {
                 let hold = self.hold();
                 if self.top.as_ref().is_some_and(|t| !t.open(hold)) {
                     (self.spots, self.typed) = (spots, typed);
-                    return self.drop_top();
+                    let gone = self.drop_top();
+                    // On its way to another screen (`Message::Button`): it opens there.
+                    let Some(output) = self.to.take() else { return gone };
+                    return gone.chain(Task::batch([self.open_top(Some(output), false), self.open_on()]));
                 }
+                // Open again meanwhile: a move to another screen is off too.
+                self.to = None;
             }
             Message::Sort(s) => {
                 // Picking the current one again flips it; Custom has no direction.
@@ -1665,13 +1673,13 @@ impl Library {
     fn call(&mut self, call: bus::Call) -> Task<Message> {
         let (hold, box_width) = (self.hold(), self.surface_size().width);
         match call {
+            // Shut when it shows; closing: opened again, as by the key (`Hold::press`).
             bus::Call::Key => match &mut self.top {
-                Some(t) if t.open(hold) => {
-                    t.shut = true;
-                    shut_keys(t, box_width);
+                Some(t) => {
+                    if t.hold.press(hold) {
+                        shut_keys(t, box_width);
+                    }
                 }
-                // Closing: opened again, as by the key.
-                Some(t) => (t.key, t.entered, t.shut) = (true, false, false),
                 None => return Task::batch([self.open_top(crate::niri::focused_output(), true), self.open_on()]),
             },
             bus::Call::Window => return self.big_window(),
@@ -1686,7 +1694,7 @@ impl Library {
         match &mut self.top {
             Some(t) if t.open(false) => Task::none(),
             Some(t) => {
-                (t.key, t.entered, t.shut) = (true, false, false);
+                t.hold.again();
                 Task::none()
             }
             None => Task::batch([self.open_top(crate::niri::focused_output(), true), self.open_on()]),
@@ -1703,7 +1711,7 @@ impl Library {
         let output_option = output.clone().map_or(OutputOption::Active, OutputOption::OutputName);
         // Opened from the music zone, the pointer still on it: the keys at once.
         let bar = on_bar(&self.button, &output);
-        self.top = Some(Top { id, key, entered: false, over: false, output, button: bar, shut: false, exclusive: bar, whole: false, hit: None, fresh: true });
+        self.top = Some(Top { id, hold: Hold::new(key, bar), output, exclusive: bar, whole: false, hit: None, fresh: true });
         let settings = NewLayerShellSettings {
             anchor: Anchor::Top,
             layer: Layer::Top,
@@ -1737,8 +1745,7 @@ impl Library {
         let Some(t) = &mut self.top else { return Task::none() };
         match event {
             drawer::Event::Hover(on) => {
-                t.over = on;
-                t.entered |= on;
+                t.hold.hover(on);
             }
             drawer::Event::Hit(hit) => {
                 t.hit = Some(hit);
@@ -1912,7 +1919,7 @@ impl Library {
         let picking = self.picking;
         let Some(t) = &mut self.top else { return Task::none() };
         let mut tasks = Vec::new();
-        let exclusive = keys || ((t.over || t.button) && !picking);
+        let exclusive = keys || (t.hold.keys() && !picking);
         if exclusive != t.exclusive {
             t.exclusive = exclusive;
             let keyboard_interactivity = if exclusive { KeyboardInteractivity::Exclusive } else { KeyboardInteractivity::None };

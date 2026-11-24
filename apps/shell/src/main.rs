@@ -30,6 +30,7 @@ mod calendar;
 mod capture;
 mod category;
 mod clock;
+mod hold;
 mod menu;
 mod music;
 mod net;
@@ -181,6 +182,12 @@ struct Shell {
     /// shut, where it was, for the next open (`calendar::Kept`).
     calendar: Option<calendar::Panel>,
     calendar_kept: calendar::Kept,
+    /// A side panel on its way to another screen (its edge there, or the bell there):
+    /// that screen, once what it keeps has been read off it and it has gone (the music
+    /// box's way, his pick 2026-11-24). The right one's also says how it was opened there
+    /// (from the right band's zone, by the bell).
+    calendar_to: Option<String>,
+    side_to: Option<(String, bool, bool)>,
     /// The calendar's saved file, read at start and again on each open if it changed.
     calendar_file: calendar::Store,
     /// Where the calendar's reminders have got to.
@@ -246,10 +253,15 @@ struct Capturing {
 /// The side panel while it shows: made on open, dropped on close. It is drawn on its
 /// screen's sheet, the bar menu's (Caelestia Menus step 3, `popout.rs`).
 struct Panel {
-    /// The pointer on the right band's zone, on the corner's, and on its boxes.
+    /// The pointer on the right band's zone and on the corner's (the bar's menu reads
+    /// them too); together they are its edge strip in `hold`.
     band: bool,
     corner: bool,
-    over: bool,
+    /// Why it shows (its edge strips, the pointer on its boxes, the bell, shut on
+    /// purpose): the rule the left panel and the music box share (`crate::hold`). The
+    /// bell is its shortcut: held till the pointer has been on it and left, or the bell
+    /// is pressed again.
+    hold: hold::Hold,
     /// Every kept notice and each program's pictures, as of the last change.
     list: Vec<notices::Notice>,
     faces: HashMap<String, (Option<image::Handle>, Option<image::Handle>)>,
@@ -257,13 +269,9 @@ struct Panel {
     pictures: side::Pictures,
     /// niri's name for its screen.
     output: String,
-    /// Closed on purpose (Esc): shut though the pointer is on it, and though pinned.
-    shut: bool,
     /// Kept open by its pin till the pin is pressed again (Malthaiel's ask 2026-11-04).
+    /// Shut on purpose (`hold.shut`: Esc) it goes though pinned.
     pinned: bool,
-    /// Opened by the bar's bell: held till the pointer has been on it and left, or the
-    /// bell is pressed again.
-    bell: bool,
     /// The pointer on its screen's top bar: held open, and it holds the keyboard (his
     /// asks 2026-11-12); on the bar's menu there, held as by the bar (Caelestia Menus
     /// step 3: the two are one blob, the menu over its top).
@@ -279,8 +287,20 @@ struct Panel {
 }
 
 impl Panel {
+    /// What holds it besides the rule every panel shares: its pin, the bar and the bar's
+    /// menu over it.
+    fn also(&self) -> bool {
+        self.pinned || self.bar || self.menu
+    }
+
     fn open(&self) -> bool {
-        !self.shut && (self.pinned || self.band || self.corner || self.over || self.bell || self.bar || self.menu)
+        self.hold.open(self.also())
+    }
+
+    /// Its zones changed: together they are its edge strip.
+    fn zones(&mut self) {
+        let edge = self.band || self.corner;
+        self.hold.edge(edge);
     }
 }
 
@@ -593,6 +613,8 @@ impl Shell {
             side_kept: side::Kept::default(),
             calendar: None,
             calendar_kept: calendar::Kept::default(),
+            calendar_to: None,
+            side_to: None,
             calendar_file: calendar::load(),
             reminded: calendar::Reminded::new(),
             music: None,
@@ -725,9 +747,9 @@ impl Shell {
             if after.0 == before.0 {
                 shut = self.music.as_mut().map_or_else(Task::none, |m| m.update(music::Msg::shut()));
             } else if left {
-                self.calendar.iter_mut().for_each(|p| p.shut = true);
+                self.calendar.iter_mut().for_each(|p| p.hold.shut = true);
             } else {
-                self.side.iter_mut().for_each(|p| p.shut = true);
+                self.side.iter_mut().for_each(|p| p.hold.shut = true);
             }
         }
         Task::batch([task, shut])
@@ -891,7 +913,7 @@ impl Shell {
             Message::Cal(act) => return self.calendar_act(act),
             Message::CalShut(spots, typed) => return self.left_shut(spots, typed),
             Message::CalWalk(id, back) => {
-                if let Some(p) = self.calendar.as_mut().filter(|p| p.id == id && p.over) {
+                if let Some(p) = self.calendar.as_mut().filter(|p| p.id == id && p.hold.over()) {
                     p.walk(back, &mut self.calendar_file);
                 }
             }
@@ -1031,7 +1053,7 @@ impl Shell {
         // The pointer gone on from a menu still out to the side panel's edge zones there:
         // the menu stays (his ask 2026-11-21: the side panel opens under it). Onto the
         // panel itself it goes (his ask 2026-11-22).
-        let side = self.side.as_ref().is_some_and(|p| p.output == output && !p.shut && (p.band || p.corner));
+        let side = self.side.as_ref().is_some_and(|p| p.output == output && !p.hold.shut && (p.band || p.corner));
         let Some(s) = self.screen(id) else { return Task::none() };
         let on = s.buttons.iter().find(|(_, b)| b.over).map(|(p, _)| *p);
         if let Some(pop) = on {
@@ -1058,10 +1080,11 @@ impl Shell {
     }
 
     /// The sheet's keys on screen `output` (Esc): while the pointer is on the bar's menu,
-    /// the side panel or the bar (his asks 2026-11-12), let go otherwise.
+    /// the side panel or its edge zones (`Hold::keys`) or the bar (his asks 2026-11-12),
+    /// let go otherwise.
     fn sheet_keys(&self, output: &str) -> Task<Message> {
         let Some(s) = self.screens.values().find(|s| s.output() == output) else { return Task::none() };
-        let side = self.side.as_ref().is_some_and(|p| p.output == output && p.over);
+        let side = self.side.as_ref().is_some_and(|p| p.output == output && p.hold.keys());
         s.menu.map_or_else(Task::none, |id| keys(id, s.menu_over || side || self.bar_over == Some(s.strip)))
     }
 
@@ -1075,7 +1098,7 @@ impl Shell {
     fn esc(&mut self, id: Id) {
         if let Some(p) = self.calendar.as_mut().filter(|p| p.id == id) {
             p.escape(&mut self.calendar_file);
-            if p.shut {
+            if p.hold.shut {
                 left_keys(p);
             }
             return;
@@ -1084,7 +1107,7 @@ impl Shell {
         s.opened = false;
         let output = s.output().to_string();
         if let Some(p) = self.side.as_mut().filter(|p| p.output == output) {
-            p.shut = true;
+            p.hold.shut = true;
         }
         // Shut under a resting pointer: the window there takes the keys (the sheet is
         // pinned to the screen's right edge, its top on the bar's edge).
@@ -1295,20 +1318,25 @@ impl Shell {
     }
 
     /// The pointer came onto or left a left edge's strip: the left panel opens there when
-    /// none shows (another screen's is left as it is).
+    /// none shows. One on another screen moves here (the music box's way, his pick
+    /// 2026-11-24): shut, what it keeps read off it, then it goes and opens here
+    /// (`left_shut`).
     fn left_hover(&mut self, id: Id, on: bool) -> Task<Message> {
         let Some(s) = self.screens.values().find(|s| s.calendar_zone == id) else { return Task::none() };
         let output = s.output().to_string();
         match &mut self.calendar {
-            // The keys follow the strip too: a pointer pushed against the screen's edge
-            // sits on this strip, not the panel (its pointer part stops at the frame's
-            // strip, `drawer` Look.pointer), so typing went to the window under it till
-            // the pointer moved in (his find 2026-11-23).
+            // The keys follow the strip too (`Hold::keys`).
             Some(p) if p.output == output => {
-                p.edge = on;
-                return keys(p.id, p.edge || p.over);
+                p.hold.edge(on);
+                return keys(p.id, p.hold.keys());
             }
-            Some(_) => {}
+            Some(p) if on => {
+                p.hold.shut = true;
+                self.calendar_to = Some(output);
+                return calendar::read_kept().map(|(spots, typed)| Message::CalShut(spots, typed));
+            }
+            // Off this strip again before it moved here: it only goes.
+            Some(_) => _ = self.calendar_to.take_if(|o| *o == output),
             None if on => return self.open_left(output, false),
             None => {}
         }
@@ -1362,14 +1390,14 @@ impl Shell {
     }
 
     /// Super+C: the left panel on niri's focused screen (the pointer's), held, or shut
-    /// when it shows.
+    /// when it shows, or held again while it slides away (`Hold::press`).
     fn calendar_key(&mut self) -> Task<Message> {
         match &mut self.calendar {
-            Some(p) if p.open() => {
-                p.shut = true;
-                left_keys(p);
+            Some(p) => {
+                if p.press() {
+                    left_keys(p);
+                }
             }
-            Some(p) => p.again(),
             None => {
                 if let Some(output) = niri::focused_output() {
                     return self.open_left(output, true);
@@ -1383,13 +1411,12 @@ impl Shell {
         let Some(p) = &mut self.calendar else { return Task::none() };
         match event {
             mp_ui::drawer::Event::Hover(on) => {
-                p.over = on;
-                p.entered |= on;
+                p.hold.hover(on);
                 // Leaving is not a click off: half-typed words (a task, a new event's
                 // name) stay in their boxes, unsaved (`calendar::Kept`). Saving them here
                 // turned his test letters into tasks (his ask 2026-11-23: "dont save it as
                 // a task just keep the letters in the type box").
-                return keys(p.id, on || p.edge);
+                return keys(p.id, p.hold.keys());
             }
             mp_ui::drawer::Event::Hit(hit) => {
                 p.hit = hit;
@@ -1410,13 +1437,18 @@ impl Shell {
     }
 
     /// The left panel's kept spots and typing box read: kept for the next open, and the
-    /// panel gone, unless the pointer came back on it meanwhile.
+    /// panel gone, unless the pointer came back on it meanwhile (then a move to another
+    /// screen is off too). On its way to another screen (`left_hover`), it opens there.
     fn left_shut(&mut self, spots: Vec<(iced::widget::Id, iced::Vector)>, typed: Option<iced::widget::Id>) -> Task<Message> {
-        let Some(p) = self.calendar.take_if(|p| !p.open()) else { return Task::none() };
+        let Some(p) = self.calendar.take_if(|p| !p.open()) else {
+            self.calendar_to = None;
+            return Task::none();
+        };
         let id = p.id;
         self.calendar_kept = p.kept();
         (self.calendar_kept.spots, self.calendar_kept.typed) = (spots, typed);
-        iced::window::close(id)
+        let moved = self.calendar_to.take().map_or_else(Task::none, |output| self.open_left(output, false));
+        Task::batch([iced::window::close(id), moved])
     }
 
     /// The left panel's insides (Calendar Panel step 3): a day, a task, your typing.
@@ -1427,19 +1459,31 @@ impl Shell {
 
     /// The pointer came onto or left a side-panel zone: opens the panel when none shows,
     /// from either zone (one card since his ask 2026-11-09, "make the right panel one").
+    /// The keys follow the zones too (`Hold::keys`: Esc with the pointer pushed against
+    /// the screen's edge, the left panel's fix of 2026-11-23, here 2026-11-24). One on
+    /// another screen moves here, as the left panel does (`left_hover`, `side_shut`).
     fn side_hover(&mut self, id: Id, on: bool) -> Task<Message> {
         let Some(s) = self.screens.values().find(|s| s.side_zone == id || s.corner_zone == id) else { return Task::none() };
         let band = s.side_zone == id;
         let (hole, name, strip) = (s.hole(), s.output().to_string(), s.strip);
         let opened = match &mut self.side {
-            // Another screen's panel is left as it is.
-            Some(p) if p.output != name => Task::none(),
-            Some(p) => {
+            Some(p) if p.output == name => {
                 if band {
                     p.band = on;
                 } else {
                     p.corner = on;
                 }
+                p.zones();
+                self.sheet_keys(&name)
+            }
+            Some(p) if on && hole > 0.0 => {
+                p.hold.shut = true;
+                self.side_to = Some((name, band, false));
+                menu::read(side::id(), side::kept).map(Message::SideKept)
+            }
+            // Off this zone again before it moved here: it only goes.
+            Some(_) => {
+                self.side_to.take_if(|(o, b, bell)| *o == name && *b == band && !*bell);
                 Task::none()
             }
             None if on && hole > 0.0 => self.open_side(band, false, name),
@@ -1460,7 +1504,9 @@ impl Shell {
         let faces = notices::group_pictures(&list, &mut drawn);
         let bar = self.bar_over.is_some_and(|b| self.screens.values().any(|s| s.strip == b && s.output() == name));
         let menu = self.screens.values().any(|s| s.output() == name && s.menu_over);
-        self.side = Some(Panel { band, corner: !band && !bell, over: false, bell, bar, menu, leaving: false, list, faces, drawn, pictures: side::Pictures::new(&self.colours), output: name.clone(), shut: false, pinned: false, shot: None });
+        let corner = !band && !bell;
+        let hold = hold::Hold::new(bell, band || corner);
+        self.side = Some(Panel { band, corner, hold, bar, menu, leaving: false, list, faces, drawn, pictures: side::Pictures::new(&self.colours), output: name.clone(), pinned: false, shot: None });
         let Some(s) = self.screens.values_mut().find(|s| s.output() == name) else { return Task::none() };
         // Opened by the bell, the pointer on the bar: the keys at once.
         if s.menu.is_none() {
@@ -1469,13 +1515,22 @@ impl Shell {
         self.sheet_keys(&name)
     }
 
-    /// The bar's bell: the whole side panel on its screen, held open (`Panel::bell`), or
-    /// shut when it shows there; another screen's is left as it is.
+    /// The bar's bell, the side panel's shortcut (`Hold::press`): the whole side panel on
+    /// its screen, held open, shut when it shows there, held again while it slides away
+    /// (as Super+C, his pick 2026-11-24). One on another screen moves here.
     fn bell(&mut self, id: Id) -> Task<Message> {
         let Some(s) = self.screens.values().find(|s| s.strip == id) else { return Task::none() };
         let (hole, name) = (s.hole(), s.output().to_string());
         match &mut self.side {
-            Some(p) if p.output == name => p.shut = true,
+            Some(p) if p.output == name => {
+                let also = p.also();
+                p.hold.press(also);
+            }
+            Some(p) if hole > 0.0 => {
+                p.hold.shut = true;
+                self.side_to = Some((name, false, true));
+                return menu::read(side::id(), side::kept).map(Message::SideKept);
+            }
             Some(_) => {}
             None if hole > 0.0 => return self.open_side(false, true, name),
             None => {}
@@ -1488,22 +1543,20 @@ impl Shell {
         let Some(p) = slot else { return Task::none() };
         match event {
             MenuEvent::Hover(on) => {
-                p.over = on;
-                // Opened by the bell: held till the pointer has been on it and left.
-                p.bell &= on;
+                p.hold.hover(on);
                 let output = p.output.clone();
                 // The bar's menu there stays while the pointer is on it.
                 let strip = self.screens.values().find(|s| s.output() == output).map(|s| s.strip);
                 return Task::batch([self.sheet_keys(&output), strip.map_or_else(Task::none, |id| self.hover(id))]);
             }
-            MenuEvent::Dismiss => p.shut = true,
+            MenuEvent::Dismiss => p.hold.shut = true,
             MenuEvent::Out(out) => p.leaving = !out,
             // The switches: dark / light (mp-theme taps the shell back), do not disturb.
             MenuEvent::Pick(0) => niri::act(json!({ "Spawn": { "command": ["mp-theme", "toggle"] } })),
             MenuEvent::Pick(side::PIN) => p.pinned = !p.pinned,
             // The capture pills fold the panel and open their pop-up on its screen.
             MenuEvent::Pick(pill @ (side::REC | side::SHOT)) => {
-                p.shut = true;
+                p.hold.shut = true;
                 let output = p.output.clone();
                 return self.open_capture(if pill == side::REC { capture::Card::Record } else { capture::Card::Shot }, output);
             }
@@ -1517,7 +1570,7 @@ impl Shell {
             // A screenshot button: the panel folds first (a pinned one too).
             MenuEvent::Pick(i @ side::SNAP..) if i < side::SNAP + recorder::SHOTS.len() => {
                 p.shot = Some(recorder::SHOTS[i - side::SNAP]);
-                p.shut = true;
+                p.hold.shut = true;
             }
             MenuEvent::Pick(_) => notices::set_quiet(!notices::quiet()),
             // Gone in: what it keeps read off it first, while it still shows (the left
@@ -1529,15 +1582,23 @@ impl Shell {
     }
 
     /// The side panel's place read as it shut (`side::Kept`): kept for the next open, and
-    /// the panel gone, unless it opened again meanwhile.
+    /// the panel gone, unless it opened again meanwhile (then a move to another screen
+    /// is off too). On its way to another screen (`side_hover`, `bell`), it opens there.
     fn side_shut(&mut self, kept: Option<side::Kept>) -> Task<Message> {
-        let Some(p) = self.side.take_if(|p| !p.open()) else { return Task::none() };
+        let Some(p) = self.side.take_if(|p| !p.open()) else {
+            self.side_to = None;
+            return Task::none();
+        };
         self.side_kept = kept.unwrap_or_default();
         notices::panel(false);
         let close = self.close_sheet(&p.output);
         // niri's shot once it is all the way in and its sheet asked away when nothing else
         // is on it (the window shot: niri's focused one, as the panel never takes it).
-        let Some(shot) = p.shot else { return close };
+        let Some(shot) = p.shot else {
+            let moved = self.side_to.take().map_or_else(Task::none, |(name, band, bell)| self.open_side(band, bell, name));
+            return Task::batch([close, moved]);
+        };
+        self.side_to = None;
         close.chain(Task::done(Message::CaptureRun(capture::Kind::Shot(shot), p.output, None)))
     }
 
