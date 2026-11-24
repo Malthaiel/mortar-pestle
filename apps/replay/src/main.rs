@@ -7,7 +7,7 @@
 //! `mp-replay --screen DP-1 [--keep 120] [--sound]` runs until SIGINT / SIGTERM (it finishes a
 //! recording first) and takes its calls on the session bus (`bus`): save the kept stretch, record,
 //! pause, stop. For tests, `--for <s>` ends it after a while and `--save <file>` writes what it
-//! kept at the end. `--sound`: the PC's sound too.
+//! kept at the end. `--sound`: the PC's sound too. `--warm`: the throwaway first run (`warm_up`).
 
 mod bus;
 mod enc;
@@ -38,11 +38,12 @@ struct Args {
     save: Option<PathBuf>,
     sound: bool,
     secs: Option<u64>,
+    warm: bool,
 }
 
 fn args() -> Result<Args, String> {
     let mut a = std::env::args().skip(1);
-    let (mut screen, mut keep, mut save, mut secs, mut sound) = (None, 120, None, None, false);
+    let (mut screen, mut keep, mut save, mut secs, mut sound, mut warm) = (None, 120, None, None, false, false);
     while let Some(flag) = a.next() {
         let mut value = || a.next().ok_or(format!("{flag} wants a value"));
         match flag.as_str() {
@@ -51,11 +52,12 @@ fn args() -> Result<Args, String> {
             "--save" => save = Some(PathBuf::from(value()?)),
             "--sound" => sound = true,
             "--for" => secs = Some(value()?.parse().map_err(|_| "--for wants whole seconds")?),
+            "--warm" => warm = true,
             _ => return Err(format!("unknown argument {flag}")),
         }
     }
     let usage = "usage: mp-replay --screen DP-1 [--keep 120] [--sound] [--for 150] [--save kept.mp4]";
-    Ok(Args { screen: screen.ok_or(usage)?, keep: keep * 1_000_000, save, sound, secs })
+    Ok(Args { screen: screen.ok_or(usage)?, keep: keep * 1_000_000, save, sound, secs, warm })
 }
 
 /// The kept stretch's folder: one per screen in the user's cache (on the drive; never the
@@ -102,7 +104,7 @@ fn main() {
         eprintln!("mp-replay: signalfd: {}", std::io::Error::last_os_error());
         std::process::exit(1);
     }
-    if let Err(e) = args().and_then(|a| run(&a, sig)) {
+    if let Err(e) = args().and_then(|a| if a.warm { warm(&a.screen) } else { run(&a, sig) }) {
         eprintln!("mp-replay: {e}");
         std::process::exit(1);
     }
@@ -115,14 +117,50 @@ fn stopped(sig: i32) -> bool {
     unsafe { libc::read(sig, info.as_mut_ptr().cast(), info.len()) > 0 }
 }
 
+/// The screen `name`, its helper, our device and an encoder the size of the screen's first
+/// picture (handed back too).
+fn open(name: &str) -> Result<(kms::Screen, kms::Helper, gpu::Gpu, enc::Encoder, kms::Plane), String> {
+    let screen = kms::Screen::open(name)?;
+    let mut helper = kms::Helper::start(&screen.path)?;
+    let gpu = gpu::Gpu::new(&screen.path)?;
+    let first = helper.grab(screen.connector)?.screen.ok_or("the screen shows nothing")?;
+    let enc = enc::Encoder::new(gpu.ffmpeg, first.width, first.height)?;
+    Ok((screen, helper, gpu, enc, first))
+}
+
+/// The card's driver compiles our colour pass and its encoder on a program's first run (a new
+/// build, a new driver) and then keeps its compiler's memory for the program's life: +45 MB,
+/// read 2026-11-23 (97.9 MB against ~50). So a throwaway copy of this program, same file,
+/// same settings, same surroundings, makes and uses everything once first (`warm`); the
+/// driver keeps the compiled result on the drive (`~/.cache/nvidia/GLCache`) and this run
+/// finds it there. A failed warm-up only costs that memory: said, and the run goes on.
+fn warm_up(screen: &str) {
+    let ran = std::env::current_exe().and_then(|me| std::process::Command::new(me).args(["--warm", "--screen", screen]).status());
+    match ran {
+        Ok(s) if s.success() => {}
+        Ok(s) => eprintln!("mp-replay: the warm-up run: {s}"),
+        Err(e) => eprintln!("mp-replay: the warm-up run: {e}"),
+    }
+}
+
+/// `--warm`: two pictures of the screen through the colour pass and the encoder, then out.
+fn warm(name: &str) -> Result<(), String> {
+    let (_screen, _helper, mut gpu, mut enc, first) = open(name)?;
+    let shown = gpu.import(first)?.ok_or("the screen's format is not one the colour pass reads")?;
+    for key in [true, false] {
+        let mut pic = enc.picture()?;
+        gpu.paint(&mut pic, shown, None)?;
+        enc.send(now_us(), key)?;
+        enc.packets(|_| Ok(()))?;
+    }
+    Ok(())
+}
+
 fn run(args: &Args, sig: i32) -> Result<(), String> {
     let bus = bus::start()?;
-    let screen = kms::Screen::open(&args.screen)?;
-    let mut helper = kms::Helper::start(&screen.path)?;
-    let mut gpu = gpu::Gpu::new(&screen.path)?;
-    let first = helper.grab(screen.connector)?.screen.ok_or("the screen shows nothing")?;
+    warm_up(&args.screen);
+    let (screen, mut helper, mut gpu, mut enc, first) = open(&args.screen)?;
     let (width, height) = (first.width, first.height);
-    let mut enc = enc::Encoder::new(gpu.ffmpeg, width, height)?;
     let dir = kept_dir(&args.screen);
     let ring = ring::Ring::new(dir.clone(), args.keep, NET).map_err(|e| format!("{}: {e}", dir.display()))?;
     let kept = Arc::new(Mutex::new(record::Kept { ring, rec: None }));
@@ -142,7 +180,7 @@ fn run(args: &Args, sig: i32) -> Result<(), String> {
     let (mut screen_fb, mut pointer) = (0, kms::Pointer { fb: 0, x: i32::MIN, y: i32::MIN });
     let (mut shown, mut cursor) = (None, None);
     // `dirty`: a picture went out since the last keyframe, so a still screen still owes one.
-    let (mut last_key, mut dirty, mut overlays) = (i64::MIN, false, 0);
+    let (mut last_key, mut dirty, mut overlays, mut unread) = (i64::MIN, false, 0, 0);
     let (mut sent, mut grabs, mut packets, mut keys, mut bytes) = (0u64, 0u64, 0u64, 0u64, 0usize);
     let mut put = |p: &mut ffmpeg_sys_next::AVPacket| {
         let key = p.flags & ffmpeg_sys_next::AV_PKT_FLAG_KEY != 0;
@@ -178,14 +216,33 @@ fn run(args: &Args, sig: i32) -> Result<(), String> {
                 eprintln!("mp-replay: {} overlay plane(s) on the screen, not in the picture", grab.overlays);
                 overlays = grab.overlays;
             }
-            if let Some(s) = grab.screen {
-                if (s.width, s.height) != (width, height) {
-                    return Err(format!("the screen changed size to {}x{}", s.width, s.height));
+            // A picture the pass cannot read (a full-screen program's own buffer shown
+            // straight, in a format we have no reader for or in several buffers) keeps the last
+            // picture, said once, rather than ending the replay (mpv's ended it, 2026-11-24).
+            let unreadable = match grab.screen {
+                Some(s) if (s.width, s.height) != (width, height) => return Err(format!("the screen changed size to {}x{}", s.width, s.height)),
+                Some(s) => {
+                    let format = s.format;
+                    match gpu.import(s)? {
+                        Some(ino) => {
+                            shown = Some(ino);
+                            None
+                        }
+                        None => Some(format),
+                    }
                 }
-                shown = Some(gpu.import(s)?);
+                None => grab.unread,
+            };
+            match unreadable {
+                Some(format) if format != unread => {
+                    eprintln!("mp-replay: the screen shows format {format:#010x}, which the colour pass cannot read: the last picture stays");
+                    unread = format;
+                }
+                Some(_) => {}
+                None => unread = 0,
             }
             cursor = match grab.pointer {
-                Some(c) if at.fb != 0 => Some(gpu.import(c)?),
+                Some(c) if at.fb != 0 => gpu.import(c)?,
                 _ => None,
             };
             screen_fb = fb;

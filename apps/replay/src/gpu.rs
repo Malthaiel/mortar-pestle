@@ -178,21 +178,25 @@ impl Gpu {
     }
 
     /// Makes `plane`'s buffer readable by the pass, or finds it imported already (kept by its
-    /// dma-buf inode: niri reuses two screen buffers). Returns the inode, the buffer's key.
-    pub fn import(&mut self, plane: Plane) -> Result<u64, String> {
+    /// dma-buf inode: niri reuses two screen buffers). Returns the inode, the buffer's key;
+    /// none for a format the pass cannot read (the caller says so and keeps its last picture).
+    pub fn import(&mut self, plane: Plane) -> Result<Option<u64>, String> {
         let file = File::from(plane.fd);
         let ino = file.metadata().map_err(|e| format!("dma-buf: {e}"))?.ino();
         self.uses += 1;
         if let Some(known) = self.imports.iter_mut().find(|m| m.ino == ino) {
             known.used = self.uses;
-            return Ok(ino);
+            return Ok(Some(ino));
         }
         let format = match DrmFourcc::try_from(plane.format) {
             Ok(DrmFourcc::Xrgb8888 | DrmFourcc::Argb8888) => vk::Format::B8G8R8A8_UNORM,
             Ok(DrmFourcc::Xbgr8888 | DrmFourcc::Abgr8888) => vk::Format::R8G8B8A8_UNORM,
             Ok(DrmFourcc::Xrgb2101010 | DrmFourcc::Argb2101010) => vk::Format::A2R10G10B10_UNORM_PACK32,
             Ok(DrmFourcc::Xbgr2101010 | DrmFourcc::Abgr2101010) => vk::Format::A2B10G10R10_UNORM_PACK32,
-            _ => return Err(format!("screen format {:#010x} not handled", plane.format)),
+            // A full-screen program's own buffer, shown straight by niri: mpv's is this
+            // (2026-11-24, the 4.4 soak), and the replay ended on it.
+            Ok(DrmFourcc::Xbgr16161616f | DrmFourcc::Abgr16161616f) => vk::Format::R16G16B16A16_SFLOAT,
+            _ => return Ok(None),
         };
         if self.imports.len() == KEEP
             && let Some(old) = self.imports.iter().enumerate().min_by_key(|(_, m)| m.used).map(|(i, _)| i)
@@ -241,7 +245,7 @@ impl Gpu {
             let view = d.create_image_view(&vk::ImageViewCreateInfo::default().image(image).view_type(vk::ImageViewType::TYPE_2D).format(format).subresource_range(COLOR), None).map_err(vk_err("import view"))?;
             self.imports.push(Import { ino, image, memory, view, width: plane.width, height: plane.height, acquired: false, used: self.uses });
         }
-        Ok(ino)
+        Ok(Some(ino))
     }
 
     /// Paints the screen (import `screen`) and the pointer (import, corner) into `pic`, the

@@ -98,6 +98,9 @@ pub struct Grab {
     /// Overlay planes on our screen: not in the picture (none seen yet, even under a
     /// full-screen video, 2026-11-11).
     pub overlays: usize,
+    /// The format of our screen's plane when it came in several buffers (a video's own YUV
+    /// picture shown straight): one the colour pass cannot read, its fds shut here.
+    pub unread: Option<u32>,
 }
 
 /// `gsr-kms-server`, running as our child. It is the client: it connects to a socket we
@@ -153,7 +156,7 @@ impl Helper {
         send(&self.sock, GET_KMS, None).map_err(|e| format!("gsr-kms-server: {e}"))?;
         let (items, fds) = self.receive()?;
         let mut fds = fds.into_iter();
-        let mut grab = Grab { screen: None, pointer: None, overlays: 0 };
+        let mut grab = Grab { screen: None, pointer: None, overlays: 0, unread: None };
         for item in items {
             // Each item's fds come in order; take them all so every one is shut or kept.
             let mine: Vec<OwnedFd> = fds.by_ref().take(item.num_bufs.clamp(0, 4) as usize).collect();
@@ -164,7 +167,10 @@ impl Helper {
                 grab.overlays += 1;
                 continue;
             }
-            let [fd] = <[OwnedFd; 1]>::try_from(mine).map_err(|v| format!("a plane in {} buffers", v.len()))?;
+            let Ok([fd]) = <[OwnedFd; 1]>::try_from(mine) else {
+                grab.unread = Some(item.format);
+                continue;
+            };
             let b = item.bufs[0];
             let plane = Plane { fd, width: item.width, height: item.height, format: item.format, modifier: item.modifier, pitch: b.pitch, offset: b.offset };
             if item.plane_type == HELPER_PRIMARY { grab.screen = Some(plane) } else { grab.pointer = Some(plane) }

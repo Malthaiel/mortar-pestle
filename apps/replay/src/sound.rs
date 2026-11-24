@@ -138,11 +138,14 @@ fn listen(mut sock: BufReader<UnixStream>, version: u16, mut opus: Opus, kept: &
                     send(&mut sock, &Command::DeleteRecordStream(c))?;
                 }
                 let block_bytes = RATE * FRAME as u32 * BLOCK_MS / 1000;
+                // The server keeps a buffer of `max_length` for the stream: its default (asked
+                // as u32::MAX) cost pipewire-pulse +2.8-3.8 MB, a 1 s one +1.1 (pipewire itself
+                // -1.5 more), measured 2026-11-24; 0.4 s saved no more. 1 s rides out a stall.
                 let params = pa::RecordStreamParams {
                     sample_spec: pa::SampleSpec { format: pa::SampleFormat::Float32Le, channels: CHANNELS, sample_rate: RATE },
                     channel_map: pa::ChannelMap::stereo(),
                     source_name: Some(wanted.clone()),
-                    buffer_attr: pa::stream::BufferAttr { max_length: u32::MAX, target_length: u32::MAX, pre_buffering: u32::MAX, minimum_request_length: u32::MAX, fragment_size: block_bytes },
+                    buffer_attr: pa::stream::BufferAttr { max_length: 10 * block_bytes, target_length: u32::MAX, pre_buffering: u32::MAX, minimum_request_length: u32::MAX, fragment_size: block_bytes },
                     ..Default::default()
                 };
                 making = Some(send(&mut sock, &Command::CreateRecordStream(params))?);
