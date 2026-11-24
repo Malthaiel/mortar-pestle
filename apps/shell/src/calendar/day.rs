@@ -113,20 +113,16 @@ fn gutter() -> f32 {
     widest() + padding().left
 }
 
-/// A timed event as the hours lay it out: minutes of its day, its column among the
-/// ones it meets.
+/// A timed event as the hours show it: minutes of its day.
 struct Block {
     at: usize,
     start: u32,
     end: u32,
     name: String,
-    col: usize,
-    cols: usize,
 }
 
-/// The day's timed events side by side where they meet (Google's columns): ones that
-/// overlap share the width, each in the first column free at its start. One running
-/// past midnight shows to the day's end; one with no end, one step long.
+/// The day's timed events, by start. One running past midnight shows to the day's end;
+/// one with no end, one step long.
 fn blocks(items: &[Item], day: Day) -> Vec<Block> {
     let mut b: Vec<Block> = items
         .iter()
@@ -138,28 +134,44 @@ fn blocks(items: &[Item], day: Day) -> Vec<Block> {
                 Some(e) => e.min.unwrap_or(DAY),
                 None => start,
             };
-            Some(Block { at: i.at, start, end: end.max(start + STEP).min(DAY), name: i.name.clone(), col: 0, cols: 1 })
+            Some(Block { at: i.at, start, end: end.max(start + STEP).min(DAY), name: i.name.clone() })
         })
         .collect();
     b.sort_by_key(|k| (k.start, std::cmp::Reverse(k.end)));
-    let (mut first, mut reach, mut ends) = (0, 0, Vec::<u32>::new());
-    for i in 0..b.len() {
-        // All before have ended: a new group.
-        if b[i].start >= reach {
-            b[first..i].iter_mut().for_each(|k| k.cols = ends.len());
-            (first, ends) = (i, Vec::new());
-        }
-        let col = ends.iter().position(|&e| e <= b[i].start).unwrap_or(ends.len());
-        if col == ends.len() {
-            ends.push(b[i].end);
-        } else {
-            ends[col] = b[i].end;
-        }
-        b[i].col = col;
-        reach = reach.max(b[i].end);
-    }
-    b[first..].iter_mut().for_each(|k| k.cols = ends.len());
     b
+}
+
+/// Each span's room across, from `left` to `right`, side by side where they meet
+/// (Google's columns): ones that overlap share the width, each in the first column free
+/// at its start. In the spans' order.
+fn lay(spans: &[(u32, u32)], left: f32, right: f32) -> Vec<(f32, f32)> {
+    let mut order: Vec<usize> = (0..spans.len()).collect();
+    order.sort_by_key(|&i| (spans[i].0, std::cmp::Reverse(spans[i].1)));
+    let (mut col, mut cols) = (vec![0; spans.len()], vec![1; spans.len()]);
+    let (mut group, mut reach, mut ends) = (Vec::new(), 0, Vec::<u32>::new());
+    for i in order {
+        let (start, end) = spans[i];
+        // All before have ended: a new group.
+        if start >= reach {
+            group.drain(..).for_each(|g: usize| cols[g] = ends.len());
+            ends.clear();
+        }
+        col[i] = ends.iter().position(|&e| e <= start).unwrap_or(ends.len());
+        if col[i] == ends.len() {
+            ends.push(end);
+        } else {
+            ends[col[i]] = end;
+        }
+        group.push(i);
+        reach = reach.max(end);
+    }
+    group.into_iter().for_each(|g| cols[g] = ends.len());
+    (0..spans.len())
+        .map(|i| {
+            let w = (right - left) / cols[i] as f32;
+            (left + w * col[i] as f32, left + w * (col[i] + 1) as f32)
+        })
+        .collect()
 }
 
 /// A block's words, centred down it (his ask 2026-11-23: at its top, a held block's
@@ -240,21 +252,20 @@ impl Hours {
         (self.gutter, b.width)
     }
 
-    /// Block `k` drawn from `start` to `end`, in its column.
-    fn area(&self, k: &Block, start: u32, end: u32, b: Rectangle) -> Rectangle {
+    /// Every block where it shows (a held one where the press puts it: `drag`), then the
+    /// new ones (dragged out over empty hours, being named): each one's box and times,
+    /// laid side by side as letting go will lay them. TRAP: a layer paints all its boxes
+    /// before all its words (`patches/iced_tiny_skia` `engine.rs`), so a block can never
+    /// hide another's words: one drawn across the room over another put both their
+    /// words on one spot (his find 2026-11-23, a new event named over a 3-4 AM one).
+    /// Every block drawn and pressed goes through here; `view` pins the name box by it.
+    fn laid(&self, drag: Option<Drag>, b: Rectangle) -> Vec<(Rectangle, u32, u32)> {
+        let held = |i: usize| drag.filter(|d| d.what.block() == Some(i)).map(|d| self.place(&d));
+        let mut spans: Vec<(u32, u32)> = self.blocks.iter().enumerate().map(|(i, k)| held(i).unwrap_or((k.start, k.end))).collect();
+        spans.extend(drag.filter(|d| d.what == Grab::Empty && d.moved).map(|d| self.place(&d)));
+        spans.extend(self.new);
         let (left, right) = self.room(b);
-        let w = (right - left) / k.cols as f32;
-        self.span(b, left + w * k.col as f32, left + w * (k.col + 1) as f32, start, end)
-    }
-
-    /// Block `i`'s place as it stands (held ones where the press puts them).
-    fn shown(&self, i: usize, drag: Option<Drag>, b: Rectangle) -> Rectangle {
-        let k = &self.blocks[i];
-        let (start, end) = match drag {
-            Some(d) if d.what.block() == Some(i) => self.place(&d),
-            _ => (k.start, k.end),
-        };
-        self.area(k, start, end, b)
+        lay(&spans, left, right).into_iter().zip(spans).map(|((l, r), (start, end))| (self.span(b, l, r, start, end), start, end)).collect()
     }
 
     /// From `left` to `right` across, `start` to `end` down, whole dots, a line short of
@@ -268,8 +279,7 @@ impl Hours {
     /// middle, or nothing.
     fn under(&self, p: Point, b: Rectangle) -> Grab {
         let p = Point::new(p.x + b.x, p.y + b.y);
-        let found = self.blocks.iter().enumerate().find_map(|(i, k)| {
-            let r = self.area(k, k.start, k.end, b);
+        let found = self.laid(None, b).into_iter().take(self.blocks.len()).enumerate().find_map(|(i, (r, ..))| {
             let grip = GRIP.min(r.height / 3.0);
             r.contains(p).then_some(match p.y {
                 y if y > r.y + r.height - grip => Grab::Stretch(i),
@@ -320,7 +330,7 @@ impl Hours {
             s.held = None;
             return;
         };
-        let r = self.shown(i, s.drag, b);
+        let r = self.laid(s.drag, b)[i].0;
         let held = s.drag.is_some_and(|d| d.what == Grab::Move(i));
         corners.aim([BLOCK; 4], held.then_some(BLOCK_HELD), r.width.min(r.height) / 2.0, s.now);
         if corners.moving(s.now) {
@@ -476,23 +486,18 @@ impl Widget<Act, Theme, Renderer> for Hours {
                 renderer.fill_text(words(clock(h * 60), SMALL, label, text::Alignment::Center), at, c.muted, own);
             }
         }
-        let held = s.drag.map(|d| (d, self.place(&d)));
-        for (i, k) in self.blocks.iter().enumerate() {
-            let (start, end) = match held {
-                Some((d, to)) if d.what.block() == Some(i) => to,
-                _ => (k.start, k.end),
+        // The blocks, then a drag over empty hours and the new event being named (no
+        // words: its name box is over it), side by side (`laid`).
+        for (i, (r, start, end)) in self.laid(s.drag, b).into_iter().enumerate() {
+            let Some(k) = self.blocks.get(i) else {
+                self.block(renderer, r, None, border::radius(BLOCK));
+                continue;
             };
             let radius = match s.held {
                 Some((at, corners)) if at == k.at => corners.radius(s.now),
                 _ => border::radius(BLOCK),
             };
-            self.block(renderer, self.area(k, start, end, b), Some((&k.name, start, end)), radius);
-        }
-        // A drag over empty hours, and the new event being named: across the whole room.
-        let drawn = held.filter(|(d, _)| d.what == Grab::Empty && d.moved).map(|(_, to)| to);
-        let (left, right) = self.room(b);
-        for (start, end) in drawn.into_iter().chain(self.new) {
-            self.block(renderer, self.span(b, left, right, start, end), None, border::radius(BLOCK));
+            self.block(renderer, r, Some((&k.name, start, end)), radius);
         }
         if let Some(now) = self.now {
             renderer.fill_quad(renderer::Quad { bounds: across(y(now) - NOW / 2.0, NOW), ..Default::default() }, c.accent);
@@ -534,12 +539,19 @@ pub fn view<'a>(items: &[Item], day: Day, now: Option<u32>, new: Option<(u32, u3
     let pills: Vec<Element<'a, Act>> = pills.collect();
     // Always one first child, so the list keeps its place as pills come and go.
     let top: Element<'a, Act> = if pills.is_empty() { space().into() } else { container(row(pills).spacing(GAP_1).wrap().vertical_spacing(GAP_1)).padding(iced::Padding { bottom: GAP_2, ..Default::default() }).into() };
-    let hours = Element::new(Hours { blocks: blocks(items, day), day, now, top: first.then(|| now.map_or(8 * 60, |n| n.saturating_sub(60))), new, gutter, colours: c });
+    let shown = blocks(items, day);
     let field: Element<'a, Act> = match new {
-        // Its words where the block's name will be (`lines`): the box's own padding above them.
-        Some((start, end)) => pin(container(name_box(name, c)).width(width - gutter - STROKE)).x(gutter).y(y(start) + lines(y(end) - y(start) - STROKE).0 - BODY * LINE_TIGHT / 2.0 - GAP_1).into(),
+        // In the new block's column (`Hours::laid`: the same spans, the room `width`
+        // across as the hours' own), its words where the block's name will be
+        // (`lines`): the box's own padding above them.
+        Some((start, end)) => {
+            let spans: Vec<(u32, u32)> = shown.iter().map(|k| (k.start, k.end)).chain([(start, end)]).collect();
+            let (left, right) = lay(&spans, gutter, width)[shown.len()];
+            pin(container(name_box(name, c)).width(right.round() - left.round() - STROKE)).x(left.round()).y(y(start) + lines(y(end) - y(start) - STROKE).0 - BODY * LINE_TIGHT / 2.0 - GAP_1).into()
+        }
         None => space().into(),
     };
+    let hours = Element::new(Hours { blocks: shown, day, now, top: first.then(|| now.map_or(8 * 60, |n| n.saturating_sub(60))), new, gutter, colours: c });
     let clear = iced::Padding { right: PANEL_PAD - padding().right, ..iced::Padding::ZERO };
     let list = mp_ui::scroll::list(container(stack![hours, field]).padding(clear), c).id(scroll_id()).height(Length::Fill);
     column![top, list].into()
@@ -566,9 +578,10 @@ mod tests {
     #[test]
     fn ones_that_meet_share_the_width() {
         // 9-10 and 9:30-10:30 meet; 10-11 takes the first column again; 11-12 alone.
-        let items = [event(0, 540, till(600)), event(1, 570, till(630)), event(2, 600, till(660)), event(3, 660, till(720))];
-        let laid: Vec<_> = blocks(&items, MON).iter().map(|k| (k.at, k.col, k.cols)).collect();
-        assert_eq!(laid, [(0, 0, 2), (1, 1, 2), (2, 0, 2), (3, 0, 1)]);
+        let spans = [(540, 600), (570, 630), (600, 660), (660, 720)];
+        assert_eq!(lay(&spans, 0.0, 200.0), [(0.0, 100.0), (100.0, 200.0), (0.0, 100.0), (0.0, 200.0)]);
+        // In any order: each keeps its own place.
+        assert_eq!(lay(&[(660, 720), (570, 630), (540, 600)], 0.0, 200.0), [(0.0, 200.0), (100.0, 200.0), (0.0, 100.0)]);
         // Past midnight: to the day's end; no end: one step.
         let late = [event(0, 23 * 60, Some(When { day: (2026, 10, 24), min: Some(60) })), event(1, 600, None)];
         let ends: Vec<_> = blocks(&late, MON).iter().map(|k| (k.start, k.end)).collect();
@@ -605,6 +618,29 @@ mod tests {
         assert!(matches!(h.let_go(&drag(Grab::Move(0), 560, 565)), Act::Open(0, MON)));
         assert!(matches!(h.let_go(&drag(Grab::Stretch(0), 600, 603)), Act::Open(0, MON)));
         assert!(matches!(h.let_go(&drag(Grab::Move(0), 560, 600)), Act::Move(0, MON, 45)));
+    }
+
+    #[test]
+    fn new_and_held_blocks_sit_beside_the_rest() {
+        // 3-4 AM, and a new one 3:30-4:30 being named over it: halves, words apart (his
+        // find 2026-11-23: both drawn across, the old times under the typed name).
+        let b = Rectangle::new(Point::ORIGIN, Size::new(200.0, y(DAY)));
+        let mut h = hours(&[event(0, 180, till(240))]);
+        h.new = Some((210, 270));
+        let across = |h: &Hours, drag| h.laid(drag, b).iter().map(|(r, ..)| (r.x, r.width)).collect::<Vec<_>>();
+        assert_eq!(across(&h, None), [(0.0, 99.0), (100.0, 99.0)]);
+        // A press finds the old block in its own half only.
+        assert!(h.under(Point::new(50.0, y(200)), b) == Grab::Move(0));
+        assert!(h.under(Point::new(150.0, y(200)), b) == Grab::Empty);
+        // 9-10 held over 11-12 (each alone at rest): beside it while held, as once let go.
+        let h = hours(&[event(0, 540, till(600)), event(1, 660, till(720))]);
+        let held = Drag { what: Grab::Move(0), from: y(570), to: y(690), moved: true };
+        assert_eq!(h.place(&held), (660, 720));
+        assert_eq!(across(&h, None), [(0.0, 199.0), (0.0, 199.0)]);
+        assert_eq!(across(&h, Some(held)), [(0.0, 99.0), (100.0, 99.0)]);
+        // A new one dragged out over 9-10: beside it too.
+        let out = Drag { what: Grab::Empty, from: y(570), to: y(630), moved: true };
+        assert_eq!(across(&h, Some(out)), [(0.0, 99.0), (0.0, 199.0), (100.0, 99.0)]);
     }
 
     #[test]
