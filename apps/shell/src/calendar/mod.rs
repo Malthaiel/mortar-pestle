@@ -626,7 +626,7 @@ pub fn column(frame: &Frame) -> Rectangle {
 pub fn view<'a, M: 'a>(p: &'a Panel, store: &Store, (today, minute): (Day, u32), colours: Colours, arrows: &[image::Handle; 2], pictures: &'a Pictures, screen: Size, on_event: impl Fn(drawer::Event) -> M + 'a, on: fn(Act) -> M) -> Element<'a, M> {
     let [prev, next] = arrows;
     let width = side::inside() - 2.0 * style::PANEL_PAD;
-    let month = Calendar { today, picked: Some(p.picked), month: Some(p.month), width: Some(width), marks: Some(p.marks.clone()), colours, prev: prev.clone(), next: next.clone() };
+    let month = Calendar { today, picked: Some(p.picked), month: Some(p.month), width: Some(width), marks: Some(p.marks.clone()), days: true, colours, prev: prev.clone(), next: next.clone() };
     let month = menu::embed(month, |i| match month::pick(i) {
         month::Pick::Day(day) => Act::Day(day),
         month::Pick::Page(m) => Act::Month(m),

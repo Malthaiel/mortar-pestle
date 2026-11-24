@@ -11,7 +11,9 @@
 //! in the clock menu it opens the left panel on that day; in the panel, as wide as its
 //! box, it picks the day (an accent pill, its number `on_accent`; today keeps its ring)
 //! and a picked day of another month brings that month in. Since step 3 a day that
-//! holds something wears a small dot under its number (`store::Marks`).
+//! holds something wears a small dot under its number (`store::Marks`). Since step 6
+//! the clock menu's days take no click and show no patch while the calendar is
+//! switched off in Settings (`days`).
 
 use std::rc::Rc;
 
@@ -64,6 +66,10 @@ pub struct Calendar {
     pub width: Option<f32>,
     /// The days that hold something (the left panel's); none in the clock menu.
     pub marks: Option<Rc<Marks>>,
+    /// Days take a click and show a hover patch: always in the left panel, in the clock
+    /// menu only while the calendar is on (`mp_ui::parts::CALENDAR`, Calendar Panel
+    /// step 6).
+    pub days: bool,
     pub colours: Colours,
     pub prev: image::Handle,
     pub next: image::Handle,
@@ -265,7 +271,7 @@ impl Body for Calendar {
             }
         }
         let hovered = at.and_then(|p| SPOTS.into_iter().find(|&k| self.live(s, k) && self.spot(s, k).contains(p)));
-        s.day = at.filter(|_| hovered.is_none()).and_then(|p| (0..42).find(|&i| self.day_box(s, i).contains(p)));
+        s.day = at.filter(|_| self.days && hovered.is_none()).and_then(|p| (0..42).find(|&i| self.day_box(s, i).contains(p)));
         if hovered != s.hovered {
             s.hovered = hovered;
             for (tint, spot) in s.tints.iter_mut().zip(SPOTS) {

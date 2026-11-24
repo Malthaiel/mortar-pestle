@@ -3,8 +3,9 @@
 //! (Super+Q, or Esc: windows have no title strip since Search Look step 1). A second start
 //! brings the open window forward and ends. A side list picks the page: Wallpaper (the
 //! desktop's picture, `wallpaper.rs`; the first page), Keybinds (every desktop
-//! shortcut, changed by recording new keys) or Display (the main screen games measure,
-//! read by our X bridge).
+//! shortcut, changed by recording new keys), Display (the main screen games measure,
+//! read by our X bridge) or Panels (the desktop's parts a switch takes off,
+//! `mp_ui::parts`: the Calendar, Calendar Panel step 6).
 //! `mp-settings keybinds` opens on Keybinds (with one open, it is told to switch: SIGUSR1);
 //! `mp-settings --write-binds` writes niri's shortcut file and ends (at install).
 
@@ -12,6 +13,7 @@ mod inhibit;
 mod wallpaper;
 
 use std::path::PathBuf;
+use std::process::Command;
 use std::sync::Arc;
 
 use iced::futures::channel::mpsc;
@@ -24,7 +26,7 @@ use mp_ui::icon::Pair;
 use mp_ui::keys::{self, Bind, Combo, Key, Mods};
 use mp_ui::press::{self, Look};
 use mp_ui::style::{BODY, GAP_1, GAP_2, GAP_3, GAP_4, GAP_JOIN, HEADER, ICON, ICON_LG, LINE_TIGHT, PANEL_PAD, ROUND_FULL, ROUND_MEDIUM, ROUND_XLARGER, ROUND_XS, SMALL};
-use mp_ui::{FONT_TTF, MEDIUM, ask, keycap, pic, scroll, search};
+use mp_ui::{FONT_TTF, MEDIUM, ask, keycap, parts, pic, scroll, search, switch};
 
 /// The window's name to niri (its window rules match it).
 const APP_ID: &str = "mp-settings";
@@ -106,10 +108,16 @@ enum Tab {
     Wallpaper,
     Keybinds,
     Display,
+    Panels,
 }
 
 /// The side list's pages: name, the note under it (Caelestia's `description`).
-const TABS: [(Tab, &str, &str); 3] = [(Tab::Wallpaper, "Wallpaper", "Background picture"), (Tab::Keybinds, "Keybinds", "Keyboard shortcuts"), (Tab::Display, "Display", "Main screen for games")];
+const TABS: [(Tab, &str, &str); 4] = [
+    (Tab::Wallpaper, "Wallpaper", "Background picture"),
+    (Tab::Keybinds, "Keybinds", "Keyboard shortcuts"),
+    (Tab::Display, "Display", "Main screen for games"),
+    (Tab::Panels, "Panels", "What the desktop shows"),
+];
 
 /// The side list at most this wide, else a third of the window (Caelestia's
 /// `Tokens.sizes.nexus.maxNavWidth`, `modules/nexus/Nexus.qml`).
@@ -117,8 +125,8 @@ const SIDE_MOST: f32 = 600.0;
 
 /// Each page's picture in the side list, `ink` on its `wash` circle, `on_accent` on the
 /// picked page's `accent` one (`apps/settings/assets/README.md`).
-fn page_pictures(c: &Colours) -> [Pair; 3] {
-    let svgs: [&[u8]; 3] = [pic!("bx-image"), pic!("bx-keyboard"), pic!("bx-desktop")];
+fn page_pictures(c: &Colours) -> [Pair; 4] {
+    let svgs: [&[u8]; 4] = [pic!("bx-image"), pic!("bx-keyboard"), pic!("bx-desktop"), pic!("bx-sidebar")];
     svgs.map(|d| Pair::new(d, ICON_LG, c.ink, c.on_accent))
 }
 
@@ -221,10 +229,12 @@ struct Settings {
     hold: Option<inhibit::Hold>,
     glass: Pair,
     reset: Pair,
-    pages: [Pair; 3],
+    pages: [Pair; 4],
     /// The Display page's screens and saved pick, read each time it is picked.
     screens: Vec<Screen>,
     main: Option<String>,
+    /// The Panels page's Calendar switch, read each time it is picked.
+    calendar: bool,
     wall: wallpaper::Page,
 }
 
@@ -232,6 +242,8 @@ struct Settings {
 enum Message {
     /// A main screen picked by plug name; `None` = Fastest.
     MainScreen(Option<String>),
+    /// The Calendar switched on or off (the Panels page).
+    Calendar(bool),
     /// The Wallpaper page: a tile read, the big picture read, a tile clicked, Add
     /// pictures pressed, its Open window done.
     Tile(Option<(PathBuf, image::Handle)>),
@@ -279,6 +291,7 @@ impl Settings {
             pages: page_pictures(&c),
             screens: Vec::new(),
             main: None,
+            calendar: parts::on(parts::CALENDAR),
             wall: wallpaper::Page::default(),
         };
         (settings, open.discard())
@@ -301,12 +314,24 @@ impl Settings {
                 Err(e) => eprintln!("mp-settings: saving the main screen pick: {e}"),
             },
             Message::MainScreen(_) => {}
+            // Saved, then every app told (`tap`): the shell makes or drops the left
+            // panel's strips on it (Calendar Panel step 6).
+            Message::Calendar(on) => match parts::set(parts::CALENDAR, on) {
+                Ok(()) => {
+                    self.calendar = on;
+                    tap();
+                }
+                Err(e) => eprintln!("mp-settings: saving the calendar switch: {e}"),
+            },
             Message::Tab(tab) => {
                 self.stop();
                 self.tab = tab;
                 if tab == Tab::Display {
                     self.screens = screens();
                     self.main = main_screen();
+                }
+                if tab == Tab::Panels {
+                    self.calendar = parts::on(parts::CALENDAR);
                 }
                 if tab == Tab::Wallpaper {
                     return self.wall.open(this_screen());
@@ -512,6 +537,7 @@ impl Settings {
             Tab::Wallpaper => self.wall.view(&self.colours),
             Tab::Keybinds => self.keybinds(),
             Tab::Display => self.display(),
+            Tab::Panels => self.panels(),
         };
         let both = row![self.side(), container(page).width(Length::FillPortion(2)).height(Length::Fill)].spacing(PANEL_PAD);
         let both: Element<'_, Message> = container(both).padding(PANEL_PAD).width(Length::Fill).height(Length::Fill).into();
@@ -521,7 +547,7 @@ impl Settings {
         }
     }
 
-    /// Wallpaper, Keybinds and Display as Caelestia's settings side list
+    /// Wallpaper, Keybinds, Display and Panels as Caelestia's settings side list
     /// (`modules/nexus/navpane/NavLocations.qml` @0e6da61, his ask 2026-11-22): a row
     /// each, 4 apart, `raised`, joined (one group: the ends `ROUND_XL`, 4 between), the
     /// picked one `wash` and round all over (32); held, each eases to 12. In a row, 16
@@ -564,17 +590,31 @@ impl Settings {
         column![text("Display").size(HEADER).line_height(LINE_TIGHT).color(self.colours.ink), self.joined(main, 0, 1, None)].spacing(GAP_2).into()
     }
 
-    /// One setting: its name and note on the left, its choices on the default button bar on
-    /// the right, the accent on `lit` (the saved one).
+    /// The Panels page: its title, then a row for each part of the desktop a switch takes
+    /// off (`mp_ui::parts`): the Calendar (Calendar Panel step 6), the default switch on
+    /// the right.
+    fn panels(&self) -> Element<'_, Message> {
+        let c = &self.colours;
+        let calendar = self.setting("Calendar", "The left panel, Super+C and reminders", switch::toggle(self.calendar, c, Message::Calendar(!self.calendar)));
+        column![text("Panels").size(HEADER).line_height(LINE_TIGHT).color(c.ink), self.joined(calendar, 0, 1, None)].spacing(GAP_2).into()
+    }
+
+    /// One setting: its choices on the default button bar (`setting`), the accent on
+    /// `lit` (the saved one).
     fn choice_row<'a>(&self, name: &'a str, note: &'a str, choices: Vec<(&'a str, Message)>, lit: Option<usize>) -> Element<'a, Message> {
         let c = self.colours;
         let word = |words: &'a str| container(text(words).size(BODY).line_height(LINE_TIGHT).color(c.ink)).padding([0.0, GAP_2]).height(bar::SLOT).align_y(Alignment::Center);
         let shown = choices.iter().map(|&(words, _)| word(words).into()).collect();
         let plain = choices.into_iter().map(|(words, pick)| mouse_area(word(words)).on_press(pick).interaction(mouse::Interaction::Pointer).into()).collect();
-        let switch = Bar::new(plain, shown, lit, None, &c).across();
+        self.setting(name, note, Bar::new(plain, shown, lit, None, &c).across())
+    }
+
+    /// One setting: its name and note on the left, what changes it on the right.
+    fn setting<'a>(&self, name: &'a str, note: &'a str, control: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+        let c = self.colours;
         // The note in `faint`: Caelestia's rows' `m3outline`.
         let name = column![text(name).size(BODY).line_height(LINE_TIGHT).color(c.ink), text(note).size(SMALL).line_height(LINE_TIGHT).color(c.faint)].spacing(GAP_1);
-        row![container(name).width(Length::Fill), switch].align_y(Alignment::Center).into()
+        row![container(name).width(Length::Fill), control.into()].align_y(Alignment::Center).into()
     }
 
     /// The Keybinds page: its title, the search field, the shortcuts in their groups
@@ -652,4 +692,14 @@ impl Settings {
 /// The reset arrow, `muted` as the bar's pictures (`apps/settings/assets/README.md`).
 fn reset_arrow(c: &Colours) -> Pair {
     Pair::new(pic!("bx-rotate-ccw"), ICON, c.muted, c.ink)
+}
+
+/// Every M&P app told to re-read its settings (`mp-theme tap`), this one too: the
+/// Panels page's switches (the shell reads `mp_ui::parts` on it).
+fn tap() {
+    std::thread::spawn(|| {
+        if let Err(e) = Command::new("mp-theme").arg("tap").status() {
+            eprintln!("mp-settings: mp-theme tap: {e}");
+        }
+    });
 }

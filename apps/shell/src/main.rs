@@ -189,6 +189,11 @@ struct Shell {
     calendar_file: calendar::Store,
     /// Where the calendar's reminders have got to.
     reminded: calendar::Reminded,
+    /// The calendar switched on in Settings (`mp_ui::parts::CALENDAR`, Calendar Panel
+    /// step 6): off = no left edge strips, Super+C and the clock menu's days do nothing,
+    /// no reminders, its file left as it is. Read at start and on each tap
+    /// (`calendar_switched`).
+    calendar_on: bool,
     /// The music box: made on its first open, kept after it shuts (as mp-library ran on).
     /// It holds the top drawer (`Music::view`).
     music: Option<music::Music>,
@@ -614,6 +619,7 @@ impl Shell {
             side_to: None,
             calendar_file: calendar::load(),
             reminded: calendar::Reminded::new(),
+            calendar_on: mp_ui::parts::on(mp_ui::parts::CALENDAR),
             music: None,
             panel,
             capture: capture::Capture::new(),
@@ -790,11 +796,14 @@ impl Shell {
             Message::Tick => {
                 self.now = clock::now();
                 // The calendar's reminders (Calendar Panel step 5); its file read again
-                // first if another app changed it, never while the panel shows.
-                if self.calendar.is_none() && self.calendar_file.fresh() {
-                    self.calendar_kept.reread();
+                // first if another app changed it, never while the panel shows; none
+                // while it is switched off (step 6).
+                if self.calendar_on {
+                    if self.calendar.is_none() && self.calendar_file.fresh() {
+                        self.calendar_kept.reread();
+                    }
+                    calendar::remind(&self.calendar_file, &mut self.reminded);
                 }
-                calendar::remind(&self.calendar_file, &mut self.reminded);
                 return self.ask_weather();
             }
             Message::Weather(reading) => self.weather.got(reading),
@@ -851,7 +860,8 @@ impl Shell {
                         self.calendar_kept = p.kept();
                         id
                     });
-                    return Task::batch([s.strip, s.side_zone, s.corner_zone, s.calendar_zone].into_iter().chain(s.menu).chain(s.notices).chain(popup).chain(left).map(iced::window::close));
+                    let strips = [s.strip, s.side_zone, s.corner_zone].into_iter().chain(self.calendar_on.then_some(s.calendar_zone));
+                    return Task::batch(strips.chain(s.menu).chain(s.notices).chain(popup).chain(left).map(iced::window::close));
                 }
             }
             Message::MiddleAt(id, at) => {
@@ -953,6 +963,7 @@ impl Shell {
             }
             // Every picture painted again in the new colours, at once (as foot's).
             Message::Colours => {
+                let switched = self.calendar_switched(mp_ui::parts::on(mp_ui::parts::CALENDAR));
                 self.colours = colours::load();
                 self.pictures = Pictures::new(&self.colours);
                 if let Some(start) = &mut self.start {
@@ -964,7 +975,8 @@ impl Shell {
                 if let Some(c) = &mut self.capturing {
                     c.pictures = capture::Pictures::new(&self.colours);
                 }
-                return self.music.as_mut().map_or_else(Task::none, |music| music.update(music::Msg::colours()));
+                let music = self.music.as_mut().map_or_else(Task::none, |music| music.update(music::Msg::colours()));
+                return Task::batch([switched, music]);
             }
             // A menu measures its boxes as it lays out and sizes its own surface
             // (`MenuEvent::Span`), so a device coming or going needs nothing here.
@@ -1293,23 +1305,41 @@ impl Shell {
     /// bottom rows too (Search Look step 5, his pick "Fix in this chat").
     fn side_zones(&self, s: &Screen) -> Task<Message> {
         let (right, bottom) = (self.struts.right + style::BAR_GAP, self.struts.bottom + style::BAR_GAP);
-        let zone = |anchor, size, margin, namespace: &str| NewLayerShellSettings {
-            anchor,
-            layer: Layer::Top,
-            exclusive_zone: Some(0),
-            size,
-            margin: Some(margin),
-            keyboard_interactivity: KeyboardInteractivity::None,
-            output_option: OutputOption::Output(s.info.wl_output()),
-            namespace: Some(namespace.into()),
-            ..Default::default()
-        };
-        let band = zone(Anchor::Top | Anchor::Bottom | Anchor::Right, LayerSize::fill_height(right as u32), Margin::default(), "mp-shell-side-zone");
+        let band = zone(s, Anchor::Top | Anchor::Bottom | Anchor::Right, LayerSize::fill_height(right as u32), Margin::default(), "mp-shell-side-zone");
         let size = LayerSize::px(popups::WIDTH as u32, bottom as u32);
-        let corner = zone(Anchor::Bottom | Anchor::Right, size, Margin { right: right as i32, ..Default::default() }, "mp-shell-switches-zone");
-        // The left panel's: the left edge, mirrored (Calendar Panel step 2).
-        let left = zone(Anchor::Top | Anchor::Bottom | Anchor::Left, LayerSize::fill_height((self.struts.left + style::BAR_GAP) as u32), Margin::default(), "mp-shell-calendar-zone");
-        Task::batch([(band, s.side_zone), (corner, s.corner_zone), (left, s.calendar_zone)].map(|(settings, id)| Task::done(Message::NewLayerShell { settings, id })))
+        let corner = zone(s, Anchor::Bottom | Anchor::Right, size, Margin { right: right as i32, ..Default::default() }, "mp-shell-switches-zone");
+        let zones = [(band, s.side_zone), (corner, s.corner_zone)].map(|(settings, id)| Task::done(Message::NewLayerShell { settings, id }));
+        Task::batch(zones.into_iter().chain([self.left_zone(s)]))
+    }
+
+    /// The left panel's strip: the left edge, mirrored (Calendar Panel step 2); none while
+    /// the calendar is switched off (step 6).
+    fn left_zone(&self, s: &Screen) -> Task<Message> {
+        if !self.calendar_on {
+            return Task::none();
+        }
+        let settings = zone(s, Anchor::Top | Anchor::Bottom | Anchor::Left, LayerSize::fill_height((self.struts.left + style::BAR_GAP) as u32), Margin::default(), "mp-shell-calendar-zone");
+        Task::done(Message::NewLayerShell { settings, id: s.calendar_zone })
+    }
+
+    /// The calendar switched on or off in Settings (Calendar Panel step 6), read on each
+    /// tap: on, every screen gets its left edge strip; off, the strips go and a panel
+    /// showing shuts (its place kept, as on any shut). The file is left as it is.
+    fn calendar_switched(&mut self, on: bool) -> Task<Message> {
+        if on == self.calendar_on {
+            return Task::none();
+        }
+        self.calendar_on = on;
+        if on {
+            // Fresh ids: a strip closed a moment ago may still be on its way out.
+            self.screens.values_mut().for_each(|s| s.calendar_zone = Id::unique());
+            return Task::batch(self.screens.values().map(|s| self.left_zone(s)).collect::<Vec<_>>());
+        }
+        self.calendar_to = None;
+        if let Some(p) = &mut self.calendar {
+            p.hold.shut = true;
+        }
+        Task::batch(self.screens.values().map(|s| iced::window::close(s.calendar_zone)).collect::<Vec<_>>())
     }
 
     /// The pointer came onto or left a left edge's strip: the left panel opens there when
@@ -1385,8 +1415,12 @@ impl Shell {
     }
 
     /// Super+C: the left panel on niri's focused screen (the pointer's), held, or shut
-    /// when it shows, or held again while it slides away (`Hold::press`).
+    /// when it shows, or held again while it slides away (`Hold::press`). Nothing while
+    /// the calendar is switched off (Calendar Panel step 6, his pick 2026-11-24).
     fn calendar_key(&mut self) -> Task<Message> {
+        if !self.calendar_on {
+            return Task::none();
+        }
         match &mut self.calendar {
             Some(p) => {
                 if p.press() {
@@ -1802,7 +1836,7 @@ impl Shell {
                 .iter()
                 .map(|(pop, b)| {
                     let body: Box<dyn menu::Page> = match pop {
-                        Pop::Clock => Box::new(calendar::Calendar { today: self.now.date(), picked: None, month: None, width: None, marks: None, colours: *c, prev: prev.clone(), next: next.clone() }),
+                        Pop::Clock => Box::new(calendar::Calendar { today: self.now.date(), picked: None, month: None, width: None, marks: None, days: self.calendar_on, colours: *c, prev: prev.clone(), next: next.clone() }),
                         Pop::Bluetooth => Box::new(bluetooth_menu::Menu { bt: bt.clone(), colours: *c, pictures: &self.pictures.bt_menu }),
                         Pop::Sound => Box::new(audio::Audio { sound: sound.clone(), colours: *c }),
                         Pop::Power => Box::new(menu::Buttons { pictures: self.pictures.power_buttons.clone(), colours: *c }),
@@ -2022,6 +2056,22 @@ fn blink(d: &bluetooth::Device, now: iced::time::Instant) -> Option<f32> {
 /// The left panel shut on purpose (Esc, Super+C) under a resting pointer: the window
 /// that will be under it takes the keys (`niri::focus_under`; its sheet's top is the
 /// bar's edge, its left the screen's).
+/// An edge's hover strip on screen `s`: an empty surface on the Top layer that takes no
+/// room and no keys.
+fn zone(s: &Screen, anchor: Anchor, size: LayerSize, margin: Margin, namespace: &str) -> NewLayerShellSettings {
+    NewLayerShellSettings {
+        anchor,
+        layer: Layer::Top,
+        exclusive_zone: Some(0),
+        size,
+        margin: Some(margin),
+        keyboard_interactivity: KeyboardInteractivity::None,
+        output_option: OutputOption::Output(s.info.wl_output()),
+        namespace: Some(namespace.into()),
+        ..Default::default()
+    }
+}
+
 fn left_keys(p: &calendar::Panel) {
     niri::focus_under(p.id, Some(p.output.clone()), |at, _| Some(at + iced::Vector::new(0.0, style::BAR)));
 }

@@ -27,6 +27,7 @@ pub mod measured;
 pub mod motion;
 pub mod niri;
 pub mod open;
+pub mod parts;
 pub mod pill;
 pub mod press;
 pub mod portal;
