@@ -2,9 +2,12 @@
 //! (his asks: the top bar with the internet's search box and the Music pill gone, and
 //! the four turned numbers, Plays / Artists / Songs / Hours, for showing elsewhere
 //! later): left to right, each its own Panel box `SECTION_GAP` apart on the box's Frame, the
-//! media box (the shown record's cover | its names, facts and the album's buttons,
-//! centred), the big box (Tracks, Lyrics, Credits, Discography, Search) and the button
-//! column: the search pill over the strip's pill, down, picking the big box's tab.
+//! media box (the playing song since 2026-11-21, taking the room the others leave), the
+//! big box and the button column: the wall's button, the search pill and the strip's
+//! pill, down, picking the big box's page. The big box's pages lie top to bottom in the
+//! column's order (his asks 2026-11-24): the wall (or an artist's albums: the whole box
+//! slid to them till then), Search, Tracks, Lyrics, Credits, Discography; it glides up
+//! and down between them as the drawer's pages glide across.
 //! Under both pages, across the whole box, the playing bar (his ask 2026-11-08,
 //! Spotify's bottom bar; until then the playing box under the media box): the playing
 //! song's cover and title over artist, the player's buttons over the seek bar in the
@@ -23,6 +26,7 @@ use mp_ui::drop::{self, Item, Pair};
 use mp_ui::measured::measured;
 use mp_ui::pic;
 use mp_ui::press::{self, Look, Width};
+use mp_ui::motion;
 use mp_ui::style::{BODY, CONTROL_LG, GAP_1, GAP_2, GAP_3, ICON, ICON_LG, LINE_TIGHT, ROUND_FULL, ROUND_MEDIUM, ROUND_SMALL, SMALL, TITLE};
 
 use crate::music::library::{Album, Playlist};
@@ -54,8 +58,12 @@ pub const PAGE: f32 = H;
 /// gap-2 above it (his ask 2026-11-08), kept there (his pick 2026-11-21: the big window
 /// as it is).
 pub const BAND: f32 = H - PLAYING - GAP_2;
-/// The small box's left box: as wide as its album box was, so the big box keeps its width.
-const NOW: f32 = COVER + GAP_3 + DETAILS + 2.0 * GAP_3;
+/// Covers across the big box's wall (his ask 2026-11-24: the big box "slightly smaller
+/// horizontally"; 6 whole covers, as the lists show 6 whole rows).
+const ACROSS: f32 = 6.0;
+/// The big box's pages (the module's head), and Search's and the tabs' places among them.
+const PAGES: usize = 6;
+const WALL_PAGE: usize = 0;
 /// Caelestia's gaps in its media panel's `Details` (`extraLargeIncreased` 32 over the
 /// playback bar, `largeIncreased` 20 under it), less the room its handle takes over and
 /// under the bar's 12 (`wavy`'s row is the handle's 36 tall).
@@ -272,11 +280,55 @@ impl Library {
     }
 
     pub fn main_page(&self) -> Element<'_, Message> {
-        let c = self.colours;
         let shown = self.showing();
         let s = Surface::Drawer;
-        let big = boxed(container(self.big_box(&shown, s)).width(Length::Fill).height(PAGE).clip(true), c);
-        row![self.now_box(), big, self.button_column(s)].spacing(SECTION_GAP).width(drawer_width()).height(PAGE).into()
+        row![self.now_box(), self.big_box(&shown, s), self.button_column(s)].spacing(SECTION_GAP).width(drawer_width()).height(PAGE).into()
+    }
+
+    /// Which of the big box's pages shows on `s` (the module's head): the left page's
+    /// (the wall, on the small box only: the big window's wall is its left column; an
+    /// artist's albums), else Search's or the tab's.
+    pub fn big_page(&self, s: Surface) -> usize {
+        if self.left && (s == Surface::Drawer || matches!(self.aside, Place::Artist(..))) {
+            return WALL_PAGE;
+        }
+        match self.tab {
+            Tab::Search => 1,
+            Tab::Tracks => 2,
+            Tab::Lyrics => 3,
+            Tab::Credits => 4,
+            Tab::Discography => 5,
+        }
+    }
+
+    /// The big box: its pages top to bottom, a `SECTION_GAP` apart as the drawer's, the
+    /// box gliding up or down to the one shown (`mp_ui::slide`, his ask 2026-11-24: the
+    /// drawer's slide "but vertically"). Only the page shown is built, and, while a glide
+    /// lasts (`Library::glided`), every page, so the ones it passes show what they hold;
+    /// the rest are their place, blank (the drawer's other panels are).
+    fn big_box<'a>(&'a self, shown: &Shown<'a>, s: Surface) -> Element<'a, Message> {
+        let c = self.colours;
+        let at = self.big_page(s);
+        let gliding = self.glided.is_some_and(|t| t.elapsed() < motion::SPATIAL.duration());
+        let (width, height) = match s {
+            Surface::Drawer => (Length::Fixed(big_width()), Length::Fixed(PAGE)),
+            Surface::Window => (Length::Fill, Length::Fill),
+        };
+        let pages = (0..PAGES)
+            .map(|i| {
+                let inside = if i == at || gliding { self.big_page_of(i, shown, s) } else { space().into() };
+                boxed(container(inside).width(width).height(height).clip(true), c)
+            })
+            .collect();
+        mp_ui::slide::slide(pages, at).down().gap(SECTION_GAP).into()
+    }
+
+    /// The small box's wall in the big box (his ask 2026-11-24: "make the album/playlist
+    /// covers show only within that section"), its bar up the left side inside the box
+    /// (his pick), a gap-2 in as the covers, on the card's `wash` track.
+    fn wall_page(&self) -> Element<'_, Message> {
+        let bar = container(self.wall_bar(Surface::Drawer)).padding(Padding { right: 0.0, ..Padding::new(GAP_2) }).height(Length::Fill);
+        row![bar, self.tiles(Surface::Drawer)].into()
     }
 
     /// The small box's left box (his asks 2026-11-21): the playing song's cookie cover
@@ -290,7 +342,7 @@ impl Library {
         let names: Element<'_, Message> = if n.loaded() { column![one(&n.title, "Unknown title", TITLE, c.ink), one(&n.artist, "Unknown artist", BODY, c.muted)].spacing(GAP_1).into() } else { space().into() };
         let details = column![names, space().height(OVER_BAR), wavy::playback(n, c), space().height(UNDER_BAR), self.player_bar()].align_x(Alignment::Center);
         let inside = row![cookie::cookie(cover, n.playing, n.volume, c.accent, c.wash), container(details).width(Length::Fill).height(Length::Fill).align_y(Alignment::Center)].spacing(GAP_3);
-        let card = boxed(container(inside).padding(GAP_3).width(NOW).height(PAGE), c);
+        let card = boxed(container(inside).padding(GAP_3).width(Length::Fill).height(PAGE), c);
         let area = mouse_area(card).on_scroll(|d| Message::Wheel(mp_ui::scroll::notches(d)));
         if n.loaded() { area.on_right_press(Message::SongMenu(Target::Playing)).into() } else { area.into() }
     }
@@ -314,12 +366,7 @@ impl Library {
         let column_w = super::WINDOW_ACROSS as f32 * (self.side + GAP_2) + GAP_2;
         let tiles = boxed(container(self.tiles(s)).width(column_w).height(Length::Fill).clip(true), c);
         let left = column![self.wall_bar(s), tiles].spacing(SECTION_GAP).width(column_w);
-        let big: Element<'_, Message> = match &self.aside {
-            Place::Artist(_, name) if self.left => self.artist_list(name),
-            _ => self.big_box(&shown, s),
-        };
-        let big = boxed(container(big).width(Length::Fill).height(Length::Fill).clip(true), c);
-        let right = column![self.record(&shown, s), row![big, self.button_column(s)].spacing(SECTION_GAP).height(Length::Fill)].spacing(SECTION_GAP);
+        let right = column![self.record(&shown, s), row![self.big_box(&shown, s), self.button_column(s)].spacing(SECTION_GAP).height(Length::Fill)].spacing(SECTION_GAP);
         let body = column![row![left, right].spacing(SECTION_GAP).height(Length::Fill), self.playing_bar(s)].spacing(SECTION_GAP);
         let panel = c.ground;
         let content = container(body).padding(mp_ui::drawer::PAD).width(Length::Fill).height(Length::Fill).style(move |_| container::background(panel));
@@ -516,29 +563,40 @@ impl Library {
         Some(row(cells).spacing(GAP_1).into())
     }
 
-    /// The picked tab: a list scrolling on its own, or the playing song's words.
-    fn big_box<'a>(&'a self, shown: &Shown<'a>, s: Surface) -> Element<'a, Message> {
+    /// Big box page `page`: the wall or an artist's albums, Search, a list scrolling on
+    /// its own, or the playing song's words; nothing where the record has none (a
+    /// playlist's Credits).
+    fn big_page_of<'a>(&'a self, page: usize, shown: &Shown<'a>, s: Surface) -> Element<'a, Message> {
         let c = self.colours;
-        match (self.tab, shown) {
-            (Tab::Lyrics, _) => {
+        match (page, shown) {
+            (WALL_PAGE, _) => match &self.aside {
+                Place::Artist(_, name) if s == Surface::Drawer => self.artist_view(name),
+                Place::Artist(_, name) => self.artist_list(name),
+                _ if s == Surface::Drawer => self.wall_page(),
+                _ => space().into(),
+            },
+            (1, _) => self.search_page(s),
+            (2, Shown::Album(a)) => self.scrolled(self.songs(a, self.release(a)), s),
+            (2, Shown::Playlist(_)) => self.scrolled(self.playlist_rows(), s),
+            (3, _) => {
                 let words = self.words.get(&words::key(&self.now));
                 container(lyrics::lyrics(words, self.now.loaded().then_some(&self.now), c)).padding([0.0, GAP_3]).into()
             }
-            (Tab::Search, _) => self.search_page(s),
-            (Tab::Tracks, Shown::Album(a)) => self.scrolled(self.songs(a, self.release(a)), s),
-            (Tab::Credits, Shown::Album(a)) => self.scrolled(self.credits(a, self.release(a)), s),
-            (Tab::Discography, Shown::Album(a)) => self.scrolled(self.discography(a, self.release(a)), s),
-            (_, Shown::Playlist(_)) => self.scrolled(self.playlist_rows(), s),
+            (4, Shown::Album(a)) => self.scrolled(self.credits(a, self.release(a)), s),
+            (5, Shown::Album(a)) => self.scrolled(self.discography(a, self.release(a)), s),
             _ => space().into(),
         }
     }
 
+    /// A list filling the big box, in the lists' margin (`mp_ui::scroll::margin`: the
+    /// calendar's hours', its bar in the card's right margin), so `page::ROW`'s six rows
+    /// fill it evenly.
     fn scrolled<'a>(&self, content: Element<'a, Message>, s: Surface) -> Element<'a, Message> {
-        let list = mp_ui::scroll::list(container(content).padding(GAP_3), self.colours).id(box_scroll(s)).on_scroll(move |v| {
+        let list = mp_ui::scroll::list(container(content).padding(mp_ui::scroll::clear()), self.colours).id(box_scroll(s)).on_scroll(move |v| {
             let y = v.absolute_offset().y;
             Message::Scrolled(s, spot(v), v.content_bounds().height - v.bounds().height - y <= playlist::MORE)
         });
-        list.width(Length::Fill).height(Length::Fill).into()
+        container(list.width(Length::Fill).height(Length::Fill)).padding(mp_ui::scroll::margin()).into()
     }
 
     /// Search, then the big box's tabs, in one pill down a column (`bar::Bar`, on the card;
@@ -566,8 +624,12 @@ impl Library {
             lit.push(bar::icon(big.get(true)));
         }
         let skip = (0..tabs.len()).filter(|&i| !self.usable(tabs[i].0)).map(|i| i + lead).collect();
-        let artist = s == Surface::Window && self.left && matches!(self.aside, Place::Artist(..));
-        let rest = tabs.iter().position(|(t, _)| *t == self.tab).filter(|_| !artist).map(|i| i + lead);
+        // The wall's page lights the wall's button; an artist's albums none.
+        let rest = match self.big_page(s) {
+            WALL_PAGE if matches!(self.aside, Place::Artist(..)) => None,
+            WALL_PAGE => Some(0),
+            _ => tabs.iter().position(|(t, _)| *t == self.tab).map(|i| i + lead),
+        };
         Bar::new(plain, lit, rest, None, &self.colours).on(self.colours.ground).skip(skip).into()
     }
 }
@@ -575,4 +637,10 @@ impl Library {
 /// The box's content width, every page's.
 fn drawer_width() -> f32 {
     mp_ui::drawer::MUSIC
+}
+
+/// The small box's big box: `ACROSS` of the wall's covers, a gap-2 round and between
+/// them, beside the wall's bar a gap-2 in (`wall_page`), so the wall shows whole covers.
+pub fn big_width() -> f32 {
+    GAP_2 + bar::THICK + ACROSS * (crate::music::wall().1 + GAP_2) + GAP_2
 }

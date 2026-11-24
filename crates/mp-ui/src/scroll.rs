@@ -25,11 +25,26 @@ use iced::advanced::{Clipboard, Shell, mouse, renderer};
 use iced::mouse::ScrollDelta;
 use iced::time::Instant;
 use iced::widget::{Id, Scrollable, container, scrollable};
-use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Shadow, Size, Theme, Vector, border, keyboard, window};
+use iced::{Color, Element, Event, Length, Padding, Point, Rectangle, Renderer, Shadow, Size, Theme, Vector, border, keyboard, window};
 
 use crate::colours::Colours;
 use crate::motion::{self, Tween};
-use crate::style::{CONTROL, ROUND_FULL, SCROLL_ALPHA, SCROLL_BAR};
+use crate::style::{CONTROL, PANEL_PAD, ROUND_FULL, SCROLL_ALPHA, SCROLL_BAR};
+
+/// The padding round a list filling a card, its bar in the card's right margin (the
+/// calendar's hours, then the music box's lists: his ask 2026-11-24, "the same thing"):
+/// the card's `PANEL_PAD`, but on the right only half what the bar leaves of it, so the
+/// bar sits in the middle of that room, clear of the rows (his ask 2026-11-22: it lay
+/// over them). The list's own rows take `clear` inside it.
+pub fn margin() -> Padding {
+    Padding { right: ((PANEL_PAD - SCROLL_BAR) / 2.0).round(), ..Padding::new(PANEL_PAD) }
+}
+
+/// The padding inside a list in a `margin`: the rest of the right margin, so its rows
+/// end `PANEL_PAD` from the card's edge as on its other sides.
+pub fn clear() -> Padding {
+    Padding { right: PANEL_PAD - margin().right, ..Padding::ZERO }
+}
 
 /// A list scrolling up and down, with its bar and the wheel's glide. Chain `id`,
 /// `on_scroll`, `width` and `height` as on iced's own list; it goes wherever an

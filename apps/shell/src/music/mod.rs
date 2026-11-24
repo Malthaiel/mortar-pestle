@@ -32,7 +32,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
 
-use iced::widget::{Id, column, container, image, mouse_area, operation, row, scrollable, space, stack, text};
+use iced::widget::{Id, column, container, image, mouse_area, operation, scrollable, space, stack, text};
 use iced::{Alignment, Element, Event, Length, Padding, Point, Rectangle, Subscription, Task, Vector, border, event, keyboard, mouse, window};
 use iced_exwlshell::actions::{IcedXdgWindowSettings, RegionActionCB};
 use iced_exwlshell::reexport::{Anchor, KeyboardInteractivity, Layer, LayerSize, NewLayerShellSettings, OutputOption};
@@ -91,10 +91,6 @@ pub(crate) const SECTION_GAP: f32 = GAP_3;
 /// gap runs evenly round it (his even-gap rule; 20 while the edge was 8).
 pub(crate) const SECTION_CORNER: f32 = ROUND_XL - drawer::PAD;
 
-/// The wall's covers' box: the box's width less the up-and-down bar and the gap
-/// between (Music Tab Redesign step 4).
-const WALL: f32 = MUSIC - bar::THICK - SECTION_GAP;
-
 /// Whether the pointer is on the top bar `bar` of the box's screen `output` (none: niri's
 /// active one, the pointer's, so any bar).
 fn on_bar(bar: &Option<String>, output: &Option<String>) -> bool {
@@ -108,7 +104,7 @@ fn on_bar(bar: &Option<String>, output: &Option<String>) -> bool {
 /// down"; until then the covers filled each row across, his ask as Spotify's library,
 /// his pick over Windows' `minmax(100px, 1fr)`, whose one cover grew to 210 before a
 /// second joined: "too big"). The part pixel left goes over and under.
-fn wall() -> (usize, f32) {
+pub(crate) fn wall() -> (usize, f32) {
     rows_in(main_page::PAGE)
 }
 
@@ -696,6 +692,8 @@ struct Library {
     page_pictures: page::Pictures,
     /// The album page's tab.
     tab: page::Tab,
+    /// When the big box last glided to another page (`main_page::big_box`).
+    glided: Option<Instant>,
     /// Artists' photos, cut round, by MusicBrainz id; none = asked, and it has none.
     photos: HashMap<String, Option<image::Handle>>,
     /// Songs' Spotify plays by MusicBrainz recording.
@@ -1010,6 +1008,7 @@ impl Library {
             thumb_queue: Vec::new(),
             thumbs_busy: 0,
             tab: page::Tab::ALL.into_iter().find(|t| format!("{t:?}") == shown_tab).unwrap_or(page::Tab::Tracks),
+            glided: None,
             photos: HashMap::new(),
             world: HashMap::new(),
             art: None,
@@ -1091,12 +1090,17 @@ impl Library {
             self.at = here();
         }
         let before = self.spot();
+        let pages = |l: &Self| [Surface::Drawer, Surface::Window].map(|s| l.big_page(s));
+        let was = pages(self);
         let task = self.handle(message);
         if walk && self.spot() != before && self.still_there(&before) {
             self.back.push(before);
             self.ahead.clear();
         }
         self.mend_tab();
+        if pages(self) != was {
+            self.glided = Some(Instant::now());
+        }
         self.turn_words();
         Task::batch([task, self.settle()])
     }
@@ -1179,10 +1183,8 @@ impl Library {
             Message::Wheel(notches) => self.wheel(notches),
             Message::Volume(v) => self.set_volume(v),
             Message::Mute => self.mute(),
-            Message::ToWall => {
-                self.left = true;
-                self.open = None;
-            }
+            // The wall itself, from an artist's albums too (his ask 2026-11-24).
+            Message::ToWall => return self.go(Place::Home),
             // A record with no rows (Downloaded Songs) opens nothing.
             Message::CoverMenu(place) => {
                 if !self.cover_items(self.shown_of(&place)).is_empty() {
@@ -2618,19 +2620,12 @@ impl Library {
         self.custom = order;
     }
 
-    /// The Music panel: the pages, `size()` big.
+    /// The Music panel: the main page, `size()` big. The wall and an artist's albums
+    /// show in its big box since 2026-11-24 (his ask: "show only within that section");
+    /// till then they were a left page the whole box slid to (his calls: the wall came
+    /// in from the left).
     fn page(&self) -> Element<'_, Message> {
-        let c = self.colours;
-        // The left page, the main page's size (his ask: the window's far left column, its
-        // pill up and down): the wall or an artist's albums.
-        let left: Element<'_, Message> = match &self.aside {
-            Place::Artist(_, name) => boxed(container(self.artist_view(name)).width(MUSIC).height(main_page::PAGE).clip(true), c),
-            _ => row![self.wall_bar(Surface::Drawer), boxed(container(self.tiles(Surface::Drawer)).width(WALL).height(main_page::PAGE).clip(true), c)].spacing(SECTION_GAP).into(),
-        };
-        // The left page and the main page side by side, the box gliding between them
-        // (his calls: the wall comes in from the left), the whole box tall since the
-        // playing bar left it (his ask 2026-11-21; Spotify's bottom bar from 2026-11-08).
-        let body = mp_ui::slide::slide(vec![left, self.main_page()], if self.left { 0 } else { 1 }).gap(SECTION_GAP);
+        let body = self.main_page();
         // `size()` whatever the surface: while a menu shows or you type the surface spans
         // the screen (the box went screen-wide).
         let s = size();
@@ -2685,7 +2680,10 @@ impl Library {
         let plain = (0..=CELLS).map(|i| cell(i, false)).collect();
         let lit = (0..=CELLS).map(|i| cell(i, true)).collect();
         let held = held.filter(|_| self.at == s);
-        let bar = Bar::new(plain, lit, None, held.map(|i| i + 1), &c).on(c.ground);
+        // On the small box it sits in the big box, on the card's own `wash` track (his
+        // pick 2026-11-24); the big window's on the window's ground.
+        let bar = Bar::new(plain, lit, None, held.map(|i| i + 1), &c);
+        let bar = if s == Surface::Window { bar.on(c.ground) } else { bar };
         // The big window's bar lies across its column, the words read across in its box
         // over the bar (the box's own, at no width till then, holds the keys).
         if s == Surface::Window {

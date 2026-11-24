@@ -641,7 +641,7 @@ pub fn view<'a, M: 'a>(p: &'a Panel, store: &Store, (today, minute): (Day, u32),
             ..Default::default()
         })
     };
-    let lower = [card(list).max_height(tasks::tallest() + 2.0 * style::PANEL_PAD).into(), card(hours).padding(day::padding()).height(Length::Fill).into()];
+    let lower = [card(list).max_height(tasks::tallest() + 2.0 * style::PANEL_PAD).into(), card(hours).padding(mp_ui::scroll::margin()).height(Length::Fill).into()];
     let lower: Element<'a, Act> = Column::with_children(lower).spacing(music::SECTION_GAP).height(Length::Fill).into();
     // The details page beside them, the two lower boxes sliding over to it (the month stays).
     let page: Element<'a, Act> = match &p.details {

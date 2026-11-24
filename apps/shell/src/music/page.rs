@@ -1,8 +1,8 @@
 //! What the main page's big box shows of an album (Music Tab Redesign step 3), from
 //! the old album page (M&P Library plan, step 3 pieces B and C: Windows' `RecordPage`
 //! and `AlbumDetail` held to the rulebook): its songs (number, name over artist,
-//! Spotify plays, your plays, length, the accent pill on the playing song, sliding to
-//! the hovered one), the people credited, the artist's other records; the artist's
+//! Spotify plays, your plays, length, each its own button, the playing song's
+//! `accent`), the people credited, the artist's other records; the artist's
 //! link and the fact line the media box shows; the rows and bar cells other lists
 //! share. Songs not on this PC look the same and play off the internet.
 
@@ -15,8 +15,8 @@ use iced::{Alignment, Color, Element, Length, Padding, border, mouse};
 use mp_ui::bar::SLOT;
 use mp_ui::drag::Reorder;
 use mp_ui::pic;
-use mp_ui::pill::Highlight;
-use mp_ui::style::{BODY, GAP_1, GAP_2, GAP_3, ICON, LINE_TIGHT, ROUND_LARGE, SMALL, TITLE};
+use mp_ui::press::{self, Look};
+use mp_ui::style::{BODY, GAP_1, GAP_2, GAP_3, GAP_JOIN, ICON, ICON_LG, LINE_TIGHT, PANEL_PAD, ROUND_MEDIUM, ROUND_XLARGER, ROUND_XS, SMALL, TITLE};
 
 use crate::music::library::{self, Album};
 use crate::music::playlist::Target;
@@ -63,9 +63,16 @@ impl Tab {
     pub const ALL: [Tab; 4] = [Tab::Tracks, Tab::Lyrics, Tab::Credits, Tab::Discography];
 }
 
-/// A playlist row's cover (his ask 2026-11-06, Spotify's): as tall as the row's two
-/// lines of words (the second one small, `line`).
-pub const ROW_COVER: f32 = ((BODY + SMALL) * LINE_TIGHT).round();
+/// How many rows the big box shows at once (his ask 2026-11-24: "large enough to show 6
+/// only (and 6 exactly so the spacing is even)").
+const SHOWN: f32 = 6.0;
+/// A list row's height: `SHOWN` fill the big box's page inside the list's margin
+/// (`mp_ui::scroll::margin`, `PANEL_PAD` over and under: the calendar's hours), `GAP_JOIN`
+/// apart (his ask 2026-11-24, the calendar's hour boxes): 45.
+pub const ROW: f32 = (crate::music::main_page::PAGE - 2.0 * PANEL_PAD - (SHOWN - 1.0) * GAP_JOIN) / SHOWN;
+/// A playlist row's cover (his ask 2026-11-06, Spotify's): the row less a gap-1 over and
+/// under (as tall as its two lines of words until 2026-11-24, his ask "larger").
+pub const ROW_COVER: f32 = ROW - 2.0 * GAP_1;
 
 /// Text's end pad in a bar cell: the gap above and below its capitals, + 2
 /// (Windows' `.strip-value` / `.strip-name > span` padding-right, from the font's own
@@ -80,15 +87,16 @@ pub fn end_pad() -> f32 {
     *PAD
 }
 
-/// A row number's room: two digits' width, shaped once (it was shaped for every
-/// numbered row, twice, on every draw).
+/// A row number's room: two digits' width at the row's size, shaped once (it was shaped
+/// for every numbered row, twice, on every draw).
 fn number_width() -> f32 {
-    static WIDE: LazyLock<f32> = LazyLock::new(|| drop::text_width("00", Shaping::Auto).ceil());
+    static WIDE: LazyLock<f32> = LazyLock::new(|| drop::text_width_at("00", TITLE, Shaping::Auto).ceil());
     *WIDE
 }
 
 /// The pictures the page draws, plain (`ink`, the strip's: his call 2026-11-03) and lit
-/// (`ink` too, under the pill).
+/// (`ink` too, under the pill); a row's readouts lit `on_accent`, on the playing row's
+/// `accent` face (his ask 2026-11-24), at the large size.
 pub struct Pictures {
     /// Plays and length in a song row, a found album's year.
     pub ear: Pair,
@@ -109,15 +117,16 @@ pub struct Pictures {
 impl Pictures {
     pub fn new(c: &mp_ui::colours::Colours) -> Self {
         let pair = |svg: &[u8]| Pair::new(svg, ICON, c.ink, c.ink);
+        let readout = |svg: &[u8]| Pair::new(svg, ICON_LG, c.ink, c.on_accent);
         Self {
-            year: pair(pic!("bx-calendar", "tb-calendar")),
+            year: readout(pic!("bx-calendar", "tb-calendar")),
             save: pair(pic!("bx-bookmark-alt", "tb-bookmark")),
             queue: pair(pic!("bx-paper-plane", "tb-send")),
-            download: pair(pic!("bx-arrow-big-down", "tb-arrow-big-down")),
-            globe: pair(pic!("bx-globe", "tb-world")),
+            download: readout(pic!("bx-arrow-big-down", "tb-arrow-big-down")),
+            globe: readout(pic!("bx-globe", "tb-world")),
             tabs: [pair(pic!("bx-music", "tb-music")), pair(pic!("bx-microphone-alt", "tb-microphone-2")), pair(pic!("bx-group", "tb-users")), pair(pic!("bx-radio", "tb-radio"))],
-            ear: pair(pic!("bx-ear-alt", "tb-ear")),
-            clock: pair(pic!("bx-clock", "tb-clock")),
+            ear: readout(pic!("bx-ear-alt", "tb-ear")),
+            clock: readout(pic!("bx-clock", "tb-clock")),
         }
     }
 }
@@ -186,7 +195,7 @@ impl Library {
             let p = &people[i];
             (!p.id.is_empty()).then(|| Message::Artist(Artist { id: p.id.clone(), name: p.name.clone(), about: String::new() }))
         };
-        self.list(people.len(), None, |i, lit| self.line(None, None, &people[i].name, &people[i].roles, Vec::new(), Vec::new(), lit), open, |_| None, false)
+        self.list(people.len(), None, |i, on| self.line(None, None, &people[i].name, &people[i].roles, Vec::new(), Vec::new(), on), open, |_| None, false)
     }
 
     /// The Discography tab (Windows' `ArtistAlbums`): the artist's other records as the
@@ -251,84 +260,82 @@ impl Library {
             }
             let tracks: Vec<(usize, &Track)> = release.tracks.iter().enumerate().filter(|(_, t)| t.disc == disc).collect();
             let rest = tracks.iter().position(|(i, _)| playing.is_some() && keys.get(*i) == playing);
-            let face = |k: usize, lit: bool| {
+            let face = |k: usize, on: bool| {
                 let t = tracks[k].1;
                 let plays = self.plays.get(&(t.disc, t.n)).copied().unwrap_or(0);
                 // The full number, a dash while loading or unknown (Windows').
                 let world = self.world.get(&t.recording).map_or_else(|| "–".to_string(), |n| thousands(*n));
-                self.line(Some(t.n), None, &t.title, &t.artist, vec![(&p.globe, world), (&p.ear, plays.to_string()), (&p.clock, clock(t.length))], Vec::new(), lit)
+                self.line(Some(t.n), None, &t.title, &t.artist, vec![(&p.globe, world), (&p.ear, plays.to_string()), (&p.clock, clock(t.length))], Vec::new(), on)
             };
             parts.push(self.list(tracks.len(), rest, face, |k| Some(Message::Song(tracks[k].0)), |k| Some(Message::SongMenu(Target::Song(tracks[k].0))), false));
         }
         column(parts).spacing(GAP_2).into()
     }
 
-    /// Rows a column, 4 apart (Noctalia's launcher list, `itemGap` spaceXs; his pick
-    /// 2026-11-09, they were 16), the accent pill resting on `rest` and
-    /// sliding to the hovered one; a row with a message takes clicks, one with a menu
-    /// right-clicks. `drag`: a row held lifts and is dragged into a new place (piece
-    /// C, Windows' playlist): its click goes on release, and while one is held the
-    /// pill stands down and the held row wears the accent itself (Windows' `hold`).
-    pub fn list<'a>(&'a self, n: usize, rest: Option<usize>, face: impl Fn(usize, bool) -> Element<'a, Message>, press: impl Fn(usize) -> Option<Message>, menu: impl Fn(usize) -> Option<Message>, drag: bool) -> Element<'a, Message> {
+    /// Rows a column, each its own Caelestia button (his ask 2026-11-24: "see in the
+    /// calendar how the one hour blocks are in a caelestia button pills? ... each track in
+    /// its own one"): `raised`, `GAP_JOIN` apart, `ROW` tall, joined as the hour boxes
+    /// (`press::joined`: round at the list's two ends, `ROUND_XS` where two meet), the
+    /// hover patch under the pointer, the corners easing to `ROUND_MEDIUM` while held
+    /// (Settings' side list); the row `rest` (the playing song) `accent` with `on_accent`
+    /// words (his ask) and round all over (`ROUND_XLARGER`, Settings' picked row: his
+    /// ask 2026-11-24), its colour and corners easing from row to row. A row with a message takes
+    /// clicks (on release), one with a menu right-clicks; one with neither is a plain
+    /// face. `drag`: a row held lifts and is dragged into a new place (piece C, Windows'
+    /// playlist), its face rounding while it is held.
+    pub fn list<'a>(&'a self, n: usize, rest: Option<usize>, face: impl Fn(usize, bool) -> Element<'a, Message>, pick: impl Fn(usize) -> Option<Message>, menu: impl Fn(usize) -> Option<Message>, drag: bool) -> Element<'a, Message> {
         let c = self.colours;
-        let held = match self.held {
-            Some(Held::Row(i)) if drag => Some(i),
-            _ => None,
-        };
-        let rows = |lit: bool| -> Vec<Element<'a, Message>> {
-            (0..n)
-                .map(|i| {
-                    if !lit && held == Some(i) {
-                        return container(face(i, true)).style(move |_| container::Style { background: Some(c.wash.into()), border: border::rounded(ROUND_LARGE), ..Default::default() }).into();
-                    }
-                    let (on, right) = if lit { (None, None) } else { (press(i), menu(i)) };
-                    if on.is_none() && right.is_none() {
-                        return face(i, lit);
-                    }
-                    let mut row = mouse_area(face(i, lit));
-                    if let Some(on) = on {
-                        row = if drag { row.on_release(on) } else { row.on_press(on) }.interaction(mouse::Interaction::Pointer);
-                    }
-                    if let Some(right) = right {
-                        row = row.on_right_press(right);
-                    }
-                    row.into()
-                })
-                .collect()
-        };
-        let plain: Element<'a, Message> = if drag { Reorder::new(rows(false)).spacing(GAP_1).on_drag(|i| Message::Lift(Held::Row(i)), Message::MoveRow).into() } else { column(rows(false)).spacing(GAP_1).into() };
-        // The lit copy placed as the plain one: a `Reorder` draws on whole pixels.
-        let lit: Element<'a, Message> = if drag { Reorder::new(rows(true)).spacing(GAP_1).into() } else { column(rows(true)).spacing(GAP_1).into() };
-        Highlight::new(plain, lit, rest, None, &c).corner(ROUND_LARGE).off(held.is_some()).into()
+        let rows: Vec<Element<'a, Message>> = (0..n)
+            .map(|i| {
+                let on = rest == Some(i);
+                let (fill, words) = if on { (c.accent, c.on_accent) } else { (c.raised, c.ink) };
+                // The playing row round all over, as Settings' picked row (his ask 2026-11-24).
+                let rest = if on { [ROUND_XLARGER; 4] } else { press::joined(i, n, ROUND_XS) };
+                let look = Look { face: fill, words, rest, held: Some(ROUND_MEDIUM) };
+                let mut row = press::button(face(i, on), look, pick(i)).height(ROW).padding([0.0, GAP_3]);
+                if drag {
+                    row = row.shared();
+                }
+                match menu(i) {
+                    Some(right) => mouse_area(row).on_right_press(right).into(),
+                    None => row.into(),
+                }
+            })
+            .collect();
+        if drag { Reorder::new(rows).spacing(GAP_JOIN).on_drag(|i| Message::Lift(Held::Row(i)), Message::MoveRow).into() } else { column(rows).spacing(GAP_JOIN).into() }
     }
 
     /// One row (Windows' `TrackRow`): a number if it has one, a playlist song's cover
     /// (his ask 2026-11-06), a name over a second line, readouts (a picture and a value)
     /// at the right, then `after` (a YouTube song's download arrow). A song; a search's
-    /// album, artist or YouTube song. Noctalia's launcher row (his pick 2026-11-09):
-    /// the second line small, 4 over and under, 8 in from the sides.
+    /// album, artist or YouTube song. Noctalia's launcher row (his pick 2026-11-09), each
+    /// part a size up since 2026-11-24 (his ask: "title text, artist name, cover art,
+    /// everything"): the name `TITLE`, the second line `BODY`, numbers and readouts
+    /// `TITLE` by `ICON_LG` pictures; `list`'s button holds it, 12 in from its sides.
+    /// `on`: the playing row, every word and picture `on_accent` (`muted` can't be read
+    /// on the accent, the calendar's blocks).
     #[allow(clippy::too_many_arguments)]
-    pub fn line<'a>(&'a self, number: Option<u32>, cover: Option<Element<'a, Message>>, title: &'a str, sub: &'a str, readouts: Vec<(&'a Pair, String)>, after: Vec<Element<'a, Message>>, lit: bool) -> Element<'a, Message> {
+    pub fn line<'a>(&'a self, number: Option<u32>, cover: Option<Element<'a, Message>>, title: &'a str, sub: &'a str, readouts: Vec<(&'a Pair, String)>, after: Vec<Element<'a, Message>>, on: bool) -> Element<'a, Message> {
         let c = self.colours;
-        let (bright, muted) = if lit { (c.ink, c.ink) } else { (c.ink, c.muted) };
+        let (bright, muted) = if on { (c.on_accent, c.on_accent) } else { (c.ink, c.muted) };
         let words = |s: &'a str, size: f32, colour: Color| text(s).size(size).line_height(LINE_TIGHT).color(colour).wrapping(text::Wrapping::None);
-        let count =
-            |icon: &Pair, s: String| -> Element<'a, Message> { row![image(icon.get(lit)).width(ICON as f32).height(ICON as f32), text(s).size(BODY).line_height(LINE_TIGHT).color(muted)].spacing(GAP_1).align_y(Alignment::Center).into() };
+        let side = ICON_LG as f32;
+        let count = |icon: &Pair, s: String| -> Element<'a, Message> { row![image(icon.get(on)).width(side).height(side), text(s).size(TITLE).line_height(LINE_TIGHT).color(muted)].spacing(GAP_1).align_y(Alignment::Center).into() };
         let mut parts: Vec<Element<'a, Message>> = Vec::new();
         if let Some(n) = number {
-            parts.push(container(text(n.to_string()).size(BODY).line_height(LINE_TIGHT).color(muted)).width(number_width()).into());
+            parts.push(container(text(n.to_string()).size(TITLE).line_height(LINE_TIGHT).color(muted)).width(number_width()).into());
         }
         parts.extend(cover);
-        parts.push(container(column![words(title, BODY, bright), words(sub, SMALL, muted)]).width(Length::Fill).clip(true).into());
+        parts.push(container(column![words(title, TITLE, bright), words(sub, BODY, muted)]).width(Length::Fill).clip(true).into());
         parts.push(row(readouts.into_iter().map(|(icon, s)| count(icon, s)).chain(after)).spacing(2.0 * GAP_3).align_y(Alignment::Center).into());
-        container(row(parts).spacing(GAP_3).align_y(Alignment::Center)).padding([GAP_1, GAP_2]).width(Length::Fill).into()
+        row(parts).spacing(GAP_3).align_y(Alignment::Center).width(Length::Fill).into()
     }
 
     /// A list's name over a line (a disc's, a search's three lists), in line with the
-    /// rows' words (`line`'s side pad).
+    /// rows' words (`list`'s side pad).
     pub fn heading<'a>(&self, words: String, first: bool) -> Element<'a, Message> {
         let c = self.colours;
-        let words = container(text(words).size(SMALL).line_height(LINE_TIGHT).color(c.faint)).padding(Padding { top: if first { GAP_1 } else { GAP_3 }, right: GAP_2, bottom: GAP_2, left: GAP_2 });
+        let words = container(text(words).size(SMALL).line_height(LINE_TIGHT).color(c.faint)).padding(Padding { top: if first { GAP_1 } else { GAP_3 }, right: GAP_3, bottom: GAP_2, left: GAP_3 });
         column![words, container(space()).height(1).width(Length::Fill).style(move |_| container::background(c.hairline))].into()
     }
 
@@ -370,4 +377,16 @@ pub fn several(tracks: &[Track]) -> bool {
 /// `m:ss` (Windows' `fmtDuration`); nothing when unknown.
 pub fn clock(secs: Option<u32>) -> String {
     secs.filter(|s| *s > 0).map(|s| format!("{}:{:02}", s / 60, s % 60)).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn six_rows_fill_the_big_box_on_whole_dots() {
+        let m = mp_ui::scroll::margin();
+        assert_eq!(ROW.fract(), 0.0, "a row lands on whole dots");
+        assert_eq!(m.top + SHOWN * ROW + (SHOWN - 1.0) * GAP_JOIN + m.bottom, crate::music::main_page::PAGE);
+    }
 }

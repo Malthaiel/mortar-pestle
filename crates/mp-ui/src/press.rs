@@ -11,6 +11,10 @@
 //! Not copied: the ripple spreading from the press (our renderer can't keep a circle
 //! inside round corners without drawing it dot by dot).
 //!
+//! `shared` leaves the press to what holds the face too: a `drag::Reorder` row lifts
+//! on a hold (the music box's playlist songs, his ask 2026-11-24); a release something
+//! else took (the drop) lets go of the face without sending its message.
+//!
 //! `row` lays several side by side as Caelestia's `ButtonRow`: the ones `Width::Fill`
 //! share the room the rest leave, and the one held grows `GROW` wider
 //! (`motion::SPATIAL_FAST`, its `FastSpatial`) while its neighbours give the room (one
@@ -131,22 +135,36 @@ pub struct Press<'a, M> {
     height: Option<f32>,
     padding: Padding,
     grow: bool,
+    shared: bool,
 }
 
-/// One button as wide as its place, as tall as what it holds and `padding`.
+/// One button as wide as its place, as tall as what it holds and `padding` (or `height`).
 pub fn button<'a, M>(inside: impl Into<Element<'a, M>>, look: Look, on: Option<M>) -> Press<'a, M> {
-    Press { items: vec![item(inside, look, on, Width::Fill)], spacing: 0.0, height: None, padding: Padding::ZERO, grow: false }
+    Press { items: vec![item(inside, look, on, Width::Fill)], spacing: 0.0, height: None, padding: Padding::ZERO, grow: false, shared: false }
 }
 
 /// Buttons side by side `spacing` apart, `height` tall, the held one growing.
 pub fn row<'a, M>(items: Vec<Item<'a, M>>, spacing: f32, height: f32) -> Press<'a, M> {
-    Press { items, spacing, height: Some(height), padding: Padding::ZERO, grow: true }
+    Press { items, spacing, height: Some(height), padding: Padding::ZERO, grow: true, shared: false }
 }
 
 impl<M> Press<'_, M> {
     /// Round what each button holds.
     pub fn padding(mut self, padding: impl Into<Padding>) -> Self {
         self.padding = padding.into();
+        self
+    }
+
+    /// This tall, what it holds centred down it.
+    pub fn height(mut self, height: f32) -> Self {
+        self.height = Some(height);
+        self
+    }
+
+    /// The press not taken: what holds the face hears it too (a `drag::Reorder` lifting
+    /// it on a hold).
+    pub fn shared(mut self) -> Self {
+        self.shared = true;
         self
     }
 }
@@ -278,12 +296,16 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Press<'_, M> {
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) if !taken && over.is_some() => {
                 s.held = over;
-                shell.capture_event();
+                if !self.shared {
+                    shell.capture_event();
+                }
             }
-            // The release is left to others (a taken one starves the widgets after).
+            // The release is left to others (a taken one starves the widgets after). One
+            // already taken (a held `Reorder` row dropped) only lets go.
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
                 if let Some(i) = s.held.take()
                     && over == Some(i)
+                    && !taken
                     && let Some(on) = self.items[i].on.clone()
                 {
                     shell.publish(on);

@@ -15,7 +15,8 @@ use std::time::Duration;
 use iced::widget::{column, container, image, mouse_area, row, space, text};
 use iced::{Alignment, Element, Length, Task, mouse};
 use mp_ui::bar::Bar;
-use mp_ui::style::{BODY, GAP_1, GAP_2, GAP_3, ICON, LINE_TIGHT, TITLE};
+use mp_ui::scroll::{clear, margin};
+use mp_ui::style::{GAP_2, GAP_3, ICON_LG, LINE_TIGHT, TITLE};
 
 use crate::music::page;
 use crate::music::playlist::Target;
@@ -47,17 +48,18 @@ impl Results {
 
 impl Library {
     /// The Search page: the search box as it was at the top (`Bar` round the box,
-    /// across the big box), a gap-2, then the three lists scrolling, a gap-3 in.
+    /// across the big box), a gap-2, then the three lists scrolling, all in the lists'
+    /// margin (`mp_ui::scroll::margin`, the bar in the card's right margin).
     pub fn search_page(&self, s: Surface) -> Element<'_, Message> {
         let c = self.colours;
         let bar = Bar::new(Vec::new(), Vec::new(), None, None, &c).across().lead(self.field(Field::Web, s));
-        let bar = container(bar).padding(iced::Padding { top: GAP_3, right: GAP_3, bottom: 0.0, left: GAP_3 });
+        let bar = container(bar).padding(clear());
         let id = crate::music::lists(s)[2].clone();
-        let mut list = mp_ui::scroll::list(container(self.found_lists()).padding([GAP_2, GAP_3]), c).id(id.clone());
+        let mut list = mp_ui::scroll::list(container(self.found_lists()).padding(iced::Padding { top: GAP_2, ..clear() }), c).id(id.clone());
         if s == Surface::Window {
             list = list.on_scroll(move |v| Message::Spot(id.clone(), crate::music::spot(v)));
         }
-        column![bar, list.width(Length::Fill).height(Length::Fill)].into()
+        container(column![bar, list.width(Length::Fill).height(Length::Fill)]).padding(margin()).into()
     }
 
     /// The three lists, a heading over each.
@@ -65,15 +67,15 @@ impl Library {
         let p = &self.page_pictures;
         let r = &self.results;
         let albums = self.found(&r.albums, "MusicBrainz", "No albums found.", |list| {
-            let face = |i: usize, lit| {
+            let face = |i: usize, on| {
                 let g: &Group = &list[i];
                 let year = (g.year > 0).then(|| (&p.year, g.year.to_string()));
-                self.line(None, None, &g.title, &g.artist, year.into_iter().collect(), Vec::new(), lit)
+                self.line(None, None, &g.title, &g.artist, year.into_iter().collect(), Vec::new(), on)
             };
             self.list(list.len(), None, face, |i| Some(Message::Group(list[i].clone())), |_| None, false)
         });
         let artists = self.found(&r.artists, "MusicBrainz", "No artists found.", |list| {
-            self.list(list.len(), None, |i, lit| self.line(None, None, &list[i].name, &list[i].about, Vec::new(), Vec::new(), lit), |i| Some(Message::Artist(list[i].clone())), |_| None, false)
+            self.list(list.len(), None, |i, on| self.line(None, None, &list[i].name, &list[i].about, Vec::new(), Vec::new(), on), |i| Some(Message::Artist(list[i].clone())), |_| None, false)
         });
         let songs = self.found(&r.songs, "YouTube", "No songs found.", |list| {
             let playing = self.playing();
@@ -81,17 +83,17 @@ impl Library {
                 let link = web::watch(&v.id);
                 playing == Some(&link) || (self.now.playing && self.now.link.as_ref() == Some(&link)) || (self.have.contains(&v.id) && playing == Some(&download::single_key(v)))
             });
-            let face = |i: usize, lit| {
+            let face = |i: usize, on| {
                 let v = &list[i];
-                let after = self.arrow(v, lit).into_iter().collect();
-                let line = self.line(None, None, &v.title, &v.channel, vec![(&p.clock, page::clock(v.length))], after, lit);
-                if lit || self.singles.contains(&v.id) || self.have.contains(&v.id) {
+                let after = self.arrow(v, on).into_iter().collect();
+                let line = self.line(None, None, &v.title, &v.channel, vec![(&p.clock, page::clock(v.length))], after, on);
+                if on || self.singles.contains(&v.id) || self.have.contains(&v.id) {
                     return line;
                 }
-                // The arrow shows on the row under the pointer, over its press area
-                // (`line`'s side pad and middle); the lit copy draws the playing row's.
-                let side = ICON as f32;
-                let shown = container(image(p.download.get(false)).width(side).height(side)).padding([GAP_1, GAP_2]).width(Length::Fill).height(Length::Fill).align_x(Alignment::End).align_y(Alignment::Center);
+                // The arrow shows on the row under the pointer, over its press area (the
+                // row's right end); the playing row always shows its own.
+                let side = ICON_LG as f32;
+                let shown = container(image(p.download.get(false)).width(side).height(side)).width(Length::Fill).height(Length::Fill).align_x(Alignment::End).align_y(Alignment::Center);
                 iced::widget::hover(line, shown)
             };
             self.list(list.len(), rest, face, |i| Some(Message::Tube(list[i].clone())), |i| Some(Message::SongMenu(Target::Tube(list[i].clone()))), false)
@@ -228,19 +230,20 @@ impl Library {
     }
 
     /// A YouTube song's download (his pick): the arrow on the row under the pointer
-    /// (`found_lists` draws it there) and, lit, on the playing row inside the pill; the
-    /// plain row has a press area the arrow's size where it shows. "Downloading" while
-    /// it comes; nothing once it is on this PC.
-    fn arrow<'a>(&'a self, v: &Video, lit: bool) -> Option<Element<'a, Message>> {
+    /// (`found_lists` draws it there) and always on the playing row, `on_accent`; a press
+    /// area the arrow's size where it shows (taken there, so the row doesn't play).
+    /// "Downloading" while it comes; nothing once it is on this PC.
+    fn arrow<'a>(&'a self, v: &Video, on: bool) -> Option<Element<'a, Message>> {
         let c = self.colours;
         if self.singles.contains(&v.id) {
-            return Some(text("Downloading").size(BODY).line_height(LINE_TIGHT).color(if lit { c.ink } else { c.muted }).into());
+            return Some(text("Downloading").size(TITLE).line_height(LINE_TIGHT).color(if on { c.on_accent } else { c.muted }).into());
         }
         if self.have.contains(&v.id) {
             return None;
         }
-        let side = ICON as f32;
-        Some(if lit { image(self.page_pictures.download.get(true)).width(side).height(side).into() } else { mouse_area(space().width(side).height(side)).on_press(Message::Single(v.clone())).interaction(mouse::Interaction::Pointer).into() })
+        let side = ICON_LG as f32;
+        let face: Element<'a, Message> = if on { image(self.page_pictures.download.get(true)).width(side).height(side).into() } else { space().width(side).height(side).into() };
+        Some(mouse_area(face).on_press(Message::Single(v.clone())).interaction(mouse::Interaction::Pointer).into())
     }
 
     /// A list once its answer is in; until then, or without one, faint words.

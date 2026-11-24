@@ -8,7 +8,10 @@
 //!
 //! Each page takes its own size; the view is the shown page's, gliding when it
 //! changes, and cuts off what lies outside it. Only the pages in view are drawn and
-//! hear the pointer.
+//! hear the pointer. `.down()` stacks the pages top to bottom instead, the view gliding
+//! up and down the same way (the music box's big box, his ask 2026-11-24: "apply that
+//! to changing the right section ... but vertically"). The slide is as wide (and tall)
+//! as its pages ask: a page filling its place makes it fill its place.
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Operation, Tree, Widget, tree};
@@ -23,12 +26,13 @@ pub struct Slide<'a, Message> {
     pages: Vec<Element<'a, Message>>,
     current: usize,
     gap: f32,
+    down: bool,
 }
 
 /// `pages` left to right, `current` shown.
 pub fn slide<'a, Message>(pages: Vec<Element<'a, Message>>, current: usize) -> Slide<'a, Message> {
     let current = current.min(pages.len().saturating_sub(1));
-    Slide { pages, current, gap: GAP_2 }
+    Slide { pages, current, gap: GAP_2, down: false }
 }
 
 impl<Message> Slide<'_, Message> {
@@ -38,12 +42,18 @@ impl<Message> Slide<'_, Message> {
         self.gap = gap;
         self
     }
+
+    /// The pages top to bottom, the view gliding up and down.
+    pub fn down(mut self) -> Self {
+        self.down = true;
+        self
+    }
 }
 
 struct State {
     now: Instant,
     shown: Option<usize>,
-    /// The view's left in the row, and its size.
+    /// The view's start along the pages (its left, or its top `down`), and its size.
     x: Tween,
     w: Tween,
     h: Tween,
@@ -82,7 +92,10 @@ impl<Message> Widget<Message, Theme, Renderer> for Slide<'_, Message> {
     }
 
     fn size(&self) -> Size<Length> {
-        Size::new(Length::Shrink, Length::Shrink)
+        // A page filling its place: the slide fills it, so a row lays it out after its
+        // fixed parts and the page gets the room they leave (the big window's big box).
+        let fill = |l: Length| if l == Length::Fill { Length::Fill } else { Length::Shrink };
+        self.pages.iter().map(|p| p.as_widget().size_hint()).fold(Size::new(Length::Shrink, Length::Shrink), |a, p| Size::new(if a.width == Length::Fill { a.width } else { fill(p.width) }, if a.height == Length::Fill { a.height } else { fill(p.height) }))
     }
 
     fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &layout::Limits) -> layout::Node {
@@ -92,7 +105,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Slide<'_, Message> {
         let mut x = 0.0;
         for n in &nodes {
             xs.push(x);
-            x += n.size().width + self.gap;
+            x += if self.down { n.size().height } else { n.size().width } + self.gap;
         }
         let s = tree.state.downcast_mut::<State>();
         let Some(page) = nodes.get(self.current).map(layout::Node::size) else {
@@ -124,7 +137,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Slide<'_, Message> {
         let at = s.now.max(now);
         let left = s.x.value(at);
         let size = limits.resolve(Length::Shrink, Length::Shrink, Size::new(s.w.value(at).round(), s.h.value(at).round()));
-        let children = nodes.into_iter().zip(xs).map(|(n, x)| n.move_to(Point::new((x - left).round(), 0.0))).collect();
+        let down = self.down;
+        let children = nodes.into_iter().zip(xs).map(|(n, x)| n.move_to(if down { Point::new(0.0, (x - left).round()) } else { Point::new((x - left).round(), 0.0) })).collect();
         layout::Node::with_children(size, children)
     }
 

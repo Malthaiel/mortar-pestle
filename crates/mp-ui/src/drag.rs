@@ -237,6 +237,9 @@ impl<Message> iced::advanced::Widget<Message, Theme, Renderer> for Reorder<'_, M
         // as a file onto a pinned folder) is no click: the items don't hear it. Not
         // taken, so the rest of the window still does.
         let mut deaf = false;
+        // A release taken here (a drop, or no click) still reaches the items, taken, so a
+        // face held under the press lets go (`press::Press::shared`) without acting.
+        let mut done = false;
         match event {
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
                 let down = s.down.take();
@@ -251,17 +254,17 @@ impl<Message> iced::advanced::Widget<Message, Theme, Renderer> for Reorder<'_, M
                     s.glide_until = Some(now + GLIDE_TIME);
                     shell.capture_event();
                     shell.request_redraw();
-                    return;
+                    done = true;
                 }
                 // A click is a press and a release on one item, the press its own.
-                if movable
+                else if movable
                     && let Some((item, taken)) = down
                     && (taken || cursor.position().and_then(over) != Some(item))
                 {
                     shell.capture_event();
-                    return;
+                    done = true;
                 }
-                deaf = movable && down.is_none();
+                deaf = movable && down.is_none() && !done;
             }
             Event::Mouse(mouse::Event::CursorMoved { .. }) => {
                 let p = cursor.position();
@@ -286,6 +289,9 @@ impl<Message> iced::advanced::Widget<Message, Theme, Renderer> for Reorder<'_, M
         }
         for ((item, t), l) in self.items.iter_mut().zip(&mut tree.children).zip(layout.children()).filter(|_| !deaf) {
             item.as_widget_mut().update(t, event, l, cursor, renderer, clipboard, shell, viewport);
+        }
+        if done {
+            return;
         }
         let s = tree.state.downcast_mut::<State>();
         // A press nothing inside took (a button in an item takes its own) starts the hold.

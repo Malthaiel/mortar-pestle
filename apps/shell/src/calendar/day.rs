@@ -30,7 +30,7 @@ use iced::advanced::widget::{Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
 use iced::alignment::Vertical;
 use iced::widget::{Id, column, container, mouse_area, pin, row, space, stack};
-use iced::{Element, Event, Length, Padding, Pixels, Point, Rectangle, Renderer, Size, Theme, border, window};
+use iced::{Element, Event, Length, Pixels, Point, Rectangle, Renderer, Size, Theme, border, window};
 
 use super::Act;
 use super::ics::{self, Day, When};
@@ -41,7 +41,7 @@ use crate::popups;
 use iced::time::Instant;
 use mp_ui::MEDIUM;
 use mp_ui::press::{self, Corners};
-use mp_ui::style::{BODY, CONTROL_LG, GAP_1, GAP_2, GAP_3, GAP_JOIN, LINE_TIGHT, PANEL_PAD, ROUND_FULL, ROUND_XL, ROUND_XS, SCROLL_BAR, SMALL, STROKE};
+use mp_ui::style::{BODY, CONTROL_LG, GAP_1, GAP_2, GAP_3, GAP_JOIN, LINE_TIGHT, ROUND_FULL, ROUND_XL, ROUND_XS, SMALL, STROKE};
 
 /// An hour's height: the rulebook's large control, so a 15-minute step is 11, whole dots.
 const HOUR: f32 = CONTROL_LG;
@@ -63,13 +63,6 @@ const BETWEEN: f32 = ROUND_XS;
 const BLOCK: f32 = BETWEEN;
 const BLOCK_HELD: f32 = ROUND_XL;
 
-/// The hours card's padding (`mod.rs` puts it round them): the panel's, but on the right
-/// only half what the scroll bar leaves of it, so the bar sits in the middle of that
-/// room, clear of the hours (his ask 2026-11-22: it lay over them); `view` gives the
-/// hours the rest.
-pub fn padding() -> Padding {
-    Padding { right: ((PANEL_PAD - SCROLL_BAR) / 2.0).round(), ..Padding::new(PANEL_PAD) }
-}
 
 /// The hours' scrolling list: the panel scrolls it.
 pub fn scroll_id() -> Id {
@@ -110,7 +103,7 @@ fn widest() -> f32 {
 /// card's edge leaves on its left (`padding`), so the space each side of it is even
 /// (his ask 2026-11-22); each name is centred over the widest one's room.
 fn gutter() -> f32 {
-    widest() + padding().left
+    widest() + mp_ui::scroll::margin().left
 }
 
 /// A timed event as the hours show it: minutes of its day.
@@ -552,8 +545,7 @@ pub fn view<'a>(items: &[Item], day: Day, now: Option<u32>, new: Option<(u32, u3
         None => space().into(),
     };
     let hours = Element::new(Hours { blocks: shown, day, now, top: first.then(|| now.map_or(8 * 60, |n| n.saturating_sub(60))), new, gutter, colours: c });
-    let clear = iced::Padding { right: PANEL_PAD - padding().right, ..iced::Padding::ZERO };
-    let list = mp_ui::scroll::list(container(stack![hours, field]).padding(clear), c).id(scroll_id()).height(Length::Fill);
+    let list = mp_ui::scroll::list(container(stack![hours, field]).padding(mp_ui::scroll::clear()), c).id(scroll_id()).height(Length::Fill);
     column![top, list].into()
 }
 
