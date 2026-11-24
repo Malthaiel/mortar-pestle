@@ -2,11 +2,12 @@
 //! (his pick 2026-11-01). A `ground` card `WIDTH` wide (`bare`: no title, as wide as what it holds): a title, its words, what it's
 //! about (a look at a message, a text box), and its buttons at the bottom right.
 //! `over` centres it on the window faded to the frame colour (a click off it
-//! closes it); `under` hangs it below a spot with nothing faded (GNOME Files'
-//! rename box under the file).
+//! closes it); `over_at` hangs it a given way down instead (Obsidian's prompt, whose
+//! top stays put as its list grows and shrinks); `under` hangs it below a spot with
+//! nothing faded (GNOME Files' rename box under the file).
 
 use iced::widget::{button, column, container, mouse_area, opaque, row, space, stack, text};
-use iced::{Color, Element, Length, Padding, Point, Size, border};
+use iced::{Alignment, Color, Element, Length, Padding, Point, Size, border};
 
 use crate::colours::Colours;
 use crate::style::{BODY, CONTROL, FADED, GAP_1, GAP_2, GAP_3, HOVER, LINE, LINE_TIGHT, ROUND_LARGE, ROUND_XL, TITLE};
@@ -61,9 +62,19 @@ fn card_look(c: Colours) -> container::Style {
 
 /// The card centred over the window, faded to the frame colour; a click off it is `close`.
 pub fn over<'a, Message: Clone + 'a>(card: Element<'a, Message>, close: Message, c: &Colours) -> Element<'a, Message> {
+    faded(container(opaque(card)).center(Length::Fill), close, c)
+}
+
+/// `over`, the card's top `top` down the window, centred across (Notes' picture
+/// picker: Obsidian's prompt sits 15% down, `top: calc((100vh - 70vh) / 2)`).
+pub fn over_at<'a, Message: Clone + 'a>(card: Element<'a, Message>, top: f32, close: Message, c: &Colours) -> Element<'a, Message> {
+    faded(container(opaque(card)).width(Length::Fill).height(Length::Fill).align_x(Alignment::Center).padding(Padding { top, ..Padding::ZERO }), close, c)
+}
+
+/// The window faded to the frame colour round the placed card; a click off it is `close`.
+fn faded<'a, Message: Clone + 'a>(placed: container::Container<'a, Message>, close: Message, c: &Colours) -> Element<'a, Message> {
     let frame = c.frame;
-    let dim = container(opaque(card)).center(Length::Fill).style(move |_| container::background(frame.scale_alpha(1.0 - FADED)));
-    opaque(mouse_area(dim).on_press(close))
+    opaque(mouse_area(placed.style(move |_| container::background(frame.scale_alpha(1.0 - FADED)))).on_press(close))
 }
 
 /// The card hung a gap below `at` (its top centre), moved in to stay inside `window`

@@ -2,8 +2,10 @@
 //! from scratch with Obsidian as the reference. Any folder is a vault (`tree::vaults`);
 //! its folders and pages in the side list on the left, the vault switcher at its foot,
 //! Back / Forward and where the page sits along the top, the page on the right, drawn
-//! as Obsidian's reading view (`page`, piece B), its links followed (`links`). One
-//! window; a second start hands its file over (`bus`).
+//! as Obsidian's reading view (`page`, piece B), its links followed (`links`). A
+//! folder or file right-clicked takes a picture (Iconize's, Notes Icons plan step 2:
+//! `picker`), shown before its name in the side list, the page's name and links to it.
+//! One window; a second start hands its file over (`bus`).
 
 mod bus;
 mod doc;
@@ -17,16 +19,16 @@ use std::path::{Path, PathBuf};
 
 use iced::keyboard::{Key, Modifiers, key::Named};
 use iced::widget::{Column, Id, column, container, image, mouse_area, operation, row, scrollable, space, stack, text};
-use iced::{Alignment, ContentFit, Element, Length, Point, Rectangle, Size, Subscription, Task, mouse, window};
+use iced::{Alignment, ContentFit, Element, Length, Pixels, Point, Rectangle, Size, Subscription, Task, mouse, window};
 use mp_ui::bar::{self, Bar};
 use mp_ui::colours::{self, Colours};
-use mp_ui::drop::{self, Item, Row};
+use mp_ui::drop::{self, Item, Letter, Row};
 use mp_ui::icon::Pair;
 use mp_ui::measured::measured;
 use mp_ui::pill::Highlight;
 use mp_ui::seam::{self, Seam};
-use mp_ui::style::{BODY, CONTROL, GAP_1, GAP_2, GAP_3, GAP_4, ICON, ICON_SM, LINE_TIGHT};
-use mp_ui::{FONT_TTF, MEDIUM, ask, pic, scroll};
+use mp_ui::style::{BODY, CONTROL, GAP_1, GAP_2, GAP_3, GAP_4, ICON, ICON_SM, LINE_TIGHT, ROUND_MEDIUM};
+use mp_ui::{FONT_TTF, MEDIUM, ask, pic, scroll, search};
 
 use links::{Dest, Index};
 use page::{Act, Look, Page, Spot};
@@ -45,8 +47,26 @@ const ITALIC_TTF: &[u8] = include_bytes!("../assets/RubikItalic.ttf");
 /// Obsidian's copy button shows its check this long (`setTimeout(..., 1e3)`).
 const COPIED: std::time::Duration = std::time::Duration::from_secs(1);
 
+/// Obsidian's prompt, which Iconize's picker is: 700 wide, at most four fifths of the
+/// window, at most 70% of it high (`--prompt-width`, `--prompt-max-width`,
+/// `--prompt-max-height`); tiles 5 across, 3 in a window 640 wide or less (Iconize's
+/// `styles.css`), a picture 24 over its name (`.iconize-icon-preview svg`).
+const PROMPT: f32 = 700.0;
+const PROMPT_MOST: f32 = 0.8;
+const PROMPT_HIGH: f32 = 0.7;
+const NARROW: f32 = 640.0;
+const TILE_PICTURE: f32 = 24.0;
+
 fn page_id() -> Id {
     Id::new("page")
+}
+
+fn picker_field() -> Id {
+    Id::new("picker-field")
+}
+
+fn picker_list() -> Id {
+    Id::new("picker-list")
 }
 
 fn main() -> iced::Result {
@@ -85,6 +105,8 @@ struct Pictures {
     tick: Pair,
     copy: Pair,
     copied: Pair,
+    /// The picker's search glass.
+    glass: Pair,
 }
 
 impl Pictures {
@@ -104,6 +126,7 @@ impl Pictures {
             tick: Pair::new(pic!("bx-check", "tb-check"), ICON, c.on_accent, c.on_accent),
             copy: Pair::new(pic!("bx-copy", "tb-copy"), ICON, c.muted, c.ink),
             copied: Pair::new(pic!("bx-check", "tb-check"), ICON, c.safe, c.safe),
+            glass: search::glass(c),
         }
     }
 }
@@ -147,6 +170,41 @@ struct Notes {
     code_in: Option<usize>,
     copied: Option<(usize, u64)>,
     copies: u64,
+    /// The pictures picked for folders and files.
+    picks: icons::Picks,
+    /// The right-click menu's folder or file, and where it opened.
+    context: Option<(PathBuf, Point)>,
+    picker: Option<Picker>,
+}
+
+/// The picture picker for `path` (Iconize's: Obsidian's prompt holding a grid of tiles).
+struct Picker {
+    path: PathBuf,
+    query: String,
+    /// The tiles (`icons::find`), the first `recent` of them "Recently Used"; the first
+    /// `loaded` of them in the list, `icons::MOST` more as it nears its end.
+    shown: Vec<&'static str>,
+    recent: usize,
+    loaded: usize,
+    /// The tile the keys and the pointer are on.
+    cursor: usize,
+    /// The list's place and how far it is scrolled, the cursor's tile (measured);
+    /// `reveal`: a key moved the cursor, so its tile is scrolled into view once measured.
+    list: Rectangle,
+    scrolled: f32,
+    reveal: bool,
+}
+
+impl Picker {
+    fn new(path: PathBuf, picks: &icons::Picks) -> Self {
+        let (shown, recent) = icons::find("", &picks.recent());
+        Self { path, query: String::new(), shown, recent, loaded: icons::MOST, cursor: 0, list: Rectangle::default(), scrolled: 0.0, reveal: false }
+    }
+
+    /// `icons::MOST` more tiles in the list.
+    fn more(&mut self) {
+        self.loaded = (self.loaded + icons::MOST).min(self.shown.len());
+    }
 }
 
 /// A scroll waiting for the page's layout.
@@ -178,6 +236,20 @@ enum Message {
     CloseNote,
     Page(Act),
     CopyDone(u64),
+    /// A side list row right-clicked (none: its menu closed).
+    Context(Option<PathBuf>),
+    ChangeIcon,
+    RemoveIcon,
+    PickerType(String),
+    /// The pointer onto a tile.
+    PickerOver(usize),
+    /// A tile picked (none: the cursor's, Enter).
+    PickerPick(Option<usize>),
+    PickerClose,
+    PickerList(Rectangle),
+    /// How far the list is scrolled, and whether it is near its end.
+    PickerScrolled(f32, bool),
+    PickerTile(Rectangle),
 }
 
 impl Notes {
@@ -207,6 +279,9 @@ impl Notes {
             code_in: None,
             copied: None,
             copies: 0,
+            picks: icons::Picks::load(),
+            context: None,
+            picker: None,
         };
         match start {
             Some(p) => notes.go(p, true),
@@ -261,7 +336,7 @@ impl Notes {
         match tree::kind(path) {
             Some(Kind::Picture) => page::picture(path, None).map_or_else(|| Shown::Unread("This picture can't be read".into()), Shown::Picture),
             _ => match std::fs::read_to_string(path) {
-                Ok(t) => Shown::Page(Box::new(Page::new(path, &t, &self.index, self.room(), &self.colours))),
+                Ok(t) => Shown::Page(Box::new(Page::new(path, &t, &self.index, &self.picks, self.room(), &self.colours))),
                 Err(e) => Shown::Unread(e.to_string()),
             },
         }
@@ -456,6 +531,19 @@ impl Notes {
             Message::Key(Key::Named(Named::Escape), _) => {
                 self.menu = false;
                 self.note = None;
+                self.context = None;
+                self.picker = None;
+            }
+            // Obsidian's prompt: Up and Down step one tile.
+            Message::Key(Key::Named(k @ (Named::ArrowUp | Named::ArrowDown)), _) if self.picker.is_some() => {
+                if let Some(p) = &mut self.picker {
+                    let last = p.shown.len().saturating_sub(1);
+                    p.cursor = if k == Named::ArrowUp { p.cursor.saturating_sub(1) } else { (p.cursor + 1).min(last) };
+                    p.reveal = true;
+                    if p.cursor + 1 >= p.loaded {
+                        p.more();
+                    }
+                }
             }
             Message::Key(Key::Named(Named::ArrowLeft), m) if m.alt() => return self.update(Message::Back),
             Message::Key(Key::Named(Named::ArrowRight), m) if m.alt() => return self.update(Message::Forward),
@@ -464,8 +552,88 @@ impl Notes {
             Message::Mouse(mouse::Button::Forward) => return self.update(Message::Forward),
             Message::Mouse(_) => {}
             Message::CloseNote => self.note = None,
+            Message::Context(path) => self.context = path.map(|p| (p, drop::pointer())),
+            Message::ChangeIcon => {
+                if let Some((path, _)) = self.context.take() {
+                    self.picker = Some(Picker::new(path, &self.picks));
+                    return operation::focus(picker_field());
+                }
+            }
+            Message::RemoveIcon => {
+                if let Some((path, _)) = self.context.take() {
+                    let saved = self.picks.remove(&path);
+                    self.picked(saved);
+                }
+            }
+            Message::PickerType(q) => {
+                if let Some(p) = &mut self.picker {
+                    (p.shown, p.recent) = icons::find(&q, &self.picks.recent());
+                    p.loaded = icons::MOST.min(p.shown.len());
+                    p.query = q;
+                    p.cursor = 0;
+                    p.scrolled = 0.0;
+                    return operation::scroll_to(picker_list(), scrollable::AbsoluteOffset { x: None, y: Some(0.0) });
+                }
+            }
+            Message::PickerOver(i) => {
+                if let Some(p) = &mut self.picker {
+                    p.cursor = i;
+                }
+            }
+            Message::PickerPick(at) => {
+                if let Some(p) = self.picker.take() {
+                    match p.shown.get(at.unwrap_or(p.cursor)) {
+                        Some(name) => {
+                            let saved = self.picks.pick(name, &p.path);
+                            self.picked(saved);
+                        }
+                        // Enter with nothing found: it stays.
+                        None => self.picker = Some(p),
+                    }
+                }
+            }
+            Message::PickerClose => self.picker = None,
+            Message::PickerList(r) => {
+                if let Some(p) = &mut self.picker {
+                    p.list = r;
+                }
+            }
+            // Within a list's height of its end: more tiles.
+            Message::PickerScrolled(y, near) => {
+                if let Some(p) = &mut self.picker {
+                    p.scrolled = y;
+                    if near {
+                        p.more();
+                    }
+                }
+            }
+            // The cursor's tile, measured: scrolled just into view after a key moved it
+            // (Obsidian's `scrollIntoView({ block: "nearest" })`).
+            Message::PickerTile(t) => {
+                if let Some(p) = &mut self.picker
+                    && std::mem::take(&mut p.reveal)
+                {
+                    let top = t.y - p.list.y;
+                    let to = if top < p.scrolled { Some(top) } else { (top + t.height > p.scrolled + p.list.height).then_some(top + t.height - p.list.height) };
+                    if let Some(y) = to {
+                        p.scrolled = y;
+                        return operation::scroll_to(picker_list(), scrollable::AbsoluteOffset { x: None, y: Some(y) });
+                    }
+                }
+            }
         }
         Task::none()
+    }
+
+    /// A picture picked or taken off: the page drawn again with it (its name, its links),
+    /// or why it couldn't be kept.
+    fn picked(&mut self, saved: std::io::Result<()>) {
+        if let Err(why) = saved {
+            self.note = Some(("Could Not Keep the Picture".into(), why.to_string()));
+        }
+        if let (Some(page), Shown::Page(_)) = (self.page.clone(), &self.shown) {
+            self.shown = self.read(&page);
+        }
     }
 
     fn subscription(&self) -> Subscription<Message> {
@@ -484,6 +652,14 @@ impl Notes {
             let items = self.menu_items();
             let at = Point::new(self.switch.x, self.switch.y - drop::height(&items) - GAP_1);
             layers.push(drop::layer(items, Some(&self.pictures.check), c, at, self.size, Message::Menu(false)));
+        }
+        if let Some((path, at)) = &self.context {
+            let items = self.context_items(path);
+            let at = drop::at_pointer(&items, *at, self.size);
+            layers.push(drop::layer(items, None, c, at, self.size, Message::Context(None)));
+        }
+        if let Some(p) = &self.picker {
+            layers.push(self.picker(p));
         }
         if let Some((title, words)) = &self.note {
             layers.push(ask::over(ask::card(title.as_str(), Some(words.clone()), None, Vec::new(), &c), Message::CloseNote, &c));
@@ -527,9 +703,11 @@ impl Notes {
                     Kind::Folder => image(if self.open.contains(&e.path) { pic.open.get(lit) } else { pic.shut.get(lit) }).width(ICON_SM as f32).height(ICON_SM as f32).into(),
                     _ => space().width(ICON_SM as f32).into(),
                 };
-                let line = row![space().width(e.depth as f32 * GAP_4), arrow, text(e.name.as_str()).size(BODY).line_height(LINE_TIGHT).color(c.ink).wrapping(text::Wrapping::None)].spacing(GAP_1).align_y(Alignment::Center);
+                // Its picked picture, after the arrow and before the name (Iconize's).
+                let picture = self.picks.letter(&e.path).map(|l| text(l.to_string()).font(icons::FONT).size(ICON as f32).line_height(Pixels(ICON as f32)).color(c.ink).wrapping(text::Wrapping::None));
+                let line = row![space().width(e.depth as f32 * GAP_4), arrow].push(picture).push(text(e.name.as_str()).size(BODY).line_height(LINE_TIGHT).color(c.ink).wrapping(text::Wrapping::None)).spacing(GAP_1).align_y(Alignment::Center);
                 let cell = container(line).padding([0.0, GAP_3]).height(CONTROL).width(Length::Fill).align_y(Alignment::Center).clip(true);
-                if lit { cell.into() } else { mouse_area(cell).on_press(Message::Pick(e.path.clone(), e.kind)).interaction(mouse::Interaction::Pointer).into() }
+                if lit { cell.into() } else { mouse_area(cell).on_press(Message::Pick(e.path.clone(), e.kind)).on_right_press(Message::Context(Some(e.path.clone()))).interaction(mouse::Interaction::Pointer).into() }
             }))
             .into()
         };
@@ -566,6 +744,92 @@ impl Notes {
             .collect();
         items.push(Item::Row(Row { icon: self.pictures.add.clone(), label: "Open Folder as Vault", after: None, picked: false, pick: Message::AddVault }));
         items
+    }
+
+    /// A side list row's right-click menu (Iconize's): Change Icon, and Remove Icon when
+    /// it has one.
+    fn context_items(&self, path: &Path) -> Vec<Item<'_, Message>> {
+        let mut rows = vec![(icons::CHANGE, "Change Icon", Message::ChangeIcon)];
+        if self.picks.letter(path).is_some() {
+            rows.push((icons::REMOVE, "Remove Icon", Message::RemoveIcon));
+        }
+        rows.into_iter().filter_map(|(name, label, pick)| Some(Item::Letter(Letter { letter: icons::letter(name)?, font: icons::FONT, label, pick }))).collect()
+    }
+
+    /// The picture picker (Iconize's): Obsidian's prompt, 15% down the window, the
+    /// search field over a grid of tiles, each a picture over its name; "Recently Used"
+    /// and "All Icons" while nothing is typed. The accent pill on the cursor's tile.
+    fn picker<'a>(&'a self, p: &'a Picker) -> Element<'a, Message> {
+        let c = self.colours;
+        let wide = (self.size.width * PROMPT_MOST).min(PROMPT);
+        let across = if self.size.width <= NARROW { 3 } else { 5 };
+        let inner = wide - 2.0 * GAP_3;
+        // Each tile the shared one (`tile::named`: its name on one line, cut at its edge,
+        // his pick 2026-11-24 over Iconize's wrapped names), Iconize's room round it, the
+        // whole cell pressable and taking the cursor as the pointer comes onto it.
+        let words = inner / across as f32 - 2.0 * GAP_2;
+        let tile = |i: usize, lit: bool| -> Element<'a, Message> {
+            let name = p.shown[i];
+            let picture = container(text(icons::letter(name).map(String::from).unwrap_or_default()).font(icons::FONT).size(TILE_PICTURE).line_height(Pixels(TILE_PICTURE)).color(c.ink)).width(words).align_x(Alignment::Center);
+            let cell = container(mp_ui::tile::named(picture, name, words, Message::PickerPick(Some(i)), &c)).padding([GAP_4, GAP_2]).width(Length::Fill);
+            if lit {
+                return cell.into();
+            }
+            let press = mouse_area(cell).on_press(Message::PickerPick(Some(i))).on_enter(Message::PickerOver(i)).interaction(mouse::Interaction::Pointer);
+            if i == p.cursor { measured(press, Message::PickerTile).into() } else { press.into() }
+        };
+        let loaded = p.loaded.min(p.shown.len());
+        // Every row as tall: the tile's height (`tile::height`) and its room.
+        let high = 2.0 * GAP_4 + mp_ui::tile::height(TILE_PICTURE);
+        // Only rows within a list's height of what shows are tiles; the rest are room as
+        // tall (his ask 2026-11-24: "they all shouldnt load at once"), so a long list costs
+        // what a short one does. Each section's room above and below always there, so the
+        // pill's widget keeps its place (and its slide) as rows come and go.
+        let (near, far) = (p.scrolled - p.list.height, p.scrolled + 2.0 * p.list.height);
+        let mut y = 0.0;
+        let mut section = |head: Option<&'static str>, from: usize, to: usize, parts: &mut Vec<Element<'a, Message>>| {
+            if let Some(h) = head {
+                parts.push(drop::header(h, &c));
+                y += drop::HEADER;
+            }
+            let mut rows = Vec::new();
+            let (mut above, mut below) = (0.0, 0.0);
+            for start in (from..to).step_by(across) {
+                let end = (start + across).min(to);
+                if y + high < near {
+                    above += high;
+                } else if y > far {
+                    below += high;
+                } else {
+                    rows.push((start, end));
+                }
+                y += high;
+            }
+            parts.push(space().height(above).into());
+            let first = rows.first().map_or(from, |r| r.0);
+            let grid = |lit: bool| -> Element<'a, Message> {
+                Column::with_children(rows.iter().map(|&(start, end)| iced::widget::Row::with_children((start..start + across).map(|i| if i < end { tile(i, lit) } else { space().width(Length::Fill).into() })).width(Length::Fill).into()))
+                .into()
+            };
+            let count = rows.last().map_or(0, |r| r.1) - first;
+            let room = rows.len() * across;
+            parts.push(Highlight::new(grid(false), grid(true), p.cursor.checked_sub(first).filter(|&i| i < count), None, &c).grid().corner(ROUND_MEDIUM).skip((count..room).collect()).into());
+            parts.push(space().height(below).into());
+        };
+        let mut parts: Vec<Element<'a, Message>> = Vec::new();
+        if p.shown.is_empty() {
+            parts.push(container(text("No results").size(BODY).line_height(LINE_TIGHT).color(c.muted)).padding([GAP_4, GAP_2]).into());
+        } else if p.recent > 0 {
+            section(Some("Recently Used"), 0, p.recent, &mut parts);
+            section(Some("All Icons"), p.recent, loaded, &mut parts);
+        } else {
+            section(None, 0, loaded, &mut parts);
+        }
+        let list = scroll::list(Column::with_children(parts), c).id(picker_list()).on_scroll(|v| Message::PickerScrolled(v.absolute_offset().y, v.absolute_offset().y + 2.0 * v.bounds().height >= v.content_bounds().height)).height(Length::Shrink);
+        let field = search::field(picker_field(), "Search Icons", &p.query, Message::PickerType, Some(Message::PickerPick(None)), true, Length::Fill, &self.pictures.glass, &c);
+        let body = column![field, measured(list, Message::PickerList)].spacing(GAP_3).width(inner);
+        let card = ask::bare(container(body).max_height(self.size.height * PROMPT_HIGH - 2.0 * GAP_3), &c);
+        ask::over_at(card, (self.size.height * (1.0 - PROMPT_HIGH) / 2.0).round(), Message::PickerClose, &c)
     }
 
     /// Back and Forward on the default button bar (greyed with nowhere to go), then
@@ -635,6 +899,8 @@ fn events(event: iced::Event, status: iced::event::Status, _: window::Id) -> Opt
             None
         }
         iced::Event::Mouse(mouse::Event::ButtonPressed(b @ (mouse::Button::Back | mouse::Button::Forward))) => Some(Message::Mouse(b)),
+        // Esc even when the picker's search field took it (iced's text box keeps Esc).
+        iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key: key @ Key::Named(Named::Escape), modifiers, .. }) => Some(Message::Key(key, modifiers)),
         iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key, modifiers, .. }) if status == iced::event::Status::Ignored => Some(Message::Key(key, modifiers)),
         _ => None,
     }

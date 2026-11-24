@@ -10,9 +10,11 @@
 //! its name, 6 round the rows, a section break 10; `layer`'s menu Noctalia's popup
 //! shadow under it, no line round it (his ask 2026-11-09, late). The pictures stay 16
 //! (the buttons' own; Noctalia's menu marks are 12). A list of values (the calendar's
-//! times, Calendar Panel step 5) has rows with no picture (`Plain`); a menu longer than
-//! `MOST` rows, or than its window, scrolls (the shared list's bar and glide), and
-//! `show` opens it at its picked row.
+//! times, Calendar Panel step 5) has rows with no picture (`Plain`); a row's picture can
+//! be a letter of a picture font (`Letter`: Notes' Boxicons, Notes Icons plan step 2); a
+//! menu longer than `MOST` rows, or than its window, scrolls (the shared list's bar and
+//! glide), and `show` opens it at its picked row. `header` is a section's name, for
+//! another list of choices (Notes' picture picker).
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -20,7 +22,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use iced::advanced::text::{self, Paragraph as _};
 use iced::widget::scrollable::AbsoluteOffset;
 use iced::widget::{Id, Row as Across, column, container, image, mouse_area, opaque, operation, pin, row, space, text as label};
-use iced::{Alignment, Color, Element, Length, Padding, Pixels, Point, Renderer, Shadow, Size, Task, Vector, border};
+use iced::{Alignment, Color, Element, Font, Length, Padding, Pixels, Point, Renderer, Shadow, Size, Task, Vector, border};
 
 use crate::colours::Colours;
 use crate::pill::Highlight;
@@ -112,16 +114,32 @@ pub struct Plain<'a, M> {
     pub pick: M,
 }
 
+/// A row whose picture is a letter of a picture font (Notes' Boxicons, `icons::letter`),
+/// drawn the pictures' size in `ink`.
+pub struct Letter<'a, M> {
+    pub letter: char,
+    pub font: Font,
+    pub label: &'a str,
+    pub pick: M,
+}
+
 #[allow(clippy::large_enum_variant)] // a handful, made per frame only while open
 pub enum Item<'a, M> {
     Header(&'static str),
     Row(Row<'a, M>),
     Plain(Plain<'a, M>),
+    Letter(Letter<'a, M>),
 }
 
-/// A row as drawn: a `Row`'s or a `Plain`'s.
+/// A row's picture: drawn, or a font's letter.
+enum Picture {
+    Drawn(Pair),
+    Letter(char, Font),
+}
+
+/// A row as drawn: a `Row`'s, a `Plain`'s or a `Letter`'s.
 struct Line<'a, M> {
-    icon: Option<Pair>,
+    icon: Option<Picture>,
     label: &'a str,
     after: Option<Pair>,
     picked: bool,
@@ -138,6 +156,7 @@ pub fn width<M>(items: &[Item<'_, M>]) -> f32 {
         .iter()
         .filter_map(|item| match item {
             Item::Row(r) => Some(ICON as f32 + GAP_1 + text_width_at(r.label, SMALL, text::Shaping::Auto) + if r.after.is_some() { GAP_1 + ICON_SM as f32 } else { 0.0 }),
+            Item::Letter(r) => Some(ICON as f32 + GAP_1 + text_width_at(r.label, SMALL, text::Shaping::Auto)),
             Item::Plain(p) => Some(text_width_at(p.label, SMALL, text::Shaping::Auto)),
             Item::Header(_) => None,
         })
@@ -210,7 +229,12 @@ fn rows<'a, M: Clone + 'a>(items: Vec<Item<'a, M>>, check: Option<&Pair>, c: Col
         let rows = std::mem::take(group);
         let plain: Element<'a, M> = column(rows.iter().map(|r| {
             let words = label(r.label).size(SMALL).font(MEDIUM).line_height(LINE_TIGHT).color(c.ink).wrapping(label::Wrapping::None);
-            let picture = r.icon.as_ref().map(|icon| image(icon.get(false)).width(ICON as f32).height(ICON as f32));
+            let picture = r.icon.as_ref().map(|icon| -> Element<'a, M> {
+                match icon {
+                    Picture::Drawn(p) => image(p.get(false)).width(ICON as f32).height(ICON as f32).into(),
+                    Picture::Letter(l, font) => label(l.to_string()).font(*font).size(ICON as f32).line_height(Pixels(ICON as f32)).color(c.ink).width(ICON as f32).wrapping(label::Wrapping::None).into(),
+                }
+            });
             let mut name = Across::new().push(picture).push(words).spacing(GAP_1).align_y(Alignment::Center);
             if let Some(after) = &r.after {
                 name = name.push(image(after.get(false)).width(ICON_SM as f32).height(ICON_SM as f32));
@@ -227,8 +251,9 @@ fn rows<'a, M: Clone + 'a>(items: Vec<Item<'a, M>>, check: Option<&Pair>, c: Col
     };
     for item in items {
         match item {
-            Item::Row(r) => group.push(Line { icon: Some(r.icon), label: r.label, after: r.after, picked: r.picked, pick: r.pick }),
+            Item::Row(r) => group.push(Line { icon: Some(Picture::Drawn(r.icon)), label: r.label, after: r.after, picked: r.picked, pick: r.pick }),
             Item::Plain(p) => group.push(Line { icon: None, label: p.label, after: None, picked: p.picked, pick: p.pick }),
+            Item::Letter(l) => group.push(Line { icon: Some(Picture::Letter(l.letter, l.font)), label: l.label, after: None, picked: false, pick: l.pick }),
             Item::Header(h) => {
                 let first = parts.is_empty() && group.is_empty();
                 flush(&mut group, &mut parts);
@@ -238,13 +263,21 @@ fn rows<'a, M: Clone + 'a>(items: Vec<Item<'a, M>>, check: Option<&Pair>, c: Col
                     let line = container(space()).height(STROKE).width(Length::Fill).style(move |_| container::background(c.hairline));
                     parts.push(container(line).padding(Padding { top: GAP_1, ..Padding::ZERO }).height(MENU_RULE).into());
                 }
-                // A header: Noctalia's, bold in the second text colour.
-                parts.push(container(label(h).size(SMALL).font(BOLD).line_height(LINE_TIGHT).color(c.muted)).padding([0.0, GAP_2]).height(CONTROL_SM).align_y(Alignment::Center).into());
+                parts.push(header(h, &c));
             }
         }
     }
     flush(&mut group, &mut parts);
     column(parts).into()
+}
+
+/// A `header`'s height: a small control's.
+pub const HEADER: f32 = CONTROL_SM;
+
+/// A section's name: Noctalia's header, bold in the second text colour, `HEADER` high, a
+/// gap in (a menu's, a list of choices' such as Notes' picture picker).
+pub fn header<'a, M: 'a>(words: &'a str, c: &Colours) -> Element<'a, M> {
+    container(label(words).size(SMALL).font(BOLD).line_height(LINE_TIGHT).color(c.muted)).padding([0.0, GAP_2]).height(HEADER).align_y(Alignment::Center).into()
 }
 
 #[cfg(test)]

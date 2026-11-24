@@ -10,7 +10,8 @@
 //! hover patch, shown at once, none on the pill's own item (Noctalia's `Tab` /
 //! `TabActive` buttons); a gap between items belongs to the nearest one, so the patch
 //! never blinks off between them. Its greys are Search's for a card (Search Look): the
-//! pill `wash`, the patch `hover`.
+//! pill `wash`, the patch `hover`. A grid (`grid`, Notes' picture picker: Iconize's
+//! tiles) is a column of rows, its items the rows' own; the pill slides both ways.
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Tree, Widget, tree};
@@ -47,6 +48,8 @@ pub struct Highlight<'a, Message> {
     skip: Vec<usize>,
     /// A line this thick along the items' foot instead of a pill behind them (`under`).
     under: Option<f32>,
+    /// A column of rows, the items the rows' own (`grid`).
+    grid: bool,
 }
 
 impl<'a, Message> Highlight<'a, Message> {
@@ -57,7 +60,7 @@ impl<'a, Message> Highlight<'a, Message> {
     /// The hover patch alone, no pill ever (a drop menu's rows): no lit copy is built.
     pub fn hover(plain: impl Into<Element<'a, Message>>, c: &Colours) -> Self {
         let (accent, patch) = (c.wash, c.hover);
-        Self { plain: plain.into(), lit: None, rest: None, held: None, accent, patch, across: false, thick: None, corner: None, off: false, skip: Vec::new(), under: None }
+        Self { plain: plain.into(), lit: None, rest: None, held: None, accent, patch, across: false, thick: None, corner: None, off: false, skip: Vec::new(), under: None, grid: false }
     }
 
     pub fn across(mut self) -> Self {
@@ -96,6 +99,19 @@ impl<'a, Message> Highlight<'a, Message> {
         self.under = Some(thick);
         self
     }
+
+    /// A grid: `plain` (and `lit`) a column of rows, the items the rows' own, counted row
+    /// by row; the patch on the item under the pointer (none off them: a short last row),
+    /// the pill sliding across and down.
+    pub fn grid(mut self) -> Self {
+        self.grid = true;
+        self
+    }
+}
+
+/// The items' places: the children, or in a grid the rows' children.
+fn items(plain: Layout<'_>, grid: bool) -> Vec<Rectangle> {
+    if grid { plain.children().flat_map(|row| row.children()).map(|i| i.bounds()).collect() } else { plain.children().map(|i| i.bounds()).collect() }
 }
 
 struct State {
@@ -105,6 +121,8 @@ struct State {
     alpha: Tween,
     /// Where the item it is on sits across: start (from the widget's) and thickness.
     cross: (f32, f32),
+    /// In a grid, the same sliding (`grid`).
+    across: Option<(Tween, Tween)>,
     /// The item under the pointer.
     hover: Option<usize>,
     now: Option<Instant>,
@@ -116,7 +134,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Highlight<'_, Message> {
     }
 
     fn state(&self) -> tree::State {
-        tree::State::new(State { pill: None, alpha: Tween::new(0.0, motion::EFFECTS), cross: (0.0, 0.0), hover: None, now: None })
+        tree::State::new(State { pill: None, alpha: Tween::new(0.0, motion::EFFECTS), cross: (0.0, 0.0), across: None, hover: None, now: None })
     }
 
     fn children(&self) -> Vec<Tree> {
@@ -146,11 +164,12 @@ impl<Message> Widget<Message, Theme, Renderer> for Highlight<'_, Message> {
             _ => Instant::now(),
         };
         s.now = Some(now);
-        let items: Vec<Rectangle> = plain.children().map(|item| item.bounds()).collect();
+        let items = items(plain, self.grid);
         let b = layout.bounds();
-        // Anywhere on the widget: the nearest item along it, gaps included.
+        // Anywhere on the widget: the nearest item along it, gaps included (a grid: the one under it).
         let along = |r: &Rectangle, p: iced::Point| if self.across { (r.x - p.x).max(p.x - r.x - r.width) } else { (r.y - p.y).max(p.y - r.y - r.height) };
-        let hovered = cursor.position_over(b).and_then(|p| (0..items.len()).min_by(|&i, &j| along(&items[i], p).total_cmp(&along(&items[j], p)))).filter(|i| !self.skip.contains(i));
+        let nearest = |p: iced::Point| if self.grid { items.iter().position(|r| r.contains(p)) } else { (0..items.len()).min_by(|&i, &j| along(&items[i], p).total_cmp(&along(&items[j], p))) };
+        let hovered = cursor.position_over(b).and_then(nearest).filter(|i| !self.skip.contains(i));
         if hovered != s.hover {
             s.hover = hovered;
             shell.request_redraw();
@@ -174,8 +193,21 @@ impl<Message> Widget<Message, Theme, Renderer> for Highlight<'_, Message> {
             py.go(y, now);
             ph.go(h, now);
         }
+        let mut moving = py.moving(now) || ph.moving(now);
+        if self.grid {
+            let (x, w) = s.cross;
+            let (px, pw) = s.across.get_or_insert_with(|| (Tween::new(x, motion::SPATIAL), Tween::new(w, motion::SPATIAL)));
+            if s.alpha.value(now) < 0.01 {
+                px.set(x);
+                pw.set(w);
+            } else {
+                px.go(x, now);
+                pw.go(w, now);
+            }
+            moving = moving || px.moving(now) || pw.moving(now);
+        }
         s.alpha.go(1.0, now);
-        if py.moving(now) || ph.moving(now) || s.alpha.moving(now) {
+        if moving || s.alpha.moving(now) {
             shell.request_redraw();
         }
     }
@@ -188,8 +220,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Highlight<'_, Message> {
         let corner = self.corner.unwrap_or(ROUND_FULL);
         // Noctalia's hover, under the items: the item's square, the pill's thickness across.
         let picked = self.held.or(self.rest);
-        let hovered = s.hover.filter(|&i| !self.off && Some(i) != picked).and_then(|i| plain.children().nth(i));
-        if let Some(item) = hovered.map(|l| l.bounds()) {
+        let hovered = s.hover.filter(|&i| !self.off && Some(i) != picked).and_then(|i| items(plain, self.grid).get(i).copied());
+        if let Some(item) = hovered {
             let patch = match (self.thick, self.across) {
                 (Some(t), true) => Rectangle { y: b.y + (b.height - t) / 2.0, height: t, ..item },
                 (Some(t), false) => Rectangle { x: b.x + (b.width - t) / 2.0, width: t, ..item },
@@ -209,9 +241,10 @@ impl<Message> Widget<Message, Theme, Renderer> for Highlight<'_, Message> {
             return;
         }
         let (start, along) = (py.value(now), ph.value(now));
-        let (cross, thick) = match self.thick {
-            Some(t) => ((if self.across { b.height } else { b.width } - t) / 2.0, t),
-            None => s.cross,
+        let (cross, thick) = match (self.thick, &s.across) {
+            (Some(t), _) => ((if self.across { b.height } else { b.width } - t) / 2.0, t),
+            (None, Some((px, pw))) if self.grid => (px.value(now), pw.value(now)),
+            (None, _) => s.cross,
         };
         let pill = if self.across { Rectangle { x: b.x + start, y: b.y + cross, width: along, height: thick } } else { Rectangle { x: b.x + cross, y: b.y + start, width: thick, height: along } };
         let (pill, radius) = match self.under {

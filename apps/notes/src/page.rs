@@ -44,6 +44,11 @@ const LADDER: [f32; 6] = [1.618, 1.462, 1.318, 1.188, 1.076, 1.0];
 const LADDER_LINE: [f32; 6] = [1.2, 1.2, 1.3, 1.4, 1.5, 1.5];
 /// The room under the page's name, of its size (`--inline-title-margin-bottom`).
 const NAME_GAP: f32 = 0.5;
+/// Iconize's room after a picked picture: before the page's name 8 (`.iconize-title-icon`
+/// `margin-right: var(--size-4-2)`), before a link's words 4 (`.iconize-icon-in-link`,
+/// `--size-2-2`).
+const NAME_PICTURE_GAP: f32 = 8.0;
+const LINK_PICTURE_GAP: f32 = 4.0;
 /// Obsidian's code and tag size, of the words round them (`--font-smaller`).
 const SMALLER: f32 = 0.875;
 /// A missing link's strength (`--link-unresolved-opacity`).
@@ -113,6 +118,9 @@ pub struct Look<'a> {
 
 pub struct Page {
     pub title: String,
+    /// The picture picked for the page (`icons::Picks`), and for each link's page.
+    picture: Option<char>,
+    link_pictures: HashMap<usize, char>,
     pub doc: Doc,
     pub dests: Vec<Dest>,
     /// Each picture shown on the page, by its link.
@@ -127,10 +135,12 @@ pub struct Page {
 }
 
 impl Page {
-    pub fn new(path: &Path, source: &str, index: &Index, room: f32, c: &Colours) -> Self {
+    pub fn new(path: &Path, source: &str, index: &Index, picks: &crate::icons::Picks, room: f32, c: &Colours) -> Self {
         let doc = doc::read(source);
         let title = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        let mut page = Self { title, dests: index.dests(&doc.links, path), doc, pictures: HashMap::new(), columns: HashMap::new(), room, cuts: Default::default() };
+        let dests = index.dests(&doc.links, path);
+        let link_pictures = dests.iter().enumerate().filter_map(|(i, d)| if let Dest::File(p, _) = d { Some((i, picks.letter(p)?)) } else { None }).collect();
+        let mut page = Self { title, picture: picks.letter(path), link_pictures, dests, doc, pictures: HashMap::new(), columns: HashMap::new(), room, cuts: Default::default() };
         page.found(c);
         page
     }
@@ -178,7 +188,13 @@ impl Page {
 
     pub fn view<'a>(&'a self, l: &Look<'a>) -> Element<'a, Act> {
         let c = l.c;
-        let title = text(self.title.as_str()).font(BOLD).size(size(0)).line_height(Pixels(high(size(0), LADDER_LINE[0]))).color(c.ink);
+        let name = |words: String, font: Font| text(words).font(font).size(size(0)).line_height(Pixels(high(size(0), LADDER_LINE[0]))).color(c.ink);
+        // A picked picture before it, on its first line (Iconize's flex row: a long name
+        // wraps beside the picture, not under it).
+        let title: Element<'a, Act> = match self.picture {
+            Some(p) => row![name(p.to_string(), crate::icons::FONT), name(self.title.clone(), BOLD)].spacing(NAME_PICTURE_GAP).into(),
+            None => name(self.title.clone(), BOLD).into(),
+        };
         let mut page = column![container(title).padding(Padding::default().bottom((size(0) * NAME_GAP).round())), self.blocks(&self.doc.blocks, self.room, l, false, Inside::default())];
         if !self.doc.notes.is_empty() {
             let notes = Column::with_children(self.doc.notes.iter().enumerate().map(|(n, blocks)| {
@@ -258,6 +274,9 @@ impl Page {
                     parts.push(p.into());
                 }
                 _ => {
+                    if let Some(p) = self.link_picture(line, k, &l.c) {
+                        spans.extend([p, self::room(LINK_PICTURE_GAP)]);
+                    }
                     place(&mut spans, self.inline_words(i, font, size, tall, done, &l.c));
                     if let Some(arrow) = self.web_end(line, k, size, &l.c) {
                         spans.push(arrow);
@@ -331,6 +350,23 @@ impl Page {
         }
         let arrow = crate::icons::letter(crate::icons::WEB)?;
         Some(Span::new(arrow.to_string()).font(crate::icons::FONT).size(size * WEB_SIZE).color(c.ink).link(*link))
+    }
+
+    /// The picture picked for the page a link goes to, when `line[k]` is the link's first
+    /// run (Iconize's `.iconize-icon-in-link`): the words' size, the link's colour,
+    /// pressable as it, no line under it.
+    fn link_picture<'a>(&self, line: &[Inline], k: usize, c: &Colours) -> Option<Span<'a, usize>> {
+        let link = match line.get(k)? {
+            Inline::Run(Run { link: Some(link), .. }) => *link,
+            Inline::Picture { link, .. } => *link,
+            Inline::Run(_) => return None,
+        };
+        let before = k.checked_sub(1).and_then(|j| line.get(j));
+        if matches!(before, Some(Inline::Run(r)) if r.link == Some(link)) {
+            return None;
+        }
+        let p = self.link_pictures.get(&link)?;
+        Some(Span::new(p.to_string()).font(crate::icons::FONT).color(c.accent).link(link))
     }
 
     /// Words made a link: `accent`, underlined; dimmed and not pressable when it goes nowhere.
