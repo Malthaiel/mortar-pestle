@@ -11,6 +11,7 @@
 
 pub mod ask;
 pub mod bar;
+pub mod bin;
 pub mod blob;
 pub mod bus;
 pub mod colours;
@@ -41,6 +42,7 @@ pub mod style;
 pub mod switch;
 pub mod tabs;
 pub mod tile;
+pub mod time;
 pub mod turned;
 pub mod watch;
 

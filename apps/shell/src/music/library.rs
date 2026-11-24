@@ -337,18 +337,20 @@ pub fn set_cover(name: &str, from: &Path) -> std::io::Result<PathBuf> {
 
 /// Songs to the bin, by key (Uninstall Playlist, piece D); their words go with them.
 pub fn trash_songs(keys: &[String]) -> std::io::Result<()> {
-    let mut files = Vec::new();
-    for key in keys {
-        let full = music().join(key);
-        let (Some(dir), Some(name)) = (full.parent(), full.file_name()) else { continue };
-        files.extend(fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_file() && p.file_stem() == Some(name) && !matches!(p.extension().and_then(|e| e.to_str()), Some("jpg" | "png"))));
-    }
-    trash(files)
+    let music = music();
+    trash(keys.iter().flat_map(|k| with_words(&music.join(k))).collect())
 }
 
-/// Files to the bin (`gio trash`, so they can come back).
+/// A song (its path without the ending) and its words: never a picture.
+fn with_words(song: &Path) -> Vec<PathBuf> {
+    let (Some(dir), Some(name)) = (song.parent(), song.file_name()) else { return Vec::new() };
+    fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_file() && p.file_stem() == Some(name) && !matches!(p.extension().and_then(|e| e.to_str()), Some("jpg" | "png"))).collect()
+}
+
+/// Files to the bin, so they can come back: the one Bin every app shares
+/// (`mp_ui::bin`), never `gio trash` (Ponytail Audit fix 4).
 fn trash(files: Vec<PathBuf>) -> std::io::Result<()> {
-    if files.is_empty() || std::process::Command::new("gio").args(["trash", "--"]).args(&files).status()?.success() { Ok(()) } else { Err(std::io::Error::other("gio trash failed")) }
+    files.iter().try_for_each(|f| mp_ui::bin::bin(f).map(drop))
 }
 
 /// A song's place on its album, from its file name: `NN Title` = disc 1, track NN;
@@ -491,56 +493,51 @@ fn save(album: &Album) {
     write(&path, out);
 }
 
-/// Uninstall (Windows'): the album's songs and their words go to the bin (`gio
-/// trash`, so they can come back); its folder, cover and `albums` line stay (his
-/// pick 2026-10-31: no asking, the bin is the undo).
+/// Uninstall (Windows'): the album's songs and their words go to the bin, so they
+/// can come back; its folder, cover and `albums` line stay (his pick 2026-10-31: no
+/// asking, the bin is the undo).
 pub fn uninstall(album: &Album) -> std::io::Result<()> {
-    trash(fs::read_dir(music().join(&album.key))?.flatten().map(|e| e.path()).filter(|p| p.is_file() && p.file_stem().is_none_or(|s| s != "cover")).collect())
+    trash(songs_of(&music().join(&album.key))?)
+}
+
+/// An album folder's songs and their words: every file but the cover.
+fn songs_of(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
+    Ok(fs::read_dir(dir)?.flatten().map(|e| e.path()).filter(|p| p.is_file() && p.file_stem().is_none_or(|s| s != "cover")).collect())
 }
 
 /// The album's uninstalled songs still in the bin go back where they were, the
 /// newest copy of each, so a Download after an Uninstall fetches nothing it has
-/// (his call 2026-10-31). Reads the bin as `gio trash` writes it (freedesktop:
-/// `Trash/info/<name>.trashinfo` says where `Trash/files/<name>` came from). The
-/// songs' keys.
+/// (his call 2026-10-31). The songs' keys.
 pub fn restore(album: &Album) -> Vec<String> {
-    let dir = music().join(&album.key);
-    restore_where(|from| from.parent() == Some(dir.as_path()))
+    let music = music();
+    let dir = music.join(&album.key);
+    restore_where(&music, |from| from.parent() == Some(dir.as_path()))
 }
 
 /// The songs (by key) still in the bin go back where they were, with their words
 /// (Download Playlist after its Uninstall, piece D); the keys back.
 pub fn restore_songs(keys: &[String]) -> Vec<String> {
-    let wanted: Vec<PathBuf> = keys.iter().map(|k| music().join(k)).collect();
-    restore_where(|from| wanted.iter().any(|w| from.parent() == w.parent() && from.file_stem() == w.file_name()))
+    let music = music();
+    let wanted: Vec<PathBuf> = keys.iter().map(|k| music.join(k)).collect();
+    restore_where(&music, |from| wanted.iter().any(|w| from.parent() == w.parent() && from.file_stem() == w.file_name()))
 }
 
 /// Files in the bin that came from where `wanted` says go back, the newest copy of
-/// each. Reads the bin as `gio trash` writes it (freedesktop: `Trash/info/<name>.
-/// trashinfo` says where `Trash/files/<name>` came from). The songs' keys back.
-fn restore_where(wanted: impl Fn(&Path) -> bool) -> Vec<String> {
-    let bin = share().join("Trash");
-    // Where each file came from: its newest copy's deletion time and name in the bin.
-    let mut newest: HashMap<PathBuf, (String, String)> = HashMap::new();
-    for entry in fs::read_dir(bin.join("info")).into_iter().flatten().flatten() {
-        let info = fs::read_to_string(entry.path()).unwrap_or_default();
-        let field = |k: &str| info.lines().find_map(|l| l.strip_prefix(k)).map(str::to_string);
-        let (Some(from), Some(when), Some(name)) = (field("Path="), field("DeletionDate="), entry.file_name().to_string_lossy().strip_suffix(".trashinfo").map(str::to_string)) else { continue };
-        let from = PathBuf::from(mp_ui::portal::unescape(&from));
-        if wanted(&from) && !from.exists() && newest.get(&from).is_none_or(|(at, _)| *at < when) {
-            newest.insert(from, (when, name));
-        }
-    }
-    let music = music();
+/// each: the Bin's list is newest first, so once one is back the older copies find
+/// their place taken and stay. The songs' keys under `music` back.
+fn restore_where(music: &Path, wanted: impl Fn(&Path) -> bool) -> Vec<String> {
     let mut back = Vec::new();
-    for (to, (_, name)) in newest {
-        if let Err(e) = fs::create_dir_all(to.parent().unwrap_or(&music)).and_then(|_| fs::rename(bin.join("files").join(&name), &to)) {
+    for item in mp_ui::bin::list() {
+        let to = &item.binned.from;
+        if !wanted(to) || to.symlink_metadata().is_ok() {
+            continue;
+        }
+        if let Err(e) = mp_ui::bin::restore(&item.binned) {
             eprintln!("mp-shell: music: restoring {}: {e}", to.display());
             continue;
         }
-        let _ = fs::remove_file(bin.join("info").join(format!("{name}.trashinfo")));
         if !matches!(to.extension().and_then(|e| e.to_str()), Some("jpg" | "png" | "lrc"))
-            && let Ok(key) = to.with_extension("").strip_prefix(&music)
+            && let Ok(key) = to.with_extension("").strip_prefix(music)
         {
             back.push(key.to_string_lossy().into_owned());
         }
@@ -552,9 +549,7 @@ fn restore_where(wanted: impl Fn(&Path) -> bool) -> Vec<String> {
 /// to the bin; its `albums` line deleted; no asking (his pick).
 pub fn remove(album: &Album) -> std::io::Result<()> {
     let dir = music().join(&album.key);
-    if !std::process::Command::new("gio").args(["trash", "--"]).arg(&dir).status()?.success() {
-        return Err(std::io::Error::other("gio trash failed"));
-    }
+    mp_ui::bin::bin(&dir)?;
     // Its artist's folder, when this was the last album in it.
     if let Some(artist) = dir.parent() {
         let _ = fs::remove_dir(artist);
@@ -626,6 +621,55 @@ mod tests {
         assert_eq!(playlist_name("x.png.new"), "x");
         assert_eq!(playlist_name(".jpg"), "Untitled");
         assert_eq!(playlist_name("v1.5 mix"), "v1.5 mix");
+    }
+
+    /// Ponytail Audit fix 5: an album's songs to the bin and back (Uninstall, then a
+    /// Download), one song with its words (Uninstall Playlist), and only the newest
+    /// copy back when the bin holds two.
+    #[test]
+    fn binned_songs_come_back() {
+        let dir = std::env::temp_dir().join(format!("mp-shell-bin-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        // SAFETY: this test alone reads XDG_DATA_HOME (the bin's home).
+        unsafe { std::env::set_var("XDG_DATA_HOME", &dir) };
+        let music = dir.join("Music");
+        let album = music.join("Artist/Album");
+        fs::create_dir_all(&album).unwrap();
+        let files = [("01 One.opus", "one"), ("01 One.lrc", "words"), ("02 Two.opus", "two"), ("cover.jpg", "cover")];
+        for (name, text) in files {
+            fs::write(album.join(name), text).unwrap();
+        }
+        let left = || {
+            let mut names: Vec<String> = fs::read_dir(&album).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+            names.sort();
+            names
+        };
+        let in_album = |from: &Path| from.parent() == Some(album.as_path());
+        // Uninstall: every song and its words, the cover stays; then all of it back.
+        trash(songs_of(&album).unwrap()).unwrap();
+        assert_eq!(left(), ["cover.jpg"]);
+        let mut back = restore_where(&music, in_album);
+        back.sort();
+        assert_eq!(back, ["Artist/Album/01 One", "Artist/Album/02 Two"]);
+        for (name, text) in files {
+            assert_eq!(fs::read_to_string(album.join(name)).unwrap(), text, "{name}");
+        }
+        // One song: it and its words, not the other song or the cover.
+        trash(with_words(&album.join("01 One"))).unwrap();
+        assert_eq!(left(), ["02 Two.opus", "cover.jpg"]);
+        // A newer copy binned after it (the older dated back, as both land in one
+        // second): the newer comes back, the older stays in the bin.
+        let old = mp_ui::bin::list().into_iter().find(|i| i.binned.from == album.join("01 One.opus")).unwrap().binned;
+        let info = old.root.join("info").join(format!("{}.trashinfo", old.name));
+        let dated: String = fs::read_to_string(&info).unwrap().lines().map(|l| if l.starts_with("DeletionDate=") { "DeletionDate=2000-01-01T00:00:00\n".to_string() } else { format!("{l}\n") }).collect();
+        fs::write(&info, dated).unwrap();
+        fs::write(album.join("01 One.opus"), "newer").unwrap();
+        trash(vec![album.join("01 One.opus")]).unwrap();
+        assert_eq!(restore_where(&music, in_album), ["Artist/Album/01 One"]);
+        assert_eq!(fs::read_to_string(album.join("01 One.opus")).unwrap(), "newer");
+        assert_eq!(fs::read_to_string(album.join("01 One.lrc")).unwrap(), "words");
+        assert_eq!(fs::read_to_string(old.file()).unwrap(), "one", "the older copy stays in the bin");
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

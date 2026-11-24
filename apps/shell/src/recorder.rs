@@ -442,7 +442,8 @@ impl Recorder<'_> {
             }
             Part::Trash(l, i) => {
                 let list = &mut s.lists[l];
-                if list.saved.get(i).is_some_and(|saved| record::trash(&saved.path)) {
+                // To the bin, no question (his call 2026-11-03): the one shared Bin.
+                if list.saved.get(i).is_some_and(|saved| mp_ui::bin::bin(&saved.path).is_ok()) {
                     list.saved.remove(i);
                 }
             }

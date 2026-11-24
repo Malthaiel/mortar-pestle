@@ -3,13 +3,13 @@
 //! A file on the home folder's drive goes to `$XDG_DATA_HOME/Trash`; one on another
 //! drive to that drive's `.Trash/$uid` (a shared sticky folder) or `.Trash-$uid`.
 //! Each holds `files/<name>` and `info/<name>.trashinfo` (where it came from, when).
+//! The one Bin of every app (the File Explorer, the music box, the recorder; Ponytail
+//! Audit fix 4, 2026-11-24): never `gio trash` or a hand-read `.trashinfo` again.
 
 use std::fs;
 use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-
-use crate::folder;
 
 /// One thing in a Bin: its Bin folder, its name in `files/`, where it came from.
 #[derive(Debug, Clone, PartialEq)]
@@ -43,7 +43,7 @@ fn uid() -> u32 {
 }
 
 pub fn home_bin() -> PathBuf {
-    mp_ui::desktop::xdg("XDG_DATA_HOME", ".local/share").join("Trash")
+    crate::desktop::xdg("XDG_DATA_HOME", ".local/share").join("Trash")
 }
 
 fn ready(root: &Path) -> io::Result<()> {
@@ -98,7 +98,7 @@ fn nth(name: &str, n: u32) -> String {
 }
 
 fn stamp(secs: i64) -> String {
-    let tm = folder::local(secs);
+    let tm = crate::time::local(secs);
     format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec)
 }
 
@@ -124,7 +124,7 @@ pub fn bin(path: &Path) -> io::Result<Binned> {
     ready(&home)?;
     let (root, named) = if fs::metadata(&home)?.dev() == dev { (home, path.to_path_buf()) } else { drive_bin(path, dev)? };
     let base = path.file_name().map(|n| n.to_string_lossy().into_owned()).ok_or_else(|| io::Error::other("no name"))?;
-    let body = format!("[Trash Info]\nPath={}\nDeletionDate={}\n", mp_ui::portal::address(&named).trim_start_matches("file://"), stamp(now()));
+    let body = format!("[Trash Info]\nPath={}\nDeletionDate={}\n", crate::portal::address(&named).trim_start_matches("file://"), stamp(now()));
     for n in 1.. {
         let b = Binned { root: root.clone(), name: nth(&base, n), from: path.to_path_buf() };
         // The info first, made only if new: it claims the name (the spec's way).
@@ -177,7 +177,7 @@ pub fn delete(path: &Path) -> io::Result<()> {
 fn roots() -> Vec<(PathBuf, Option<PathBuf>)> {
     let mut out = vec![(home_bin(), None)];
     let mounts = fs::read_to_string("/proc/self/mounts").unwrap_or_default();
-    for top in mounts.lines().filter_map(|l| l.split(' ').nth(1)).map(|t| PathBuf::from(mp_ui::portal::unescape(&t.replace("\\040", " ")))) {
+    for top in mounts.lines().filter_map(|l| l.split(' ').nth(1)).map(|t| PathBuf::from(crate::portal::unescape(&t.replace("\\040", " ")))) {
         for root in [top.join(".Trash").join(uid().to_string()), top.join(format!(".Trash-{}", uid()))] {
             if root.join("info").is_dir() && !out.iter().any(|(r, _)| *r == root) {
                 out.push((root, Some(top.clone())));
@@ -197,7 +197,7 @@ pub fn list() -> Vec<Item> {
             let text = fs::read_to_string(e.path()).unwrap_or_default();
             let field = |k: &str| text.lines().find_map(|l| l.strip_prefix(k)).map(str::trim);
             let Some(path) = field("Path=") else { continue };
-            let path = PathBuf::from(mp_ui::portal::unescape(path));
+            let path = PathBuf::from(crate::portal::unescape(path));
             let from = match &top {
                 Some(top) if path.is_relative() => top.join(path),
                 _ => path,
@@ -227,7 +227,7 @@ mod tests {
 
     #[test]
     fn bin_and_back() {
-        let dir = std::env::temp_dir().join(format!("mp-files-bin-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("mp-ui-bin-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("Trash")).unwrap();
         // SAFETY: this test alone reads XDG_DATA_HOME.
@@ -247,20 +247,6 @@ mod tests {
         assert!(restore(&one).is_err(), "never over another");
         forget(&one).unwrap();
         assert!(!one.file().exists() && !one.info().exists());
-        // Fable Sweep F3: a file copied over a folder of its name, Replace: the folder
-        // goes to the Bin with what's in it (it used to be deleted for good).
-        fs::create_dir_all(dir.join("to/Notes")).unwrap();
-        fs::write(dir.join("to/Notes/diary.txt"), "years").unwrap();
-        fs::write(dir.join("Notes"), "a file").unwrap();
-        let (tx, mut rx) = iced::futures::channel::mpsc::unbounded();
-        let (atx, arx) = std::sync::mpsc::channel();
-        atx.send((crate::ops::Pick::Replace, false)).unwrap();
-        crate::ops::run(crate::ops::Kind::Copy, vec![(dir.join("Notes"), dir.join("to/Notes"))], tx, arx, Default::default());
-        assert!(matches!(rx.try_recv(), Ok(crate::ops::News::Size(_))));
-        assert!(matches!(rx.try_recv(), Ok(crate::ops::News::Clash { dir: false, bins: true, .. })));
-        assert_eq!(fs::read_to_string(dir.join("to/Notes")).unwrap(), "a file");
-        let kept = list().into_iter().find(|i| i.binned.from == dir.join("to/Notes")).expect("the folder is in the Bin");
-        assert_eq!(fs::read_to_string(kept.binned.file().join("diary.txt")).unwrap(), "years");
         fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-use crate::bin::{self, Binned};
+use mp_ui::bin::{self, Binned};
 use crate::ops::Kind;
 
 /// Lines older than this drop off (his pick).

@@ -5,7 +5,6 @@
 //! (folders of 21,036 files). One program for every window; gone with the last.
 
 mod acts;
-mod bin;
 mod bus;
 mod folder;
 mod kind;
@@ -21,6 +20,7 @@ use iced::keyboard::{Key, Modifiers, key::Named};
 use iced::widget::{Id, column, container, image, mouse_area, operation, row, scrollable, space, stack, text};
 use iced::{Alignment, Color, Element, Length, Point, Rectangle, Size, Subscription, Task, border, mouse, window};
 use mp_ui::bar::{self, Bar};
+use mp_ui::bin;
 use mp_ui::colours::{self, Colours};
 use mp_ui::drop::{self, Item};
 use mp_ui::icon::Pair;

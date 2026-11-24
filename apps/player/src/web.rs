@@ -133,15 +133,19 @@ fn child(cmd: &mut Command) -> &mut Command {
     }
 }
 
+/// A yt-dlp that hangs is ended after 60 s (coreutils' `timeout`, the strip's own
+/// `LOOK_UP` in `apps/shell/src/music/web.rs`; no crate is shared between them), so a
+/// song never stays fetching for good (Ponytail Audit fix 7). Never start it bare.
 fn look_up(link: &str) -> Option<Found> {
-    let mut yt = Command::new("yt-dlp");
-    yt.args(["--ignore-config", "-f", FORMAT, "--no-playlist"]);
+    let mut yt = Command::new("timeout");
+    yt.args(["60", "yt-dlp", "--ignore-config", "-f", FORMAT, "--no-playlist"]);
     for p in PRINT {
         yt.args(["--print", p]);
     }
     let out = child(yt.arg("--").arg(link)).output().ok()?;
     if !out.status.success() {
-        eprintln!("mp-player: yt-dlp {link}: {}", String::from_utf8_lossy(&out.stderr).trim().lines().last().unwrap_or_default());
+        let why = if out.status.code() == Some(124) { "no answer in 60 s".into() } else { String::from_utf8_lossy(&out.stderr).trim().lines().last().unwrap_or_default().to_string() };
+        eprintln!("mp-player: yt-dlp {link}: {why}");
     }
     Found::parse(&String::from_utf8_lossy(&out.stdout))
 }

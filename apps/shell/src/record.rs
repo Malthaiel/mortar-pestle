@@ -283,11 +283,6 @@ pub fn show(folder: &Path) {
     niri::act(json!({ "Spawn": { "command": ["mp-files", folder.to_string_lossy()] } }));
 }
 
-/// To the bin (his call 2026-11-03: no question).
-pub fn trash(path: &Path) -> bool {
-    Command::new("gio").args(["trash", "--"]).arg(path).status().is_ok_and(|s| s.success())
-}
-
 /// "Nov 3, 9:45 PM".
 fn when(t: SystemTime) -> String {
     const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

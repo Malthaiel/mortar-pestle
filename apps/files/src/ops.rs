@@ -142,7 +142,7 @@ impl Run<'_> {
                 Pick::Replace if dirs => merge = true,
                 // A file over a folder or the other way: the old one goes to the
                 // Bin first (a whole folder is never lost to one press).
-                Pick::Replace if swap => drop(crate::bin::bin(&to)?),
+                Pick::Replace if swap => drop(mp_ui::bin::bin(&to)?),
                 Pick::Replace => {}
             }
         }
@@ -159,7 +159,7 @@ impl Run<'_> {
         // or failed inside stays where it was (GNOME Files' "don't delete source if
         // there was a skipped file").
         if self.kind == Kind::Move && whole {
-            crate::bin::delete(from)?;
+            mp_ui::bin::delete(from)?;
         }
         Ok((whole || to.symlink_metadata().is_ok()).then_some(to))
     }
@@ -220,7 +220,7 @@ impl Run<'_> {
         };
         let whole = self.copy(a, &at)?;
         if whole && self.kind == Kind::Move {
-            crate::bin::delete(a)?;
+            mp_ui::bin::delete(a)?;
         }
         Ok(whole)
     }
@@ -233,7 +233,7 @@ impl Run<'_> {
             Pick::Replace if a && b => Some(to.to_path_buf()),
             Pick::Replace => {
                 if a != b {
-                    crate::bin::bin(to)?;
+                    mp_ui::bin::bin(to)?;
                 }
                 Some(to.to_path_buf())
             }
@@ -391,6 +391,26 @@ mod tests {
         if fs::metadata(&home).unwrap().dev() != fs::metadata(&d).unwrap().dev() {
             assert_eq!(dropped(&d.join("a/x.txt"), &home), Kind::Copy);
         }
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// Fable Sweep F3: a file copied over a folder of its name, Replace: the folder
+    /// goes to the Bin with what's in it (it used to be deleted for good).
+    #[test]
+    fn replace_bins_the_folder() {
+        let d = std::env::temp_dir().join(format!("mp-files-bin-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(d.join("Trash")).unwrap();
+        // SAFETY: this test alone reads XDG_DATA_HOME (the Bin's home).
+        unsafe { std::env::set_var("XDG_DATA_HOME", &d) };
+        fs::create_dir_all(d.join("to/Notes")).unwrap();
+        fs::write(d.join("to/Notes/diary.txt"), "years").unwrap();
+        fs::write(d.join("Notes"), "a file").unwrap();
+        let news = job(Kind::Copy, vec![(d.join("Notes"), d.join("to/Notes"))], &[(Pick::Replace, false)]);
+        assert!(news.iter().any(|n| matches!(n, News::Clash { dir: false, bins: true, .. })));
+        assert_eq!(fs::read_to_string(d.join("to/Notes")).unwrap(), "a file");
+        let kept = mp_ui::bin::list().into_iter().find(|i| i.binned.from == d.join("to/Notes")).expect("the folder is in the Bin");
+        assert_eq!(fs::read_to_string(kept.binned.file().join("diary.txt")).unwrap(), "years");
         fs::remove_dir_all(&d).unwrap();
     }
 

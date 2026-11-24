@@ -195,8 +195,15 @@ fn saved_groups(at: &Path) -> Option<Vec<Group>> {
 
 /// Runs curl and gives what it printed, or none when it failed or the server refused.
 pub(crate) fn curl(args: &[&str]) -> Option<Vec<u8>> {
-    let out = Command::new("curl").args(["-sSLf", "--max-time", "15", "-A", AGENT]).args(args).output().ok()?;
-    out.status.success().then_some(out.stdout)
+    answered(args).ok()
+}
+
+/// `curl`, telling a refusal from no answer: `Err(true)` when the server answered
+/// with an error (curl's exit 22 under `-f`, a 404), `Err(false)` when it never
+/// answered (offline, timed out). Only a refusal may be kept as "none" for good.
+fn answered(args: &[&str]) -> Result<Vec<u8>, bool> {
+    let out = Command::new("curl").args(["-sSLf", "--max-time", "15", "-A", AGENT]).args(args).output().map_err(|_| false)?;
+    if out.status.success() { Ok(out.stdout) } else { Err(out.status.code() == Some(22)) }
 }
 
 /// An artist's release groups' listens on ListenBrainz; none when refused.
@@ -210,23 +217,34 @@ fn group_plays(id: &str) -> HashMap<String, u64> {
 /// kworb has answered): each link on MusicBrainz until one has a page (C418's first is
 /// dead), else the same name on kworb's list of Spotify's biggest 3,000.
 fn kworb_page(id: &str, name: &str) -> Option<String> {
-    let page = |spotify: &str| String::from_utf8(curl(&[&format!("https://kworb.net/spotify/artist/{spotify}_songs.html")])?).ok();
+    let url = |spotify: &str| format!("https://kworb.net/spotify/artist/{spotify}_songs.html");
+    let page = |spotify: &str| String::from_utf8(curl(&[&url(spotify)])?).ok();
     let path = cache().join("spotify").join(id);
     if let Ok(kept) = fs::read_to_string(&path) {
         return if kept.is_empty() { None } else { page(&kept) };
     }
     let v: Value = serde_json::from_str(&ask(&format!("artist/{id}?inc=url-rels&fmt=json"), &[])?).ok()?;
     let links = v["relations"].as_array()?.iter().filter_map(|r| r["url"]["resource"].as_str()).filter_map(|u| u.split("open.spotify.com/artist/").nth(1)?.split(['/', '?']).next());
+    // A linked page that never answered (offline, timed out) keeps nothing, so the next
+    // look asks again: one blip used to keep "none" for good (Ponytail Audit fix 6).
+    let mut all_answered = true;
     for spotify in links {
-        if let Some(found) = page(spotify) {
-            library::write(&path, spotify.into());
-            return Some(found);
+        match answered(&[&url(spotify)]) {
+            Ok(body) => {
+                if let Ok(found) = String::from_utf8(body) {
+                    library::write(&path, spotify.into());
+                    return Some(found);
+                }
+            }
+            Err(refused) => all_answered &= refused,
         }
     }
     let list = String::from_utf8(curl(&["https://kworb.net/spotify/artists.html"])?).ok()?;
     let named = list.split("/spotify/artist/").skip(1).find(|r| r.split_once("\">").is_some_and(|(_, rest)| rest.split('<').next().is_some_and(|n| n.eq_ignore_ascii_case(name))));
     let spotify = named.and_then(|r| r.split('_').next()).unwrap_or_default();
-    library::write(&path, spotify.into());
+    if all_answered {
+        library::write(&path, spotify.into());
+    }
     if spotify.is_empty() { None } else { page(spotify) }
 }
 
@@ -588,5 +606,12 @@ mod tests {
         assert!(!fresh("https://x/videoplayback"));
         assert!(!fresh(""));
         assert_eq!(plain("AC/DC - T.N.T. (Live)"), "acdctntlive");
+    }
+
+    /// Ponytail Audit fix 6: no answer (nothing listens on port 1) is never a refusal,
+    /// so it can't be kept as an artist's "none" for good.
+    #[test]
+    fn no_answer_is_not_a_refusal() {
+        assert_eq!(answered(&["http://127.0.0.1:1/"]), Err(false));
     }
 }

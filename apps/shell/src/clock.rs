@@ -1,4 +1,4 @@
-//! Local time through libc, and one wake-up at the start of each minute.
+//! Local time (`mp_ui::time`), and one wake-up at the start of each minute.
 
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -10,12 +10,7 @@ pub struct Now(pub libc::tm);
 
 /// `secs` since 1970 as this place's date and time.
 pub fn at(secs: i64) -> Now {
-    // SAFETY: localtime_r only writes the tm it is given.
-    unsafe {
-        let mut tm = std::mem::zeroed();
-        libc::localtime_r(&secs, &mut tm);
-        Now(tm)
-    }
+    Now(mp_ui::time::local(secs))
 }
 
 pub fn now() -> Now {

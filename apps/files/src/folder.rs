@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use mp_ui::sort::natural;
+use mp_ui::time::local;
 
 use crate::kind::{self, Kind};
 
@@ -140,15 +141,6 @@ pub fn date(secs: i64) -> String {
         format!("{} {month}", then.tm_mday)
     } else {
         format!("{} {month} {}", then.tm_mday, then.tm_year + 1900)
-    }
-}
-
-pub fn local(secs: i64) -> libc::tm {
-    // SAFETY: localtime_r fills the zeroed tm we own; the time is a plain number.
-    unsafe {
-        let mut tm: libc::tm = std::mem::zeroed();
-        libc::localtime_r(&(secs as libc::time_t), &mut tm);
-        tm
     }
 }
 
