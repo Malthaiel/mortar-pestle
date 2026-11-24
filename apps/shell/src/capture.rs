@@ -133,18 +133,18 @@ impl Pictures {
     pub fn new(c: &Colours) -> Self {
         let big = |svg: &[u8]| icon::svg(svg, ICON_LG, c.ink);
         let pair = |svg: &[u8]| Pair::new(svg, ICON, c.ink, c.ink);
-        let replay = pic!("bx-repeat", "tb-repeat");
+        let replay = pic!("bx-repeat");
         Self {
             replay: [big(replay), icon::svg(replay, ICON_LG, c.faint)],
-            full: big(pic!("bx-fullscreen", "tb-maximize")),
-            region: big(pic!("bx-square-dashed", "tb-square-dashed")),
-            window: big(pic!("bx-window", "tb-app-window")),
-            files: big(pic!("bx-folder", "tb-folder")),
-            settings: big(pic!("bx-cog", "tb-settings")),
-            back: icon::svg(pic!("bx-chevron-left", "tb-chevron-left"), ICON, c.ink),
-            length: pair(pic!("bx-clock", "tb-clock")),
-            screen: pair(pic!("bx-desktop", "tb-device-desktop")),
-            check: pair(pic!("bx-check", "tb-check")),
+            full: big(pic!("bx-fullscreen")),
+            region: big(pic!("bx-square-dashed")),
+            window: big(pic!("bx-window")),
+            files: big(pic!("bx-folder")),
+            settings: big(pic!("bx-cog")),
+            back: icon::svg(pic!("bx-chevron-left"), ICON, c.ink),
+            length: pair(pic!("bx-clock")),
+            screen: pair(pic!("bx-desktop")),
+            check: pair(pic!("bx-check")),
         }
     }
 }

@@ -67,11 +67,11 @@ pub struct Pictures {
 
 impl Pictures {
     pub fn new(c: &Colours) -> Self {
-        let bell = pic!("bx-bell", "tb-bell");
+        let bell = pic!("bx-bell");
         Self {
-            down: icon::svg(pic!("bx-chevron-down", "tb-chevron-down"), style::ICON, c.ink),
-            up: icon::svg(pic!("bx-chevron-up", "tb-chevron-up"), style::ICON, c.ink),
-            close: icon::svg(pic!("bx-x", "tb-x"), style::ICON, c.ink),
+            down: icon::svg(pic!("bx-chevron-down"), style::ICON, c.ink),
+            up: icon::svg(pic!("bx-chevron-up"), style::ICON, c.ink),
+            close: icon::svg(pic!("bx-x"), style::ICON, c.ink),
             bell: icon::svg(bell, style::ICON, c.ink),
             bell_on_error: icon::svg(bell, style::ICON, c.ground),
         }

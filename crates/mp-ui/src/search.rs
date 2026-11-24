@@ -15,7 +15,7 @@ use crate::style::{GAP_2, ICON};
 
 /// The glass, plain and lit (`ink` both, as the music box's): made once per colour change.
 pub fn glass(c: &Colours) -> Pair {
-    Pair::new(pic!("bx-search", "tb-search"), ICON, c.ink, c.ink)
+    Pair::new(pic!("bx-search"), ICON, c.ink, c.ink)
 }
 
 /// The field: `placeholder` while empty, `typing` lighting it, `width` its words' room,

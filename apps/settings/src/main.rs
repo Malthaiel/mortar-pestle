@@ -1,8 +1,8 @@
 //! Settings (Settings Window plan; Keybinds plan step 2): one small window, started on
 //! demand (the Start menu's list, the bar's cog, Super+I) and gone when its window closes
 //! (Super+Q, or Esc: windows have no title strip since Search Look step 1). A second start
-//! brings the open window forward and ends. A side list picks the page: Look (the icon
-//! set), Wallpaper (the desktop's picture, `wallpaper.rs`), Keybinds (every desktop
+//! brings the open window forward and ends. A side list picks the page: Wallpaper (the
+//! desktop's picture, `wallpaper.rs`; the first page), Keybinds (every desktop
 //! shortcut, changed by recording new keys) or Display (the main screen games measure,
 //! read by our X bridge).
 //! `mp-settings keybinds` opens on Keybinds (with one open, it is told to switch: SIGUSR1);
@@ -12,7 +12,6 @@ mod inhibit;
 mod wallpaper;
 
 use std::path::PathBuf;
-use std::process::Command;
 use std::sync::Arc;
 
 use iced::futures::channel::mpsc;
@@ -21,7 +20,7 @@ use iced::border;
 use iced::{Alignment, Color, Element, Length, Size, Subscription, Task, keyboard, mouse, window};
 use mp_ui::bar::{self, Bar};
 use mp_ui::colours::{self, Colours};
-use mp_ui::icon::{self, Pair, Set};
+use mp_ui::icon::Pair;
 use mp_ui::keys::{self, Bind, Combo, Key, Mods};
 use mp_ui::press::{self, Look};
 use mp_ui::style::{BODY, GAP_1, GAP_2, GAP_3, GAP_4, GAP_JOIN, HEADER, ICON, ICON_LG, LINE_TIGHT, PANEL_PAD, ROUND_FULL, ROUND_MEDIUM, ROUND_XLARGER, ROUND_XS, SMALL};
@@ -42,7 +41,7 @@ fn main() -> iced::Result {
         }
         return Ok(());
     }
-    let start = if arg.as_deref() == Some("keybinds") { Tab::Keybinds } else { Tab::Look };
+    let start = if arg.as_deref() == Some("keybinds") { Tab::Keybinds } else { Tab::Wallpaper };
     // Freed memory goes back to the system: the Wallpaper page reads each picture whole
     // (tens of MB) on threads of their own before shrinking it (the File Explorer's
     // settings and reason).
@@ -104,14 +103,13 @@ fn show_keys() -> Subscription<Message> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tab {
-    Look,
     Wallpaper,
     Keybinds,
     Display,
 }
 
 /// The side list's pages: name, the note under it (Caelestia's `description`).
-const TABS: [(Tab, &str, &str); 4] = [(Tab::Look, "Look", "Icons"), (Tab::Wallpaper, "Wallpaper", "Background picture"), (Tab::Keybinds, "Keybinds", "Keyboard shortcuts"), (Tab::Display, "Display", "Main screen for games")];
+const TABS: [(Tab, &str, &str); 3] = [(Tab::Wallpaper, "Wallpaper", "Background picture"), (Tab::Keybinds, "Keybinds", "Keyboard shortcuts"), (Tab::Display, "Display", "Main screen for games")];
 
 /// The side list at most this wide, else a third of the window (Caelestia's
 /// `Tokens.sizes.nexus.maxNavWidth`, `modules/nexus/Nexus.qml`).
@@ -119,8 +117,8 @@ const SIDE_MOST: f32 = 600.0;
 
 /// Each page's picture in the side list, `ink` on its `wash` circle, `on_accent` on the
 /// picked page's `accent` one (`apps/settings/assets/README.md`).
-fn page_pictures(c: &Colours) -> [Pair; 4] {
-    let svgs: [&[u8]; 4] = [pic!("bx-palette", "tb-palette"), pic!("bx-image", "tb-photo"), pic!("bx-keyboard", "tb-keyboard"), pic!("bx-desktop", "tb-device-desktop")];
+fn page_pictures(c: &Colours) -> [Pair; 3] {
+    let svgs: [&[u8]; 3] = [pic!("bx-image"), pic!("bx-keyboard"), pic!("bx-desktop")];
     svgs.map(|d| Pair::new(d, ICON_LG, c.ink, c.on_accent))
 }
 
@@ -208,10 +206,10 @@ enum Asking {
 
 struct Settings {
     colours: Colours,
-    /// The saved pick as the apps read it: it moves on the tap, not on the press.
-    set: Set,
     window: window::Id,
     tab: Tab,
+    /// niri has shown the window (its first focus): the first page is filled then.
+    shown: bool,
     binds: Vec<Bind>,
     query: String,
     recording: Option<Recording>,
@@ -223,7 +221,7 @@ struct Settings {
     hold: Option<inhibit::Hold>,
     glass: Pair,
     reset: Pair,
-    pages: [Pair; 4],
+    pages: [Pair; 3],
     /// The Display page's screens and saved pick, read each time it is picked.
     screens: Vec<Screen>,
     main: Option<String>,
@@ -232,7 +230,6 @@ struct Settings {
 
 #[derive(Debug, Clone)]
 enum Message {
-    Pick(Set),
     /// A main screen picked by plug name; `None` = Fastest.
     MainScreen(Option<String>),
     /// The Wallpaper page: a tile read, the big picture read, a tile clicked, Add
@@ -250,6 +247,7 @@ enum Message {
     /// The wheel turned down (true) or up while recording.
     Wheel(bool),
     Unfocused,
+    Focused,
     Reset(usize),
     AskResetAll,
     ResetAll,
@@ -266,9 +264,9 @@ impl Settings {
         let c = colours::load();
         let settings = Self {
             colours: c,
-            set: icon::set(),
             window,
             tab,
+            shown: false,
             binds: keys::desktop(),
             query: String::new(),
             recording: None,
@@ -288,13 +286,16 @@ impl Settings {
 
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
-            // Saved, then every app told, this one too (`Colours`), so the accent shows
-            // what the apps read.
-            Message::Pick(set) if set != self.set => match icon::save(set) {
-                Ok(()) => tap(),
-                Err(e) => eprintln!("mp-settings: saving the icon pick: {e}"),
-            },
-            Message::Pick(_) => {}
+            // The Wallpaper page's big picture takes the shape of the screen the window
+            // is on (`this_screen`), which niri knows only once it shows the window: a
+            // start on that page fills it then, never at `new` (no screen yet).
+            Message::Focused if !self.shown => {
+                self.shown = true;
+                if self.tab == Tab::Wallpaper {
+                    return self.wall.open(this_screen());
+                }
+            }
+            Message::Focused => {}
             Message::MainScreen(name) if name != self.main => match save_main_screen(name.as_deref()) {
                 Ok(()) => self.main = name,
                 Err(e) => eprintln!("mp-settings: saving the main screen pick: {e}"),
@@ -379,7 +380,6 @@ impl Settings {
             }
             Message::CancelAsk => self.asking = None,
             Message::Colours => {
-                self.set = icon::reload();
                 self.colours = colours::load();
                 self.glass = search::glass(&self.colours);
                 self.reset = reset_arrow(&self.colours);
@@ -488,7 +488,11 @@ impl Settings {
         });
         let mut all = vec![
             window::close_events().map(|_| Message::Closed),
-            window::events().filter_map(|(_, e)| matches!(e, window::Event::Unfocused).then_some(Message::Unfocused)),
+            window::events().filter_map(|(_, e)| match e {
+                window::Event::Unfocused => Some(Message::Unfocused),
+                window::Event::Focused => Some(Message::Focused),
+                _ => None,
+            }),
             colours::changes().map(|()| Message::Colours),
             show_keys(),
             keys,
@@ -505,7 +509,6 @@ impl Settings {
     /// The side list on the left, the page on the right, a box over both while asking.
     fn view(&self, _: window::Id) -> Element<'_, Message> {
         let page = match self.tab {
-            Tab::Look => self.look(),
             Tab::Wallpaper => self.wall.view(&self.colours),
             Tab::Keybinds => self.keybinds(),
             Tab::Display => self.display(),
@@ -518,7 +521,7 @@ impl Settings {
         }
     }
 
-    /// Look, Wallpaper, Keybinds and Display as Caelestia's settings side list
+    /// Wallpaper, Keybinds and Display as Caelestia's settings side list
     /// (`modules/nexus/navpane/NavLocations.qml` @0e6da61, his ask 2026-11-22): a row
     /// each, 4 apart, `raised`, joined (one group: the ends `ROUND_XL`, 4 between), the
     /// picked one `wash` and round all over (32); held, each eases to 12. In a row, 16
@@ -548,15 +551,6 @@ impl Settings {
     fn joined<'a>(&self, inside: impl Into<Element<'a, Message>>, i: usize, n: usize, on: Option<Message>) -> Element<'a, Message> {
         let look = Look { face: self.colours.raised, words: self.colours.ink, rest: press::joined(i, n, ROUND_XS), held: None };
         press::button(inside, look, on).padding([GAP_3, GAP_4]).into()
-    }
-
-    /// The Look page: its title, then one row, the name and its note on the left, the
-    /// two sets on the default button bar on the right, its accent on the saved one.
-    fn look(&self) -> Element<'_, Message> {
-        let sets = [(Set::Boxicons, "Boxicons"), (Set::Tabler, "Tabler")];
-        let choices = sets.iter().map(|&(set, words)| (words, Message::Pick(set))).collect();
-        let icons = self.choice_row("Icons", "The pictures on the bar, in the menus and in the apps", choices, sets.iter().position(|&(set, _)| set == self.set));
-        column![text("Look").size(HEADER).line_height(LINE_TIGHT).color(self.colours.ink), self.joined(icons, 0, 1, None)].spacing(GAP_2).into()
     }
 
     /// The Display page: its title, then the main screen row, Fastest then each screen, its
@@ -657,14 +651,5 @@ impl Settings {
 
 /// The reset arrow, `muted` as the bar's pictures (`apps/settings/assets/README.md`).
 fn reset_arrow(c: &Colours) -> Pair {
-    Pair::new(pic!("bx-rotate-ccw", "tb-rotate"), ICON, c.muted, c.ink)
-}
-
-/// Every M&P app told to re-read its settings (`mp-theme tap`), this one too.
-fn tap() {
-    std::thread::spawn(|| {
-        if let Err(e) = Command::new("mp-theme").arg("tap").status() {
-            eprintln!("mp-settings: mp-theme tap: {e}");
-        }
-    });
+    Pair::new(pic!("bx-rotate-ccw"), ICON, c.muted, c.ink)
 }

@@ -82,7 +82,7 @@ pub fn widest(apps: &[App]) -> f32 {
 
 /// The menu's own pictures, drawn on open: a program without one (Windows'
 /// `bx-window`, plain and lit), the search box's magnifier, the empty list's, the cog
-/// (Noctalia's Settings glyph in Tabler) at the X's 14.
+/// at the X's 14.
 pub struct Pictures {
     fallback: [image::Handle; 2],
     field: image::Handle,
@@ -92,13 +92,13 @@ pub struct Pictures {
 
 impl Pictures {
     pub fn new(c: &Colours) -> Self {
-        let window = pic!("bx-window", "tb-app-window");
-        let search = pic!("bx-search", "tb-search");
+        let window = pic!("bx-window");
+        let search = pic!("bx-search");
         Self {
             fallback: [icon::svg(window, ICON_LG, c.muted), icon::svg(window, ICON_LG, c.ink)],
             field: icon::svg(search, ICON, c.ink),
             none: icon::svg(search, ICON_LG, c.muted),
-            cog: icon::svg(pic!("bx-cog", "tb-settings"), ICON_SM, c.ink),
+            cog: icon::svg(pic!("bx-cog"), ICON_SM, c.ink),
         }
     }
 }

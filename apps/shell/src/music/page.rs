@@ -119,14 +119,14 @@ impl Pictures {
         let pair = |svg: &[u8]| Pair::new(svg, ICON, c.ink, c.ink);
         let readout = |svg: &[u8]| Pair::new(svg, ICON_LG, c.ink, c.on_accent);
         Self {
-            year: readout(pic!("bx-calendar", "tb-calendar")),
-            save: pair(pic!("bx-bookmark-alt", "tb-bookmark")),
-            queue: pair(pic!("bx-paper-plane", "tb-send")),
-            download: readout(pic!("bx-arrow-big-down", "tb-arrow-big-down")),
-            globe: readout(pic!("bx-globe", "tb-world")),
-            tabs: [pair(pic!("bx-music", "tb-music")), pair(pic!("bx-microphone-alt", "tb-microphone-2")), pair(pic!("bx-group", "tb-users")), pair(pic!("bx-radio", "tb-radio"))],
-            ear: readout(pic!("bx-ear-alt", "tb-ear")),
-            clock: readout(pic!("bx-clock", "tb-clock")),
+            year: readout(pic!("bx-calendar")),
+            save: pair(pic!("bx-bookmark-alt")),
+            queue: pair(pic!("bx-paper-plane")),
+            download: readout(pic!("bx-arrow-big-down")),
+            globe: readout(pic!("bx-globe")),
+            tabs: [pair(pic!("bx-music")), pair(pic!("bx-microphone-alt")), pair(pic!("bx-group")), pair(pic!("bx-radio"))],
+            ear: readout(pic!("bx-ear-alt")),
+            clock: readout(pic!("bx-clock")),
         }
     }
 }

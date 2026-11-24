@@ -83,21 +83,20 @@ const REPEAT: usize = 4;
 /// song), each plain (`muted`, Search's player) and on (`ink`, as Spotify lights shuffle and repeat), at
 /// `ICON` as the button column's. Boxicons Filled, the Windows Media tab's (one song =
 /// `bx-repeat-one`, Boxicons' repeat with a 1 made inside it; Windows drew a `Badge`
-/// tag), or Tabler, the glyphs Noctalia's media tab picks (`media_tab.cpp`: filled play /
-/// pause / skips, `repeat-once`). Then the speaker by the volume, the top bar's
+/// tag). Then the speaker by the volume, the top bar's
 /// (`crate::speaker_pictures`).
 pub struct Player([[image::Handle; 2]; 7], [image::Handle; 3]);
 
 impl Player {
     pub fn new(c: &mp_ui::colours::Colours) -> Self {
         let svgs: [&[u8]; 7] = [
-            pic!("bx-shuffle", "tb-arrows-shuffle"),
-            pic!("bx-skip-previous", "tb-player-skip-back-filled"),
-            pic!("bx-play", "tb-player-play-filled"),
-            pic!("bx-pause", "tb-player-pause-filled"),
-            pic!("bx-skip-next", "tb-player-skip-forward-filled"),
-            pic!("bx-repeat", "tb-repeat"),
-            pic!("bx-repeat-one", "tb-repeat-once"),
+            pic!("bx-shuffle"),
+            pic!("bx-skip-previous"),
+            pic!("bx-play"),
+            pic!("bx-pause"),
+            pic!("bx-skip-next"),
+            pic!("bx-repeat"),
+            pic!("bx-repeat-one"),
         ];
         // Each player picture `ink` on its `wash` button, `on_accent` on an `accent` one.
         Self(svgs.map(|d| [c.ink, c.on_accent].map(|colour| mp_ui::icon::svg(d, ICON_LG, colour))), crate::speaker_pictures().map(|d| mp_ui::icon::svg(d, ICON, c.ink)))

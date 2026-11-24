@@ -4,8 +4,7 @@
 //! `CATEGORIES`, in Caelestia's order, that its desktop entry's `Categories` holds; else
 //! none, and `WINDOW` shows (Caelestia's `terminal`). Boxicons in place of Caelestia's
 //! Material Symbols (his call 2026-10-30), each the nearest to Caelestia's picture
-//! (named after it in `CATEGORIES`), with a Tabler partner (the nearest Tabler shape,
-//! `assets/README.md`). Back from the strip of 2026-11-04 (`87a3efe8` in the archive)
+//! (named after it in `CATEGORIES`). Back from the strip of 2026-11-04 (`87a3efe8` in the archive)
 //! for Caelestia's workspaces on the top bar (his ask 2026-11-21).
 
 use mp_ui::pic;
@@ -55,30 +54,30 @@ const CATEGORIES: [(&str, &str); 37] = [
 /// Each picture's name and its file in the icon set picked (`pic!`), read when drawn.
 pub fn pictures() -> [(&'static str, &'static [u8]); 24] {
     [
-        ("globe", pic!("bx-globe", "tb-world")),
-        ("printer", pic!("bx-printer", "tb-printer")),
-        ("shield", pic!("bx-shield", "tb-shield")),
-        ("message", pic!("bx-message", "tb-message")),
-        ("archive", pic!("bx-archive", "tb-archive")),
-        ("code", pic!("bx-code", "tb-code")),
-        ("edit", pic!("bx-edit", "tb-edit")),
-        ("music", pic!("bx-music", "tb-music")),
-        ("microphone", pic!("bx-microphone", "tb-microphone")),
-        ("joystick", pic!("bx-joystick", "tb-device-gamepad-2")),
-        ("folder", pic!("bx-folder", "tb-folder")),
-        ("cog", pic!("bx-cog", "tb-settings")),
-        ("terminal", pic!("bx-terminal", "tb-terminal-2")),
-        ("spanner", pic!("bx-spanner", "tb-tool")),
-        ("pulse", pic!("bx-pulse", "tb-heart-rate-monitor")),
-        ("equalizer", pic!("bx-equalizer", "tb-adjustments-alt")),
-        ("film", pic!("bx-film", "tb-movie")),
-        ("movie-play", pic!("bx-movie-play", "tb-player-play")),
-        ("video", pic!("bx-video", "tb-video")),
-        ("hard-hat", pic!("bx-hard-hat", "tb-crane")),
-        ("images", pic!("bx-images", "tb-photo")),
-        ("tv", pic!("bx-tv", "tb-device-tv")),
-        ("server", pic!("bx-server", "tb-server")),
-        ("clipboard", pic!("bx-clipboard", "tb-clipboard")),
+        ("globe", pic!("bx-globe")),
+        ("printer", pic!("bx-printer")),
+        ("shield", pic!("bx-shield")),
+        ("message", pic!("bx-message")),
+        ("archive", pic!("bx-archive")),
+        ("code", pic!("bx-code")),
+        ("edit", pic!("bx-edit")),
+        ("music", pic!("bx-music")),
+        ("microphone", pic!("bx-microphone")),
+        ("joystick", pic!("bx-joystick")),
+        ("folder", pic!("bx-folder")),
+        ("cog", pic!("bx-cog")),
+        ("terminal", pic!("bx-terminal")),
+        ("spanner", pic!("bx-spanner")),
+        ("pulse", pic!("bx-pulse")),
+        ("equalizer", pic!("bx-equalizer")),
+        ("film", pic!("bx-film")),
+        ("movie-play", pic!("bx-movie-play")),
+        ("video", pic!("bx-video")),
+        ("hard-hat", pic!("bx-hard-hat")),
+        ("images", pic!("bx-images")),
+        ("tv", pic!("bx-tv")),
+        ("server", pic!("bx-server")),
+        ("clipboard", pic!("bx-clipboard")),
     ]
 }
 

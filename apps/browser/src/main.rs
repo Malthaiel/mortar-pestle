@@ -22,7 +22,7 @@ use iced::widget::{Id, canvas, column, container, mouse_area, operation, row, sp
 use iced::window::raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 use iced::{Alignment, Color, Element, Event, Length, Point, Rectangle, Renderer, Shadow, Subscription, Task, Theme, Vector, window};
 use mp_ui::colours::{self, Colours};
-use mp_ui::icon::{self, Pair};
+use mp_ui::icon::Pair;
 use mp_ui::measured::measured;
 use mp_ui::{scroll, search};
 use mp_ui::style::{BODY, CONTROL, GAP_2, GAP_3, LINE_TIGHT, ROUND_LARGE, ROUND_XL};
@@ -253,7 +253,6 @@ impl Browser {
                 engine::focus(true);
             }
             Message::Colours => {
-                icon::reload();
                 self.colours = colours::load();
                 self.glass = search::glass(&self.colours);
                 engine::dark(is_dark(&self.colours));

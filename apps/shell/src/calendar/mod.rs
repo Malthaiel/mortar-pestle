@@ -149,11 +149,11 @@ impl Pictures {
     pub fn new(c: &Colours) -> Self {
         let pair = |svg: &[u8]| Pair::new(svg, style::ICON, c.ink, c.ink);
         Self {
-            plus: pair(pic!("bx-plus-big", "tb-plus")),
-            check: Pair::new(pic!("bx-check", "tb-check"), style::ICON, c.on_accent, c.on_accent),
-            trash: pair(pic!("bx-trash", "tb-trash")),
-            copy: pair(pic!("bx-copy", "tb-copy")),
-            mark: pair(pic!("bx-check", "tb-check")),
+            plus: pair(pic!("bx-plus-big")),
+            check: Pair::new(pic!("bx-check"), style::ICON, c.on_accent, c.on_accent),
+            trash: pair(pic!("bx-trash")),
+            copy: pair(pic!("bx-copy")),
+            mark: pair(pic!("bx-check")),
         }
     }
 }

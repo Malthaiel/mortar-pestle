@@ -85,20 +85,17 @@ fn saved_panel() -> usize {
 }
 
 /// The power menu's buttons, left to right (M&P Shell plan, step 1; pictures only since
-/// 2026-11-21, `menu::Buttons`): lock, sleep, restart, shut down (Tabler = Noctalia's
-/// session pictures; Sleep keeps the moon, his pick 2026-11-12 over Noctalia's pause).
-/// `run` holds each one's command.
+/// 2026-11-21, `menu::Buttons`): lock, sleep, restart, shut down. `run` holds each
+/// one's command.
 fn power_pictures() -> [&'static [u8]; 4] {
-    [pic!("bx-lock-keyhole", "tb-lock"), pic!("bx-moon-stars", "tb-moon-stars"), pic!("bx-refresh-cw", "tb-refresh"), pic!("bx-power", "tb-power")]
+    [pic!("bx-lock-keyhole"), pic!("bx-moon-stars"), pic!("bx-refresh-cw"), pic!("bx-power")]
 }
 
-/// The bar's pictures, Boxicons Filled or Tabler (`icon::Set`; Tabler = the glyphs
-/// Noctalia's bar picks). The network, as Noctalia's `network_display.cpp` picks it: a
-/// cable in, no network, then the wifi by its signal band. Tabler's ethernet and wifi
-/// fans are Noctalia's own drawings; Boxicons has a dot and three arcs, so its full fan
-/// stands for both top bands.
+/// The bar's pictures (Boxicons Filled). The network, as Noctalia's `network_display.cpp`
+/// picks it: a cable in, no network, then the wifi by its signal band. Boxicons has a dot
+/// and three arcs, so its full fan stands for both top bands.
 fn network_pictures() -> [&'static [u8]; 7] {
-    [pic!("bx-ethernet", "tb-ethernet"), pic!("bx-wifi-slash", "tb-wifi-off"), pic!("bx-wifi-0", "tb-wifi-0"), pic!("bx-wifi-1", "tb-wifi-1"), pic!("bx-wifi-2", "tb-wifi-2"), pic!("bx-wifi", "tb-wifi-3"), pic!("bx-wifi", "tb-wifi")]
+    [pic!("bx-ethernet"), pic!("bx-wifi-slash"), pic!("bx-wifi-0"), pic!("bx-wifi-1"), pic!("bx-wifi-2"), pic!("bx-wifi"), pic!("bx-wifi")]
 }
 
 fn network(n: net::Net) -> usize {
@@ -113,7 +110,7 @@ fn network(n: net::Net) -> usize {
 /// Bluetooth, as Noctalia's bluetooth widget picks it: off (no controller, or it is
 /// off), on, a device connected.
 fn bluetooth_pictures() -> [&'static [u8]; 3] {
-    [pic!("bx-bluetooth-slash", "tb-bluetooth-off"), pic!("bx-bluetooth", "tb-bluetooth"), pic!("bx-bluetooth-connected", "tb-bluetooth-connected")]
+    [pic!("bx-bluetooth-slash"), pic!("bx-bluetooth"), pic!("bx-bluetooth-connected")]
 }
 
 fn bluetooth(b: &bluetooth::Bluetooth) -> usize {
@@ -127,22 +124,22 @@ fn bluetooth(b: &bluetooth::Bluetooth) -> usize {
 /// The speaker, by volume as Noctalia's `audioVolumeGlyph`: muted or at 0%, under
 /// 40%, the rest. The music box's playing bar shows the player's volume by them too.
 fn speaker_pictures() -> [&'static [u8]; 3] {
-    [pic!("bx-volume-mute", "tb-volume-off"), pic!("bx-volume-low", "tb-volume-2"), pic!("bx-volume-full", "tb-volume")]
+    [pic!("bx-volume-mute"), pic!("bx-volume-low"), pic!("bx-volume-full")]
 }
 
-/// The weather's sky, in `weather::Sky`'s order: Noctalia's weather glyphs (Tabler; its
-/// cloud with a sun lifted from Noctalia's icon font) or the Boxicon nearest each.
+/// The weather's sky, in `weather::Sky`'s order: the Boxicon nearest each of Noctalia's
+/// weather glyphs.
 fn weather_pictures() -> [&'static [u8]; 9] {
     [
-        pic!("bx-sun", "tb-sun"),
-        pic!("bx-moon", "tb-moon"),
-        pic!("bx-cloud-sun", "tb-cloud-sun"),
-        pic!("bx-moon-stars", "tb-moon-stars"),
-        pic!("bx-cloud", "tb-cloud"),
-        pic!("bx-cloud-fog", "tb-cloud-fog"),
-        pic!("bx-cloud-rain", "tb-cloud-rain"),
-        pic!("bx-cloud-snow", "tb-cloud-snow"),
-        pic!("bx-cloud-lightning", "tb-cloud-bolt"),
+        pic!("bx-sun"),
+        pic!("bx-moon"),
+        pic!("bx-cloud-sun"),
+        pic!("bx-moon-stars"),
+        pic!("bx-cloud"),
+        pic!("bx-cloud-fog"),
+        pic!("bx-cloud-rain"),
+        pic!("bx-cloud-snow"),
+        pic!("bx-cloud-lightning"),
     ]
 }
 
@@ -347,14 +344,14 @@ impl Pictures {
         let plain = |svgs: &[&[u8]]| svgs.iter().map(|svg| bare(svg)).collect();
         let pairs = |svgs: &[&[u8]]| svgs.iter().map(|svg| pair(svg)).collect();
         let (network, bluetooth, speaker, weather, bt_devices) = (plain(&network_pictures()), pairs(&bluetooth_pictures()), pairs(&speaker_pictures()), plain(&weather_pictures()), pairs(&bluetooth_menu::devices()));
-        let arrows = [icon::svg(pic!("bx-chevron-left", "tb-chevron-left"), style::ICON, colours.ink), icon::svg(pic!("bx-chevron-right", "tb-chevron-right"), style::ICON, colours.ink)];
+        let arrows = [icon::svg(pic!("bx-chevron-left"), style::ICON, colours.ink), icon::svg(pic!("bx-chevron-right"), style::ICON, colours.ink)];
         let bt_menu = bluetooth_menu::Pictures::new(colours);
         Self {
-            power: pair(pic!("bx-power", "tb-power")),
-            cog: pair(pic!("bx-cog", "tb-settings")),
-            keys: pair(pic!("bx-keyboard", "tb-keyboard")),
-            bell: pair(pic!("bx-bell", "tb-bell")),
-            grip: bare(pic!("bx-dots-vertical-rounded", "tb-grip-vertical")),
+            power: pair(pic!("bx-power")),
+            cog: pair(pic!("bx-cog")),
+            keys: pair(pic!("bx-keyboard")),
+            bell: pair(pic!("bx-bell")),
+            grip: bare(pic!("bx-dots-vertical-rounded")),
             network,
             bluetooth,
             speaker,
@@ -954,10 +951,8 @@ impl Shell {
                     start.open = false;
                 }
             }
-            // Every picture painted again in the new colours and the picked set
-            // (`icon::reload`), at once (as foot's).
+            // Every picture painted again in the new colours, at once (as foot's).
             Message::Colours => {
-                icon::reload();
                 self.colours = colours::load();
                 self.pictures = Pictures::new(&self.colours);
                 if let Some(start) = &mut self.start {
@@ -1707,8 +1702,8 @@ impl Shell {
             windows: windows.into_iter().map(|(_, w)| w).collect(),
             screens: niri::screens().into_iter().map(|(name, model, _)| (name, model)).collect(),
             programs: category::pictures().iter().map(|(_, svg)| big(svg)).collect(),
-            screen: big(pic!("bx-desktop", "tb-device-desktop")),
-            tabs: [tab(pic!("bx-window", "tb-app-window")), tab(pic!("bx-desktop", "tb-device-desktop"))],
+            screen: big(pic!("bx-desktop")),
+            tabs: [tab(pic!("bx-window")), tab(pic!("bx-desktop"))],
             shape,
             room: size.height,
             tab: usize::from(share::screens()),

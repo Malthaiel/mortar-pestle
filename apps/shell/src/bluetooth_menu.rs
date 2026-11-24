@@ -41,18 +41,16 @@ const ROW: f32 = style::CONTROL;
 const ICON: f32 = style::ICON as f32;
 
 /// A device's picture by BlueZ's picture name, Caelestia's `Icons.bluetoothIconRules`
-/// (a name containing any of the words), in the icon set (Tabler = Noctalia's
-/// `bluetooth-device-*` pictures; Noctalia shows its Bluetooth sign for a keyboard, ours
-/// keeps the keyboard): headphones, a speaker, a phone, a mouse, a keyboard, else
-/// Bluetooth's own.
+/// (a name containing any of the words): headphones, a speaker, a phone, a mouse, a
+/// keyboard, else Bluetooth's own.
 pub fn devices() -> [&'static [u8]; 6] {
     [
-        pic!("bx-headphone", "tb-headphones"),
-        pic!("bx-speaker", "tb-device-speaker"),
-        pic!("bx-mobile", "tb-device-mobile"),
-        pic!("bx-mouse", "tb-mouse-2"),
-        pic!("bx-keyboard", "tb-keyboard"),
-        pic!("bx-bluetooth", "tb-bluetooth"),
+        pic!("bx-headphone"),
+        pic!("bx-speaker"),
+        pic!("bx-mobile"),
+        pic!("bx-mouse"),
+        pic!("bx-keyboard"),
+        pic!("bx-bluetooth"),
     ]
 }
 
@@ -62,10 +60,9 @@ pub fn kind(icon: &str) -> usize {
 }
 
 /// The battery by its share: Caelestia's `getBatteryIcon` draws six bars and a full one;
-/// Boxicons has three bars and a full one; Tabler four bars (Noctalia's `battery-1` to
-/// `-4`), the fourth standing for full.
+/// Boxicons has three bars and a full one.
 fn battery_pictures() -> [&'static [u8]; 4] {
-    [pic!("bx-battery-1", "tb-battery-1"), pic!("bx-battery-2", "tb-battery-2"), pic!("bx-battery-3", "tb-battery-3"), pic!("bx-battery-full", "tb-battery-4")]
+    [pic!("bx-battery-1"), pic!("bx-battery-2"), pic!("bx-battery-3"), pic!("bx-battery-full")]
 }
 
 fn battery(percent: u8) -> usize {
@@ -90,9 +87,9 @@ impl Pictures {
         Self {
             devices: set(&devices(), c.ink),
             battery: [set(&battery_pictures(), c.muted), set(&battery_pictures(), c.warn)],
-            link: draw(pic!("bx-link", "tb-plug"), c.ink),
-            unlink: draw(pic!("bx-unlink", "tb-plug-off"), c.on_accent),
-            trash: draw(pic!("bx-trash", "tb-trash"), c.ink),
+            link: draw(pic!("bx-link"), c.ink),
+            unlink: draw(pic!("bx-unlink"), c.on_accent),
+            trash: draw(pic!("bx-trash"), c.ink),
         }
     }
 }

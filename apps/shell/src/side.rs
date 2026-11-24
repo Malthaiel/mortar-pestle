@@ -269,17 +269,16 @@ impl Pictures {
     pub fn new(c: &Colours) -> Self {
         let pair = |svg: &[u8]| pair(svg, c);
         Self {
-            // Tabler has no dinosaur: the same Boxicon in both sets (his pick 2026-11-12).
             dino: icon::svg(include_bytes!("../assets/bx-dino.svg"), dino(), c.faint),
-            clear: icon::svg(pic!("bx-list-x", "tb-playlist-x"), style::ICON, c.ink),
-            pin: pair(pic!("bx-pin", "tb-pinned")),
-            down: icon::svg(pic!("bx-chevron-down", "tb-chevron-down"), style::ICON_SM, c.muted),
-            up: icon::svg(pic!("bx-chevron-up", "tb-chevron-up"), style::ICON_SM, c.muted),
-            switches: [[pair(pic!("bx-sun", "tb-sun")), pair(pic!("bx-moon", "tb-moon"))], [pair(pic!("bx-bell", "tb-bell")), pair(pic!("bx-bell-slash", "tb-bell-off"))]],
-            replay: pair(pic!("bx-repeat", "tb-repeat")),
-            check: pair(pic!("bx-check", "tb-check")),
-            dot: [icon::svg(pic!("bx-circle", "tb-circle-filled"), style::ICON, c.warn), icon::svg(pic!("bx-circle", "tb-circle-filled"), style::ICON, c.ink)],
-            camera: pair(pic!("bx-camera", "tb-camera")),
+            clear: icon::svg(pic!("bx-list-x"), style::ICON, c.ink),
+            pin: pair(pic!("bx-pin")),
+            down: icon::svg(pic!("bx-chevron-down"), style::ICON_SM, c.muted),
+            up: icon::svg(pic!("bx-chevron-up"), style::ICON_SM, c.muted),
+            switches: [[pair(pic!("bx-sun")), pair(pic!("bx-moon"))], [pair(pic!("bx-bell")), pair(pic!("bx-bell-slash"))]],
+            replay: pair(pic!("bx-repeat")),
+            check: pair(pic!("bx-check")),
+            dot: [icon::svg(pic!("bx-circle"), style::ICON, c.warn), icon::svg(pic!("bx-circle"), style::ICON, c.ink)],
+            camera: pair(pic!("bx-camera")),
             digit_w: (0..10).map(|d| width(&d.to_string(), style::SMALL)).fold(0.0, f32::max),
             colon_w: width(":", style::SMALL),
             rec: recorder::Pictures::new(c),

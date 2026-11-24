@@ -115,17 +115,17 @@ impl Pictures {
         let p = |data: &[u8], size: u32| Pair::new(data, size, c.ink, c.ink);
         let m = |data: &[u8], size: u32| Pair::new(data, size, c.muted, c.ink);
         Self {
-            back: p(pic!("bx-chevron-left", "tb-chevron-left"), ICON),
-            forward: p(pic!("bx-chevron-right", "tb-chevron-right"), ICON),
-            shut: m(pic!("bx-chevron-right", "tb-chevron-right"), ICON_SM),
-            open: m(pic!("bx-chevron-down", "tb-chevron-down"), ICON_SM),
-            vault: p(pic!("bx-folder", "tb-folder"), ICON),
-            add: p(pic!("bx-folder-plus", "tb-folder-plus"), ICON),
-            check: p(pic!("bx-check", "tb-check"), ICON),
-            up: m(pic!("bx-chevron-up", "tb-chevron-up"), ICON_SM),
-            tick: Pair::new(pic!("bx-check", "tb-check"), ICON, c.on_accent, c.on_accent),
-            copy: Pair::new(pic!("bx-copy", "tb-copy"), ICON, c.muted, c.ink),
-            copied: Pair::new(pic!("bx-check", "tb-check"), ICON, c.safe, c.safe),
+            back: p(pic!("bx-chevron-left"), ICON),
+            forward: p(pic!("bx-chevron-right"), ICON),
+            shut: m(pic!("bx-chevron-right"), ICON_SM),
+            open: m(pic!("bx-chevron-down"), ICON_SM),
+            vault: p(pic!("bx-folder"), ICON),
+            add: p(pic!("bx-folder-plus"), ICON),
+            check: p(pic!("bx-check"), ICON),
+            up: m(pic!("bx-chevron-up"), ICON_SM),
+            tick: Pair::new(pic!("bx-check"), ICON, c.on_accent, c.on_accent),
+            copy: Pair::new(pic!("bx-copy"), ICON, c.muted, c.ink),
+            copied: Pair::new(pic!("bx-check"), ICON, c.safe, c.safe),
             glass: search::glass(c),
         }
     }
@@ -483,7 +483,6 @@ impl Notes {
                 }
             }
             Message::Colours => {
-                mp_ui::icon::reload();
                 self.colours = colours::load();
                 self.pictures = Pictures::new(&self.colours);
             }

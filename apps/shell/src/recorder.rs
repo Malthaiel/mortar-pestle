@@ -73,7 +73,7 @@ const LIST: f32 = GAP + ROWS * C;
 pub const MODES: [(bool, bool); 4] = [(false, false), (true, false), (false, true), (true, true)];
 /// The record pill's pictures: fullscreen, region, the sound off, on.
 fn split_pictures() -> [&'static [u8]; 4] {
-    [pic!("bx-fullscreen", "tb-maximize"), pic!("bx-square-dashed", "tb-square-dashed"), pic!("bx-volume-mute", "tb-volume-off"), pic!("bx-volume-full", "tb-volume")]
+    [pic!("bx-fullscreen"), pic!("bx-square-dashed"), pic!("bx-volume-mute"), pic!("bx-volume-full")]
 }
 
 /// The screenshot buttons' jobs, in the pill's order.
@@ -123,18 +123,18 @@ impl Pictures {
         let svg = |data: &[u8], size: u32, colour: Color| icon::svg(data, size, colour);
         let small = style::ICON_SM;
         Self {
-            tile: svg(pic!("bx-camcoder", "tb-video"), style::ICON_LG, c.ink),
-            image: svg(pic!("bx-image", "tb-photo"), style::ICON_LG, c.ink),
+            tile: svg(pic!("bx-camcoder"), style::ICON_LG, c.ink),
+            image: svg(pic!("bx-image"), style::ICON_LG, c.ink),
             split: split_pictures().map(|d| [side::pair(d, c), [(); 2].map(|_| svg(d, style::ICON, c.faint))]),
-            pause: svg(pic!("bx-pause", "tb-player-pause-filled"), style::ICON, c.ink),
-            resume: svg(pic!("bx-play", "tb-player-play-filled"), style::ICON, c.ground),
-            stop: svg(pic!("bx-stop", "tb-player-stop-filled"), style::ICON, c.ground),
-            swatch: side::pair(pic!("bx-swatch", "tb-color-swatch"), c),
-            open: [svg(pic!("bx-play", "tb-player-play-filled"), style::ICON, c.muted), svg(pic!("bx-eye", "tb-eye"), style::ICON, c.muted)],
-            folder: svg(pic!("bx-folder", "tb-folder"), style::ICON, c.muted),
-            trash: svg(pic!("bx-trash", "tb-trash"), style::ICON, c.ink),
-            none: svg(pic!("bx-list-x", "tb-playlist-x"), small, c.faint),
-            shots: [side::pair(pic!("bx-fullscreen", "tb-maximize"), c), side::pair(pic!("bx-square-dashed", "tb-square-dashed"), c), side::pair(pic!("bx-window", "tb-app-window"), c)],
+            pause: svg(pic!("bx-pause"), style::ICON, c.ink),
+            resume: svg(pic!("bx-play"), style::ICON, c.ground),
+            stop: svg(pic!("bx-stop"), style::ICON, c.ground),
+            swatch: side::pair(pic!("bx-swatch"), c),
+            open: [svg(pic!("bx-play"), style::ICON, c.muted), svg(pic!("bx-eye"), style::ICON, c.muted)],
+            folder: svg(pic!("bx-folder"), style::ICON, c.muted),
+            trash: svg(pic!("bx-trash"), style::ICON, c.ink),
+            none: svg(pic!("bx-list-x"), small, c.faint),
+            shots: [side::pair(pic!("bx-fullscreen"), c), side::pair(pic!("bx-square-dashed"), c), side::pair(pic!("bx-window"), c)],
         }
     }
 }
