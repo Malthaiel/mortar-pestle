@@ -472,7 +472,10 @@ fn add(app: String, replaces: u32, app_icon: String, summary: String, body: Stri
 /// bytes) as a picture.
 fn from_raw((w, h, stride, _alpha, bits, channels, data): (i32, i32, i32, bool, i32, i32, Vec<u8>)) -> Option<::image::DynamicImage> {
     let (w, h, stride, ch) = (usize::try_from(w).ok()?, usize::try_from(h).ok()?, usize::try_from(stride).ok()?, usize::try_from(channels).ok()?);
-    if bits != 8 || !(3..=4).contains(&ch) || w == 0 || h == 0 || data.len() < (h - 1) * stride + w * ch {
+    // A row shorter than its dots, or a side past 4096, is refused: it came from another
+    // program, and "1 wide, 2 billion tall, stride 0" in 3 bytes passed the size check and
+    // asked ~8 GB, ending the whole bar (audit 2026-11-24).
+    if bits != 8 || !(3..=4).contains(&ch) || !(1..=4096).contains(&w) || !(1..=4096).contains(&h) || stride < w * ch || data.len() < (h - 1) * stride + w * ch {
         return None;
     }
     let mut rgba = Vec::with_capacity(w * h * 4);
@@ -553,5 +556,9 @@ mod tests {
         let p = from_raw((2, 1, 8, false, 8, 3, vec![255, 0, 0, 0, 255, 0, 9, 9])).unwrap().into_rgba8();
         assert_eq!(p.as_raw(), &[255, 0, 0, 255, 0, 255, 0, 255]);
         assert!(from_raw((2, 2, 6, false, 8, 3, vec![0; 6])).is_none());
+        // Rows of stride 0 (every row the same 3 bytes) or a side past 4096: refused, not
+        // ~8 GB asked (audit 2026-11-24).
+        assert!(from_raw((1, i32::MAX, 0, false, 8, 3, vec![0; 3])).is_none());
+        assert!(from_raw((5000, 1, 15000, false, 8, 3, vec![0; 15000])).is_none());
     }
 }

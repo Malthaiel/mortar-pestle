@@ -240,6 +240,12 @@ impl Store {
         if self.read_only {
             return Err(io::Error::other("the calendar file couldn't be read, so it is left as it was"));
         }
+        // Another app changed the file since it was read (the shell reads it again only
+        // while the panel is shut): this copy would wipe that change. Not read again here:
+        // an open page holds its item by place in the list, and a re-read could move it.
+        if modified(&self.path) != self.stamp {
+            return Err(io::Error::other("the calendar changed in another app: shut and open the panel, then try again"));
+        }
         if let Some(dir) = self.path.parent() {
             fs::create_dir_all(dir)?;
         }
@@ -704,5 +710,18 @@ mod tests {
         fs::write(&s.path, EMPTY).unwrap();
         s.fresh();
         assert_eq!(shows(&s, nov(23)), []);
+    }
+
+    /// Audit 2026-11-24: a change while the panel shows (no re-read) never saves over
+    /// what another app wrote meanwhile.
+    #[test]
+    fn never_saves_over_another_apps_change() {
+        let mut s = walk("theirs");
+        s.save().unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+        fs::write(&s.path, EMPTY).unwrap();
+        s.add(true, &lines(&[("SUMMARY", "Mine")]));
+        assert!(s.save().is_err());
+        assert_eq!(fs::read_to_string(&s.path).unwrap(), EMPTY);
     }
 }
