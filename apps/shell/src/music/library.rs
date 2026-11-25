@@ -29,21 +29,12 @@ pub struct Album {
     pub group: String,
 }
 
-pub fn music() -> PathBuf {
-    mp_ui::desktop::home().join("Music")
-}
-
-/// `~/.local/share`: the Library's own files and the bin live under it.
-fn share() -> PathBuf {
-    mp_ui::desktop::xdg("XDG_DATA_HOME", ".local/share")
-}
-
-fn data() -> PathBuf {
-    share().join("mp-library")
-}
+/// The music folder, a song's file, the library's own files: the player's readers
+/// (`mp_music`), so the two can't drift apart.
+pub use mp_music::{is_song, music, on_disk};
 
 pub fn read() -> Vec<Album> {
-    let lines = fs::read_to_string(data().join("albums")).unwrap_or_default();
+    let lines = fs::read_to_string(mp_music::library("albums")).unwrap_or_default();
     let mut albums = Vec::new();
     for artist in folders(&music()) {
         let artist_name = name(&artist);
@@ -98,10 +89,6 @@ fn name(path: &Path) -> String {
 }
 
 /// Every file but the cover and words, as the player finds a song (`song.rs` `find`).
-fn is_song(p: &Path) -> bool {
-    p.is_file() && !matches!(p.extension().and_then(|e| e.to_str()), Some("jpg" | "png" | "lrc"))
-}
-
 fn songs(dir: &Path, key: &str) -> Vec<String> {
     let mut found: Vec<String> = fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| is_song(p)).filter_map(|p| p.file_stem().map(|s| format!("{key}/{}", s.to_string_lossy()))).collect();
     found.sort();
@@ -130,36 +117,15 @@ pub fn downloaded() -> Vec<Song> {
         let channel = name(&dir);
         for path in fs::read_dir(dir.join("Singles")).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| is_song(p)) {
             let Some(stem) = path.file_stem().map(|s| s.to_string_lossy().into_owned()) else { continue };
-            let (title, artist, length) = tags(&path);
+            let key = format!("{channel}/Singles/{stem}");
+            let n = mp_music::names(&key, &path);
             let at = fs::metadata(&path).and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH);
-            let song = Song { key: format!("{channel}/Singles/{stem}"), title: title.unwrap_or(stem), artist: artist.unwrap_or_else(|| channel.clone()), length };
+            let song = Song { key, title: n.title, artist: n.artist, length: n.length.map(|s| s.round() as u32) };
             found.push((at, song));
         }
     }
     found.sort_by_key(|f| std::cmp::Reverse(f.0));
     found.into_iter().map(|(_, s)| s).collect()
-}
-
-/// A song file's title, artist and length as the player reads them.
-fn tags(path: &Path) -> (Option<String>, Option<String>, Option<u32>) {
-    use lofty::prelude::*;
-    let file = lofty::read_from_path(path).ok();
-    let tag = file.as_ref().and_then(|f| f.primary_tag().or(f.first_tag()));
-    let title = tag.and_then(|t| t.title()).map(|t| t.into_owned());
-    let artist = tag.and_then(|t| t.artist()).map(|t| t.into_owned());
-    let length = file.as_ref().map(|f| f.properties().duration().as_secs_f64().round() as u32).filter(|s| *s > 0);
-    (title, artist, length)
-}
-
-/// The song's file in `~/Music`, whatever its ending (as the player finds it).
-fn file(key: &str) -> Option<PathBuf> {
-    let full = music().join(key);
-    let (dir, name) = (full.parent()?, full.file_name()?);
-    fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).find(|p| p.file_stem() == Some(name) && is_song(p))
-}
-
-pub fn on_disk(key: &str) -> bool {
-    file(key).is_some()
 }
 
 /// One of your playlists (step 4): a file in `playlists/`, a song a line, in order;
@@ -189,7 +155,7 @@ pub struct Row {
 }
 
 fn playlists_dir() -> PathBuf {
-    data().join("playlists")
+    mp_music::library("playlists")
 }
 
 /// A playlist's own file: its name is the file's whole name (dots and all).
@@ -234,18 +200,16 @@ pub fn playlists(links: &[(String, String)]) -> Vec<Playlist> {
 
 fn row(line: &str, links: &[(String, String)]) -> Row {
     let Some((url, rest)) = line.split_once('\t') else {
-        // A song key: named by its file's tags, else by its key (`Artist/Album/NN Title`).
-        let path = file(line);
-        let (title, artist, length) = path.as_deref().map(tags).unwrap_or_default();
-        let last = line.rsplit('/').next().unwrap_or(line);
-        let bare = bare(last);
+        // A song key: named as the player names it (its file's tags, else its place).
+        let path = mp_music::find(line);
+        let n = mp_music::names(line, path.as_deref().unwrap_or(Path::new("")));
         // Not here: downloaded on its own from its link (an internet album's song a
         // playlist downloaded, piece D).
         let here = match path {
             Some(_) => Some(line.to_string()),
             None => links.iter().find(|(k, _)| k == line).and_then(|(_, u)| download_of(u, links)),
         };
-        return Row { title: title.unwrap_or_else(|| if bare.is_empty() { last } else { bare }.into()), artist: artist.unwrap_or_else(|| line.split('/').next().unwrap_or_default().into()), length, link: None, here, key: Some(line.into()) };
+        return Row { title: n.title, artist: n.artist, length: n.length.map(|s| s.round() as u32), link: None, here, key: Some(line.into()) };
     };
     let mut fields = rest.split('\t');
     let mut next = || fields.next().unwrap_or_default().to_string();
@@ -376,7 +340,7 @@ pub fn song_name(disc: u32, n: u32, title: &str, several: bool) -> String {
 
 /// `listens`, one finished play a line: time, seconds, song key.
 pub fn listens() -> String {
-    fs::read_to_string(data().join("listens")).unwrap_or_default()
+    fs::read_to_string(mp_music::library("listens")).unwrap_or_default()
 }
 
 /// Finished listens of each song of the album at `key`, by place.
@@ -407,18 +371,18 @@ pub fn song_plays() -> HashMap<String, u32> {
 /// The wall's Custom order (step 4 piece C, `order`): a tile a line, an album's
 /// folder key or '/' + a playlist's name.
 pub fn order() -> Vec<String> {
-    fs::read_to_string(data().join("order")).unwrap_or_default().lines().filter(|l| !l.is_empty()).map(String::from).collect()
+    fs::read_to_string(mp_music::library("order")).unwrap_or_default().lines().filter(|l| !l.is_empty()).map(String::from).collect()
 }
 
 pub fn save_order(keys: &[String]) {
-    write(&data().join("order"), keys.iter().map(|k| format!("{k}\n")).collect());
+    write(&mp_music::library("order"), keys.iter().map(|k| format!("{k}\n")).collect());
 }
 
 /// The record the main page showed as the box last closed and its big box's tab
 /// (`shown`: the record's tile key, then the tab, a line each), opened again after the
 /// program restarts (his picks, chat 58).
 pub fn shown() -> (String, String) {
-    let text = fs::read_to_string(data().join("shown")).unwrap_or_default();
+    let text = fs::read_to_string(mp_music::library("shown")).unwrap_or_default();
     let mut lines = text.lines();
     (lines.next().unwrap_or_default().into(), lines.next().unwrap_or_default().into())
 }
@@ -426,13 +390,13 @@ pub fn shown() -> (String, String) {
 /// Written only when it changed.
 pub fn save_shown(key: &str, tab: &str) {
     if shown() != (key.to_string(), tab.to_string()) {
-        write(&data().join("shown"), format!("{key}\n{tab}\n"));
+        write(&mp_music::library("shown"), format!("{key}\n{tab}\n"));
     }
 }
 
 /// The web link each song came from or plays from (`sources`: song key, link).
 pub fn links() -> Vec<(String, String)> {
-    let lines = fs::read_to_string(data().join("sources")).unwrap_or_default();
+    let lines = fs::read_to_string(mp_music::library("sources")).unwrap_or_default();
     lines.lines().filter_map(|l| l.split_once('\t')).map(|(k, u)| (k.to_string(), u.to_string())).collect()
 }
 
@@ -440,7 +404,7 @@ pub fn links() -> Vec<(String, String)> {
 /// (the same album folder and place; a single only by its own key: "21 Guns" has
 /// no place among singles).
 pub fn link(key: &str, url: &str) {
-    let path = data().join("sources");
+    let path = mp_music::library("sources");
     let album = key.rsplit_once('/').map(|p| p.0).filter(|dir| !dir.ends_with("/Singles"));
     let same = |k: &str| k == key || (album.is_some() && k.rsplit_once('/').map(|p| p.0) == album && place(k).is_some() && place(k) == place(key));
     let mut out: String = fs::read_to_string(&path).unwrap_or_default().lines().filter(|l| !same(l.split('\t').next().unwrap_or(""))).map(|l| format!("{l}\n")).collect();
@@ -478,7 +442,7 @@ pub fn add(album: &Album) -> std::io::Result<()> {
 /// The album's `albums` line, if it has none: its year, release group and release, the
 /// two old fields (status, rating) empty.
 fn save(album: &Album) {
-    let path = data().join("albums");
+    let path = mp_music::library("albums");
     let mut out = fs::read_to_string(&path).unwrap_or_default();
     if out.lines().any(|l| l.split('\t').next() == Some(album.key.as_str())) {
         return;
@@ -550,7 +514,7 @@ pub fn remove(album: &Album) -> std::io::Result<()> {
     if let Some(artist) = dir.parent() {
         let _ = fs::remove_dir(artist);
     }
-    let path = data().join("albums");
+    let path = mp_music::library("albums");
     let kept: String = fs::read_to_string(&path).unwrap_or_default().lines().filter(|l| l.split('\t').next() != Some(album.key.as_str())).map(|l| format!("{l}\n")).collect();
     write(&path, kept);
     Ok(())

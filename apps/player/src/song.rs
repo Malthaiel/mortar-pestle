@@ -19,8 +19,6 @@ use symphonia::core::io::{MediaSource, MediaSourceStream};
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::units::{Time, TimeBase, Timestamp};
 
-use lofty::prelude::*;
-
 use crate::web::{self, Fetched, Found, Growing};
 
 static CODECS: LazyLock<CodecRegistry> = LazyLock::new(|| {
@@ -30,9 +28,7 @@ static CODECS: LazyLock<CodecRegistry> = LazyLock::new(|| {
     codecs
 });
 
-pub fn music() -> PathBuf {
-    crate::saved::home().join("Music")
-}
+pub use mp_music::{music, on_disk};
 
 /// What the top bar shows: the file's own tags, else its place in `~/Music`
 /// (`Artist/Album/NN Title`, `Artist/Singles/Title`, `Unsorted/name`).
@@ -63,38 +59,10 @@ pub struct Song {
     web: Option<Fetched>,
 }
 
-/// The file a key names: the one in its folder whose name without the ending is the
-/// key's last part (pictures left out). None for a web-only song or a missing file.
-fn find(key: &str) -> Option<PathBuf> {
-    if web::is_link(key) {
-        return None;
-    }
-    let full = music().join(key);
-    let (dir, name) = (full.parent()?, full.file_name()?);
-    std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).find(|p| p.file_stem() == Some(name) && p.is_file() && !matches!(p.extension().and_then(|e| e.to_str()), Some("jpg" | "png" | "lrc")))
-}
-
-/// The song's file is on this PC.
-pub fn on_disk(key: &str) -> bool {
-    find(key).is_some()
-}
-
 impl Song {
     pub fn open(key: &str) -> Option<Song> {
-        let path = find(key)?;
-        let mut tags = from_place(key, &path);
-        tags.cover = cover(&path);
-        // Tags by lofty: symphonia's own reader found no MP3's ID3 title (his 49 songs,
-        // 2026-10-31: 9 titles vs lofty's 49, and lofty 10x faster).
-        if let Ok(file) = lofty::read_from_path(&path)
-            && let Some(tag) = file.primary_tag().or(file.first_tag())
-        {
-            for (field, value) in [(&mut tags.title, tag.title()), (&mut tags.artist, tag.artist()), (&mut tags.album, tag.album())] {
-                if let Some(v) = value {
-                    *field = v.into_owned();
-                }
-            }
-        }
+        let path = mp_music::find(key)?;
+        let tags = tags(key, &path);
         let ending = path.extension().and_then(|e| e.to_str()).map(String::from);
         Song::read(Box::new(File::open(&path).ok()?), ending.as_deref(), tags)
     }
@@ -202,7 +170,7 @@ pub fn web_tags(key: &str, found: Option<&Found>, picture: Option<PathBuf>) -> T
         return Tags { title, artist, length, link: Some(key.into()), cover: picture, ..Default::default() };
     }
     let path = music().join(key);
-    let mut tags = from_place(key, &path);
+    let mut tags = tags(key, &path);
     (tags.length, tags.link, tags.cover) = (length, web::link(key), cover(&path).or(picture));
     tags
 }
@@ -213,39 +181,9 @@ pub fn cover(song: &Path) -> Option<PathBuf> {
     ["cover.jpg", "cover.png"].into_iter().map(|n| dir.join(n)).find(|p| p.is_file())
 }
 
-/// Title, artist and album from the song's place in `~/Music`.
-fn from_place(key: &str, path: &Path) -> Tags {
-    let parts: Vec<&str> = key.split('/').collect();
-    let name = parts.last().copied().unwrap_or(key);
-    // "03 Title" -> "Title": the copy named album songs by their track number.
-    let title = match name.split_once(' ') {
-        Some((n, rest)) if parts.len() == 3 && n.chars().all(|c| c.is_ascii_digit()) => rest,
-        _ => name,
-    };
-    let (artist, album) = match parts.as_slice() {
-        [artist, album, _] if *album != "Singles" => (*artist, *album),
-        [artist, _, _] => (*artist, ""),
-        _ => ("", ""),
-    };
-    Tags { title: title.into(), artist: artist.into(), album: album.into(), length: None, path: path.into(), link: None, cover: None }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn names_come_from_the_song_s_place() {
-        let names = |key: &str| {
-            let t = from_place(key, Path::new("x"));
-            (t.title, t.artist, t.album)
-        };
-        let own = |a: &str, b: &str, c: &str| (a.to_string(), b.to_string(), c.to_string());
-        assert_eq!(names("Artist/Album/03 Title"), own("Title", "Artist", "Album"));
-        assert_eq!(names("Artist/Singles/Title"), own("Title", "Artist", ""));
-        // Only an album song's leading number is its track number.
-        assert_eq!(names("Artist/Singles/99 Problems"), own("Problems", "Artist", ""));
-        assert_eq!(names("Unsorted/99 Problems"), own("99 Problems", "", ""));
-        assert_eq!(names("Artist/Album/1979"), own("1979", "Artist", "Album"));
-    }
+/// What a song file shows (`mp_music::names`: its own tags, else its place), its
+/// album's cover beside it.
+fn tags(key: &str, path: &Path) -> Tags {
+    let n = mp_music::names(key, path);
+    Tags { title: n.title, artist: n.artist, album: n.album, length: n.length, path: path.into(), link: None, cover: cover(path) }
 }

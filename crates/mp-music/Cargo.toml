@@ -1,0 +1,18 @@
+[package]
+name = "mp-music"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+# What the music player and the music box (mp-shell) both read: the music folder, a
+# song's file and names, the library's own files, where the player stopped (his asks
+# 2026-11-24). One reader each so the two can't drift apart. No window kit.
+[dependencies]
+mp-save = { path = "../mp-save" }
+# A song file's own names (both programs used it already).
+lofty.workspace = true
+
+[lints]
+workspace = true

@@ -173,7 +173,6 @@ fn first_big(s: &str) -> String {
 /// An album with no release to ask for: its files, numbered and named as they are
 /// saved (`NN Title`, `D-NN Title`), lengths read off them.
 pub fn from_files(album: &Album) -> Release {
-    use lofty::prelude::*;
     let files: Vec<PathBuf> = fs::read_dir(library::music().join(&album.key)).into_iter().flatten().flatten().map(|e| e.path()).collect();
     let tracks = album
         .songs
@@ -182,7 +181,7 @@ pub fn from_files(album: &Album) -> Release {
             let name = key.rsplit('/').next().unwrap_or_default();
             let (disc, n) = library::place(name).unwrap_or((1, 0));
             let file = files.iter().find(|p| p.file_stem().is_some_and(|s| s.to_string_lossy() == name));
-            let length = file.and_then(|f| lofty::read_from_path(f).ok()).map(|f| f.properties().duration().as_secs_f64().round() as u32);
+            let length = file.and_then(|f| mp_music::length(f)).map(|s| s.round() as u32);
             let title = library::bare(name).to_string();
             Track { recording: String::new(), disc, n, title, artist: album.artist.clone(), lead: album.artist.clone(), length }
         })

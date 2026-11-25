@@ -89,9 +89,7 @@ pub struct Fetched {
     pub picture: Option<PathBuf>,
 }
 
-pub fn is_link(key: &str) -> bool {
-    key.starts_with("https://") || key.starts_with("http://")
-}
+pub use mp_music::is_link;
 
 /// Where a song plays from: a link is its own, else the one `sources` keeps for it.
 pub fn link(key: &str) -> Option<String> {

@@ -22,7 +22,7 @@ use std::sync::mpsc::{self, Sender};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use out::{Heard, Out};
-use saved::{Repeat, Spot};
+use mp_music::spot::{Repeat, Spot};
 use song::{Song, Tags};
 use web::{Fetched, Found};
 
@@ -184,7 +184,13 @@ impl Player {
     fn save(&self) {
         let Some(&current) = self.order.get(self.at) else { return };
         let order = if self.shuffle { self.order.clone() } else { Vec::new() };
-        saved::save(&Spot { list: self.list.clone(), order, current, seconds: self.position(), volume: self.volume, shuffle: self.shuffle, repeat: self.repeat });
+        // The song as shown (`show`), so the music box can show it while we are closed.
+        let tags = self.song.as_ref().map(|s| &s.tags).or_else(|| self.waiting.as_ref().map(|w| &w.tags));
+        let mut spot = Spot { list: self.list.clone(), order, current, seconds: self.position(), volume: self.volume, shuffle: self.shuffle, repeat: self.repeat, ..Default::default() };
+        if let Some(t) = tags {
+            (spot.title, spot.artist, spot.album, spot.length, spot.url) = (t.title.clone(), t.artist.clone(), t.album.clone(), t.length, bus::url(t));
+        }
+        mp_music::spot::save(&spot);
     }
 
     /// The song is left: a listen if it was heard long enough. `cut`: the sound still on
@@ -635,7 +641,7 @@ fn main() {
         played: false,
     };
     // The last spot, loaded paused: a cold Play resumes it.
-    if let Some(spot) = saved::load() {
+    if let Some(spot) = mp_music::spot::load() {
         p.order = if spot.shuffle && spot.order.len() == spot.list.len() { spot.order } else { (0..spot.list.len()).collect() };
         p.list = spot.list;
         (p.volume, p.shuffle, p.repeat) = (spot.volume, spot.shuffle, spot.repeat);

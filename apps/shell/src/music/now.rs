@@ -23,16 +23,11 @@ const PATH: &str = "/org/mpris/MediaPlayer2";
 const PLAYER: &str = "org.mpris.MediaPlayer2.Player";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub enum Repeat {
-    #[default]
-    None,
-    Track,
-    Playlist,
-}
+pub use mp_music::spot::Repeat;
 
 /// The song (a key as `Artist/Album/NN Title`, or a YouTube song's link) and whether
-/// it plays; none while the player is closed or has no song. `link`: where it plays
+/// it plays; while the player is closed, the song it saved as it quit (`rested`), none
+/// when it saved none. `link`: where it plays
 /// from when it comes off the internet. The rest as the player tells it (MPRIS).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Now {
@@ -128,7 +123,7 @@ async fn run(mut out: mpsc::Sender<Now>) -> zbus::Result<()> {
     let mut bus = stream::select(stream::select_all(streams).map(Heard::Bus), rx.map(Heard::Ask));
 
     let mut owner = conn.call_method(Some("org.freedesktop.DBus"), "/org/freedesktop/DBus", Some("org.freedesktop.DBus"), "GetNameOwner", &(OURS,)).await.ok().and_then(|reply| reply.body().deserialize::<String>().ok()).unwrap_or_default();
-    let mut now = Now::default();
+    let mut now = rested();
     if !owner.is_empty() {
         read(&conn, &owner, &mut now).await;
     }
@@ -141,7 +136,7 @@ async fn run(mut out: mpsc::Sender<Now>) -> zbus::Result<()> {
             Heard::Bus(Ok(msg)) => msg,
             Heard::Bus(Err(_)) => continue,
             Heard::Ask(c) => {
-                if let Err(e) = ask(&conn, &now, c).await {
+                if let Err(e) = ask(&conn, &owner, &now, c).await {
                     eprintln!("mp-shell: music: player: {e}");
                 }
                 continue;
@@ -165,7 +160,8 @@ async fn changed(conn: &Connection, msg: &Message, owner: &mut String, now: &mut
         Some("NameOwnerChanged") => {
             let Ok((_, _, new)) = msg.body().deserialize::<(String, String, String)>() else { return false };
             *owner = new;
-            *now = Now::default();
+            // Gone: what it saved as it quit (it saves before its name goes).
+            *now = if owner.is_empty() { rested() } else { Now::default() };
             if !owner.is_empty() {
                 read(conn, owner, now).await;
             }
@@ -204,36 +200,31 @@ async fn reposition(conn: &Connection, owner: &str, now: &mut Now) {
     }
 }
 
-/// One ask, wanting no answer so a stuck player can't hold the thread. Only Play
-/// starts a closed player (`Toggle` with nothing loaded); the rest leave it closed.
-async fn ask(conn: &Connection, now: &Now, c: Command) -> zbus::Result<()> {
-    let call = |interface: &'static str, method: &'static str, wake: bool| {
+/// One ask, wanting no answer so a stuck player can't hold the thread. Any ask starts a
+/// closed player: it loads its saved spot paused (the song the box shows), does the
+/// ask, and unless it plays quits again after 5 s, saving the change.
+async fn ask(conn: &Connection, owner: &str, now: &Now, c: Command) -> zbus::Result<()> {
+    let call = |interface: &'static str, method: &'static str| {
         let b = Message::method_call(PATH, method).destination(OURS).interface(interface).with_flags(Flags::NO_REPLY_EXPECTED);
-        if wake { b } else { b.with_flags(Flags::NO_AUTO_START) }
+        if owner.is_empty() { b } else { b.with_flags(Flags::NO_AUTO_START) }
     };
-    let set = |key: &'static str, value: Variant<'static>| call(PROPERTIES, "Set", false).build(&(PLAYER, key, value));
+    let set = |key: &'static str, value: Variant<'static>| call(PROPERTIES, "Set").build(&(PLAYER, key, value));
     let msg = match c {
-        Command::Toggle if !now.loaded() => call(PLAYER, "Play", true).build(&())?,
-        Command::Toggle => call(PLAYER, "PlayPause", false).build(&())?,
-        Command::Next => call(PLAYER, "Next", false).build(&())?,
-        Command::Previous => call(PLAYER, "Previous", false).build(&())?,
+        Command::Toggle if owner.is_empty() => call(PLAYER, "Play").build(&())?,
+        Command::Toggle => call(PLAYER, "PlayPause").build(&())?,
+        Command::Next => call(PLAYER, "Next").build(&())?,
+        Command::Previous => call(PLAYER, "Previous").build(&())?,
         Command::Seek(to) => {
             let us = (to * 1e6) as i64;
             match ObjectPath::try_from(now.track.as_str()) {
-                Ok(track) if !now.track.is_empty() => call(PLAYER, "SetPosition", false).build(&(track, us))?,
-                // No track id: a jump by the difference instead.
-                _ => call(PLAYER, "Seek", false).build(&(us - (now.position(Instant::now()) * 1e6) as i64,))?,
+                Ok(track) if !now.track.is_empty() => call(PLAYER, "SetPosition").build(&(track, us))?,
+                // No track id (a closed player's saved song too: it starts where the box
+                // shows it): a jump by the difference instead.
+                _ => call(PLAYER, "Seek").build(&(us - (now.position(Instant::now()) * 1e6) as i64,))?,
             }
         }
         Command::Shuffle(on) => set("Shuffle", Variant::from(on))?,
-        Command::Repeat(r) => set(
-            "LoopStatus",
-            Variant::from(match r {
-                Repeat::None => "None",
-                Repeat::Track => "Track",
-                Repeat::Playlist => "Playlist",
-            }),
-        )?,
+        Command::Repeat(r) => set("LoopStatus", Variant::from(r.word()))?,
         Command::Volume(v) => set("Volume", Variant::from(v.clamp(0.0, 1.0)))?,
     };
     conn.send(&msg).await
@@ -245,6 +236,26 @@ async fn read(conn: &Connection, owner: &str, now: &mut Now) {
     {
         apply(now, &props);
         now.at = Some(Instant::now());
+    }
+}
+
+/// A closed player's song: the spot it saved as it quit, read the way its own `Metadata`
+/// is (`apply`). Nothing when it saved no song (or saved before it kept the names).
+fn rested() -> Now {
+    let Some(spot) = mp_music::spot::load().filter(|s| !s.url.is_empty()) else { return Now::default() };
+    Now {
+        song: key(&spot.url),
+        link: Some(spot.url.clone()).filter(|u| u.starts_with("http")),
+        title: spot.title,
+        artist: spot.artist,
+        album: spot.album,
+        url: spot.url,
+        length: spot.length.unwrap_or(0.0),
+        position: spot.seconds,
+        shuffle: spot.shuffle,
+        repeat: spot.repeat,
+        volume: spot.volume,
+        ..Now::default()
     }
 }
 
@@ -280,11 +291,7 @@ fn apply(now: &mut Now, props: &HashMap<String, OwnedVariant>) {
         now.shuffle = v;
     }
     if let Some(v) = get::<String>(props, "LoopStatus") {
-        now.repeat = match v.as_str() {
-            "Track" => Repeat::Track,
-            "Playlist" => Repeat::Playlist,
-            _ => Repeat::None,
-        };
+        now.repeat = Repeat::from_word(&v).unwrap_or_default();
     }
     if let Some(v) = get(props, "Volume") {
         now.volume = v;

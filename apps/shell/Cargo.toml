@@ -15,6 +15,9 @@ mp-tap = { path = "../../crates/mp-tap" }
 mp-save = { path = "../../crates/mp-save" }
 # The look-up's format, lines and 10-minute rule, shared with the music player.
 mp-youtube = { path = "../../crates/mp-youtube" }
+# The music folder, a song's file and names, where the player stopped: one reader with
+# the music player.
+mp-music = { path = "../../crates/mp-music" }
 # The cookie cover and the wavy playback bar drawn as dot pictures: the same tiny-skia
 # iced draws with (already built in, no new download).
 tiny-skia = "0.11"

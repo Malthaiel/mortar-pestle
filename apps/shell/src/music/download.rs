@@ -210,7 +210,7 @@ fn tag(file: &Path, fields: Vec<(&str, String)>) -> Option<f64> {
         eprintln!("mp-shell: music: {}: {e}", file.display());
         return None;
     }
-    Some(lofty::read_from_path(file).ok()?.properties().duration().as_secs_f64())
+    mp_music::length(file)
 }
 
 /// The upload for a song of `artist`'s album (Windows' `resolve_source` without its

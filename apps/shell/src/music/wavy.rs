@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use iced::advanced::layout::{self, Layout};
-use iced::advanced::text::Shaping;
+use iced::advanced::text::{self as words, Renderer as _, Shaping};
 use iced::advanced::widget::{Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
 use iced::time::Instant;
@@ -55,7 +55,45 @@ pub fn playback<'a, Message: 'a>(now: &'a Now, c: Colours) -> Element<'a, Messag
     let zeros = |s: &str| s.chars().map(|ch| if ch.is_ascii_digit() { '0' } else { ch }).collect::<String>();
     let wide = mp_ui::words::shaped(&zeros(if heard.len() > length.len() { &heard } else { &length }), SMALL, Shaping::Basic).ceil();
     let time = |s: String| container(text(s).size(SMALL).line_height(LINE_TIGHT).color(c.muted)).width(wide).center_x(wide);
-    row![time(heard), Element::new(Wavy { now, colours: c }), time(length)].spacing(GAP_2).align_y(iced::Alignment::Center).into()
+    row![Element::new(Heard { now, wide, colour: c.muted }), Element::new(Wavy { now, colours: c }), time(length)].spacing(GAP_2).align_y(iced::Alignment::Center).into()
+}
+
+/// The time heard, drawn from the song's live spot at each draw and redrawn at the
+/// clock's next second while it plays (the seek bar's way, `seek.rs`). Written into the
+/// box's layout as the length is, it stood still till the box rebuilt for something else
+/// (his find 2026-11-24: 0:02 for ~20 s after Play; the player sends nothing while a
+/// song just plays on).
+struct Heard<'a> {
+    now: &'a Now,
+    wide: f32,
+    colour: Color,
+}
+
+impl<Message> Widget<Message, Theme, Renderer> for Heard<'_> {
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fixed(self.wide), Length::Fixed(SMALL * LINE_TIGHT))
+    }
+
+    fn layout(&mut self, _: &mut Tree, _: &Renderer, limits: &layout::Limits) -> layout::Node {
+        layout::Node::new(limits.resolve(Length::Fixed(self.wide), Length::Fixed(SMALL * LINE_TIGHT), Size::ZERO))
+    }
+
+    fn update(&mut self, _: &mut Tree, event: &Event, _: Layout<'_>, _: mouse::Cursor, _: &Renderer, _: &mut dyn Clipboard, shell: &mut Shell<'_, Message>, _: &Rectangle) {
+        if let Event::Window(window::Event::RedrawRequested(at)) = event
+            && self.now.playing
+        {
+            let pos = self.now.position(*at);
+            shell.request_redraw_at(*at + Duration::from_secs_f64((pos.floor() + 1.0 - pos).max(0.01)));
+        }
+    }
+
+    fn draw(&self, _: &Tree, renderer: &mut Renderer, _: &Theme, _: &renderer::Style, layout: Layout<'_>, _: mouse::Cursor, _: &Rectangle) {
+        let b = layout.bounds();
+        let can = self.now.loaded() && self.now.length > 0.0;
+        let heard = clock(if can { self.now.position(Instant::now()) } else { 0.0 });
+        let line = words::Text { align_x: words::Alignment::Center, ..mp_ui::words::text("", SMALL, b.width, false) };
+        renderer.fill_text(line.with_content(heard), b.center(), self.colour, b);
+    }
 }
 
 struct Wavy<'a> {

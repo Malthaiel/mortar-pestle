@@ -1791,6 +1791,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "mp-music"
+version = "0.1.0"
+dependencies = [
+ "lofty",
+ "mp-save",
+]
+
+[[package]]
 name = "mp-notes"
 version = "0.1.0"
 dependencies = [
@@ -1806,7 +1814,7 @@ name = "mp-player"
 version = "0.1.0"
 dependencies = [
  "libc",
- "lofty",
+ "mp-music",
  "mp-save",
  "mp-tap",
  "mp-youtube",
@@ -1856,6 +1864,7 @@ dependencies = [
  "image",
  "libc",
  "lofty",
+ "mp-music",
  "mp-save",
  "mp-tap",
  "mp-ui",

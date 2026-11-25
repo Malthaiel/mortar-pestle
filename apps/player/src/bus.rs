@@ -13,7 +13,7 @@ use std::thread;
 use zbus::object_server::SignalEmitter;
 use zbus::{ObjectPath, OwnedVariant, Variant};
 
-use crate::saved::Repeat;
+use mp_music::spot::Repeat;
 use crate::{Ask, SHOWN, shown};
 
 pub const NAME: &str = "org.mpris.MediaPlayer2.mp_player";
@@ -61,6 +61,11 @@ fn owned<'a>(v: impl Into<Variant<'a>>) -> OwnedVariant {
 }
 
 /// A file path as a `file://` address, unsafe bytes escaped.
+/// A song's `xesam:url`: its link off the internet, else its file.
+pub fn url(t: &crate::song::Tags) -> String {
+    t.link.clone().unwrap_or_else(|| file_url(&t.path))
+}
+
 fn file_url(path: &std::path::Path) -> String {
     let mut url = String::from("file://");
     for &b in path.as_os_str().as_encoded_bytes() {
@@ -213,8 +218,7 @@ impl Player {
         if let Some(l) = t.length {
             m.insert("mpris:length".into(), owned(micros(l)));
         }
-        let url = t.link.clone().unwrap_or_else(|| file_url(&t.path));
-        m.insert("xesam:url".into(), owned(url.as_str()));
+        m.insert("xesam:url".into(), owned(url(&t).as_str()));
         if let Some(cover) = &t.cover {
             m.insert("mpris:artUrl".into(), owned(file_url(cover).as_str()));
         }
