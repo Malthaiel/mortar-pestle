@@ -11,6 +11,8 @@ publish = false
 # a `.md` opened from the File Explorer), gone with its window.
 [dependencies]
 mp-ui = { path = "../../crates/mp-ui" }
+# Every save of his, whole or not at all (Ponytail Audit finding 3).
+mp-save = { path = "../../crates/mp-save" }
 iced = { workspace = true, features = ["tiny-skia", "wayland", "thread-pool", "crisp", "advanced", "image-without-codecs"] }
 # One Notes for every start (`bus.rs`): the zbus every other app builds.
 zbus = { workspace = true, features = ["service"] }

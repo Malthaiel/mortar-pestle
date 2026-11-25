@@ -22,6 +22,8 @@ libc.workspace = true
 zbus = { workspace = true, features = ["service"] }
 # niri's answers on its socket (`niri`): the serde_json every app builds.
 serde_json.workspace = true
+# Every save of his, whole or not at all (Ponytail Audit finding 3).
+mp-save = { path = "../mp-save" }
 
 [lints]
 workspace = true

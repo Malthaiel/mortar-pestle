@@ -190,7 +190,7 @@ pub fn pause(r: &Live) -> Option<Live> {
     if !r.inside && unsafe { libc::kill(r.pid, libc::SIGUSR2) } == 0 {
         let now = now_ms();
         let (paused_ms, paused_at) = if r.paused() { (r.paused_ms + now.saturating_sub(r.paused_at), 0) } else { (r.paused_ms, now) };
-        let _ = fs::write(note_path(), format!("{} {paused_ms} {paused_at}", r.pid));
+        let _ = mp_save::save(note_path(), format!("{} {paused_ms} {paused_at}", r.pid));
     }
     r.again()
 }
@@ -364,7 +364,7 @@ pub fn set_want(w: &Want) {
     let id = niri::screen_ids().into_iter().find(|(plug, _)| *plug == w.screen).map_or_else(|| w.screen.clone(), |(_, id)| id);
     let text = format!("{} {} {} {id}\n", if w.on { "on" } else { "off" }, w.secs, if w.sound { "sound" } else { "mute" });
     let path = want_path();
-    if let Err(e) = path.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| fs::write(&path, text)) {
+    if let Err(e) = mp_save::save(&path, text) {
         eprintln!("mp-shell: replay: {}: {e}", path.display());
     }
     thread::spawn(sync);

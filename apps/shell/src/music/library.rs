@@ -448,13 +448,9 @@ pub fn link(key: &str, url: &str) {
     write(&path, out);
 }
 
-/// A whole new file, then swapped in: a crash mid-write leaves the old one. The new
-/// one is `<name>.new` (a playlist's name may hold dots). Every save in the music box.
+/// Every save in the music box: whole or not at all (`mp_save`).
 pub fn write(path: &Path, text: String) {
-    let mut new = path.as_os_str().to_owned();
-    new.push(".new");
-    let dir = path.parent().unwrap_or(path);
-    if let Err(e) = fs::create_dir_all(dir).and_then(|_| fs::write(&new, text)).and_then(|_| fs::rename(&new, path)) {
+    if let Err(e) = mp_save::save(path, text) {
         eprintln!("mp-shell: music: saving {}: {e}", path.display());
     }
 }

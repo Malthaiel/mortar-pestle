@@ -15,16 +15,13 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
+use mp_youtube::{FORMAT, PRINT};
 use symphonia::core::io::MediaSource;
 
 use crate::Ask;
 
-/// YouTube's Opus, the download's pick.
-const FORMAT: &str = "bestaudio[ext=webm][acodec=opus]/bestaudio";
-/// What a look-up prints, a line each; the Library hands over the same lines.
-pub const PRINT: [&str; 5] = ["url", "duration", "id", "title", "%(channel,uploader)s"];
 /// Bytes in before the song is opened: its head and a few seconds of sound, so the
 /// playing thread never waits on the first read.
 const START: u64 = 64 * 1024;
@@ -64,8 +61,7 @@ impl Found {
     /// The address stops working at its `expire` (about 6 h after the look-up): one
     /// this close to it is looked up again.
     fn fresh(&self) -> bool {
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
-        self.param("expire").is_some_and(|e| now + 600 < e)
+        mp_youtube::fresh(&self.url)
     }
 
     /// A number in the address (`expire`, `clen`).

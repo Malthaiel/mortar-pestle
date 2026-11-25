@@ -147,7 +147,7 @@ pub fn quiet() -> bool {
 pub fn set_quiet(on: bool) {
     QUIET.store(on, Relaxed);
     let file = crate::apps::state("quiet");
-    let done = if on { fs::create_dir_all(folder()).and_then(|()| fs::write(&file, "")) } else { fs::remove_file(&file).or(Ok(())) };
+    let done = if on { mp_save::save(&file, "") } else { fs::remove_file(&file).or(Ok(())) };
     if let Err(e) = done {
         eprintln!("mp-shell: notices: {}: {e}", file.display());
     }
@@ -272,9 +272,7 @@ fn save() {
         .collect();
     drop(list);
     let file = folder().join("list.json");
-    let new = file.with_extension("json.new");
-    let written = fs::create_dir_all(folder()).and_then(|()| fs::write(&new, Value::Array(kept).to_string())).and_then(|()| fs::rename(&new, &file));
-    if let Err(e) = written {
+    if let Err(e) = mp_save::save(&file, Value::Array(kept).to_string()) {
         eprintln!("mp-shell: notices: {}: {e}", file.display());
     }
 }
@@ -412,7 +410,7 @@ fn add(app: String, replaces: u32, app_icon: String, summary: String, body: Stri
         ::image::load_from_memory(&fs::read(p).ok()?).ok()
     });
     let png = decoded.and_then(|d| mp_ui::cover::square_png(&d, PICTURE, PICTURE as f32 / 2.0));
-    let picture = png.is_some_and(|png| fs::create_dir_all(folder()).and_then(|()| fs::write(picture_file(id), &png)).is_ok());
+    let picture = png.is_some_and(|png| mp_save::save(picture_file(id), &png).is_ok());
     let face = picture.then(|| image::Handle::from_path(picture_file(id)));
     let icon_name = if app_icon.is_empty() { path.filter(|p| !p.starts_with('/')).unwrap_or_default() } else { app_icon };
     let side = if picture { BADGE_ICON } else { ALONE_ICON };

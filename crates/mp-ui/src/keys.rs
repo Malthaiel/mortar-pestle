@@ -377,29 +377,22 @@ pub fn niri_file(binds: &[Bind]) -> String {
 
 /// Saves his changes and writes niri's file from them (niri picks it up at once).
 pub fn save(binds: &[Bind]) -> std::io::Result<()> {
-    let file = changes_file();
-    if let Some(folder) = file.parent() {
-        std::fs::create_dir_all(folder)?;
-    }
-    std::fs::write(file, changes(binds))?;
+    // Whole or not at all: a crash mid-save would empty his changes, and the next start
+    // would write niri's binds from the defaults (Ponytail Audit finding 3).
+    mp_save::save(changes_file(), changes(binds))?;
     write_niri(binds)
 }
 
 /// Writes niri's file (`mp-settings --write-binds` at install, and on every start).
 pub fn write_niri(binds: &[Bind]) -> std::io::Result<()> {
     let file = binds_file();
-    if let Some(folder) = file.parent() {
-        std::fs::create_dir_all(folder)?;
-    }
     let text = niri_file(binds);
     // Unchanged: not rewritten, so niri doesn't reload for nothing.
     if std::fs::read_to_string(&file).is_ok_and(|old| old == text) {
         return Ok(());
     }
     // Whole or not at all: niri never reads half a file.
-    let part = file.with_extension("kdl.part");
-    std::fs::write(&part, text)?;
-    std::fs::rename(part, file)
+    mp_save::save(file, text)
 }
 
 /// The row other than `except` already holding these keys.

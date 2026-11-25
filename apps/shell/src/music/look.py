@@ -1,7 +1,7 @@
 # The music box's look-up helper (`web.rs` `held`): the makers' yt-dlp held open, since
 # starting it is most of a look-up (0.46 s of processor to start, 0.03 a song after;
 # a run per song was 0.7; measured 2026-11-12). A link a line comes in, a JSON line
-# goes out: `found` (the five lines the player's `web::PRINT` asks for) or `error`
+# goes out: `found` (the five lines `mp_youtube::PRINT` names, in its order) or `error`
 # (yt-dlp's own words), and `visitor`. It leaves after `IDLE` seconds with nothing
 # asked, or when its way in closes; an empty line starts those seconds again.
 #

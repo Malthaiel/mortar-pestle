@@ -15,6 +15,7 @@ disallowed-methods = [
     { path = "libc::sigwait", reason = "mp-theme's tap and the other signals come through the shared listener", replacement = "mp_ui::colours::changes" },
     { path = "libc::sigaction", reason = "mp-theme's tap and the other signals come through the shared listener", replacement = "mp_ui::colours::changes" },
     { path = "iced_core::text::Paragraph::with_text", reason = "words are measured one shared way, as they are drawn", replacement = "mp_ui::words (width, shaped, tall, cut, fit, bounds)" },
+    { path = "std::fs::write", reason = "a crash mid-write leaves half a file: every save is whole or not at all", replacement = "mp_save::save (a terminal or other non-file: one #[allow] with its reason)" },
     { path = "libc::pthread_sigmask", reason = "mp-theme's tap and the other signals come through the shared listener", replacement = "mp_ui::colours::hold" },
 ]
 disallowed-types = [

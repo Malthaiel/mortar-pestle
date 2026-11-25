@@ -756,10 +756,8 @@ impl Files {
     }
 
     pub(crate) fn save_pins(&self) {
-        let path = crate::places::state().join("pinned");
-        let _ = std::fs::create_dir_all(crate::places::state());
         let text: String = self.pins.iter().map(|p| p.to_string_lossy().into_owned() + "\n").collect();
-        let _ = std::fs::write(path, text);
+        let _ = mp_save::save(crate::places::state().join("pinned"), text);
     }
 }
 

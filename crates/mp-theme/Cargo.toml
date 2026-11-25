@@ -9,6 +9,8 @@ publish = false
 [dependencies]
 # kill(2): tells mp-shell the colours changed.
 libc.workspace = true
+# Every save of his, whole or not at all (Ponytail Audit finding 3).
+mp-save = { path = "../mp-save" }
 
 [lints]
 workspace = true

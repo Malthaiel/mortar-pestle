@@ -184,12 +184,7 @@ fn main_screen() -> Option<String> {
 fn save_main_screen(name: Option<&str>) -> std::io::Result<()> {
     let file = main_screen_file();
     match name {
-        Some(name) => {
-            if let Some(folder) = file.parent() {
-                std::fs::create_dir_all(folder)?;
-            }
-            std::fs::write(file, format!("{name}\n"))
-        }
+        Some(name) => mp_save::save(file, format!("{name}\n")),
         None => match std::fs::remove_file(file) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
             done => done,

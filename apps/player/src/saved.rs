@@ -85,9 +85,7 @@ fn ours(name: &str) -> PathBuf {
 
 pub fn save(spot: &Spot) {
     let path = ours("player");
-    // Whole file or nothing: written beside it, then moved over it.
-    let fresh = path.with_extension("new");
-    if let Err(e) = fs::write(&fresh, write(spot)).and_then(|_| fs::rename(&fresh, &path)) {
+    if let Err(e) = mp_save::save(&path, write(spot)) {
         eprintln!("mp-player: saving {}: {e}", path.display());
     }
 }

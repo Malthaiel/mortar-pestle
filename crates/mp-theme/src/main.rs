@@ -250,10 +250,9 @@ impl Colours {
 /// foot.ini(5) defaults for regular0-7 then bright0-7 (starlight theme, V4).
 const FOOT_DEFAULTS: [u32; 16] = [0x242424, 0xf62b5a, 0x47b413, 0xe3c401, 0x24acd4, 0xf2affd, 0x13c299, 0xe6e6e6, 0x616161, 0xff4d51, 0x35d450, 0xe9e836, 0x5dc5f8, 0xfeabf2, 0x24dfc4, 0xffffff];
 
-/// Writes through a temporary file, so no reader sees half a file.
+/// Whole or not at all (`mp_save`), so no reader sees half a file.
 fn write(path: &Path, text: &str) {
-    let tmp = path.with_extension("tmp");
-    if let Err(e) = fs::write(&tmp, text).and_then(|()| fs::rename(&tmp, path)) {
+    if let Err(e) = mp_save::save(path, text) {
         eprintln!("mp-theme: {}: {e}", path.display());
         exit(1);
     }
@@ -326,6 +325,8 @@ fn recolour_open_foot_windows(c: &Colours, procs: &HashMap<String, (String, Stri
         }
         let Ok(tty) = fs::read_link(format!("/proc/{pid}/fd/0")) else { continue };
         if tty.starts_with("/dev/pts/") && !done.contains(&tty) {
+            // A terminal, not a file: written straight, never through `mp_save`.
+            #[allow(clippy::disallowed_methods, reason = "a terminal, not a file")]
             let _ = fs::write(&tty, &codes);
             done.push(tty);
         }

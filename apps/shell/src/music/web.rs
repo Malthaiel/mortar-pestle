@@ -20,6 +20,9 @@ use serde_json::Value;
 
 use crate::music::library;
 
+/// The format, the look-up's lines and the 10-minute rule, the player's too (`mp_youtube`).
+pub use mp_youtube::{FORMAT, fresh};
+
 /// Who asks, as MusicBrainz wants it said: the program and where it lives, never
 /// a person's address.
 pub const AGENT: &str = "MortarPestle/0.1 ( https://github.com/Malthaiel/mortar-pestle )";
@@ -470,11 +473,8 @@ pub fn watch(id: &str) -> String {
     format!("https://www.youtube.com/watch?v={id}")
 }
 
-/// YouTube's Opus, the download's pick.
-pub const FORMAT: &str = "bestaudio[ext=webm][acodec=opus]/bestaudio";
-
 /// The song's address (YouTube's own file) looked up ahead for the player (step 5
-/// piece C): the lines its `web::PRINT` asks for, in its order, handed over as printed.
+/// piece C): the lines `mp_youtube::PRINT` names, in its order, handed over as printed.
 /// Asked of the helper (`held`); where none can run, a run of yt-dlp for each song.
 pub fn address(link: &str) -> Option<String> {
     let found = match held(link) {
@@ -496,7 +496,7 @@ pub fn address(link: &str) -> Option<String> {
         }
         None => {
             let mut args = vec!["-f", FORMAT, "--no-playlist"];
-            for p in ["url", "duration", "id", "title", "%(channel,uploader)s"] {
+            for p in mp_youtube::PRINT {
                 args.extend(["--print", p]);
             }
             args.extend(["--", link]);
@@ -585,26 +585,12 @@ fn held(link: &str) -> Option<Result<String, String>> {
     None
 }
 
-/// An address still good: it stops working at its `expire` (about 6 h after the
-/// look-up); the player looks again within 10 min of it, so this does too.
-pub fn fresh(address: &str) -> bool {
-    let url = address.lines().next().unwrap_or_default();
-    let expire = url.split(['?', '&']).find_map(|p| p.strip_prefix("expire=")).and_then(|s| s.parse::<u64>().ok());
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-    expire.is_some_and(|e| now + 600 < e)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn an_address_is_fresh_until_ten_minutes_before_it_ends() {
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
-        assert!(fresh(&format!("https://x/videoplayback?expire={}&id=1\n185", now + 3600)));
-        assert!(!fresh(&format!("https://x/videoplayback?id=1&expire={}", now + 300)));
-        assert!(!fresh("https://x/videoplayback"));
-        assert!(!fresh(""));
+    fn a_plain_name_keeps_letters_and_digits() {
         assert_eq!(plain("AC/DC - T.N.T. (Live)"), "acdctntlive");
     }
 

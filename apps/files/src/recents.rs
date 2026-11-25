@@ -272,18 +272,11 @@ pub fn load() -> Vec<Line> {
     out
 }
 
-/// Saves them whole (oldest first), written beside and moved over (never half a file).
+/// Saves them (oldest first), whole or not at all (`mp_save`).
 pub fn save(lines: &[Line]) {
     let since = now() - KEEP;
     let text: String = lines.iter().rev().filter(|l| l.at >= since).map(|l| l.json().to_string() + "\n").collect();
-    let path = file();
-    if let Some(dir) = path.parent() {
-        let _ = fs::create_dir_all(dir);
-    }
-    let side = path.with_extension("new");
-    if fs::write(&side, text).is_ok() {
-        let _ = fs::rename(side, path);
-    }
+    let _ = mp_save::save(file(), text);
 }
 
 #[cfg(test)]

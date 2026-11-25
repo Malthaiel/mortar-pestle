@@ -1784,6 +1784,7 @@ version = "0.1.0"
 dependencies = [
  "iced",
  "libc",
+ "mp-save",
  "mp-ui",
  "serde_json",
  "zbus",
@@ -1794,6 +1795,7 @@ name = "mp-notes"
 version = "0.1.0"
 dependencies = [
  "iced",
+ "mp-save",
  "mp-ui",
  "pulldown-cmark",
  "zbus",
@@ -1805,7 +1807,9 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "lofty",
+ "mp-save",
  "mp-tap",
+ "mp-youtube",
  "pulseaudio",
  "symphonia",
  "symphonia-adapter-libopus",
@@ -1826,12 +1830,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "mp-save"
+version = "0.1.0"
+
+[[package]]
 name = "mp-settings"
 version = "0.1.0"
 dependencies = [
  "iced",
  "image",
  "libc",
+ "mp-save",
  "mp-ui",
  "wayland-client",
  "wayland-protocols",
@@ -1847,8 +1856,10 @@ dependencies = [
  "image",
  "libc",
  "lofty",
+ "mp-save",
  "mp-tap",
  "mp-ui",
+ "mp-youtube",
  "pulseaudio",
  "resvg",
  "serde_json",
@@ -1869,6 +1880,7 @@ name = "mp-theme"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "mp-save",
 ]
 
 [[package]]
@@ -1878,10 +1890,15 @@ dependencies = [
  "iced",
  "image",
  "libc",
+ "mp-save",
  "resvg",
  "serde_json",
  "zbus",
 ]
+
+[[package]]
+name = "mp-youtube"
+version = "0.1.0"
 
 [[package]]
 name = "mutate_once"

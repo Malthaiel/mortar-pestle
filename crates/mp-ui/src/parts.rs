@@ -26,8 +26,5 @@ pub fn set(part: &str, on: bool) -> io::Result<()> {
             done => done,
         };
     }
-    if let Some(folder) = file.parent() {
-        std::fs::create_dir_all(folder)?;
-    }
-    std::fs::write(file, "")
+    mp_save::save(file, "")
 }

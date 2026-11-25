@@ -11,6 +11,10 @@ publish = false
 mp-ui = { path = "../../crates/mp-ui" }
 # The cookie cover's sound bars read the music player's tap (his pick 2026-11-21).
 mp-tap = { path = "../../crates/mp-tap" }
+# Every save of his, whole or not at all (Ponytail Audit finding 3).
+mp-save = { path = "../../crates/mp-save" }
+# The look-up's format, lines and 10-minute rule, shared with the music player.
+mp-youtube = { path = "../../crates/mp-youtube" }
 # The cookie cover and the wavy playback bar drawn as dot pictures: the same tiny-skia
 # iced draws with (already built in, no new download).
 tiny-skia = "0.11"

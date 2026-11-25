@@ -115,9 +115,9 @@ pub fn state(name: &str) -> PathBuf {
     desktop::xdg("XDG_STATE_HOME", ".local/state").join("mp-shell").join(name)
 }
 
-/// Writes a note, its folder made first.
+/// Writes a note whole or not at all (`mp_save`), its folder made first.
 pub fn save(path: &Path, text: String) {
-    if let Err(e) = path.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| fs::write(path, text)) {
+    if let Err(e) = mp_save::save(path, text) {
         eprintln!("mp-shell: {}: {e}", path.display());
     }
 }

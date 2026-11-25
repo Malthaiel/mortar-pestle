@@ -43,15 +43,9 @@ fn read_record() -> Option<PathBuf> {
     Some(PathBuf::from(line.trim_end_matches(['\r', '\n']))).filter(|p| !p.as_os_str().is_empty())
 }
 
-/// Through a temporary file, so mp-wallpaper never reads half of it.
+/// Whole or not at all (`mp_save`), so mp-wallpaper never reads half of it.
 fn write_record(picture: &Path) -> io::Result<()> {
-    let file = record_file();
-    if let Some(folder) = file.parent() {
-        fs::create_dir_all(folder)?;
-    }
-    let tmp = file.with_extension("tmp");
-    fs::write(&tmp, format!("{}\n", picture.display()))?;
-    fs::rename(tmp, file)
+    mp_save::save(record_file(), format!("{}\n", picture.display()))
 }
 
 /// mp-wallpaper told the record holds a new picture (SIGUSR1); false when it isn't

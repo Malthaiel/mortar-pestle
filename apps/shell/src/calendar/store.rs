@@ -8,7 +8,7 @@
 //! its own day: repeats never go late (his pick).
 
 use std::fs;
-use std::io::{self, Write as _};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -246,14 +246,7 @@ impl Store {
         if modified(&self.path) != self.stamp {
             return Err(io::Error::other("the calendar changed in another app: shut and open the panel, then try again"));
         }
-        if let Some(dir) = self.path.parent() {
-            fs::create_dir_all(dir)?;
-        }
-        let new = self.path.with_extension("ics.new");
-        let mut file = fs::File::create(&new)?;
-        file.write_all(ics::write(&self.cal).as_bytes())?;
-        file.sync_all()?;
-        fs::rename(&new, &self.path)?;
+        mp_save::save(&self.path, ics::write(&self.cal))?;
         self.stamp = modified(&self.path);
         Ok(())
     }

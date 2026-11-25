@@ -128,9 +128,7 @@ fn ask(latest: &str) -> Option<Reading> {
     let celsius = p["temperature"]["value"].as_f64()?;
     let r = Reading { fahrenheit: (celsius * 1.8 + 32.0).round() as i32, sky: sky(p["icon"].as_str().unwrap_or_default()) };
     let at = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
-    let file = file();
-    let _ = file.parent().map(fs::create_dir_all);
-    let _ = fs::write(file, format!("{at} {} {}\n", r.fahrenheit, r.sky as usize));
+    let _ = mp_save::save(file(), format!("{at} {} {}\n", r.fahrenheit, r.sky as usize));
     Some(r)
 }
 

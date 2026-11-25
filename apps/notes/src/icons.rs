@@ -158,11 +158,7 @@ impl Picks {
     }
 
     fn save(&self) -> std::io::Result<()> {
-        let file = picks_file();
-        if let Some(dir) = file.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        std::fs::write(file, self.text())
+        mp_save::save(picks_file(), self.text())
     }
 
     /// Lines with no path kept only for a recent name, once each; the letters found again.

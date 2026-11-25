@@ -27,6 +27,10 @@ zruntime = { version = "0.2", default-features = false, features = ["mpmc"] }
 libc.workspace = true
 # The sound tap the music box's bars read (his picks 2026-11-09, 2026-11-21).
 mp-tap = { path = "../../crates/mp-tap" }
+# Every save of his, whole or not at all (Ponytail Audit finding 3).
+mp-save = { path = "../../crates/mp-save" }
+# The look-up's format, lines and 10-minute rule, shared with the music box (mp-shell).
+mp-youtube = { path = "../../crates/mp-youtube" }
 
 [lints]
 workspace = true

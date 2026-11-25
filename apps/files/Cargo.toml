@@ -10,6 +10,8 @@ publish = false
 # speed, started on demand, gone with its last window.
 [dependencies]
 mp-ui = { path = "../../crates/mp-ui" }
+# Every save of his, whole or not at all (Ponytail Audit finding 3).
+mp-save = { path = "../../crates/mp-save" }
 iced = { workspace = true, features = ["tiny-skia", "wayland", "thread-pool", "crisp", "advanced", "image-without-codecs"] }
 libc.workspace = true
 serde_json.workspace = true

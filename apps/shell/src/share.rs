@@ -310,7 +310,7 @@ fn note(ours: &str, niri: Option<&str>) {
     if let Some(niri) = niri {
         lines.push(format!("{ours} {niri}"));
     }
-    if let Err(e) = fs::write(&file, lines.join("\n")) {
+    if let Err(e) = mp_save::save(&file, lines.join("\n")) {
         eprintln!("mp-shell: share: noting a share: {e}");
     }
 }

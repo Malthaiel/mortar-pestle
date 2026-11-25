@@ -60,7 +60,7 @@ pub fn fetch(p: Now) -> Words {
     let Some(text) = found else { return Words::None };
     // A failed save only means the song is asked again next time.
     if let Some(f) = lrc {
-        let _ = std::fs::write(f, &text);
+        let _ = mp_save::save(f, &text);
     }
     words(&text)
 }

@@ -1,0 +1,15 @@
+[package]
+name = "mp-save"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+# One safe save for every file of his: whole or not at all (Ponytail Audit finding 3, his
+# pick 2026-11-24). Its own crate, not in mp-ui, so mp-player and mp-theme (no window
+# kit) use it too; std only.
+[dependencies]
+
+[lints]
+workspace = true
