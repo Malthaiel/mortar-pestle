@@ -21,11 +21,12 @@ use iced::{Alignment, Color, Element, Font, Length, Padding, Pixels, Rectangle, 
 use mp_ui::colours::Colours;
 use mp_ui::icon::Pair;
 use mp_ui::measured::measured;
-use mp_ui::style::{BODY, GAP_1, GAP_2, GAP_3, GAP_4, LINE, LINE_TIGHT, ROUND_FULL, ROUND_XS, STROKE, TITLE};
+use mp_ui::style::{BODY, GAP_1, GAP_2, GAP_3, GAP_4, ICON, ICON_SM, LINE, LINE_TIGHT, ROUND_FULL, ROUND_XS, STROKE, TITLE};
 use mp_ui::{BOLD, MEDIUM};
 
 use crate::doc::{self, Alignment as Align, Block, Doc, Inline, Item, Run};
 use crate::links::{Dest, Index};
+use crate::props;
 use crate::tree::{self, Kind};
 
 /// The terminal's letters (`fc-match monospace` on this PC), linked into the apps' font
@@ -86,6 +87,64 @@ const TAG_TINT: f32 = 0.1;
 /// as wide. Its gap before is Boxicons' own 3 in 24 (Obsidian's: 0.11em).
 const WEB_SIZE: f32 = 0.825 * (28.0 / 32.0) / (18.0 / 24.0);
 
+/// Obsidian's tight line (`--line-height-tight`: callout titles).
+const TIGHT: f32 = 1.3;
+/// A callout's room: 12 (`--size-4-3`) round its words but 24 (`--size-4-6`) on the left
+/// (`--callout-padding`), and 20 over a callout first inside it (`.callout-content .callout`).
+const CALLOUT_SIDE: f32 = 12.0;
+const CALLOUT_LEFT: f32 = 24.0;
+const CALLOUT_NEST: f32 = 20.0;
+/// The details box (Obsidian's `.metadata-*`): its heading's line (1.2 of 16), its rows'
+/// least height (`--metadata-input-height`, 1.75 of 16) and gap (`--metadata-gap`), a
+/// value's line (1.5 of 14), its key column (9em, less the 4 the box sits left of the
+/// words), a pill's line (1.3 of 14) and room over and under it (.25em), and the fold
+/// arrow's slot left of the heading (its `inset-inline-start: -22px` and padding 6, in
+/// our 16 margin).
+const DETAILS_HEAD: f32 = 19.0;
+const DETAILS_ROW: f32 = 28.0;
+const DETAILS_GAP: f32 = 3.0;
+const DETAILS_LINE: f32 = 21.0;
+const DETAILS_KEY: f32 = 140.0;
+const PILL_LINE: f32 = 18.0;
+const PILL_ROOM: f32 = 3.0;
+const DETAILS_ARROW: f32 = 20.0;
+
+/// A callout kind's picture (Boxicons' nearest to Obsidian's Lucide one) and whether it
+/// takes `warn` (Obsidian's red kinds), by its names and their aliases; any other kind
+/// is a note.
+fn callout_look(kind: &str) -> (&'static str, bool) {
+    match kind {
+        "abstract" | "summary" | "tldr" => ("clipboard-detail", false),
+        "info" => ("info-circle", false),
+        "todo" => ("check-circle", false),
+        "tip" | "hint" | "important" => ("flame", false),
+        "success" | "check" | "done" => ("check", false),
+        "question" | "help" | "faq" => ("help-circle", false),
+        "warning" | "caution" | "attention" => ("alert-triangle", false),
+        "failure" | "fail" | "missing" => ("x", true),
+        "danger" | "error" => ("bolt", true),
+        "bug" => ("bug", true),
+        "example" => ("list-ul", false),
+        "quote" | "cite" => ("quote-left", false),
+        _ => ("pencil", false),
+    }
+}
+
+/// A detail kind's picture (Boxicons' nearest to Obsidian's for its property types).
+fn detail_picture(kind: props::Kind) -> &'static str {
+    match kind {
+        props::Kind::Text => "align-left",
+        props::Kind::List => "list-ul",
+        props::Kind::Tags => "tag",
+        props::Kind::Aliases => "redo",
+        props::Kind::Number => "hashtag",
+        props::Kind::Checkbox => "check-square",
+        props::Kind::Date => "calendar",
+        props::Kind::DateTime => "clock",
+        props::Kind::Unknown => "help-circle",
+    }
+}
+
 /// What the page tells the window.
 #[derive(Debug, Clone)]
 pub enum Act {
@@ -94,6 +153,17 @@ pub enum Act {
     /// The pointer came onto (or off) a code block.
     CodeIn(Option<usize>),
     Spot(Spot, Rectangle),
+    /// A fold pressed: which, and whether it was open.
+    Fold(Fold, bool),
+    /// The pointer onto (or off) the page details' heading.
+    DetailsOver(bool),
+}
+
+/// What folds on a page (piece C): its details box, a callout by its count.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Fold {
+    Details,
+    Callout(usize),
 }
 
 /// A measured place on the page, for a jump to it.
@@ -114,6 +184,11 @@ pub struct Look<'a> {
     /// The code block under the pointer, and the one just copied.
     pub hover: Option<usize>,
     pub done: Option<usize>,
+    /// How open each fold the window has moved is now (0 shut, 1 open); the rest rest
+    /// as the page wrote them.
+    pub open: &'a HashMap<Fold, f32>,
+    /// The pointer on the details' heading (its fold arrow shows).
+    pub details_over: bool,
 }
 
 pub struct Page {
@@ -168,7 +243,7 @@ impl Page {
     /// A cell's narrowest (its longest word) and widest (one line) width.
     fn natural(&self, cell: &[Inline], c: &Colours) -> (f32, f32) {
         let mut spans = Vec::new();
-        cell.iter().for_each(|i| place(&mut spans, self.inline_words(i, MEDIUM, TITLE, high(TITLE, WORDS), false, c)));
+        cell.iter().for_each(|i| place(&mut spans, self.inline_words(i, MEDIUM, TITLE, high(TITLE, WORDS), false, None, c)));
         let lay = |w: f32| {
             <Renderer as iced::advanced::text::Renderer>::Paragraph::with_spans(iced::advanced::text::Text {
                 content: &spans[..],
@@ -195,7 +270,11 @@ impl Page {
             Some(p) => row![name(p.to_string(), crate::icons::FONT), name(self.title.clone(), BOLD)].spacing(NAME_PICTURE_GAP).into(),
             None => name(self.title.clone(), BOLD).into(),
         };
-        let mut page = column![container(title).padding(Padding::default().bottom((size(0) * NAME_GAP).round())), self.blocks(&self.doc.blocks, self.room, l, false, Inside::default())];
+        let mut page = column![container(title).padding(Padding::default().bottom((size(0) * NAME_GAP).round()))];
+        if !self.doc.details.is_empty() {
+            page = page.push(self.details(l));
+        }
+        page = page.push(self.blocks(&self.doc.blocks, self.room, l, false, Inside::default()));
         if !self.doc.notes.is_empty() {
             let notes = Column::with_children(self.doc.notes.iter().enumerate().map(|(n, blocks)| {
                 let number = container(text(format!("{}.", n + 1)).size(TITLE).line_height(Pixels(high(TITLE, WORDS))).color(c.faint)).width((TITLE * STEP).round()).padding(Padding::default().right(GAP_2)).align_x(Alignment::End);
@@ -216,6 +295,8 @@ impl Page {
                 (None, _) => 0.0,
                 (Some(Block::Para(_) | Block::Code { .. } | Block::Table { .. } | Block::List { .. }), Block::Heading { .. }) => GAP_4 * 2.5,
                 (Some(Block::Para(_)), Block::Para(_)) => GAP_4,
+                // `.callout-content .callout { margin-top: 20px }`, over the words' 16.
+                (Some(_), Block::Callout { .. }) if inside.callout => CALLOUT_NEST,
                 _ if inside.item => 0.0,
                 _ => GAP_4,
             };
@@ -242,13 +323,124 @@ impl Page {
             Block::Code { text: words, at } => self.code(words, *at, l),
             Block::Table { align, head, rows, at } => self.table(align, head, rows, *at, room, l),
             Block::Rule => rule(c),
+            Block::Callout { kind, title, fold, blocks, at } => self.callout(kind, title, *fold, blocks, *at, room, l),
+        }
+    }
+
+    /// A callout (Obsidian's, measured on its screen 2026-11-24): a box of its colour at
+    /// 10% (`accent`, `warn` for danger, failure and bug: his picks), corner 4, 12 round
+    /// it and 24 on the left; its picture and bold title in its colour on a 1.3 line, 4
+    /// apart; its blocks 16 under the title (20 when they start with a callout) and 16
+    /// over its foot. One that folds turns its arrow and slides its blocks (`fold`) when
+    /// its title is pressed.
+    #[allow(clippy::too_many_arguments)]
+    fn callout<'a>(&'a self, kind: &str, title: &'a [Inline], fold: Option<bool>, blocks: &'a [Block], at: usize, room: f32, l: &Look<'a>) -> Element<'a, Act> {
+        let (picture, warn) = callout_look(kind);
+        let tint = if warn { l.c.warn } else { l.c.accent };
+        // 1.3 of 16 is 20.8: Obsidian's boxes are 100.8 tall on part pixels and paint 100
+        // or 101 by turns; 21 drifts least over a page (+2 after six boxes, 20 drifted -4).
+        let tall = high(TITLE, TIGHT);
+        let letter = |name: &str| text(crate::icons::letter(name).map(String::from).unwrap_or_default()).font(crate::icons::FONT).size(TITLE).line_height(Pixels(tall)).color(tint);
+        let open = fold.map_or(1.0, |f| l.open.get(&Fold::Callout(at)).copied().unwrap_or(if f { 1.0 } else { 0.0 }));
+        let inner = room - CALLOUT_LEFT - CALLOUT_SIDE;
+        let arrow = fold.map(|_| letter(if open > 0.5 { "chevron-down" } else { "chevron-right" }));
+        let words = inner - TITLE - GAP_1 - arrow.as_ref().map_or(0.0, |_| TITLE + GAP_1 + GAP_2);
+        let mut head = row![letter(picture), container(self.tinted(title, BOLD, (TITLE, tall), words, false, Some(tint), l)).max_width(words)].spacing(GAP_1);
+        if let Some(a) = arrow {
+            head = head.push(container(a).padding(Padding::default().right(GAP_2)));
+        }
+        let head: Element<'a, Act> = match fold {
+            Some(_) => mouse_area(head).on_press(Act::Fold(Fold::Callout(at), open > 0.5)).interaction(mouse::Interaction::Pointer).into(),
+            None => head.into(),
+        };
+        let mut inside = column![head];
+        if !blocks.is_empty() {
+            let top = if matches!(blocks.first(), Some(Block::Callout { .. })) { CALLOUT_NEST } else { GAP_4 };
+            let body = container(self.blocks(blocks, inner, l, false, Inside { callout: true, ..Inside::default() })).padding(Padding::default().top(top).bottom(GAP_4));
+            inside = inside.push(if fold.is_some() { Element::from(crate::fold::reveal(body, open)) } else { body.into() });
+        }
+        let face = Color { a: TAG_TINT, ..tint };
+        container(inside)
+            .padding(Padding { top: GAP_3, right: CALLOUT_SIDE, bottom: GAP_3, left: CALLOUT_LEFT })
+            .width(Length::Fill)
+            .style(move |_| container::Style { background: Some(face.into()), border: border::rounded(ROUND_XS), ..Default::default() })
+            .into()
+    }
+
+    /// The page's details (Obsidian's Properties, measured on its screen 2026-11-24): the
+    /// heading "Properties" (16, `ink`) and a row a detail, 3 apart, each its kind's
+    /// picture and key (`muted`, 14) in a 144 column, its value (`ink`, 14) after; 8 over
+    /// and under, 32 to the page's words. Its heading pressed folds the rows; its fold
+    /// arrow shows in the margin while pointed at or shut. Obsidian's editing parts (a
+    /// value's `x`, Add property, the date picker) are not drawn: nothing is edited yet.
+    fn details<'a>(&'a self, l: &Look<'a>) -> Element<'a, Act> {
+        let c = l.c;
+        let open = l.open.get(&Fold::Details).copied().unwrap_or(1.0);
+        let arrow: Element<'a, Act> = if l.details_over || open < 1.0 {
+            let name = if open > 0.5 { "chevron-down" } else { "chevron-right" };
+            text(crate::icons::letter(name).map(String::from).unwrap_or_default()).font(crate::icons::FONT).size(ICON_SM as f32).line_height(Pixels(DETAILS_HEAD)).color(if open < 1.0 { c.accent } else { c.faint }).into()
+        } else {
+            space().width(ICON_SM as f32).into()
+        };
+        let heading = row![container(arrow).width(DETAILS_ARROW), text("Properties").size(TITLE).line_height(Pixels(DETAILS_HEAD)).color(c.ink)];
+        let heading = mouse_area(container(heading).padding(Padding { top: GAP_1, bottom: GAP_1, left: -DETAILS_ARROW, right: 0.0 }))
+            .on_press(Act::Fold(Fold::Details, open > 0.5))
+            .on_enter(Act::DetailsOver(true))
+            .on_exit(Act::DetailsOver(false))
+            .interaction(mouse::Interaction::Pointer);
+        let words = self.room - DETAILS_KEY - 2.0 * GAP_2;
+        let rows = Column::with_children(self.doc.details.iter().map(|d| {
+            let key = row![
+                text(crate::icons::letter(detail_picture(d.kind)).map(String::from).unwrap_or_default()).font(crate::icons::FONT).size(ICON as f32).line_height(Pixels(ICON as f32)).color(c.muted),
+                text(d.key.as_str()).size(BODY).line_height(Pixels(DETAILS_LINE)).color(c.muted).wrapping(Wrapping::None)
+            ]
+            .spacing(GAP_2)
+            .align_y(Alignment::Center);
+            let key = container(key).width(DETAILS_KEY).height(DETAILS_ROW).align_y(Alignment::Center).clip(true);
+            row![key, self.detail_value(d, words, l)].into()
+        }))
+        .spacing(DETAILS_GAP);
+        let body = column![heading, crate::fold::reveal(container(rows).padding(Padding::default().top(GAP_2)), open)];
+        container(body).padding(Padding::default().top(GAP_2).bottom(GAP_2 + 2.0 * GAP_4)).into()
+    }
+
+    /// A detail's value, `words` wide: words (three lines at most), pills for a list's
+    /// items and tags, a tick, Obsidian's faint "Empty", or what can't be drawn in `warn`.
+    fn detail_value<'a>(&'a self, d: &'a doc::Detail, words: f32, l: &Look<'a>) -> Element<'a, Act> {
+        let c = l.c;
+        let plain = |t: &'a str, colour: Color| -> Element<'a, Act> { text(t).size(BODY).line_height(Pixels(DETAILS_LINE)).color(colour).into() };
+        let pad = |e: Element<'a, Act>, top: f32| -> Element<'a, Act> { container(e).padding([top, GAP_2]).width(Length::Fill).into() };
+        match &d.value {
+            doc::Shown::Empty => pad(plain("Empty", c.faint), GAP_1),
+            doc::Shown::Warn(w) => pad(plain(w.as_str(), c.warn), GAP_1),
+            doc::Shown::Tick(done) => pad(mp_ui::switch::tick(*done, l.check, &c), (DETAILS_ROW - ICON as f32) / 2.0),
+            doc::Shown::Lines(lines) => match d.kind {
+                props::Kind::List | props::Kind::Aliases | props::Kind::Tags => {
+                    let tag = d.kind == props::Kind::Tags;
+                    let pills = lines.iter().map(|line| {
+                        let (face, ink) = if tag { (Color { a: TAG_TINT, ..c.accent }, c.accent) } else { (c.raised, c.ink) };
+                        let side = (BODY * TAG_SIDE).round();
+                        let inside = if tag { self.tinted(line, MEDIUM, (BODY, PILL_LINE), words, false, Some(ink), l) } else { self.line(line, MEDIUM, (BODY, PILL_LINE), words - 2.0 * side, false, l) };
+                        container(inside).padding([PILL_ROOM, side]).style(move |_| container::Style { background: Some(face.into()), border: border::rounded(ROUND_FULL), ..Default::default() }).into()
+                    });
+                    pad(iced::widget::Row::with_children(pills).spacing(GAP_1).wrap().into(), (DETAILS_ROW - PILL_LINE - 2.0 * PILL_ROOM) / 2.0)
+                }
+                // Obsidian's long words stop at three lines.
+                _ => pad(container(Column::with_children(lines.iter().map(|line| self.line(line, MEDIUM, (BODY, DETAILS_LINE), words, false, l)))).max_height(3.0 * DETAILS_LINE).clip(true).into(), GAP_1),
+            },
         }
     }
 
     /// A line of words `room` wide (`done`: a ticked line's, `muted` and struck through),
     /// in letters `size`, each line `tall` (whole pixels: `high`); a picture in it stands on its own line.
     fn line<'a>(&'a self, line: &'a [Inline], font: Font, (size, tall): (f32, f32), room: f32, done: bool, l: &Look<'a>) -> Element<'a, Act> {
-        let ink = if done { l.c.muted } else { l.c.ink };
+        self.tinted(line, font, (size, tall), room, done, None, l)
+    }
+
+    /// `line` with its plain words in `tint` (a callout's title).
+    #[allow(clippy::too_many_arguments)]
+    fn tinted<'a>(&'a self, line: &'a [Inline], font: Font, (size, tall): (f32, f32), room: f32, done: bool, tint: Option<Color>, l: &Look<'a>) -> Element<'a, Act> {
+        let ink = tint.unwrap_or(if done { l.c.muted } else { l.c.ink });
         let mut parts: Vec<Element<'a, Act>> = Vec::new();
         let mut spans: Vec<Span<'a, usize>> = Vec::new();
         // A word longer than the line breaks at its edge (Obsidian's).
@@ -277,7 +469,7 @@ impl Page {
                     if let Some(p) = self.link_picture(line, k, &l.c) {
                         spans.extend([p, self::room(LINK_PICTURE_GAP)]);
                     }
-                    place(&mut spans, self.inline_words(i, font, size, tall, done, &l.c));
+                    place(&mut spans, self.inline_words(i, font, size, tall, done, tint, &l.c));
                     if let Some(arrow) = self.web_end(line, k, size, &l.c) {
                         spans.push(arrow);
                     }
@@ -292,16 +484,18 @@ impl Page {
 
     /// A run (or a picture that isn't one: `![[Note]]`, a link for now) as a span, with
     /// the room it wants either side (code and tags).
-    fn inline_words<'a>(&'a self, i: &'a Inline, font: Font, size: f32, tall: f32, done: bool, c: &Colours) -> (Span<'a, usize>, f32) {
+    #[allow(clippy::too_many_arguments)]
+    fn inline_words<'a>(&'a self, i: &'a Inline, font: Font, size: f32, tall: f32, done: bool, tint: Option<Color>, c: &Colours) -> (Span<'a, usize>, f32) {
         match i {
-            Inline::Run(r) => self.span(r, font, size, tall, done, c),
+            Inline::Run(r) => self.span(r, font, size, tall, done, tint, c),
             Inline::Picture { link, words, .. } => (self.span_link(Span::new(words.as_str()), *link, c), 0.0),
         }
     }
 
-    fn span<'a>(&'a self, r: &'a Run, font: Font, size: f32, tall: f32, done: bool, c: &Colours) -> (Span<'a, usize>, f32) {
+    #[allow(clippy::too_many_arguments)]
+    fn span<'a>(&'a self, r: &'a Run, font: Font, size: f32, tall: f32, done: bool, tint: Option<Color>, c: &Colours) -> (Span<'a, usize>, f32) {
         let m = r.marks;
-        let ink = if done { c.muted } else { c.ink };
+        let ink = tint.unwrap_or(if done { c.muted } else { c.ink });
         // Code and tags as tall as the words' line, so a line of only code is as tall as
         // any (Chromium's strut); their faces cut from it (`face`).
         let line = Pixels(tall);
@@ -382,7 +576,7 @@ impl Page {
         let c = l.c;
         let numbered = start.is_some();
         let step = if (numbered && inside.numbers) || (!numbered && inside.bullets) { (TITLE * NEST).round() } else { (TITLE * STEP).round() };
-        let within = Inside { item: true, bullets: inside.bullets || !numbered, numbers: inside.numbers || numbered };
+        let within = Inside { item: true, bullets: inside.bullets || !numbered, numbers: inside.numbers || numbered, callout: inside.callout };
         let line = high(TITLE, WORDS);
         let bullet = (BULLET * TITLE).round();
         // Each item's room over and under, adding up on whole pixels as Obsidian's does.
@@ -474,6 +668,8 @@ struct Inside {
     item: bool,
     bullets: bool,
     numbers: bool,
+    /// Inside a callout's blocks.
+    callout: bool,
 }
 
 /// A line's height on whole pixels. Every block's height is whole, so each line, face
@@ -610,6 +806,10 @@ fn walk(blocks: &[Block], f: &mut impl FnMut(&[Inline])) {
             Block::List { items, .. } => items.iter().for_each(|i| walk(&i.blocks, f)),
             Block::Quote(b) => walk(b, f),
             Block::Table { head, rows, .. } => head.iter().chain(rows.iter().flatten()).for_each(|l| f(l)),
+            Block::Callout { title, blocks, .. } => {
+                f(title);
+                walk(blocks, f);
+            }
             Block::Code { .. } | Block::Rule => {}
         }
     }
@@ -621,7 +821,7 @@ fn walk_tables(blocks: &[Block], f: &mut impl FnMut(usize, &[doc::Line], &[Vec<d
         match b {
             Block::Table { head, rows, at, .. } => f(*at, head, rows),
             Block::List { items, .. } => items.iter().for_each(|i| walk_tables(&i.blocks, f)),
-            Block::Quote(b) => walk_tables(b, f),
+            Block::Quote(b) | Block::Callout { blocks: b, .. } => walk_tables(b, f),
             _ => {}
         }
     }

@@ -9,9 +9,11 @@
 
 mod bus;
 mod doc;
+mod fold;
 mod icons;
 mod links;
 mod page;
+mod props;
 mod tree;
 
 use std::collections::{HashMap, HashSet};
@@ -31,7 +33,7 @@ use mp_ui::style::{BODY, CONTROL, GAP_1, GAP_2, GAP_3, GAP_4, ICON, ICON_SM, LIN
 use mp_ui::{FONT_TTF, MEDIUM, ask, pic, scroll, search};
 
 use links::{Dest, Index};
-use page::{Act, Look, Page, Spot};
+use page::{Act, Fold, Look, Page, Spot};
 use tree::{Entry, Kind};
 
 /// The window's name to niri.
@@ -175,6 +177,11 @@ struct Notes {
     /// The right-click menu's folder or file, and where it opened.
     context: Option<(PathBuf, Point)>,
     picker: Option<Picker>,
+    /// Each fold pressed on the page (piece C) moving open or shut, and how open each
+    /// is at the last frame (what the page draws); the pointer on the details' heading.
+    folds: HashMap<Fold, mp_ui::motion::Tween>,
+    unfolded: HashMap<Fold, f32>,
+    details_over: bool,
 }
 
 /// The picture picker for `path` (Iconize's: Obsidian's prompt holding a grid of tiles).
@@ -250,6 +257,8 @@ enum Message {
     /// How far the list is scrolled, and whether it is near its end.
     PickerScrolled(f32, bool),
     PickerTile(Rectangle),
+    /// A frame while a fold moves.
+    Frame(iced::time::Instant),
 }
 
 impl Notes {
@@ -282,6 +291,9 @@ impl Notes {
             picks: icons::Picks::load(),
             context: None,
             picker: None,
+            folds: HashMap::new(),
+            unfolded: HashMap::new(),
+            details_over: false,
         };
         match start {
             Some(p) => notes.go(p, true),
@@ -328,6 +340,9 @@ impl Notes {
         self.shown = self.read(&path);
         self.page = Some(path);
         self.spots.clear();
+        self.folds.clear();
+        self.unfolded.clear();
+        self.details_over = false;
         self.jump = Some(Jump::Top);
     }
 
@@ -461,6 +476,19 @@ impl Notes {
             }
             Message::Page(Act::Link(link)) => return self.follow(link),
             Message::Page(Act::CodeIn(at)) => self.code_in = at,
+            Message::Page(Act::DetailsOver(over)) => self.details_over = over,
+            Message::Page(Act::Fold(f, was_open)) => {
+                let now = iced::time::Instant::now();
+                let (to, motion) = if was_open { (0.0, fold::SHUT) } else { (1.0, fold::OPEN) };
+                let t = self.folds.entry(f).or_insert_with(|| mp_ui::motion::Tween::new(if was_open { 1.0 } else { 0.0 }, motion));
+                t.go_with(to, now, motion);
+                self.unfolded.insert(f, t.value(now));
+            }
+            Message::Frame(now) => {
+                for (f, t) in &self.folds {
+                    self.unfolded.insert(*f, t.value(now));
+                }
+            }
             Message::Page(Act::Copy(at)) => {
                 let Shown::Page(p) = &self.shown else { return Task::none() };
                 let words = code_text(&p.doc.blocks, at).unwrap_or_default();
@@ -639,6 +667,10 @@ impl Notes {
         let mut all = vec![bus::calls().map(Message::Bus), colours::changes().map(|()| Message::Colours), self.seam.subscription().map(Message::Seam), iced::event::listen_with(events)];
         if let Some(root) = &self.root {
             all.push(mp_ui::watch::changes((), tree::folders(root, &self.tree)).map(|()| Message::Changed));
+        }
+        // Frames only while a fold moves, and one past its end so it lands there.
+        if self.folds.iter().any(|(f, t)| t.moving(iced::time::Instant::now()) || self.unfolded.get(f) != Some(&t.value(iced::time::Instant::now()))) {
+            all.push(window::frames().map(Message::Frame));
         }
         Subscription::batch(all)
     }
@@ -869,7 +901,7 @@ impl Notes {
         match &self.shown {
             Shown::Nothing => space().into(),
             Shown::Page(p) => {
-                let look = Look { c, check: &self.pictures.tick, copy: &self.pictures.copy, copied: &self.pictures.copied, hover: self.code_in, done: self.copied.map(|(at, _)| at) };
+                let look = Look { c, check: &self.pictures.tick, copy: &self.pictures.copy, copied: &self.pictures.copied, hover: self.code_in, done: self.copied.map(|(at, _)| at), open: &self.unfolded, details_over: self.details_over };
                 let drawn = container(p.view(&look).map(Message::Page)).padding([0.0, GAP_4]).width(Length::Fill).align_x(Alignment::Center);
                 scroll::list(drawn, c).id(page_id()).height(Length::Fill).into()
             }
@@ -883,7 +915,7 @@ impl Notes {
 fn code_text(blocks: &[doc::Block], at: usize) -> Option<String> {
     blocks.iter().find_map(|b| match b {
         doc::Block::Code { text, at: a } if *a == at => Some(text.clone()),
-        doc::Block::Quote(inner) => code_text(inner, at),
+        doc::Block::Quote(inner) | doc::Block::Callout { blocks: inner, .. } => code_text(inner, at),
         doc::Block::List { items, .. } => items.iter().find_map(|i| code_text(&i.blocks, at)),
         _ => None,
     })

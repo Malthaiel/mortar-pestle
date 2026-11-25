@@ -9,6 +9,8 @@ use std::collections::HashMap;
 
 use pulldown_cmark::{Event, LinkType, Options, Parser, Tag, TagEnd};
 
+use crate::props;
+
 pub use pulldown_cmark::Alignment;
 
 /// How a stretch of words looks.
@@ -58,6 +60,10 @@ pub enum Block {
     /// `at`: the page's tables counted in order.
     Table { align: Vec<Alignment>, head: Vec<Line>, rows: Vec<Vec<Line>>, at: usize },
     Rule,
+    /// `> [!kind]+ Title` (piece C): its kind as Obsidian keys it (lower case, spaces as
+    /// `-`), its title, whether it folds (`+` open, `-` shut) and its blocks; `at`: the
+    /// page's callouts counted in order (its fold's).
+    Callout { kind: String, title: Line, fold: Option<bool>, blocks: Vec<Block>, at: usize },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -84,6 +90,27 @@ pub struct Doc {
     pub headings: Vec<String>,
     /// The footnotes in the order first referred to.
     pub notes: Vec<Vec<Block>>,
+    /// The page's details (its frontmatter, piece C), in order.
+    pub details: Vec<Detail>,
+}
+
+/// A page detail as drawn: its key, its kind, its value.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Detail {
+    pub key: String,
+    pub kind: props::Kind,
+    pub value: Shown,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Shown {
+    /// Nothing written: Obsidian's faint "Empty".
+    Empty,
+    /// Words (a whole `[[link]]` or web address a link), or a list's items, one line each.
+    Lines(Vec<Line>),
+    Tick(bool),
+    /// What Obsidian can't draw, as it writes it, in its warning colour.
+    Warn(String),
 }
 
 /// Where a block goes while it is read: a level's own blocks, or a list's items.
@@ -120,6 +147,9 @@ struct Reader {
     tables: usize,
     table: Option<Table>,
     meta: bool,
+    /// The frontmatter's words, and the callouts so far.
+    yaml: String,
+    callouts: usize,
     numbers: HashMap<String, usize>,
     defined: HashMap<String, Vec<Block>>,
 }
@@ -137,14 +167,122 @@ pub fn read(source: &str) -> Doc {
     let mut notes: Vec<(usize, Vec<Block>)> = r.defined.into_iter().map(|(label, blocks)| (r.numbers.get(&label).copied().unwrap_or(usize::MAX), blocks)).collect();
     notes.sort_by_key(|(n, _)| *n);
     doc.notes = notes.into_iter().map(|(_, b)| b).collect();
+    doc.details = props::read(&r.yaml).into_iter().map(|p| detail(p, &mut doc.links)).collect();
     doc
+}
+
+/// A detail's value made what is drawn, its links added to `links`.
+fn detail(p: props::Prop, links: &mut Vec<Target>) -> Detail {
+    use props::{Kind, Value};
+    let kind = props::kind(&p.key, &p.value);
+    let words = |t: String| vec![Inline::Run(Run { text: t, marks: Marks::default(), link: None })];
+    let items: Vec<Value> = match p.value {
+        Value::List(items) => items,
+        Value::Null => Vec::new(),
+        // A tag list written as words: `tags: a, b` or `tags: a b`.
+        Value::Text(t) if kind == Kind::Tags => t.split([',', ' ']).filter(|w| !w.is_empty()).map(|w| Value::Text(w.into())).collect(),
+        v => vec![v],
+    };
+    let text = |v: &Value| match v {
+        Value::Text(t) | Value::Number(t) => t.clone(),
+        other => props::json(other),
+    };
+    let value = match (kind, &items[..]) {
+        (_, []) => Shown::Empty,
+        (Kind::Unknown, _) => Shown::Warn(match &items[..] {
+            [one] => props::json(one),
+            all => props::json(&Value::List(all.to_vec())),
+        }),
+        (Kind::Checkbox, [Value::Bool(b)]) => Shown::Tick(*b),
+        (Kind::Date | Kind::DateTime, [v]) => Shown::Lines(vec![words(props::shown_date(&text(v)))]),
+        // Obsidian's tag pills show the name without its `#`.
+        (Kind::Tags, all) => Shown::Lines(all.iter().map(|v| words(text(v).trim_start_matches('#').to_string())).collect()),
+        (_, all) => Shown::Lines(all.iter().map(|v| value_line(&text(v), links)).collect()),
+    };
+    Detail { key: p.key, kind, value }
+}
+
+/// A detail's words: a whole `[[link]]` or web address a link (Obsidian's), else as written.
+fn value_line(t: &str, links: &mut Vec<Target>) -> Line {
+    let (shown, target) = if let Some(inside) = t.strip_prefix("[[").and_then(|r| r.strip_suffix("]]")).filter(|i| !i.contains("]]")) {
+        let (dest, alias) = inside.split_once('|').map_or((inside, None), |(d, a)| (d, Some(a)));
+        let shown = alias.map(str::to_string).unwrap_or_else(|| match dest.split_once('#') {
+            Some(("", h)) => h.to_string(),
+            Some((page, h)) => format!("{page} > {}", h.replace('#', " > ")),
+            None => dest.to_string(),
+        });
+        (shown, Some(target(dest, LinkType::WikiLink { has_pothole: alias.is_some() })))
+    } else if let Some((len, address)) = web(t).filter(|(len, _)| *len == t.len()) {
+        (t[..len].to_string(), Some(Target::Web(address)))
+    } else {
+        (t.to_string(), None)
+    };
+    let link = target.map(|t| {
+        links.push(t);
+        links.len() - 1
+    });
+    vec![Inline::Run(Run { text: glue(&shown, false), marks: Marks::default(), link })]
+}
+
+/// A quote whose first words are `[!kind]`, `[!kind]+` or `[!kind]-` (then a space or the
+/// line's end) made a callout, as Obsidian 1.15.1 reads one (`Kue` and `rfe` in its
+/// `app.js`): the kind up to a `|`, the rest of that first line its title (none: the
+/// kind's name, `-` as spaces, its first letter capital), the rest its blocks.
+fn callout(mut blocks: Vec<Block>, count: &mut usize) -> Block {
+    let Some(Block::Para(line)) = blocks.first() else { return Block::Quote(blocks) };
+    let Some(Inline::Run(first)) = line.first().filter(|i| matches!(i, Inline::Run(r) if !r.marks.code && r.link.is_none())) else { return Block::Quote(blocks) };
+    let Some((inner, after)) = first.text.strip_prefix("[!").and_then(|r| r.split_once(']')) else { return Block::Quote(blocks) };
+    let (fold, rest) = match after.chars().next() {
+        Some('+') => (Some(true), &after[1..]),
+        Some('-') => (Some(false), &after[1..]),
+        _ => (None, after),
+    };
+    if inner.is_empty() || !(rest.is_empty() || rest.starts_with(char::is_whitespace)) {
+        return Block::Quote(blocks);
+    }
+    let kind = inner.split('|').next().unwrap_or_default().trim().to_lowercase().split_whitespace().collect::<Vec<_>>().join("-");
+    let rest = rest.to_string();
+    let Block::Para(mut line) = blocks.remove(0) else { return Block::Quote(blocks) };
+    if let Some(Inline::Run(r)) = line.first_mut() {
+        r.text = rest;
+    }
+    // The title: the words up to the first line's end; what follows starts the blocks.
+    let cut = line.iter().position(|i| matches!(i, Inline::Run(r) if r.text.contains('\n'))).unwrap_or(line.len());
+    let mut after: Line = line.split_off(cut);
+    if let Some(Inline::Run(r)) = after.first_mut()
+        && let Some((head, tail)) = r.text.split_once('\n')
+    {
+        let head = head.to_string();
+        r.text = tail.to_string();
+        line.push(Inline::Run(Run { text: head, ..r.clone() }));
+    }
+    if let Some(Inline::Run(r)) = line.first_mut() {
+        r.text = r.text.trim_start().to_string();
+    }
+    line.retain(|i| !matches!(i, Inline::Run(r) if r.text.is_empty()));
+    after.retain(|i| !matches!(i, Inline::Run(r) if r.text.is_empty()));
+    if !after.is_empty() {
+        blocks.insert(0, Block::Para(after));
+    }
+    let title = if line.is_empty() {
+        let name = kind.replace('-', " ");
+        let mut c = name.chars();
+        let name = c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default();
+        vec![Inline::Run(Run { text: name, marks: Marks::default(), link: None })]
+    } else {
+        line
+    };
+    *count += 1;
+    Block::Callout { kind, title, fold, blocks, at: *count - 1 }
 }
 
 impl Reader {
     fn event(&mut self, event: Event) {
         if self.meta {
-            if let Event::End(TagEnd::MetadataBlock(_)) = event {
-                self.meta = false;
+            match event {
+                Event::End(TagEnd::MetadataBlock(_)) => self.meta = false,
+                Event::Text(t) => self.yaml.push_str(&t),
+                _ => {}
             }
             return;
         }
@@ -287,7 +425,8 @@ impl Reader {
             TagEnd::BlockQuote(_) => {
                 self.flush();
                 if let Some(Level::Quote(blocks)) = self.levels.pop() {
-                    self.push(Block::Quote(blocks));
+                    let b = callout(blocks, &mut self.callouts);
+                    self.push(b);
                 }
             }
             TagEnd::List(_) => {
@@ -798,6 +937,45 @@ mod tests {
         );
         assert!(r.iter().any(|x| x.1.code && x.0 == "C\u{2060}:\u{2060}\\\u{2060}x\u{2060}/\u{2060}y a\u{2060}-b"));
         assert!(r.iter().any(|x| x.1.tag && x.0 == "#n/\u{2060}t"));
+    }
+
+    /// Callouts as Obsidian 1.15.1 reads them (its screen, 2026-11-24).
+    #[test]
+    fn callouts() {
+        let d = read("> [!note]\n> Body **b**.\n\n> [!My Own type]- Shut *t*\n> More\n>\n> Second.\n\n> [!tip] Title only\n\n> [!info]\n> > [!bug]+\n> > In.\n\n> [!x]y\n\n> Plain.\n");
+        let title = |b: &Block| match b {
+            Block::Callout { title, .. } => title.iter().map(|i| if let Inline::Run(r) = i { r.text.as_str() } else { "" }).collect::<String>(),
+            _ => panic!("not a callout: {b:?}"),
+        };
+        let Block::Callout { kind, fold, blocks, at, .. } = &d.blocks[0] else { panic!() };
+        assert_eq!((kind.as_str(), *fold, blocks.len(), *at, title(&d.blocks[0])), ("note", None, 1, 0, "Note".into()));
+        let Block::Callout { kind, fold, blocks, .. } = &d.blocks[1] else { panic!() };
+        assert_eq!((kind.as_str(), *fold, blocks.len(), title(&d.blocks[1])), ("my-own-type", Some(false), 2, "Shut t".into()));
+        assert_eq!(runs(&blocks[0])[0].0, "More");
+        let Block::Callout { blocks, .. } = &d.blocks[2] else { panic!() };
+        assert!(blocks.is_empty());
+        assert_eq!(title(&d.blocks[2]), "Title only");
+        let Block::Callout { blocks, .. } = &d.blocks[3] else { panic!() };
+        assert!(matches!(&blocks[0], Block::Callout { kind, fold: Some(true), at: 3, .. } if kind == "bug"));
+        assert!(matches!(&d.blocks[4], Block::Quote(_)));
+        assert!(matches!(&d.blocks[5], Block::Quote(_)));
+    }
+
+    #[test]
+    fn details() {
+        let d = read("---\naliases: [A]\ntags: [x, '#y']\nDone: true\nCreated: 2026-11-22\nSource: \"[[P#H]]\"\nWeb: https://e.org\nNested:\n  a: 1\nEmpty:\n---\nWords\n");
+        let words = |s: &Shown| match s {
+            Shown::Lines(l) => l.iter().map(|line| line.iter().map(|i| if let Inline::Run(r) = i { r.text.replace(JOIN, "") } else { String::new() }).collect::<String>()).collect::<Vec<_>>(),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(words(&d.details[1].value), ["x", "y"]);
+        assert_eq!(d.details[2].value, Shown::Tick(true));
+        assert_eq!(words(&d.details[3].value), ["11/22/2026"]);
+        assert_eq!(words(&d.details[4].value), ["P > H"]);
+        assert_eq!(d.links, [Target::Page { page: "P".into(), heading: Some("H".into()) }, Target::Web("https://e.org".into())]);
+        assert_eq!(d.details[6].value, Shown::Warn(r#"{"a":1}"#.into()));
+        assert_eq!(d.details[7].value, Shown::Empty);
+        assert_eq!(d.blocks.len(), 1);
     }
 
     /// `:name:` codes (Notes Icons plan): a Boxicon's name becomes its letter in the

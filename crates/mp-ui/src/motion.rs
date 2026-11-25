@@ -17,6 +17,14 @@ pub struct Motion {
     curve: [f32; 4],
 }
 
+impl Motion {
+    /// A reference app's own time and curve where its look is copied (M&P Notes' folds:
+    /// Obsidian's 100 ms).
+    pub const fn new(ms: u64, curve: [f32; 4]) -> Self {
+        Self { ms, curve }
+    }
+}
+
 /// Moves, growth, slides, panels: DefaultSpatial, what a plain Caelestia `Anim` takes.
 pub const SPATIAL: Motion = Motion { ms: 500, curve: [0.38, 1.21, 0.22, 1.0] };
 /// The hover pill and other quick follows: FastSpatial (Caelestia's switch thumb).
