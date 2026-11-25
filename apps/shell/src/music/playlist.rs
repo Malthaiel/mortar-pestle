@@ -16,8 +16,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use iced::widget::{Id, container, image, mouse_area, space};
-use iced::{Element, Task, border, mouse};
+use iced::widget::{Id, image, mouse_area, space};
+use iced::{Element, Task, mouse};
 
 use mp_ui::style::TITLE;
 
@@ -26,7 +26,7 @@ use crate::music::library::{self, Album, Playlist, Row};
 use crate::music::page;
 use crate::music::release::{self, Track};
 use crate::music::web::Video;
-use crate::music::{Library, Look, Message, Place, download, import, now, off, web};
+use crate::music::{Library, Look, Message, Place, download, import, now, web};
 
 /// Downloaded Songs' name, and its tile's hover key (no album key lacks a '/').
 pub const NAME: &str = "Downloaded Songs";
@@ -243,7 +243,7 @@ impl Library {
         }
         self.facing.extend(wanted.iter().map(|(key, _)| key.clone()));
         let cut = move || wanted.into_iter().filter_map(|(key, pic)| Some((key, mp_ui::cover::square(&std::fs::read(pic.fetch()?).ok()?, side as u32, page::TILE_CORNER)?))).collect();
-        off(cut, |c| Message::Covers(c.unwrap_or_default()))
+        mp_ui::off(cut, |c| Message::Covers(c.unwrap_or_default()))
     }
 
     /// A playlist's face changed (a new picture, a new name, gone): asked for again.
@@ -487,8 +487,7 @@ impl Library {
         match pic {
             Some(p) => image(p.clone()).width(side).height(side).into(),
             None => {
-                let (c, corner) = (self.colours, self.row_corner());
-                container(space()).width(side).height(side).style(move |_| container::Style { background: Some(c.wash.into()), border: border::rounded(corner), ..Default::default() }).into()
+                mp_ui::cover::blank(space(), side, self.row_corner(), &self.colours)
             }
         }
     }
@@ -531,7 +530,7 @@ impl Library {
                     })
                     .collect()
             };
-            off(cut, |pics| Message::RowPics(pics.unwrap_or_default()))
+            mp_ui::off(cut, |pics| Message::RowPics(pics.unwrap_or_default()))
         });
         Task::batch(tasks)
     }
@@ -588,7 +587,7 @@ impl Library {
             let links = download::find_many(&songs)?;
             Some(lot.into_iter().map(|l| l.key).zip(links).collect())
         };
-        off(work, |found: Option<Option<Vec<(String, Option<String>)>>>| Message::Found(found.flatten().unwrap_or_default()))
+        mp_ui::off(work, |found: Option<Option<Vec<(String, Option<String>)>>>| Message::Found(found.flatten().unwrap_or_default()))
     }
 
     /// A run of `find_rows` is back, each row's stand-in with its link: kept as

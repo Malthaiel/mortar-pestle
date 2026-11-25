@@ -1,7 +1,7 @@
 //! The main page (Music Tab Redesign step 3), the whole Music panel since 2026-11-06
 //! (his asks: the top bar with the internet's search box and the Music pill gone, and
 //! the four turned numbers, Plays / Artists / Songs / Hours, for showing elsewhere
-//! later): left to right, each its own Panel box `SECTION_GAP` apart on the box's Frame, the
+//! later): left to right, each its own Panel box `mp_ui::style::SECTION_GAP` apart on the box's Frame, the
 //! media box (the playing song since 2026-11-21, taking the room the others leave), the
 //! big box and the button column: the wall's button, the search pill and the strip's
 //! pill, down, picking the big box's page. The big box's pages lie top to bottom in the
@@ -35,7 +35,7 @@ use crate::music::page::{self, COVER, COVER_CORNER, SAVE, Tab};
 use crate::music::playlist::{self, Pic, Slot, Target, youtube_id};
 use crate::music::sliding::{centred, sliding};
 use crate::music::words::Words;
-use crate::music::{Library, Message, Place, SECTION_GAP, Surface, box_scroll, boxed, lists, lyrics, off, seek, spot, words};
+use crate::music::{Library, Message, Place, Surface, box_scroll, boxed, lists, lyrics, seek, spot, words};
 use crate::music::{cookie, wavy};
 
 /// The box's height (chat 55's call, his look decides): 300, then "just a pinch" more
@@ -204,7 +204,7 @@ impl Library {
             let picture = ::image::load_from_memory(&std::fs::read(pic.fetch()?).ok()?).ok()?;
             Some((mp_ui::cover::square_of(&picture, SONG as u32, page::TILE_CORNER), cookie::cut(&picture)))
         };
-        off(cut, move |r| Message::SongArt(key.clone(), r.flatten()))
+        mp_ui::off(cut, move |r| Message::SongArt(key.clone(), r.flatten()))
     }
 
     /// The wheel over the media box or the playing bar: the top bar's step a notch
@@ -281,7 +281,7 @@ impl Library {
     pub fn main_page(&self) -> Element<'_, Message> {
         let shown = self.showing();
         let s = Surface::Drawer;
-        row![self.now_box(), self.big_box(&shown, s), self.button_column(s)].spacing(SECTION_GAP).width(drawer_width()).height(PAGE).into()
+        row![self.now_box(), self.big_box(&shown, s), self.button_column(s)].spacing(mp_ui::style::SECTION_GAP).width(drawer_width()).height(PAGE).into()
     }
 
     /// Which of the big box's pages shows on `s` (the module's head): the left page's
@@ -300,7 +300,7 @@ impl Library {
         }
     }
 
-    /// The big box: its pages top to bottom, a `SECTION_GAP` apart as the drawer's, the
+    /// The big box: its pages top to bottom, a `mp_ui::style::SECTION_GAP` apart as the drawer's, the
     /// box gliding up or down to the one shown (`mp_ui::slide`, his ask 2026-11-24: the
     /// drawer's slide "but vertically"). Only the page shown is built, and, while a glide
     /// lasts (`Library::glided`), every page, so the ones it passes show what they hold;
@@ -319,7 +319,7 @@ impl Library {
                 boxed(container(inside).width(width).height(height).clip(true), c)
             })
             .collect();
-        mp_ui::slide::slide(pages, at).down().gap(SECTION_GAP).into()
+        mp_ui::slide::slide(pages, at).down().gap(mp_ui::style::SECTION_GAP).into()
     }
 
     /// The small box's wall in the big box (his ask 2026-11-24: "make the album/playlist
@@ -364,9 +364,9 @@ impl Library {
         let shown = self.showing();
         let column_w = super::WINDOW_ACROSS as f32 * (self.side + GAP_2) + GAP_2;
         let tiles = boxed(container(self.tiles(s)).width(column_w).height(Length::Fill).clip(true), c);
-        let left = column![self.wall_bar(s), tiles].spacing(SECTION_GAP).width(column_w);
-        let right = column![self.record(&shown, s), row![self.big_box(&shown, s), self.button_column(s)].spacing(SECTION_GAP).height(Length::Fill)].spacing(SECTION_GAP);
-        let body = column![row![left, right].spacing(SECTION_GAP).height(Length::Fill), self.playing_bar(s)].spacing(SECTION_GAP);
+        let left = column![self.wall_bar(s), tiles].spacing(mp_ui::style::SECTION_GAP).width(column_w);
+        let right = column![self.record(&shown, s), row![self.big_box(&shown, s), self.button_column(s)].spacing(mp_ui::style::SECTION_GAP).height(Length::Fill)].spacing(mp_ui::style::SECTION_GAP);
+        let body = column![row![left, right].spacing(mp_ui::style::SECTION_GAP).height(Length::Fill), self.playing_bar(s)].spacing(mp_ui::style::SECTION_GAP);
         let panel = c.ground;
         let content = container(body).padding(mp_ui::drawer::PAD).width(Length::Fill).height(Length::Fill).style(move |_| container::background(panel));
         let content = measured(content, |at| Message::Window(Surface::Window, at));

@@ -11,7 +11,7 @@ use std::sync::LazyLock;
 
 use iced::advanced::text::Shaping;
 use iced::widget::{column, container, image, mouse_area, rich_text, row, space, span, text};
-use iced::{Alignment, Color, Element, Length, Padding, border, mouse};
+use iced::{Alignment, Color, Element, Length, Padding, mouse};
 use mp_ui::bar::SLOT;
 use mp_ui::drag::Reorder;
 use mp_ui::pic;
@@ -22,21 +22,21 @@ use crate::music::library::{self, Album};
 use crate::music::playlist::Target;
 use crate::music::release::{Credit, Release, Track};
 use crate::music::web::{Artist, Group};
-use crate::music::{Held, Library, Message, SECTION_CORNER};
-use mp_ui::drop::{self, Pair};
+use crate::music::{Held, Library, Message};
+use mp_ui::drop::Pair;
 
 /// The big window's cover in its media band: the band's height less a gap-3 each side
 /// (his pick 2026-11-04: the cover shrinks rather than the box grows).
 pub const COVER: f32 = crate::music::main_page::BAND - 2.0 * GAP_3;
 /// A cover's corner (his ask 2026-11-21, rounded): the box round it (`boxed`,
-/// `SECTION_CORNER`) less the gap from the box's edge, so the gap runs evenly round the
+/// `mp_ui::style::SECTION_CORNER`) less the gap from the box's edge, so the gap runs evenly round the
 /// corner (his pick "Even gap, each place", as the boxes in the drawer). The main
 /// page's cover sits a gap-3 in (`record`): square (his pick 2026-11-21, 8 while the
 /// sections were 20).
-pub const COVER_CORNER: f32 = SECTION_CORNER - GAP_3;
+pub const COVER_CORNER: f32 = mp_ui::style::SECTION_CORNER - GAP_3;
 /// The wall's and an artist's tiles and the playing song's cover, a gap-2 in: 4 (12
 /// while the sections were 20).
-pub const TILE_CORNER: f32 = SECTION_CORNER - GAP_2;
+pub const TILE_CORNER: f32 = mp_ui::style::SECTION_CORNER - GAP_2;
 /// The album bar's buttons (the main page's), by kind: where each was laid out is kept
 /// for its menu.
 pub const CELLS: usize = 2;
@@ -90,7 +90,7 @@ pub fn end_pad() -> f32 {
 /// A row number's room: two digits' width at the row's size, shaped once (it was shaped
 /// for every numbered row, twice, on every draw).
 fn number_width() -> f32 {
-    static WIDE: LazyLock<f32> = LazyLock::new(|| drop::text_width_at("00", TITLE, Shaping::Auto).ceil());
+    static WIDE: LazyLock<f32> = LazyLock::new(|| mp_ui::words::shaped("00", TITLE, Shaping::Auto).ceil());
     *WIDE
 }
 
@@ -175,10 +175,7 @@ impl Library {
         let lead = release.and_then(lead_artist);
         let photo: Element<'a, Message> = match lead.and_then(|p| self.photos.get(&p.id)).and_then(Option::as_ref) {
             Some(photo) => image(photo.clone()).width(side).height(side).into(),
-            None => {
-                let circle = move |_: &iced::Theme| container::Style { background: Some(c.wash.into()), border: border::rounded(side / 2.0), ..Default::default() };
-                container(text(initials(lead.map_or(&a.artist, |p| &p.name))).size(SMALL).line_height(LINE_TIGHT).color(c.muted)).center(side).style(circle).into()
-            }
+            None => mp_ui::cover::blank(text(initials(lead.map_or(&a.artist, |p| &p.name))).size(SMALL).line_height(LINE_TIGHT).color(c.muted), side, side / 2.0, &c),
         };
         let name = rich_text![span::<(), _>(&a.artist).underline(lead.is_some() && self.hovered.as_deref() == Some(ARTIST_NAME))].size(BODY).line_height(LINE_TIGHT).color(c.ink);
         let link = row![photo, name].spacing(GAP_2).align_y(Alignment::Center);

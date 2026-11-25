@@ -1,7 +1,18 @@
 //! A cover picture as every app shows it: the middle square, its corners cut round;
 //! or any box (`fill`): a wallpaper's tile in its own shape, or cut to a screen's.
 
-use iced::widget::image;
+use iced::widget::{container, image};
+use iced::{Element, border};
+
+use crate::colours::Colours;
+
+/// Where a cover is missing: a `wash` square `side` wide, corner `corner` (the cover's
+/// own, or half the side for a circle), `inside` in its middle (nothing, a playlist's
+/// picture, an artist's initials).
+pub fn blank<'a, Message: 'a>(inside: impl Into<Element<'a, Message>>, side: f32, corner: f32, c: &Colours) -> Element<'a, Message> {
+    let wash = c.wash;
+    container(inside).center(side).style(move |_| container::Style { background: Some(wash.into()), border: border::rounded(corner), ..Default::default() }).into()
+}
 
 /// `data` (a JPEG or PNG file) as `side` square, as `object-fit: cover`, its corners
 /// cut round to `corner` (the box round it less the gap to it: the music box's

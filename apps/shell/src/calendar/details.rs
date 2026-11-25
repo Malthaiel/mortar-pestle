@@ -247,14 +247,14 @@ pub fn view<'a>(d: &'a Details, back: &image::Handle, trash: &Pair, c: Colours) 
     let now = &d.now;
     let side = ICON as f32;
     let words = |s: String, colour| text(s).size(BODY).font(MEDIUM).line_height(LINE_TIGHT).color(colour);
-    let button = |inside: Element<'a, Act>, act| ask::press(inside, CONTROL, GAP_2, c.wash, c.ink, act);
+    let button = |inside: Element<'a, Act>, act| ask::press(inside, CONTROL, GAP_2, c.wash, c.ink, Some(act));
     let back = button(picture(back.clone()).width(side).height(side).into(), Act::Back);
     let trash = button(picture(trash.get(false)).width(side).height(side).into(), Act::Trash);
     let hint = if d.task { "Add a task" } else { "Add a title" };
     let name = field::bare(hint, &now.name, &c).id(title_id()).on_input(Act::Title).size(TITLE).width(Length::Fill);
     let mut rows: Vec<Element<'a, Act>> = vec![row![back, name, trash].spacing(GAP_3).align_y(Alignment::Center).into()];
     let line = |label: &str, right: Element<'a, Act>| -> Element<'a, Act> { row![words(label.to_string(), c.ink), space::horizontal(), right].align_y(Alignment::Center).height(CONTROL).into() };
-    let pick = |value: String, field| ask::press(words(value, c.ink), CONTROL_SM, GAP_3, c.wash, c.ink, Act::List(field));
+    let pick = |value: String, field| ask::press(words(value, c.ink), CONTROL_SM, GAP_3, c.wash, c.ink, Some(Act::List(field)));
     if d.task {
         // A repeating task keeps its day.
         let switch = now.rule.is_none().then(|| switch::toggle(now.day.is_some(), &c, Act::HasDay(now.day.is_none())));

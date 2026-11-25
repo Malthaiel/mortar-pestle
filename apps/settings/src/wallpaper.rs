@@ -235,7 +235,7 @@ impl Page {
             (None, Some(w)) => space().width(w as f32).height(BIG as f32).into(),
             (None, None) => space().height(BIG as f32).into(),
         };
-        let add = ask::choice("Add pictures", c.wash, c.ink, Message::AddPictures);
+        let add = ask::choice("Add pictures", c.wash, c.ink, Some(Message::AddPictures));
         let tiles: Element<'_, Message> = if self.pictures.is_empty() {
             text("No pictures in Pictures > Wallpapers yet.").size(BODY).line_height(LINE_TIGHT).color(c.faint).into()
         } else {

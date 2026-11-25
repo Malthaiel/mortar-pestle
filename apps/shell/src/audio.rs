@@ -11,13 +11,13 @@ use iced::advanced::text::{self, Renderer as _};
 use iced::advanced::{Renderer as _, mouse, renderer};
 use iced::alignment::Vertical;
 use iced::border::Radius;
+use mp_ui::paint::{mix, quad};
 use iced::time::Instant;
 use iced::{Border, Color, Event, Pixels, Point, Rectangle, Renderer, Size};
 
 use crate::colours::Colours;
 use crate::menu::{Body, Reply};
 use crate::motion::{self, Tween};
-use crate::popups;
 use crate::sound::{self, Sound};
 use crate::style::{self, GAP_3};
 
@@ -87,14 +87,6 @@ fn words<T>(content: T, size: f32, bounds: Size) -> text::Text<T> {
     text::Text { content, bounds, size: Pixels(size), line_height: style::LINE_TIGHT.into(), font: crate::BOLD, align_x: text::Alignment::Left, align_y: Vertical::Center, shaping: text::Shaping::Basic, wrapping: text::Wrapping::None }
 }
 
-fn quad(bounds: Rectangle, radius: impl Into<Radius>) -> renderer::Quad {
-    renderer::Quad { bounds, border: Border { radius: radius.into(), ..Default::default() }, ..Default::default() }
-}
-
-fn mix(a: Color, b: Color, t: f32) -> Color {
-    Color { r: a.r + (b.r - a.r) * t, g: a.g + (b.g - a.g) * t, b: a.b + (b.b - a.b) * t, a: a.a + (b.a - a.a) * t }
-}
-
 pub struct Audio {
     pub sound: Sound,
     pub colours: Colours,
@@ -160,7 +152,7 @@ impl Body for Audio {
     fn size(&self, s: &mut State) -> Size {
         let devices = || self.sound.outputs.iter().chain(&self.sound.inputs);
         if !s.names.iter().map(|(name, _)| name).eq(devices().map(|d| &d.description)) {
-            s.names = devices().map(|d| (d.description.clone(), popups::fit(&d.description, WIDTH - RING - GAP_3, |s| popups::width_in(s, style::SMALL, crate::BOLD)))).collect();
+            s.names = devices().map(|d| (d.description.clone(), mp_ui::words::fit(&d.description, WIDTH - RING - GAP_3, |s| mp_ui::words::width_in(s, style::SMALL, crate::BOLD)))).collect();
         }
         Size::new(WIDTH, height(&self.sound))
     }

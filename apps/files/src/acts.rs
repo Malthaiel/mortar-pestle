@@ -16,7 +16,7 @@ use mp_ui::style::GAP_1;
 use mp_ui::bin::{self, Binned};
 use crate::ops::{self, Kind, News, Pick};
 use crate::recents::{self, Act, Line, Then};
-use crate::{Ask, Band, DRAG_PICTURE, DRAG_PICTURES, DRAG_REST, DRAG_SLIP, Do, Drag, EDGE, Files, GRID, Message, Page, Press, ROWS, Spot, Target, Win, blocking, grid_cells, kind_picture, row_height};
+use crate::{Ask, Band, DRAG_PICTURE, DRAG_PICTURES, DRAG_REST, DRAG_SLIP, Do, Drag, EDGE, Files, GRID, Message, Page, Press, ROWS, Spot, Target, Win, grid_cells, kind_picture, row_height};
 use mp_ui::open;
 
 pub struct Job {
@@ -179,7 +179,7 @@ impl Files {
             return Task::none();
         }
         d.rest = (p, n);
-        Task::perform(blocking(|| std::thread::sleep(DRAG_REST)), move |()| Message::Rest(id, n))
+        mp_ui::off(|| std::thread::sleep(DRAG_REST), move |_| Message::Rest(id, n))
     }
 
     /// Where the pointer would drop: a folder in the list (as drawn), the shown
@@ -582,8 +582,8 @@ impl Files {
             Ask::Delete(paths) => {
                 (w.ask, w.picked) = (None, HashSet::new());
                 self.deleting += 1;
-                return Task::perform(
-                    blocking(move || {
+                return mp_ui::off(
+                    move || {
                         let (mut done, mut errors) = (Vec::new(), Vec::new());
                         for p in paths {
                             match bin::delete(&p) {
@@ -594,20 +594,20 @@ impl Files {
                         let mut line = Line::new(Act::Delete(done));
                         line.errors = errors;
                         line
-                    }),
-                    Message::Logged,
+                    },
+                    |l| Message::Logged(l.expect("the reading thread ended")),
                 );
             }
             Ask::Forget(items) => {
                 (w.ask, w.picked) = (None, HashSet::new());
                 self.deleting += 1;
-                return Task::perform(blocking(move || forget(items)), Message::Logged);
+                return mp_ui::off(move || forget(items), |l| Message::Logged(l.expect("the reading thread ended")));
             }
             Ask::Empty => {
                 w.ask = None;
                 self.deleting += 1;
                 let items: Vec<Binned> = self.binned.iter().map(|b| b.binned.clone()).collect();
-                return Task::perform(blocking(move || forget(items)), Message::Logged);
+                return mp_ui::off(move || forget(items), |l| Message::Logged(l.expect("the reading thread ended")));
             }
             Ask::Clash { .. } => self.answer(id, Some(Pick::Replace)),
             Ask::OpenAll(picked, _) => {

@@ -21,7 +21,7 @@ use mp_ui::style::{GAP_2, GAP_3, ICON_LG, LINE_TIGHT, TITLE};
 use crate::music::page;
 use crate::music::playlist::Target;
 use crate::music::web::{self, Group, Video};
-use crate::music::{Field, Found, Library, Message, Results, Surface, download, off};
+use crate::music::{Field, Found, Library, Message, Results, Surface, download};
 
 /// How long typing pauses before YouTube is asked (his pick).
 const PAUSE: Duration = Duration::from_millis(500);
@@ -125,7 +125,7 @@ impl Library {
             (self.results.albums, self.results.artists) = (Found::Got(Vec::new()), Found::Got(Vec::new()));
             (self.asks.albums, self.asks.artists, self.asks.shown[0], self.asks.shown[1]) = (n, n, n, n);
         }
-        Task::batch([self.ask_brainz(), off(|| std::thread::sleep(PAUSE), move |_| Message::Paused(n))])
+        Task::batch([self.ask_brainz(), mp_ui::off(|| std::thread::sleep(PAUSE), move |_| Message::Paused(n))])
     }
 
     /// The lists go back to waiting and an answer still on its way is dropped (the box
@@ -144,11 +144,11 @@ impl Library {
         }
         if self.asks.albums < n {
             (self.asks.albums, self.asks.brainz) = (n, true);
-            return off(move || web::search_albums(&q), move |r| Message::Albums(n, r.flatten()));
+            return mp_ui::off(move || web::search_albums(&q), move |r| Message::Albums(n, r.flatten()));
         }
         if self.asks.artists < n {
             (self.asks.artists, self.asks.brainz) = (n, true);
-            return off(move || web::search_artists(&q), move |r| Message::Artists(n, r.flatten()));
+            return mp_ui::off(move || web::search_artists(&q), move |r| Message::Artists(n, r.flatten()));
         }
         Task::none()
     }
@@ -161,7 +161,7 @@ impl Library {
             return Task::none();
         }
         (self.asks.songs, self.asks.tube) = (n, true);
-        off(move || web::youtube(&q), move |r| Message::Songs(n, r.flatten()))
+        mp_ui::off(move || web::youtube(&q), move |r| Message::Songs(n, r.flatten()))
     }
 
     /// Typing paused on search `n`.

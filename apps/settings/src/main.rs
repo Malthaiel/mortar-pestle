@@ -603,9 +603,8 @@ impl Settings {
     /// `lit` (the saved one).
     fn choice_row<'a>(&self, name: &'a str, note: &'a str, choices: Vec<(&'a str, Message)>, lit: Option<usize>) -> Element<'a, Message> {
         let c = self.colours;
-        let word = |words: &'a str| container(text(words).size(BODY).line_height(LINE_TIGHT).color(c.ink)).padding([0.0, GAP_2]).height(bar::SLOT).align_y(Alignment::Center);
-        let shown = choices.iter().map(|&(words, _)| word(words).into()).collect();
-        let plain = choices.into_iter().map(|(words, pick)| mouse_area(word(words)).on_press(pick).interaction(mouse::Interaction::Pointer).into()).collect();
+        let shown = choices.iter().map(|&(words, _)| bar::word(words, c.ink)).collect();
+        let plain = choices.into_iter().map(|(words, pick)| mouse_area(bar::word(words, c.ink)).on_press(pick).interaction(mouse::Interaction::Pointer).into()).collect();
         self.setting(name, note, Bar::new(plain, shown, lit, None, &c).across())
     }
 
@@ -646,7 +645,7 @@ impl Settings {
         let field = search::field(Id::new("keybinds-search"), "Search", &self.query, Message::Query, None, !self.query.is_empty(), Length::Fill, &self.glass, &c);
         let mut page = column![text("Keybinds").size(HEADER).line_height(LINE_TIGHT).color(c.ink), field, scroll::list(list, c).height(Length::Fill)].spacing(GAP_2);
         if self.binds.iter().any(Bind::changed) {
-            page = page.push(row![space::horizontal(), ask::choice("Reset all", c.wash, c.ink, Message::AskResetAll)]);
+            page = page.push(row![space::horizontal(), ask::choice("Reset all", c.wash, c.ink, Some(Message::AskResetAll))]);
         }
         page.into()
     }
@@ -677,14 +676,14 @@ impl Settings {
     /// asks once for every row.
     fn asking_card(&self) -> Option<Element<'_, Message>> {
         let c = self.colours;
-        let cancel = ask::choice("Cancel", Color::TRANSPARENT, c.ink, Message::CancelAsk);
+        let cancel = ask::choice("Cancel", Color::TRANSPARENT, c.ink, Some(Message::CancelAsk));
         Some(match self.asking.as_ref()? {
             Asking::Clash { combo, other, .. } => {
                 let title = format!("{} is used by {}", combo.caps().join(" + "), self.binds[*other].name);
                 let words = format!("Replace it? {} will have no key.", self.binds[*other].name);
-                ask::card(title, Some(words), None, vec![cancel, ask::choice("Replace", c.accent, c.on_accent, Message::Replace)], &c)
+                ask::card(title, Some(words), None, vec![cancel, ask::choice("Replace", c.accent, c.on_accent, Some(Message::Replace))], &c)
             }
-            Asking::ResetAll => ask::card("Reset all shortcuts?", Some("Every shortcut goes back to the keys it came with.".into()), None, vec![cancel, ask::choice("Reset all", c.accent, c.on_accent, Message::ResetAll)], &c),
+            Asking::ResetAll => ask::card("Reset all shortcuts?", Some("Every shortcut goes back to the keys it came with.".into()), None, vec![cancel, ask::choice("Reset all", c.accent, c.on_accent, Some(Message::ResetAll))], &c),
         })
     }
 }

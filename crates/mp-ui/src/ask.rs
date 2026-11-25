@@ -10,14 +10,17 @@ use iced::widget::{button, column, container, mouse_area, opaque, row, space, st
 use iced::{Alignment, Color, Element, Length, Padding, Point, Size, border};
 
 use crate::colours::Colours;
-use crate::style::{BODY, CONTROL, FADED, GAP_1, GAP_2, GAP_3, HOVER, LINE, LINE_TIGHT, ROUND_LARGE, ROUND_XL, TITLE};
+use crate::style::{BODY, CONTROL, FADED, GAP_1, GAP_2, GAP_3, HOVER, LINE, LINE_TIGHT, ROUND_LARGE, ROUND_XL, TITLE, shadow};
 
 pub const WIDTH: f32 = 440.0;
 
 /// A pill button: `inside` on `face`, `high` tall, `pad` each side, the hover patch
-/// of its own `words` colour (Chat's buttons and reactions, the boxes' choices).
-pub fn press<'a, Message: Clone + 'a>(inside: impl Into<Element<'a, Message>>, high: f32, pad: f32, face: Color, words: Color, on: Message) -> Element<'a, Message> {
-    let pill = button(container(inside).center_y(Length::Fill)).height(high).padding(Padding { left: pad, right: pad, ..Padding::ZERO }).on_press(on).style(move |_, s| button::Style {
+/// of its own `words` colour (Chat's buttons and reactions, the boxes' choices). No
+/// `on`: it can't be used, so it is still and its face greyed (`FADED`, every app the
+/// same: Default Components plan, pick 7).
+pub fn press<'a, Message: Clone + 'a>(inside: impl Into<Element<'a, Message>>, high: f32, pad: f32, face: Color, words: Color, on: Option<Message>) -> Element<'a, Message> {
+    let face = if on.is_some() { face } else { face.scale_alpha(FADED) };
+    let pill = button(container(inside).center_y(Length::Fill)).height(high).padding(Padding { left: pad, right: pad, ..Padding::ZERO }).on_press_maybe(on).style(move |_, s| button::Style {
         background: matches!(s, button::Status::Hovered | button::Status::Pressed).then(|| words.scale_alpha(HOVER).into()),
         border: border::rounded(ROUND_LARGE),
         ..Default::default()
@@ -26,7 +29,7 @@ pub fn press<'a, Message: Clone + 'a>(inside: impl Into<Element<'a, Message>>, h
 }
 
 /// A box's choice: its words on `face` (clear for Cancel), control height.
-pub fn choice<'a, Message: Clone + 'a>(words: &'a str, face: Color, colour: Color, on: Message) -> Element<'a, Message> {
+pub fn choice<'a, Message: Clone + 'a>(words: &'a str, face: Color, colour: Color, on: Option<Message>) -> Element<'a, Message> {
     press(text(words).size(BODY).line_height(LINE_TIGHT).color(colour), CONTROL, GAP_3, face, colour, on)
 }
 
@@ -55,9 +58,10 @@ pub fn bare<'a, Message: 'a>(inside: impl Into<Element<'a, Message>>, c: &Colour
     container(inside).padding(GAP_3).style(move |_| card_look(c)).into()
 }
 
-/// A card, `ground` (Search's popovers).
+/// A card, `ground` (Search's popovers), with the popup shadow (every box, his pick 4 of
+/// the Default Components plan).
 fn card_look(c: Colours) -> container::Style {
-    container::Style { background: Some(c.ground.into()), border: border::rounded(ROUND_XL), ..Default::default() }
+    container::Style { background: Some(c.ground.into()), border: border::rounded(ROUND_XL), shadow: shadow(), ..Default::default() }
 }
 
 /// The card centred over the window, faded to the frame colour; a click off it is `close`.

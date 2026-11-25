@@ -13,12 +13,11 @@
 //! shuts; a middle click or X closes it.
 
 use iced::advanced::image::{self as img, Renderer as _};
-use iced::advanced::text::{self, Paragraph as _, Renderer as _};
+use iced::advanced::text::{self, Renderer as _};
 use iced::advanced::{Renderer as _, renderer};
-use iced::alignment::Vertical;
 use iced::time::Instant;
 use iced::widget::image;
-use iced::{Color, Event, Font, Pixels, Point, Rectangle, Renderer, Size, border, mouse};
+use iced::{Color, Event, Point, Rectangle, Renderer, Size, border, mouse};
 
 use crate::colours::Colours;
 use crate::menu::{Body, Reply};
@@ -26,6 +25,7 @@ use crate::motion::{self, Tween};
 use crate::notices::{self, Notice};
 use crate::{icon, style};
 use mp_ui::pic;
+use mp_ui::words::{self, cut, tall, width};
 
 /// The box's width: Caelestia's `sizes.notifs.width` (= its sidebar's, and Windows'
 /// `--side-w`); off the rulebook, built to show him.
@@ -83,54 +83,6 @@ pub struct Popups<'a> {
     pub cards: &'a [Notice],
     pub colours: Colours,
     pub pictures: &'a Pictures,
-}
-
-pub(crate) fn words(content: &str, size: f32, width: f32, wrap: bool) -> text::Text<&str> {
-    text::Text {
-        content,
-        bounds: Size::new(width, f32::INFINITY),
-        size: Pixels(size),
-        line_height: if wrap { style::LINE } else { style::LINE_TIGHT }.into(),
-        font: crate::MEDIUM,
-        align_x: text::Alignment::Left,
-        align_y: if wrap { Vertical::Top } else { Vertical::Center },
-        shaping: text::Shaping::Basic,
-        wrapping: if wrap { text::Wrapping::WordOrGlyph } else { text::Wrapping::None },
-    }
-}
-
-/// One line's width at `size` in `font`, as every part of the strip measures its words
-/// (`Basic` shaping; a line's height and placing change no width).
-pub(crate) fn width_in(s: &str, size: f32, font: Font) -> f32 {
-    <Renderer as text::Renderer>::Paragraph::with_text(text::Text { font, ..words(s, size, f32::INFINITY, false) }).min_width()
-}
-
-pub(crate) fn width(s: &str, size: f32) -> f32 {
-    width_in(s, size, crate::MEDIUM)
-}
-
-pub(crate) fn tall(s: &str, size: f32, w: f32) -> f32 {
-    if s.is_empty() { 0.0 } else { <Renderer as text::Renderer>::Paragraph::with_text(words(s, size, w, true)).min_bounds().height.ceil() }
-}
-
-/// `s` on one line, cut with an ellipsis to `w` (Caelestia's `ElideRight`).
-pub(crate) fn cut(s: &str, size: f32, w: f32) -> String {
-    fit(&s.split_whitespace().collect::<Vec<_>>().join(" "), w, |s| width(s, size))
-}
-
-/// `name` as it fits `room` by `width`'s measure: whole, or as many letters as fit
-/// before the "…".
-pub(crate) fn fit(name: &str, room: f32, mut width: impl FnMut(&str) -> f32) -> String {
-    if width(name) <= room {
-        return name.into();
-    }
-    let shown = |keep: usize| format!("{}\u{2026}", name.chars().take(keep).collect::<String>().trim_end());
-    let (mut lo, mut hi) = (0, name.chars().count());
-    while lo < hi {
-        let mid = (lo + hi).div_ceil(2);
-        if width(&shown(mid)) <= room { lo = mid } else { hi = mid - 1 }
-    }
-    shown(lo)
 }
 
 /// A square `side` big in the middle of `b`, in whole pixels.
@@ -468,25 +420,25 @@ impl Body for Popups<'_> {
                 // program's name in its place (the title moves down to wrap).
                 let dot_age = |renderer: &mut Renderer, from: f32, by: f32| {
                     let dot = from + SMALL_GAP;
-                    say(renderer, words("\u{2022}", style::SMALL, f32::INFINITY, false), Point::new(dot, line1), fade(c.muted, by));
+                    say(renderer, words::text("\u{2022}", style::SMALL, f32::INFINITY, false), Point::new(dot, line1), fade(c.muted, by));
                     let age = dot + width("\u{2022}", style::SMALL) + SMALL_GAP;
-                    say(renderer, words(&l.age, style::SMALL, f32::INFINITY, false), Point::new(age, line1), fade(c.muted, by));
+                    say(renderer, words::text(&l.age, style::SMALL, f32::INFINITY, false), Point::new(age, line1), fade(c.muted, by));
                 };
                 if open < 1.0 {
                     let by = 1.0 - open;
-                    say(renderer, words(&l.title, style::BODY, f32::INFINITY, false), Point::new(x, line1), fade(c.ink, by));
+                    say(renderer, words::text(&l.title, style::BODY, f32::INFINITY, false), Point::new(x, line1), fade(c.ink, by));
                     dot_age(renderer, x + width(&l.title, style::BODY), by);
                     let line2 = at.y + PAD + TITLE_LINE + SMALL_LINE / 2.0;
-                    say(renderer, words(&l.preview, style::SMALL, f32::INFINITY, false), Point::new(x, line2), fade(c.muted, by));
+                    say(renderer, words::text(&l.preview, style::SMALL, f32::INFINITY, false), Point::new(x, line2), fade(c.muted, by));
                 }
                 if open > 0.0 {
-                    say(renderer, words(&l.name, style::SMALL, f32::INFINITY, false), Point::new(x, line1), fade(c.muted, open));
+                    say(renderer, words::text(&l.name, style::SMALL, f32::INFINITY, false), Point::new(x, line1), fade(c.muted, open));
                     dot_age(renderer, x + width(&l.name, style::SMALL), open);
                     let title = at.y + PAD + TITLE_LINE + SMALL_GAP;
-                    say(renderer, words(&n.summary, style::BODY, text_w(), true), Point::new(x, title), fade(c.ink, open));
+                    say(renderer, words::text(&n.summary, style::BODY, text_w(), true), Point::new(x, title), fade(c.ink, open));
                     let body = title + l.title_h + SMALL_GAP;
                     if l.body_h > 0.0 {
-                        say(renderer, words(&n.body, style::SMALL, text_w(), true), Point::new(x, body), fade(c.muted, open));
+                        say(renderer, words::text(&n.body, style::SMALL, text_w(), true), Point::new(x, body), fade(c.muted, open));
                     }
                     for (i, b) in card.buttons().into_iter().enumerate() {
                         let b = Rectangle { x: at.x + b.x, y: at.y + b.y, ..b };
@@ -497,9 +449,9 @@ impl Body for Popups<'_> {
                         if i == 0 {
                             renderer.draw_image(img::Image { opacity: alpha * open, ..img::Image::new(p.close.clone()) }, centred(b, style::ICON as f32), cut);
                         } else if let Some((_, label)) = n.actions.get(i - 1) {
-                            let label = self::cut(label, style::SMALL, b.width - 2.0 * PAD);
+                            let label = words::cut(label, style::SMALL, b.width - 2.0 * PAD);
                             let w = width(&label, style::SMALL);
-                            say(renderer, words(&label, style::SMALL, f32::INFINITY, false), Point::new((b.x + (b.width - w) / 2.0).round(), b.center_y()), fade(c.ink, open));
+                            say(renderer, words::text(&label, style::SMALL, f32::INFINITY, false), Point::new((b.x + (b.width - w) / 2.0).round(), b.center_y()), fade(c.ink, open));
                         }
                     }
                 }
@@ -588,17 +540,6 @@ pub fn size(cards: &[Notice]) -> Size {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn fits_or_cuts() {
-        // One wide a letter.
-        let w = |s: &str| s.chars().count() as f32;
-        assert_eq!(fit("Speakers", 8.0, w), "Speakers");
-        assert_eq!(fit("Speakers", 5.0, w), "Spea\u{2026}");
-        // No blank is left before the dots.
-        assert_eq!(fit("HDMI 2 out", 6.0, w), "HDMI\u{2026}");
-        assert_eq!(fit("Speakers", 0.0, w), "\u{2026}");
-    }
 
     #[test]
     fn centred_on_whole_pixels() {

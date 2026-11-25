@@ -20,7 +20,7 @@ use crate::colours::Colours;
 use crate::icon;
 use crate::menu::{Body, Reply};
 use crate::motion::{self, Tween};
-use crate::popups::width_in as width;
+use mp_ui::words::width_in as width;
 use crate::style::{BODY, CONTROL, CONTROL_SM, GAP_1, GAP_2, GAP_3, HOVER, ICON, ICON_LG, ICON_SM, LINE_TIGHT, ROUND_FULL, ROUND_LARGE, SMALL};
 use crate::{BOLD, MEDIUM};
 

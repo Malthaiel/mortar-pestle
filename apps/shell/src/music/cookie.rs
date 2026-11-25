@@ -266,7 +266,6 @@ impl State {
         let side = SECTION as u32;
         let Some(mut px) = Pixmap::new(side, side) else { return Arc::from(Vec::new()) };
         let mid = SECTION / 2.0;
-        let colour = |c: Color| tiny_skia::Color::from_rgba(c.r.clamp(0.0, 1.0), c.g.clamp(0.0, 1.0), c.b.clamp(0.0, 1.0), c.a.clamp(0.0, 1.0)).unwrap_or(tiny_skia::Color::BLACK);
         let stroke = Stroke { width: STROKE, line_cap: LineCap::Round, ..Stroke::default() };
         for i in 0..BARS {
             let a = i as f32 * TAU / BARS as f32;
@@ -278,7 +277,7 @@ impl State {
             let lit = (volume * BARS as f32 - ((i + BARS / 4) % BARS) as f32).clamp(0.0, 1.0);
             let mix = |a: f32, b: f32| a + (b - a) * lit;
             let mut paint = Paint::default();
-            paint.set_color(colour(Color { r: mix(wash.r, accent.r), g: mix(wash.g, accent.g), b: mix(wash.b, accent.b), a: mix(wash.a, accent.a) }));
+            paint.set_color(super::wavy::skia(Color { r: mix(wash.r, accent.r), g: mix(wash.g, accent.g), b: mix(wash.b, accent.b), a: mix(wash.a, accent.a) }));
             paint.anti_alias = true;
             let mut line = PathBuilder::new();
             line.move_to(mid + dx * from, mid + dy * from);
@@ -301,7 +300,7 @@ impl State {
             let mut paint = Paint { anti_alias: true, ..Paint::default() };
             match cover {
                 Some(c) => paint.shader = Pattern::new(c.as_ref(), SpreadMode::Pad, FilterQuality::Nearest, 1.0, Transform::from_translate(mid - half, mid - half)),
-                None => paint.shader = Shader::SolidColor(colour(wash)),
+                None => paint.shader = Shader::SolidColor(super::wavy::skia(wash)),
             }
             px.fill_path(&cut, &paint, FillRule::Winding, Transform::identity(), None);
         }

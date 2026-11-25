@@ -19,15 +19,15 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use iced::advanced::text::{self, Paragraph as _};
+use iced::advanced::text;
 use iced::widget::scrollable::AbsoluteOffset;
 use iced::widget::{Id, Row as Across, column, container, image, mouse_area, opaque, operation, pin, row, space, text as label};
-use iced::{Alignment, Color, Element, Font, Length, Padding, Pixels, Point, Renderer, Shadow, Size, Task, Vector, border};
+use iced::{Alignment, Element, Font, Length, Padding, Pixels, Point, Size, Task, border};
 
 use crate::colours::Colours;
 use crate::pill::Highlight;
 use crate::scroll;
-use crate::style::{BODY, CONTROL_SM, GAP_1, GAP_2, GAP_3, ICON, ICON_SM, LINE_TIGHT, MENU_INSET, MENU_RULE, ROUND_LARGE, ROUND_MEDIUM, SHADOW_ALPHA, SHADOW_BLUR, SHADOW_DROP, SMALL, STROKE};
+use crate::style::{CONTROL_SM, GAP_1, GAP_2, GAP_3, ICON, ICON_SM, LINE_TIGHT, MENU_INSET, MENU_RULE, ROUND_LARGE, ROUND_MEDIUM, SMALL, STROKE, shadow};
 use crate::{BOLD, MEDIUM};
 
 pub use crate::icon::Pair;
@@ -87,7 +87,7 @@ pub fn layer<'a, M: Clone + 'a>(items: Vec<Item<'a, M>>, check: Option<&Pair>, c
     let chrome = move |_: &iced::Theme| container::Style {
         background: Some(c.ground.into()),
         border: border::rounded(ROUND_LARGE),
-        shadow: Shadow { color: Color { a: SHADOW_ALPHA, ..Color::BLACK }, offset: Vector::new(0.0, SHADOW_DROP), blur_radius: SHADOW_BLUR },
+        shadow: shadow(),
         ..Default::default()
     };
     let rows = rows(items, check, c);
@@ -155,9 +155,9 @@ pub fn width<M>(items: &[Item<'_, M>]) -> f32 {
     let widest = items
         .iter()
         .filter_map(|item| match item {
-            Item::Row(r) => Some(ICON as f32 + GAP_1 + text_width_at(r.label, SMALL, text::Shaping::Auto) + if r.after.is_some() { GAP_1 + ICON_SM as f32 } else { 0.0 }),
-            Item::Letter(r) => Some(ICON as f32 + GAP_1 + text_width_at(r.label, SMALL, text::Shaping::Auto)),
-            Item::Plain(p) => Some(text_width_at(p.label, SMALL, text::Shaping::Auto)),
+            Item::Row(r) => Some(ICON as f32 + GAP_1 + crate::words::shaped(r.label, SMALL, text::Shaping::Auto) + if r.after.is_some() { GAP_1 + ICON_SM as f32 } else { 0.0 }),
+            Item::Letter(r) => Some(ICON as f32 + GAP_1 + crate::words::shaped(r.label, SMALL, text::Shaping::Auto)),
+            Item::Plain(p) => Some(crate::words::shaped(p.label, SMALL, text::Shaping::Auto)),
             Item::Header(_) => None,
         })
         .fold(0.0, f32::max);
@@ -188,29 +188,6 @@ fn list_id() -> Id {
 pub fn show<T>(i: usize) -> Task<T> {
     let y = i.saturating_sub(MOST / 2 - 1) as f32 * CONTROL_SM;
     operation::scroll_to(list_id(), AbsoluteOffset { x: None, y: Some(y) })
-}
-
-/// A line of body text's width, measured with the shaping it is drawn with (a
-/// text widget's `Auto`, a text box's `Advanced`: kerning made "Search" a few
-/// pixels wider than `Basic` measured it, and cut its last letter).
-pub fn text_width(s: &str, shaping: text::Shaping) -> f32 {
-    text_width_at(s, BODY, shaping)
-}
-
-/// `text_width` at another size (a menu's names, `SMALL`).
-pub fn text_width_at(s: &str, size: f32, shaping: text::Shaping) -> f32 {
-    <Renderer as text::Renderer>::Paragraph::with_text(text::Text {
-        content: s,
-        bounds: Size::INFINITE,
-        size: Pixels(size),
-        line_height: LINE_TIGHT.into(),
-        font: MEDIUM,
-        align_x: text::Alignment::Left,
-        align_y: iced::alignment::Vertical::Center,
-        shaping,
-        wrapping: text::Wrapping::None,
-    })
-    .min_width()
 }
 
 pub fn menu<'a, M: Clone + 'a>(items: Vec<Item<'a, M>>, check: Option<&Pair>, c: Colours) -> Element<'a, M> {

@@ -547,7 +547,7 @@ impl Files {
         self.reads += 1;
         w.read = self.reads;
         let (n, folder) = (self.reads, w.folder.clone());
-        Task::perform(blocking(move || folder::list(&folder)), move |r| Message::Listed(id, n, r))
+        mp_ui::off(move || folder::list(&folder), move |r| Message::Listed(id, n, r.expect("the reading thread ended")))
     }
 
     fn refilter(&mut self, id: window::Id) {
@@ -673,7 +673,7 @@ impl Files {
                 self.refilter(id);
                 // The list starts at the top, or where a thing picked ahead shows.
                 let top = self.reveal(id).unwrap_or(top);
-                return Task::batch([top, Task::perform(blocking(move || folder::details(&folder, names)), move |d| Message::Detailed(id, n, d))]);
+                return Task::batch([top, mp_ui::off(move || folder::details(&folder, names), move |d| Message::Detailed(id, n, d.expect("the reading thread ended")))]);
             }
             Message::Detailed(id, n, details) => {
                 let Some(w) = self.windows.get_mut(&id).filter(|w| w.read == n) else { return Task::none() };
@@ -1047,11 +1047,12 @@ impl Files {
         let button = |p: &Pair, m: Message, on: bool| -> Element<'a, Message> {
             let item = bar::icon(p.get(false));
             // Nowhere to go: faded, as another month's day.
-            if on { mouse_area(item).on_press(m).interaction(mouse::Interaction::Pointer).into() } else { container(image(p.get(false)).width(ICON as f32).height(ICON as f32).opacity(FADED)).center(bar::SLOT).into() }
+            if on { mouse_area(item).on_press(m).interaction(mouse::Interaction::Pointer).into() } else { bar::faded(p.get(false)) }
         };
-        let history =
-            Bar::new(vec![button(&pic.back, Message::Back(id), !w.back.is_empty()), button(&pic.forward, Message::Forward(id), !w.forward.is_empty())], vec![bar::icon(pic.back.get(true)), bar::icon(pic.forward.get(true))], None, None, &c)
-                .across();
+        let (back, forward) = (!w.back.is_empty(), !w.forward.is_empty());
+        let history = Bar::new(vec![button(&pic.back, Message::Back(id), back), button(&pic.forward, Message::Forward(id), forward)], vec![bar::icon(pic.back.get(true)), bar::icon(pic.forward.get(true))], None, None, &c)
+            .across()
+            .skip([(!back).then_some(0), (!forward).then_some(1)].into_iter().flatten().collect());
         // The path: Home and what's inside it, or the disk's top ("/") down.
         let home = mp_ui::desktop::home();
         let mut pieces: Vec<(String, PathBuf)> = Vec::new();
@@ -1068,20 +1069,19 @@ impl Files {
             pieces.push((part.to_string_lossy().into_owned(), at.clone()));
         }
         let last = pieces.len() - 1;
-        let piece = |name: &str, colour: Color| container(text(name.to_string()).size(BODY).line_height(LINE_TIGHT).color(colour).wrapping(text::Wrapping::None)).padding([0.0, GAP_2]).height(bar::SLOT).align_y(Alignment::Center);
         let plain: Vec<Element<'a, Message>> = pieces
             .iter()
             .enumerate()
             .map(|(i, (name, path))| {
                 let spot = (w.page == Page::Folder).then(|| Spot::Folder(path.clone()));
-                let m = mouse_area(piece(name, if i == last { c.ink } else { c.muted })).on_press(Message::Go(id, path.clone())).interaction(mouse::Interaction::Pointer);
+                let m = mouse_area(bar::word(name.clone(), if i == last { c.ink } else { c.muted })).on_press(Message::Go(id, path.clone())).interaction(mouse::Interaction::Pointer);
                 match spot {
                     Some(s) => m.on_enter(Message::Spot(id, s.clone(), true)).on_exit(Message::Spot(id, s, false)).into(),
                     None => m.into(),
                 }
             })
             .collect();
-        let lit: Vec<Element<'a, Message>> = pieces.iter().map(|(name, _)| piece(name, c.ink).into()).collect();
+        let lit: Vec<Element<'a, Message>> = pieces.iter().map(|(name, _)| bar::word(name.clone(), c.ink)).collect();
         let path: Element<'a, Message> = match &w.address {
             Some(t) => self.address_box(id, w, t),
             None => container(Bar::new(plain, lit, None, None, &c).across()).width(Length::Fill).clip(true).into(),
@@ -1310,13 +1310,4 @@ fn events(event: iced::Event, status: iced::event::Status, id: window::Id) -> Op
         iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key, modifiers, .. }) if status == iced::event::Status::Ignored => Some(Message::Key(id, key, modifiers)),
         _ => None,
     }
-}
-
-/// Runs blocking work on its own thread and hands back its answer.
-async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
-    let (tx, rx) = iced::futures::channel::oneshot::channel();
-    std::thread::spawn(move || {
-        let _ = tx.send(work());
-    });
-    rx.await.expect("the reading thread ended")
 }

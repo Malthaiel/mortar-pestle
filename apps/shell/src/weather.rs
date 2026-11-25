@@ -16,7 +16,6 @@ use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use iced::Task;
-use iced::futures::channel::oneshot;
 use serde_json::Value;
 
 use crate::music::web;
@@ -85,11 +84,7 @@ impl Weather {
         }
         let latest = self.latest.clone()?;
         self.asking = true;
-        let (tx, rx) = oneshot::channel();
-        std::thread::spawn(move || {
-            let _ = tx.send(ask(&latest));
-        });
-        Some(Task::future(async move { rx.await.ok().flatten() }))
+        Some(mp_ui::off(move || ask(&latest), Option::flatten))
     }
 
     pub fn got(&mut self, reading: Option<Reading>) {

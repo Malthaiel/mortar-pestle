@@ -14,6 +14,7 @@ pub mod bar;
 pub mod bin;
 pub mod blob;
 pub mod bus;
+pub mod card;
 pub mod colours;
 pub mod cover;
 pub mod desktop;
@@ -28,6 +29,7 @@ pub mod measured;
 pub mod motion;
 pub mod niri;
 pub mod open;
+pub mod paint;
 pub mod parts;
 pub mod pill;
 pub mod press;
@@ -45,6 +47,7 @@ pub mod tile;
 pub mod time;
 pub mod turned;
 pub mod watch;
+pub mod words;
 
 use iced::Font;
 

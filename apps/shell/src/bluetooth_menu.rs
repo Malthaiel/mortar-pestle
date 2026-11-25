@@ -27,7 +27,6 @@ use crate::colours::Colours;
 use crate::icon;
 use crate::menu::{Body, Reply};
 use crate::motion::{self, Tween};
-use crate::popups;
 use crate::style::{self, GAP_1, GAP_2, GAP_3};
 
 /// The sound box's width, so the box keeps its width gliding between the two
@@ -280,7 +279,7 @@ impl Body for Menu<'_> {
             let room = places(d).name.1;
             let fresh = s.names.get(*path).is_none_or(|(name, was, _)| *name != d.name || *was != room);
             if fresh {
-                s.names.insert(path.to_string(), (d.name.clone(), room, popups::fit(&d.name, room, |s| popups::width_in(s, style::BODY, crate::BOLD))));
+                s.names.insert(path.to_string(), (d.name.clone(), room, mp_ui::words::fit(&d.name, room, |s| mp_ui::words::width_in(s, style::BODY, crate::BOLD))));
             }
         }
         Size::new(WIDTH, height(listed.len()))

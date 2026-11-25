@@ -27,7 +27,7 @@ use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
 use iced::time::Instant;
-use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Shadow, Size, Theme, Vector, border, window};
+use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector, border, window};
 
 use crate::colours::Colours;
 use crate::motion::{self, Tween};
@@ -389,8 +389,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Menu<'_, Message> {
         // The surfaces end at their edge.
         let shown = Rectangle { x: 0.0, y: 0.0, width: room.width, height: room.height } + o;
         renderer.with_layer(shown, |renderer| {
-            let shadow = Shadow { color: Color { a: style::SHADOW_ALPHA, ..Color::BLACK }, offset: Vector::new(0.0, style::SHADOW_DROP), blur_radius: style::SHADOW_BLUR };
-            renderer.fill_quad(renderer::Quad { bounds: card + o, border: border::rounded(self.r), shadow, ..Default::default() }, self.ground);
+            renderer.fill_quad(renderer::Quad { bounds: card + o, border: border::rounded(self.r), shadow: style::shadow(), ..Default::default() }, self.ground);
         });
         // The content at its full card's place, moving with the slide (a bottom card's
         // sits on its bottom edge as the card's top glides: Windows' `bottom: 0`), cut to

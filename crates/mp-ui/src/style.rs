@@ -130,6 +130,14 @@ pub const PANEL_PAD: f32 = 14.0;
 /// (`kSeparatorHeight`, the line in it).
 pub const MENU_INSET: f32 = 6.0;
 pub const MENU_RULE: f32 = 10.0;
+/// The gap between a panel's sections (the music box's, the side panel's, the calendar's
+/// boxes, and the music box's pages as they slide): Caelestia's dashboard's
+/// `Tokens.spacing.medium` (`modules/dashboard/Dash.qml` at `0e6da61`), his pick
+/// 2026-11-21 (8 before). The big window's too (his pick).
+pub const SECTION_GAP: f32 = GAP_3;
+/// A section's corner: the panel's 28 less the gap from its edge (`drawer::PAD`), so the
+/// gap runs evenly round it (his even-gap rule; 20 while the edge was 8).
+pub const SECTION_CORNER: f32 = ROUND_XL - crate::drawer::PAD;
 /// A line round a box or a menu: Noctalia's `borderWidth`.
 pub const STROKE: f32 = 1.0;
 /// The shadow under a drop menu: Noctalia's popup shadow (`[shell.shadow]` defaults,
@@ -137,6 +145,12 @@ pub const STROKE: f32 = 1.0;
 pub const SHADOW_ALPHA: f32 = 0.55;
 pub const SHADOW_DROP: f32 = 2.0;
 pub const SHADOW_BLUR: f32 = 12.0;
+
+/// That shadow as iced draws one: under every drop menu, the shell's sliding menus and
+/// every `ask` card (the browser's address box among them; Default Components plan).
+pub fn shadow() -> iced::Shadow {
+    iced::Shadow { color: iced::Color { a: SHADOW_ALPHA, ..iced::Color::BLACK }, offset: iced::Vector::new(0.0, SHADOW_DROP), blur_radius: SHADOW_BLUR }
+}
 /// A scroll bar: Noctalia's `scrollbarWidth` (Windows' too), its groove and handle
 /// drawn at this share of their colours (`scrollbarTrackColor` / `ThumbColor`).
 pub const SCROLL_BAR: f32 = 6.0;

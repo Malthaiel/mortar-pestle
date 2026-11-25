@@ -33,11 +33,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use iced::advanced::image;
 use iced::widget::scrollable::AbsoluteOffset;
 use iced::widget::{Column, Id, container, operation, space, text_editor};
-use iced::{Element, Length, Point, Rectangle, Size, Task, Vector, border, window};
+use iced::{Element, Length, Point, Rectangle, Size, Task, Vector, window};
 
 use crate::colours::Colours;
 use crate::hold::Hold;
-use crate::{clock, menu, music, notices, side, style};
+use crate::{clock, menu, notices, side, style};
 use mp_ui::blob::Frame;
 use mp_ui::icon::Pair;
 use mp_ui::{drawer, drop, pic};
@@ -634,22 +634,16 @@ pub fn view<'a, M: 'a>(p: &'a Panel, store: &Store, (today, minute): (Day, u32),
     let list = tasks::view(tasks::rows(store, p.picked, today), &p.draft, p.writing, &pictures.plus, &pictures.check, colours, width);
     let new = p.naming.filter(|(on, ..)| *on == p.picked).map(|(_, start, end)| (start, end));
     let hours = day::view(&store.on(p.picked), p.picked, (p.picked == today).then_some(minute), new, &p.name, colours, width, !p.reopened);
-    let card = |inside: Element<'a, Act>| {
-        container(inside).padding(style::PANEL_PAD).center_x(side::inside()).style(move |_| container::Style {
-            background: Some(colours.ground.into()),
-            border: border::rounded(music::SECTION_CORNER),
-            ..Default::default()
-        })
-    };
+    let card = |inside: Element<'a, Act>| mp_ui::card::section(container(inside).padding(style::PANEL_PAD).center_x(side::inside()), &colours);
     let lower = [card(list).max_height(tasks::tallest() + 2.0 * style::PANEL_PAD).into(), card(hours).padding(mp_ui::scroll::margin()).height(Length::Fill).into()];
-    let lower: Element<'a, Act> = Column::with_children(lower).spacing(music::SECTION_GAP).height(Length::Fill).into();
+    let lower: Element<'a, Act> = Column::with_children(lower).spacing(mp_ui::style::SECTION_GAP).height(Length::Fill).into();
     // The details page beside them, the two lower boxes sliding over to it (the month stays).
     let page: Element<'a, Act> = match &p.details {
         Some(d) => card(details::view(d, prev, &pictures.trash, colours)).height(Length::Fill).into(),
         None => space().into(),
     };
-    let lower = mp_ui::slide::slide(vec![lower, page], p.showing as usize).gap(music::SECTION_GAP);
-    let insides: Element<'a, Act> = Column::with_children([card(month.into()).into(), lower.into()]).spacing(music::SECTION_GAP).height(Length::Fill).into();
+    let lower = mp_ui::slide::slide(vec![lower, page], p.showing as usize).gap(mp_ui::style::SECTION_GAP);
+    let insides: Element<'a, Act> = Column::with_children([card(month.into()).into(), lower.into()]).spacing(mp_ui::style::SECTION_GAP).height(Length::Fill).into();
     // The menu at the pointer, in the layer's places (from the content's corner), kept
     // inside the panel's column (the part taking the pointer).
     let pop: Element<'a, M> = match p.menu.as_ref().filter(|_| p.open()) {

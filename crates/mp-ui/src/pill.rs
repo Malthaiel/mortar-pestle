@@ -17,11 +17,19 @@ use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
 use iced::time::Instant;
-use iced::{Color, Element, Event, Length, Rectangle, Renderer, Size, Theme, border, window};
+use iced::widget::{Container, container};
+use iced::{Alignment, Color, Element, Event, Length, Rectangle, Renderer, Size, Theme, border, window};
 
 use crate::colours::Colours;
 use crate::motion::{self, Tween};
-use crate::style::ROUND_FULL;
+use crate::style::{CONTROL, GAP_3, ROUND_FULL};
+
+/// A side list's row (the File Explorer's places, Notes' pages and vault switcher, the
+/// browser's tabs): `line` 12 in, 38 tall, the list's width, cut at its end; a column
+/// of them goes in a `Highlight` resting on the open one.
+pub fn row<'a, Message: 'a>(line: impl Into<Element<'a, Message>>) -> Container<'a, Message> {
+    container(line).padding([0.0, GAP_3]).height(CONTROL).width(Length::Fill).align_y(Alignment::Center).clip(true)
+}
 
 pub struct Highlight<'a, Message> {
     /// A column of items, plain, taking the pointer.

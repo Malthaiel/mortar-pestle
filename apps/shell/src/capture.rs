@@ -29,10 +29,10 @@ use std::time::Duration;
 
 use iced::time::Instant;
 use iced::widget::{column, container, image, row, space, text};
-use iced::{Alignment, Color, Element, Length, Subscription, border};
+use iced::{Alignment, Color, Element, Length, Subscription};
 use mp_ui::pic;
 use mp_ui::drop::{self, Item, Pair};
-use mp_ui::style::{BODY, CONTROL, GAP_1, GAP_2, GAP_3, GAP_4, ICON, ICON_LG, ICON_XL, LINE_TIGHT, ROUND_LARGE, STROKE};
+use mp_ui::style::{BODY, CONTROL, GAP_1, GAP_2, GAP_3, GAP_4, ICON, ICON_LG, ICON_XL, LINE_TIGHT, STROKE};
 use mp_ui::{ask, slide, switch};
 use serde_json::json;
 
@@ -331,30 +331,23 @@ impl Capture {
         let c = *c;
         let words = |s: &'a str| text(s).size(BODY).line_height(LINE_TIGHT).color(c.ink);
         let back = row![image(p.back.clone()).width(ICON).height(ICON), words("Back")].spacing(GAP_1).align_y(Alignment::Center);
-        let back = ask::press(back, CONTROL, GAP_3, c.wash, c.ink, Out::Page(false));
+        let back = ask::press(back, CONTROL, GAP_3, c.wash, c.ink, Some(Out::Page(false)));
         let switch = |label: &'a str, on: bool, set: Set| row![words(label), space::horizontal(), switch::toggle(on, &c, Out::Set(set))].align_y(Alignment::Center).height(CONTROL);
         let want = &self.want;
         let mut rows = vec![Item::Header("Replay length")];
         rows.extend(LENGTHS.iter().zip(LENGTH_WORDS).map(|(&secs, label)| Item::Row(drop::Row { icon: p.length.clone(), label, after: None, picked: want.secs == secs, pick: Out::Set(Set::Length(secs)) })));
         rows.push(Item::Header("Replay screen"));
         rows.extend(self.screens.iter().map(|(name, model, _)| Item::Row(drop::Row { icon: p.screen.clone(), label: model.as_str(), after: None, picked: want.screen == *name, pick: Out::Set(Set::Screen(name.clone())) })));
-        let labels = SWITCHES.iter().map(|l| drop::text_width(l, text::Shaping::Auto)).fold(0.0, f32::max);
+        let labels = SWITCHES.iter().map(|l| mp_ui::words::shaped(l, BODY, text::Shaping::Auto)).fold(0.0, f32::max);
         let w = drop::width(&rows).max(labels + GAP_3 + switch::size().width).ceil();
         column![back, switch(SWITCHES[0], want.on, Set::ReplayOn), switch(SWITCHES[1], want.sound, Set::ReplaySound), drop::menu(rows, Some(&p.check), c),].spacing(GAP_2).width(w).into()
     }
 }
 
-/// A tile: its picture, square, on the panel colour; no job greys it (its picture faint)
-/// and nothing presses it.
+/// A tile: its picture, square, on the panel colour; no job greys it and nothing
+/// presses it (`ask::press` with none).
 fn tile<'a>(picture: &image::Handle, on: Option<Out>, c: &Colours) -> Element<'a, Out> {
-    let inside = image(picture.clone()).width(ICON_LG).height(ICON_LG);
-    match on {
-        Some(on) => ask::press(inside, TILE, GAP_3, c.wash, c.ink, on),
-        None => {
-            let face = c.wash;
-            container(container(inside).center_y(Length::Fill)).height(TILE).padding([0.0, GAP_3]).style(move |_| container::Style { background: Some(face.into()), border: border::rounded(ROUND_LARGE), ..Default::default() }).into()
-        }
-    }
+    ask::press(image(picture.clone()).width(ICON_LG).height(ICON_LG), TILE, GAP_3, c.wash, c.ink, on)
 }
 
 /// What a share card's tile shares: a screen by niri's name, a window by niri's id.
@@ -392,7 +385,7 @@ pub fn share<'a>(tabs: [&'a Pair; 2], tab: usize, tiles: Vec<ShareTile<'a>>, pic
         let on = picked == Some(&t.is);
         let (face, words) = if on { (c.accent, c.on_accent) } else { (c.wash, c.ink) };
         let picture = container(image(t.picture.get(on)).width(ICON_XL as f32).height(ICON_XL as f32)).center_x(w);
-        let face = ask::press(picture, h, 0.0, face, words, Out::Choose(t.is.clone()));
+        let face = ask::press(picture, h, 0.0, face, words, Some(Out::Choose(t.is.clone())));
         mp_ui::tile::named(face, t.name, w, Out::Choose(t.is), c)
     };
     let mut lines: Vec<Element<'a, Out>> = Vec::new();
@@ -400,8 +393,8 @@ pub fn share<'a>(tabs: [&'a Pair; 2], tab: usize, tiles: Vec<ShareTile<'a>>, pic
     while let Some(first) = tiles.next() {
         lines.push(row(std::iter::once(tile(first)).chain(tiles.next().map(tile))).spacing(GAP_4).into());
     }
-    let go = if picked.is_some() { ask::choice("Go Live", c.accent, c.on_accent, Out::Go) } else { ask::choice("Go Live", c.wash, c.faint, Out::Go) };
-    let buttons = row![space().width(Length::Fill), ask::choice("Cancel", Color::TRANSPARENT, c.ink, Out::Close), go].spacing(GAP_2);
+    let go = ask::choice("Go Live", c.accent, c.on_accent, picked.is_some().then_some(Out::Go));
+    let buttons = row![space().width(Length::Fill), ask::choice("Cancel", Color::TRANSPARENT, c.ink, Some(Out::Close)), go].spacing(GAP_2);
     let hairline = c.hairline;
     let line = container(space()).width(Length::Fill).height(STROKE).style(move |_| container::background(hairline));
     let foot = column![line, buttons].spacing(GAP_3);

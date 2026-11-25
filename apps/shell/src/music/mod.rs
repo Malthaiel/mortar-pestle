@@ -43,7 +43,7 @@ use mp_ui::drag::Reorder;
 use mp_ui::drawer::{self, MUSIC};
 use mp_ui::measured::measured;
 use mp_ui::pic;
-use mp_ui::style::{BODY, CONTROL, GAP_1, GAP_2, GAP_3, ICON, ICON_LG, ICON_SM, LINE_TIGHT, ROUND_XL};
+use mp_ui::style::{BODY, CONTROL, GAP_1, GAP_2, GAP_3, ICON, ICON_LG, ICON_SM, LINE_TIGHT};
 use mp_ui::{MEDIUM, cover, turned};
 
 use crate::hold::Hold;
@@ -83,13 +83,6 @@ pub(crate) const WINDOW_ACROSS: usize = 2;
 /// A cover on the wall: Windows' smallest tile (`TILE_MIN` 93 -> 100, his call
 /// 2026-10-31).
 const SIDE: f32 = 100.0;
-/// The gap between the box's sections (and its button bars, and its two pages as they
-/// slide): Caelestia's dashboard's `Tokens.spacing.medium` (`modules/dashboard/Dash.qml`
-/// at `0e6da61`), his pick 2026-11-21 (8 before). The big window's too (his pick).
-pub(crate) const SECTION_GAP: f32 = GAP_3;
-/// A section's corner: the box's 28 less the gap from its edge (`drawer::PAD`), so the
-/// gap runs evenly round it (his even-gap rule; 20 while the edge was 8).
-pub(crate) const SECTION_CORNER: f32 = ROUND_XL - drawer::PAD;
 
 /// Whether the pointer is on the top bar `bar` of the box's screen `output` (none: niri's
 /// active one, the pointer's, so any bar).
@@ -129,13 +122,9 @@ pub(crate) fn size() -> iced::Size {
     iced::Size::new(MUSIC, main_page::H)
 }
 
-/// One of the music box's boxes (the album, the songs, the playing bar, the wall, an
-/// artist's page): a flat `ground` card on the drawer's `frame`, no line, no shadow
-/// (Search Look step 4, his pick 10: Search's page on its frame), corner
-/// `SECTION_CORNER`.
+/// One of the music box's boxes: the shared section card.
 fn boxed<'a>(inside: container::Container<'a, Message>, c: Colours) -> Element<'a, Message> {
-    let fill = move |_: &iced::Theme| container::Style { background: Some(c.ground.into()), border: border::rounded(SECTION_CORNER), ..Default::default() };
-    inside.style(fill).into()
+    mp_ui::card::section(inside, &c).into()
 }
 
 /// The box's content: the body (the taller Chat page went with M&P Chat, 2026-11-07).
@@ -145,7 +134,7 @@ fn content() -> iced::Size {
 
 /// A search box: as wide as its word, measured as a text box draws (the Library's rule).
 fn search_width() -> f32 {
-    drop::text_width("Search", iced::advanced::text::Shaping::Advanced).ceil() + 1.0
+    mp_ui::words::shaped("Search", BODY, iced::advanced::text::Shaping::Advanced).ceil() + 1.0
 }
 
 /// The part of the box's surface that takes the pointer.
@@ -1072,11 +1061,11 @@ impl Library {
             hovered: None,
         };
         let bare: Vec<(String, String)> = library.albums.iter().filter(|a| a.cover.is_none() && !a.group.is_empty()).map(|a| (a.key.clone(), a.group.clone())).collect();
-        let tasks = bare.into_iter().filter(|(key, _)| library.covering.insert(key.clone())).map(|(key, group)| off(move || web::cover(&group, 1200), move |path| Message::Cover(key.clone(), path.flatten())));
+        let tasks = bare.into_iter().filter(|(key, _)| library.covering.insert(key.clone())).map(|(key, group)| mp_ui::off(move || web::cover(&group, 1200), move |path| Message::Cover(key.clone(), path.flatten())));
         let mut tasks: Vec<Task<Message>> = tasks.collect();
         let wanted: Vec<_> = library.albums.iter().filter_map(|a| Some((a.key.clone(), a.cover.clone()?))).collect();
         let side = library.side;
-        tasks.push(off(move || read_covers(wanted, side as u32), |c| Message::Covers(c.unwrap_or_default())));
+        tasks.push(mp_ui::off(move || read_covers(wanted, side as u32), |c| Message::Covers(c.unwrap_or_default())));
         tasks.push(library.faces());
         (library, Task::batch(tasks))
     }
@@ -1296,7 +1285,7 @@ impl Library {
             Message::Single(v) => {
                 if !self.have.contains(&v.id) && self.singles.insert(v.id.clone()) {
                     let id = v.id.clone();
-                    return off(move || download::single(&v), move |key| Message::Downloaded(id.clone(), key.flatten()));
+                    return mp_ui::off(move || download::single(&v), move |key| Message::Downloaded(id.clone(), key.flatten()));
                 }
             }
             Message::Downloaded(id, key) => {
@@ -1394,7 +1383,7 @@ impl Library {
                 let Some(name) = self.own(&name).map(|p| p.name.clone()) else { return Task::none() };
                 if !std::mem::replace(&mut self.picking, true) {
                     let pick = || mp_ui::portal::open("Choose a picture", Some(("Pictures", &["image/jpeg", "image/png"])), false).pop();
-                    return off(pick, move |path| Message::Pictured(name.clone(), path.flatten()));
+                    return mp_ui::off(pick, move |path| Message::Pictured(name.clone(), path.flatten()));
                 }
             }
             Message::Pictured(name, path) => {
@@ -1419,7 +1408,7 @@ impl Library {
                         t.hold.shut = true;
                     }
                     let pick = || mp_ui::portal::open("Import a playlist", Some(("Playlists", &["text/csv", "text/plain"])), false).pop();
-                    return off(pick, |path| Message::Imported(path.flatten()));
+                    return mp_ui::off(pick, |path| Message::Imported(path.flatten()));
                 }
             }
             Message::Imported(path) => {
@@ -1580,7 +1569,7 @@ impl Library {
                     // One of yours that had none: kept in its folder, cut for the wall.
                     a.cover = Some(kept.clone());
                     let side = self.side;
-                    return Task::batch([self.cut_art(), self.cut_song_art(), off(move || read_covers(vec![(key, kept)], side as u32), move |c| Message::Covers(c.unwrap_or_default()))]);
+                    return Task::batch([self.cut_art(), self.cut_song_art(), mp_ui::off(move || read_covers(vec![(key, kept)], side as u32), move |c| Message::Covers(c.unwrap_or_default()))]);
                 }
                 return Task::batch([self.cut_art(), self.cut_song_art()]);
             }
@@ -1973,7 +1962,7 @@ impl Library {
         }
         self.words.insert(key.clone(), words::Words::Finding);
         let now = self.now.clone();
-        off(move || words::fetch(now), move |w| Message::Words(key.clone(), w.unwrap_or(words::Words::Failed)))
+        mp_ui::off(move || words::fetch(now), move |w| Message::Words(key.clone(), w.unwrap_or(words::Words::Failed)))
     }
 
     /// Shows `place`: a record on the main page, a list (Home, the search's, an
@@ -2037,7 +2026,7 @@ impl Library {
                 self.thumbs.clear();
                 self.artist = Some(ArtistPage { id: id.clone(), groups: Found::Loading });
                 let ask = id.clone();
-                let tasks = [self.want_covers(), off(move || web::artist_groups(&ask), move |found| Message::Groups(id.clone(), found.flatten()))];
+                let tasks = [self.want_covers(), mp_ui::off(move || web::artist_groups(&ask), move |found| Message::Groups(id.clone(), found.flatten()))];
                 Task::batch(tasks)
             }
             _ => self.want_covers(),
@@ -2074,7 +2063,7 @@ impl Library {
         let mut tasks = vec![self.want_covers()];
         if self.asking.insert(format!("{DISCOGRAPHY}{id}")) {
             let ask = id.clone();
-            tasks.push(off(move || web::discography(&ask), move |found| Message::Discography(id.clone(), found.flatten())));
+            tasks.push(mp_ui::off(move || web::discography(&ask), move |found| Message::Discography(id.clone(), found.flatten())));
         }
         Task::batch(tasks)
     }
@@ -2092,12 +2081,12 @@ impl Library {
         if let Some(lead) = lead.as_ref().map(|l| l.0.clone()).filter(|l| !self.photos.contains_key(l)) {
             self.photos.insert(lead.clone(), None);
             let ask = lead.clone();
-            tasks.push(off(move || cover::square_file(&std::fs::read(web::photo(&ask)?).ok()?, ICON, ICON as f32 / 2.0), move |photo| Message::Photo(lead.clone(), photo.flatten())));
+            tasks.push(mp_ui::off(move || cover::square_file(&std::fs::read(web::photo(&ask)?).ok()?, ICON, ICON as f32 / 2.0), move |photo| Message::Photo(lead.clone(), photo.flatten())));
         }
         if !fresh {
             self.world.extend(release::saved_plays(&id));
         } else if let Some((artist, name)) = lead.filter(|_| !songs.is_empty()) {
-            tasks.push(off(move || release::fetch_plays(&id, &artist, &name, &songs), |plays| Message::World(plays.flatten().unwrap_or_default())));
+            tasks.push(mp_ui::off(move || release::fetch_plays(&id, &artist, &name, &songs), |plays| Message::World(plays.flatten().unwrap_or_default())));
         }
         Task::batch(tasks)
     }
@@ -2122,7 +2111,7 @@ impl Library {
                     let songs = release::fetch(&id);
                     Some((id, songs))
                 };
-                tasks.push(off(pick, move |found| Message::Picked(k.clone(), found.flatten())));
+                tasks.push(mp_ui::off(pick, move |found| Message::Picked(k.clone(), found.flatten())));
             }
         } else {
             if !self.releases.contains_key(&release)
@@ -2132,11 +2121,11 @@ impl Library {
             }
             if self.asking.insert(release.clone()) {
                 let ask = release.clone();
-                tasks.push(off(move || release::fetch(&ask), move |r| Message::Fetched(release.clone(), r.flatten())));
+                tasks.push(mp_ui::off(move || release::fetch(&ask), move |r| Message::Fetched(release.clone(), r.flatten())));
             }
         }
         if web && !has_cover && self.covering.insert(key.clone()) {
-            tasks.push(off(move || web::cover(&group, 1200), move |path| Message::Cover(key.clone(), path.flatten())));
+            tasks.push(mp_ui::off(move || web::cover(&group, 1200), move |path| Message::Cover(key.clone(), path.flatten())));
         }
         tasks.push(self.cut_art());
         tasks.push(self.look_album());
@@ -2310,7 +2299,7 @@ impl Library {
             let address = found.as_ref().or(l.link.as_ref()).and_then(|link| web::address(link));
             (found, address)
         };
-        off(work, move |r| Message::Address(key.clone(), r.unwrap_or_default()))
+        mp_ui::off(work, move |r| Message::Address(key.clone(), r.unwrap_or_default()))
     }
 
     /// Opens a found album: yours when it is in your library (the same release
@@ -2343,7 +2332,7 @@ impl Library {
         self.albums = library::read();
         let Some(cover) = self.albums.iter().find(|x| x.key == a.key).and_then(|x| x.cover.clone()) else { return Task::none() };
         let side = self.side;
-        off(move || read_covers(vec![(a.key, cover)], side as u32), |c| Message::Covers(c.unwrap_or_default()))
+        mp_ui::off(move || read_covers(vec![(a.key, cover)], side as u32), |c| Message::Covers(c.unwrap_or_default()))
     }
 
     /// The Download button (Windows' download part): on an album off the internet it
@@ -2473,7 +2462,7 @@ impl Library {
         {
             self.thumbs_busy += 1;
             let ask = id.clone();
-            tasks.push(off(move || cover::square(&std::fs::read(web::cover(&ask, 250)?).ok()?, side, page::TILE_CORNER), move |cut| Message::Thumb(id.clone(), cut.flatten())));
+            tasks.push(mp_ui::off(move || cover::square(&std::fs::read(web::cover(&ask, 250)?).ok()?, side, page::TILE_CORNER), move |cut| Message::Thumb(id.clone(), cut.flatten())));
         }
         Task::batch(tasks)
     }
@@ -2486,7 +2475,7 @@ impl Library {
             return Task::none();
         }
         self.art_busy = true;
-        off(move || cover::square(&std::fs::read(path).ok()?, page::COVER as u32, page::COVER_CORNER), move |r| Message::Art(key.clone(), r.flatten()))
+        mp_ui::off(move || cover::square(&std::fs::read(path).ok()?, page::COVER as u32, page::COVER_CORNER), move |r| Message::Art(key.clone(), r.flatten()))
     }
 
     fn selected(&self) -> Option<&String> {
@@ -2857,7 +2846,7 @@ impl Library {
             Some(p) => image(p.clone()).width(ICON_LG as f32).height(ICON_LG as f32).into(),
             None => space().into(),
         };
-        container(inside).center(side).style(move |_| container::Style { background: Some(c.wash.into()), border: border::rounded(corner), ..Default::default() }).into()
+        mp_ui::cover::blank(inside, side, corner, &c)
     }
 
     /// The open drop-down, centred under its cell, and a click-off layer under it.
@@ -2949,12 +2938,4 @@ pub(crate) fn spot(v: scrollable::Viewport) -> Vector {
 /// Every cover cut at `side`, off the window's thread.
 fn read_covers(wanted: Vec<(String, std::path::PathBuf)>, side: u32) -> Vec<(String, image::Handle)> {
     wanted.into_iter().filter_map(|(key, path)| Some((key, cover::square(&std::fs::read(path).ok()?, side, page::TILE_CORNER)?))).collect()
-}
-
-fn off<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static, done: impl Fn(Option<T>) -> Message + Send + 'static) -> Task<Message> {
-    let (tx, rx) = iced::futures::channel::oneshot::channel();
-    std::thread::spawn(move || {
-        let _ = tx.send(work());
-    });
-    Task::perform(async move { rx.await.ok() }, done)
 }

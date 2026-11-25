@@ -8,7 +8,7 @@
 //! Since Caelestia Menus step 3 (his picks 2026-11-21) Caelestia's sidebar: it grows out
 //! of the frame's right side on the bar menu's sheet (`popout.rs`), the frame's colour,
 //! its three boxes `ground` on it as the music box's sections (16 from its edge, 12
-//! apart, corners 12: `drawer::PAD`, `music::SECTION_GAP`, `music::SECTION_CORNER`),
+//! apart, corners 12: `drawer::PAD`, `mp_ui::style::SECTION_GAP`, `mp_ui::style::SECTION_CORNER`),
 //! as tall as the room it is in (`Body::fit`).
 //!
 //! The list: one card per program, newest first: its picture, its name, the newest's
@@ -45,8 +45,8 @@ use crate::colours::Colours;
 use crate::menu::{Body, Reply};
 use crate::motion::{self, Tween};
 use crate::notices::{self, Notice};
-use crate::music::{SECTION_CORNER, SECTION_GAP};
-use crate::popups::{self, centred, cut, say, tall, width, words};
+use crate::popups::{self, centred, say};
+use mp_ui::words::{self, cut, tall, width};
 use crate::record::Live;
 use crate::recorder::{self, Part, Recorder};
 use crate::{icon, style};
@@ -182,7 +182,7 @@ impl Pill<'_> {
                 renderer.draw_image(img::Image { opacity: alpha, ..img::Image::new(item.picture[lit as usize].clone()) }, spot, clip);
                 if let Some((word, _)) = item.word {
                     let colour = col.ink;
-                    say(renderer, words(word, style::SMALL, f32::INFINITY, false), Point::new(x + SLOT - margin + style::GAP_1, y + SLOT / 2.0), Color { a: colour.a * alpha, ..colour }, track, clip);
+                    say(renderer, words::text(word, style::SMALL, f32::INFINITY, false), Point::new(x + SLOT - margin + style::GAP_1, y + SLOT / 2.0), Color { a: colour.a * alpha, ..colour }, track, clip);
                 }
             }
         };
@@ -479,12 +479,12 @@ impl Side<'_> {
     /// gliding.
     fn rec_rect(&self, s: &State, now: Instant) -> Rectangle {
         let h = s.rec.h(now);
-        Rectangle { x: 0.0, y: self.switches_y(s) - SECTION_GAP - h, width: inside(), height: h }
+        Rectangle { x: 0.0, y: self.switches_y(s) - mp_ui::style::SECTION_GAP - h, width: inside(), height: h }
     }
 
     /// The list's box, from the content's top left: down to the recorder.
     fn dock_h(&self, s: &State, now: Instant) -> f32 {
-        self.rec_rect(s, now).y - SECTION_GAP
+        self.rec_rect(s, now).y - mp_ui::style::SECTION_GAP
     }
 
     fn list_rect(&self, s: &State, now: Instant) -> Rectangle {
@@ -956,7 +956,7 @@ impl Side<'_> {
         };
 
         let dock = at(Rectangle { x: 0.0, y: 0.0, width: inside(), height: self.dock_h(s, now) });
-        renderer.fill_quad(quad(dock, SECTION_CORNER), fade(col.ground, 1.0));
+        renderer.fill_quad(quad(dock, mp_ui::style::SECTION_CORNER), fade(col.ground, 1.0));
         // Caelestia's title: the count, then "notifications".
         let title = match self.list.len() {
             0 => "Notifications".to_string(),
@@ -965,7 +965,7 @@ impl Side<'_> {
         };
         // The Quick toggles title's size (Malthaiel's call 2026-11-04).
         let to = Point::new(dock.x + PAD + SMALL, dock.y + PAD + SMALL + TITLE_LINE / 2.0);
-        say(renderer, bold(words(&title, style::BODY, f32::INFINITY, false)), to, fade(col.muted, 1.0), dock, clip);
+        say(renderer, bold(words::text(&title, style::BODY, f32::INFINITY, false)), to, fade(col.muted, 1.0), dock, clip);
 
         let list = at(self.list_rect(s, now));
         if self.list.is_empty() {
@@ -975,7 +975,7 @@ impl Side<'_> {
             picture(renderer, &self.pictures.dino, Rectangle { x: (list.x + (list.width - side) / 2.0).round(), y: top, width: side, height: side }, 1.0, clip);
             let words_w = width("All up to date!", style::TITLE);
             let to = Point::new((list.x + (list.width - words_w) / 2.0).round(), top + side + style::GAP_3 + line / 2.0);
-            say(renderer, words("All up to date!", style::TITLE, f32::INFINITY, false), to, fade(col.faint, 1.0), list, clip);
+            say(renderer, words::text("All up to date!", style::TITLE, f32::INFINITY, false), to, fade(col.faint, 1.0), list, clip);
         } else if let Some(shown) = list.intersection(&clip) {
             renderer.with_layer(shown, |renderer| {
                 for g in self.groups() {
@@ -1011,7 +1011,7 @@ impl Side<'_> {
         let at = |r: Rectangle| Rectangle { x: (c.x + r.x).round(), y: (c.y + r.y).round(), width: r.width.round(), height: r.height.round() };
         let fade = |colour: Color| Color { a: colour.a * alpha, ..colour };
         let card = at(Rectangle { x: 0.0, y: self.switches_y(s), width: inside(), height: switches_h() });
-        renderer.fill_quad(quad(card, SECTION_CORNER), fade(col.ground));
+        renderer.fill_quad(quad(card, mp_ui::style::SECTION_CORNER), fade(col.ground));
         let [p, rec, shot] = self.pills_at(s);
         let on = |p: Point| Point::new(c.x + p.x, c.y + p.y);
         self.switches().draw(renderer, on(p), &s.switches, col, alpha, clip, now);
@@ -1048,15 +1048,15 @@ impl Side<'_> {
         if let Some(head) = s.heads.get(g.app) {
             let line = card.y + PAD + HEAD / 2.0;
             let x = card.x + COL_X;
-            say(renderer, words(&head.name, style::SMALL, f32::INFINITY, false), Point::new(x, line), fade(col.muted, 1.0), card, shown);
+            say(renderer, words::text(&head.name, style::SMALL, f32::INFINITY, false), Point::new(x, line), fade(col.muted, 1.0), card, shown);
             let w = head.pill_w();
             let pill = Rectangle { x: card.x + gw() - PAD - w, y: card.y + PAD, width: w, height: PILL_H };
             let age = pill.x - SMALL - head.age_w;
-            say(renderer, words(&head.age, style::SMALL, f32::INFINITY, false), Point::new(age, line), fade(col.faint, 1.0), card, shown);
+            say(renderer, words::text(&head.age, style::SMALL, f32::INFINITY, false), Point::new(age, line), fade(col.faint, 1.0), card, shown);
             let patch = |by: f32| Color { a: style::HOVER * by, ..col.ink };
             renderer.fill_quad(quad(pill, PILL_H / 2.0), fade(patch(if s.over == Over::Pill(g.app.into()) { 2.0 } else { 1.0 }), 1.0));
             let count_x = pill.x + style::GAP_3 / 2.0;
-            say(renderer, words(&head.count, style::SMALL, f32::INFINITY, false), Point::new(count_x, line), fade(col.muted, 1.0), card, shown);
+            say(renderer, words::text(&head.count, style::SMALL, f32::INFINITY, false), Point::new(count_x, line), fade(col.muted, 1.0), card, shown);
             let arrow = style::ICON_SM as f32;
             let spot = Rectangle { x: count_x + head.count_w + SMALL, y: (pill.center_y() - arrow / 2.0).round(), width: arrow, height: arrow };
             // Opened, the arrow points up (Caelestia turns it).
@@ -1073,22 +1073,22 @@ impl Side<'_> {
             let fade = |colour: Color| Color { a: colour.a * alpha * by * row_by, ..colour };
             if !open {
                 let line = b.y + TITLE_LINE / 2.0;
-                say(renderer, words(&l.title, style::BODY, f32::INFINITY, false), Point::new(b.x, line), fade(col.ink), card, shown);
+                say(renderer, words::text(&l.title, style::BODY, f32::INFINITY, false), Point::new(b.x, line), fade(col.ink), card, shown);
                 if !l.preview.is_empty() {
                     let to = Point::new(b.x + l.title_w + SMALL, line);
-                    say(renderer, words(&l.preview, style::SMALL, f32::INFINITY, false), to, fade(col.muted), card, shown);
+                    say(renderer, words::text(&l.preview, style::SMALL, f32::INFINITY, false), to, fade(col.muted), card, shown);
                 }
                 continue;
             }
             // Opened: its own box, the whole title beside its age, the body, the buttons.
             renderer.fill_quad(quad(b, style::ROUND_MEDIUM), fade(col.ground));
             let inner = col_w() - 2.0 * PAD;
-            say(renderer, words(&n.summary, style::BODY, inner - l.age_w - SMALL, true), Point::new(b.x + PAD, b.y + PAD), fade(col.ink), card, shown);
+            say(renderer, words::text(&n.summary, style::BODY, inner - l.age_w - SMALL, true), Point::new(b.x + PAD, b.y + PAD), fade(col.ink), card, shown);
             let age = notices::age(n.at);
             let to = Point::new(b.x + b.width - PAD - l.age_w, b.y + PAD + TITLE_LINE / 2.0);
-            say(renderer, words(&age, style::SMALL, f32::INFINITY, false), to, fade(col.faint), card, shown);
+            say(renderer, words::text(&age, style::SMALL, f32::INFINITY, false), to, fade(col.faint), card, shown);
             let body = if n.body.is_empty() { NO_BODY } else { &n.body };
-            say(renderer, words(body, style::SMALL, inner, true), Point::new(b.x + PAD, b.y + PAD + l.title_h + SMALL), fade(col.muted), card, shown);
+            say(renderer, words::text(body, style::SMALL, inner, true), Point::new(b.x + PAD, b.y + PAD + l.title_h + SMALL), fade(col.muted), card, shown);
             for (i, button) in Self::buttons(n, b.height).into_iter().enumerate() {
                 let button = Rectangle { x: b.x + button.x, y: b.y + button.y, ..button };
                 renderer.fill_quad(quad(button, button.height / 2.0), fade(col.wash));
@@ -1101,7 +1101,7 @@ impl Side<'_> {
                     let label = cut(label, style::SMALL, button.width - 2.0 * PAD);
                     let w = width(&label, style::SMALL);
                     let to = Point::new((button.x + (button.width - w) / 2.0).round(), button.center_y());
-                    say(renderer, words(&label, style::SMALL, f32::INFINITY, false), to, fade(col.ink), card, shown);
+                    say(renderer, words::text(&label, style::SMALL, f32::INFINITY, false), to, fade(col.ink), card, shown);
                 }
             }
         }

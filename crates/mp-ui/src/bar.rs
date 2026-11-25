@@ -17,12 +17,12 @@
 //! `plain` and `lit` are the same items drawn plain (taking the pointer) and picked
 //! (`ink`); each item `SLOT` thick across the bar (`icon` makes one).
 
-use iced::widget::{column, container, image, row};
+use iced::widget::{column, container, image, row, text};
 use iced::{Alignment, Color, Element, Padding, border};
 
 use crate::colours::Colours;
 use crate::pill::Highlight;
-use crate::style::{FADED, GAP_1, ICON, ROUND_FULL, STRIP_PILL};
+use crate::style::{BODY, FADED, GAP_1, GAP_2, ICON, LINE_TIGHT, ROUND_FULL, STRIP_PILL};
 
 /// The track's thickness.
 pub const THICK: f32 = STRIP_PILL;
@@ -86,6 +86,12 @@ pub fn icon<'a, Message: 'a>(picture: image::Handle) -> Element<'a, Message> {
 /// both copies.
 pub fn faded<'a, Message: 'a>(picture: image::Handle) -> Element<'a, Message> {
     container(image(picture).width(ICON as f32).height(ICON as f32).opacity(FADED)).center(SLOT).into()
+}
+
+/// A word item: `words` in `colour`, 8 each side, `SLOT` thick, on one line (the File
+/// Explorer's Undo and path pieces, Settings' choices); out of reach, `colour` at `FADED`.
+pub fn word<'a, Message: 'a>(words: impl text::IntoFragment<'a>, colour: Color) -> Element<'a, Message> {
+    container(text(words).size(BODY).line_height(LINE_TIGHT).color(colour).wrapping(text::Wrapping::None)).padding([0.0, GAP_2]).height(SLOT).align_y(Alignment::Center).into()
 }
 
 impl<'a, Message: 'a> From<Bar<'a, Message>> for Element<'a, Message> {

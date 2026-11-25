@@ -16,7 +16,6 @@ use super::Act;
 use super::ics::Day;
 use super::store::{Item, Store};
 use crate::colours::Colours;
-use crate::popups;
 use mp_ui::MEDIUM;
 use mp_ui::icon::Pair;
 use mp_ui::style::{BODY, CONTROL, GAP_2, ICON, SMALL};
@@ -75,9 +74,9 @@ pub fn rows(store: &Store, picked: Day, today: Day) -> Vec<Row> {
 pub fn view<'a>(rows: Vec<Row>, draft: &'a str, typing: bool, plus: &Pair, check: &Pair, c: Colours, width: f32) -> Element<'a, Act> {
     let field = mp_ui::search::field(field_id(), "Add a task", draft, Act::Draft, Some(Act::Submit), typing, Length::Fill, plus, &c);
     let list = rows.into_iter().map(|r| {
-        let taken = ICON as f32 + GAP_2 + r.when.as_deref().map_or(0.0, |w| GAP_2 + popups::width(w, SMALL));
+        let taken = ICON as f32 + GAP_2 + r.when.as_deref().map_or(0.0, |w| GAP_2 + mp_ui::words::width(w, SMALL));
         let when = r.when.map(|w| text(w).size(SMALL).font(MEDIUM).color(c.muted));
-        let name = popups::cut(&r.name, BODY, width - taken);
+        let name = mp_ui::words::cut(&r.name, BODY, width - taken);
         let name: Element<'a, Act> = if r.done {
             let struck: [Span<'a>; 1] = [Span::new(name).strikethrough(true)];
             Rich::with_spans(struck).size(BODY).font(MEDIUM).color(c.faint).into()

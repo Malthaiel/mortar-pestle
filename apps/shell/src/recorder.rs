@@ -44,8 +44,8 @@ use crate::capture::Shot;
 use crate::colours::Colours;
 use crate::menu::Reply;
 use crate::motion::{self, Tween};
-use crate::music::SECTION_CORNER;
-use crate::popups::{centred, say, width, words};
+use crate::popups::{centred, say};
+use mp_ui::words::{self, width};
 use crate::side::inside;
 use crate::record::{self, Live, Saved};
 use crate::side::{Glide, Item, Pill};
@@ -486,7 +486,7 @@ impl Recorder<'_> {
         };
         let p = &self.pictures;
         let o = s.shown(now);
-        renderer.fill_quad(quad(at(Rectangle { x: 0.0, y: 0.0, width: inside(), height: card.height }), SECTION_CORNER.into()), fade(col.ground));
+        renderer.fill_quad(quad(at(Rectangle { x: 0.0, y: 0.0, width: inside(), height: card.height }), mp_ui::style::SECTION_CORNER.into()), fade(col.ground));
 
         // The head: the camcorder, the title over its state, then pause and stop while
         // recording, else the record pill (out of reach while a start is awaited).
@@ -501,8 +501,8 @@ impl Recorder<'_> {
         };
         let x = t.x + big + GAP;
         let top = card.y + PAD + ((head() - TITLE_LINE - SMALL_LINE) / 2.0).round();
-        say(renderer, words("Screen Recorder", style::BODY, f32::INFINITY, false), Point::new(x, top + TITLE_LINE / 2.0), fade(col.ink), card, clip);
-        say(renderer, words(&state, style::SMALL, f32::INFINITY, false), Point::new(x, top + TITLE_LINE + SMALL_LINE / 2.0), fade(col.muted), card, clip);
+        say(renderer, words::text("Screen Recorder", style::BODY, f32::INFINITY, false), Point::new(x, top + TITLE_LINE / 2.0), fade(col.ink), card, clip);
+        say(renderer, words::text(&state, style::SMALL, f32::INFINITY, false), Point::new(x, top + TITLE_LINE + SMALL_LINE / 2.0), fade(col.muted), card, clip);
 
         let half = C / 2.0;
         if let Some(l) = self.live {
@@ -533,7 +533,7 @@ impl Recorder<'_> {
         // size, its pill.
         let r = at(tile(1, o));
         picture(renderer, &p.image, centred(r, big));
-        say(renderer, words("Screenshot", style::BODY, f32::INFINITY, false), Point::new(x, r.center_y()), fade(col.ink), card, clip);
+        say(renderer, words::text("Screenshot", style::BODY, f32::INFINITY, false), Point::new(x, r.center_y()), fade(col.ink), card, clip);
         let (pill, spot) = self.shots(o);
         pill.draw(renderer, on(spot), &s.shot, col, alpha, clip, now);
 
@@ -564,7 +564,7 @@ impl Recorder<'_> {
                 let x = (rows.x + (rows.width - small - GAP - words_w) / 2.0).round();
                 let mid = (rows.y + ROWS * C / 2.0).round();
                 picture(renderer, &p.none, Rectangle { x, y: mid - small / 2.0, width: small, height: small });
-                say(renderer, words(empty, style::SMALL, f32::INFINITY, false), Point::new(x + small + GAP, mid), fade(col.faint), card, shown);
+                say(renderer, words::text(empty, style::SMALL, f32::INFINITY, false), Point::new(x + small + GAP, mid), fade(col.faint), card, shown);
                 return;
             }
             let scroll = list.scroll.value(now).y;
@@ -573,7 +573,7 @@ impl Recorder<'_> {
                 if y + C < shown.y || y > shown.y + shown.height {
                     continue;
                 }
-                say(renderer, words(&saved.when, style::SMALL, f32::INFINITY, false), Point::new(rows.x, y + C / 2.0), fade(col.muted), card, shown);
+                say(renderer, words::text(&saved.when, style::SMALL, f32::INFINITY, false), Point::new(rows.x, y + C / 2.0), fade(col.muted), card, shown);
                 let parts = [Part::Open(l, i), Part::Folder(l, i), Part::Trash(l, i)];
                 for ((b, part), image) in row_buttons(rows, y).into_iter().zip(parts).zip([&p.open[l], &p.folder, &p.trash]) {
                     if over == Some(part) {

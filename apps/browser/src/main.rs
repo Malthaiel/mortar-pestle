@@ -15,17 +15,17 @@ mod tap;
 
 use std::time::Instant;
 
-use iced::advanced::graphics::core::border;
 use iced::keyboard::{self, Key, key::Named};
 use iced::mouse::{self, Button};
 use iced::widget::{Id, canvas, column, container, mouse_area, operation, row, space, stack, text};
 use iced::window::raw_window_handle::{RawDisplayHandle, RawWindowHandle};
-use iced::{Alignment, Color, Element, Event, Length, Point, Rectangle, Renderer, Shadow, Subscription, Task, Theme, Vector, window};
+use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Subscription, Task, Theme, Vector, window};
 use mp_ui::colours::{self, Colours};
 use mp_ui::icon::Pair;
 use mp_ui::measured::measured;
-use mp_ui::{scroll, search};
-use mp_ui::style::{BODY, CONTROL, GAP_2, GAP_3, LINE_TIGHT, ROUND_LARGE, ROUND_XL};
+use mp_ui::pill::{self, Highlight};
+use mp_ui::{ask, scroll, search};
+use mp_ui::style::{BODY, GAP_2, LINE_TIGHT};
 use mp_ui::{FONT_TTF, MEDIUM};
 
 /// Search's column of tabs (`Metrics.side`, `driceroland/Search` `Design.swift`).
@@ -407,26 +407,17 @@ impl Browser {
     fn view(&self, _: window::Id) -> Element<'_, Message> {
         let c = self.colours;
         let hole = canvas(Hole { card: self.card, corner: self.corner, colour: c.frame }).width(Length::Fill).height(Length::Fill);
-        let tab = container(text(self.name()).size(BODY).line_height(LINE_TIGHT).color(c.ink).wrapping(text::Wrapping::None))
-            .padding([0.0, GAP_3])
-            .height(CONTROL)
-            .width(Length::Fill)
-            .align_y(Alignment::Center)
-            .clip(true)
-            .style(move |_| container::Style { background: Some(c.side_wash.into()), border: border::rounded(ROUND_LARGE), ..Default::default() });
-        let side = container(column![tab]).width(SIDE).height(Length::Fill).padding([CARD_GAP, CARD_GAP]);
+        // The tabs: the side list's rows on the pill, its block `side_wash` (on the frame).
+        let tab = || column![pill::row(text(self.name()).size(BODY).line_height(LINE_TIGHT).color(c.ink).wrapping(text::Wrapping::None))];
+        let tabs = Highlight::new(tab(), tab(), Some(0), None, &c).accent(c.side_wash);
+        let side = container(tabs).width(SIDE).height(Length::Fill).padding([CARD_GAP, CARD_GAP]);
         let page = mouse_area(space().width(Length::Fill).height(Length::Fill)).interaction(interaction(self.cursor));
         let card = container(measured(page, Message::Card)).padding(iced::Padding { top: CARD_GAP, right: CARD_GAP, bottom: CARD_GAP, left: 0.0 });
         let mut layers = stack![hole, row![side, card]];
         if let Some(words) = &self.field {
             // The shared search field (Settings', the calendar's), lit: it always has the keys.
             let field = search::field(address_id(), "Enter a web address or search", words, Message::Field, Some(Message::Go), true, Length::Fill, &self.glass, &c);
-            let boxed = container(field).width(FIELD).padding(GAP_2).style(move |_| container::Style {
-                background: Some(c.ground.into()),
-                border: border::rounded(ROUND_XL),
-                shadow: Shadow { color: Color::from_rgba(0.0, 0.0, 0.0, 0.55), offset: Vector::new(0.0, 2.0), blur_radius: 12.0 },
-                ..Default::default()
-            });
+            let boxed = container(ask::bare(field, &c)).width(FIELD);
             let over = self.card.unwrap_or_default();
             layers = layers.push(
                 container(boxed)

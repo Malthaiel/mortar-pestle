@@ -9,9 +9,10 @@ use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
 use iced::advanced::layout::{self, Layout};
-use iced::advanced::text::{self, Paragraph as _, Renderer as _};
+use iced::advanced::text::{self, Renderer as _};
 use iced::advanced::widget::{Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
+use mp_ui::paint;
 use iced::alignment::Vertical;
 use iced::time::Instant;
 use iced::{Element, Event, Length, Pixels, Point, Rectangle, Renderer, Size, Theme, window};
@@ -74,7 +75,7 @@ fn times(length: f64) -> f32 {
 fn shape_times(length: f64) -> f32 {
     let longest = if length > 0.0 { length } else { 5999.0 };
     let shape: String = clock(longest).chars().map(|c| if c.is_ascii_digit() { *WIDEST } else { c }).collect();
-    let wide = <Renderer as text::Renderer>::Paragraph::with_text(line(shape.as_str(), Size::INFINITE, text::Alignment::Left)).min_width();
+    let wide = mp_ui::words::shaped(shape.as_str(), SIZE, text::Shaping::Advanced);
     (wide + 1.0).ceil()
 }
 
@@ -98,10 +99,6 @@ pub fn clock(seconds: f64) -> String {
 fn groove(b: Rectangle, times: f32) -> Rectangle {
     let x = b.x + times + GAP_3;
     Rectangle::new(Point::new(x, (b.center_y() - GROOVE / 2.0).round()), Size::new((b.width - 2.0 * (times + GAP_3)).max(0.0), GROOVE))
-}
-
-fn quad(bounds: Rectangle) -> renderer::Quad {
-    renderer::Quad { bounds, ..Default::default() }
 }
 
 pub struct Seek<'a> {
@@ -188,11 +185,11 @@ impl<Message> Widget<Message, Theme, Renderer> for Seek<'_> {
         renderer.fill_text(line(from, room, text::Alignment::Left), Point::new(b.x - lead, b.center_y()), c.muted, b);
         renderer.fill_text(line(to, room, text::Alignment::Left), Point::new(b.x + b.width - times, b.center_y()), c.muted, b);
         let g = groove(b, times);
-        renderer.fill_quad(quad(g), c.hairline);
+        renderer.fill_quad(paint::quad(g, 0.0), c.hairline);
         if self.now.length > 0.0 {
             let fill = (g.width * (pos / self.now.length).clamp(0.0, 1.0) as f32).round();
             if fill > 0.0 {
-                renderer.fill_quad(quad(Rectangle { width: fill, ..g }), c.accent);
+                renderer.fill_quad(paint::quad(Rectangle { width: fill, ..g }, 0.0), c.accent);
             }
         }
     }
@@ -272,10 +269,10 @@ impl<Message> Widget<Message, Theme, Renderer> for Volume<Message> {
     fn draw(&self, _: &Tree, renderer: &mut Renderer, _: &Theme, _: &renderer::Style, layout: Layout<'_>, _: mouse::Cursor, _: &Rectangle) {
         let b = layout.bounds();
         let g = Rectangle::new(Point::new(b.x, (b.center_y() - GROOVE / 2.0).round()), Size::new(b.width, GROOVE));
-        renderer.fill_quad(quad(g), self.colours.hairline);
+        renderer.fill_quad(paint::quad(g, 0.0), self.colours.hairline);
         let fill = (g.width * self.volume.clamp(0.0, 1.0) as f32).round();
         if fill > 0.0 {
-            renderer.fill_quad(quad(Rectangle { width: fill, ..g }), self.colours.accent);
+            renderer.fill_quad(paint::quad(Rectangle { width: fill, ..g }, 0.0), self.colours.accent);
         }
     }
 

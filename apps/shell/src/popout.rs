@@ -7,7 +7,7 @@
 //! new fade in, and slides back into the bar once the pointer leaves bar and menu
 //! (`main.rs` decides; Esc too). Its body is the frame's colour melted into the bar
 //! (`mp_ui::blob`), its insides on a `ground` card `drawer::PAD` (16) in, its corners
-//! `music::SECTION_CORNER` (12) so the gap round them stays even, as the side panel's
+//! `mp_ui::style::SECTION_CORNER` (12) so the gap round them stays even, as the side panel's
 //! boxes and the music box's sections (his ask 2026-11-22, every bar menu; `MENU_PAD`'s 8
 //! before, his pick 7), the jelly on both.
 //!
@@ -94,9 +94,9 @@ const EXTRA: f32 = 0.2;
 /// How far behind the bar's edge it hides when shut (ClipWrapper's `- 5`).
 const TUCK: f32 = 5.0;
 /// How far the side panel's top reaches up into a menu over it: its first box then sits
-/// `music::SECTION_GAP` under the menu's card, as its own boxes sit apart, one panel (his
+/// `mp_ui::style::SECTION_GAP` under the menu's card, as its own boxes sit apart, one panel (his
 /// ask 2026-11-22: the menu's padding and the side panel's stacked read as a gap too big).
-const JOIN: f32 = TUCK + PAD + PAD - crate::music::SECTION_GAP;
+const JOIN: f32 = TUCK + PAD + PAD - mp_ui::style::SECTION_GAP;
 /// Caelestia's `deformAmount` for the bar's menu, open and closing.
 const JELLY_OPEN: f32 = 0.15;
 const JELLY_CLOSING: f32 = 0.1;
@@ -755,7 +755,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
         let card = Rectangle { x: look.card.x.round(), y: look.card.y.round(), width: look.card.width.round(), height: look.card.height.round() } + o;
         let ground = self.colours.ground;
         renderer.with_stretch(shown, look.pivot + o, look.matrix, 1.0, |r| {
-            r.fill_quad(renderer::Quad { bounds: card, border: border::rounded(crate::music::SECTION_CORNER), ..Default::default() }, Color { a: ground.a * alpha, ..ground });
+            r.fill_quad(renderer::Quad { bounds: card, border: border::rounded(mp_ui::style::SECTION_CORNER), ..Default::default() }, Color { a: ground.a * alpha, ..ground });
             let Some(clip) = shown.intersection(&card) else { return };
             for (i, ((_, page), state)) in self.pages.iter().zip(&s.pages).enumerate() {
                 let a = alpha * s.fades[i].value(now).clamp(0.0, 1.0);
@@ -803,8 +803,8 @@ mod tests {
         assert_eq!(under(column, 986.0, 444.0, 300.0, 1.0).y, style::BAR + 305.0 - JOIN);
         // Half way out, half over it: half of half way less `JOIN`.
         assert_eq!(under(column, 900.0, 200.0, 300.0, 0.5).y, style::BAR + (305.0 / 2.0 - JOIN) / 2.0);
-        // The first box `SECTION_GAP` under the menu's card: content bottom - PAD.
-        assert_eq!(r.y + PAD - (style::BAR + 300.0 - PAD), crate::music::SECTION_GAP);
+        // The first box `mp_ui::style::SECTION_GAP` under the menu's card: content bottom - PAD.
+        assert_eq!(r.y + PAD - (style::BAR + 300.0 - PAD), mp_ui::style::SECTION_GAP);
         // Off the column (the clock's), or in the bar: none.
         assert_eq!(under(column, 400.0, 300.0, 300.0, 1.0), column);
         assert_eq!(under(column, 1100.0, 200.0, 300.0, 0.0), column);

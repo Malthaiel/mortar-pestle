@@ -29,7 +29,7 @@ use super::store::Marks;
 use crate::colours::Colours;
 use crate::menu::{Body, Reply};
 use crate::motion::{self, Tween};
-use crate::popups::width_in;
+use mp_ui::words::width_in;
 use crate::style::{self, CONTROL, GAP_1, GAP_2, GAP_3, SMALL};
 
 /// An arrow button: Windows' `chip`, padded gap-3 round its icon.
@@ -161,9 +161,10 @@ fn add((y, m): (i32, u32), by: i32) -> (i32, u32) {
     (n.div_euclid(12), n.rem_euclid(12) as u32)
 }
 
+/// A day's round patch, with its ring (`RING`) when it has one.
 fn quad(bounds: Rectangle, ring: Option<Color>) -> renderer::Quad {
-    let border = Border { color: ring.unwrap_or(Color::TRANSPARENT), width: if ring.is_some() { RING } else { 0.0 }, radius: style::ROUND_FULL.into() };
-    renderer::Quad { bounds, border, ..Default::default() }
+    let base = mp_ui::paint::quad(bounds, style::ROUND_FULL);
+    renderer::Quad { border: Border { color: ring.unwrap_or(Color::TRANSPARENT), width: if ring.is_some() { RING } else { 0.0 }, ..base.border }, ..base }
 }
 
 impl Calendar {

@@ -37,7 +37,6 @@ use super::ics::{self, Day, When};
 use super::store::Item;
 use super::tasks::clock;
 use crate::colours::Colours;
-use crate::popups;
 use iced::time::Instant;
 use mp_ui::MEDIUM;
 use mp_ui::press::{self, Corners};
@@ -96,7 +95,7 @@ fn minute(y: f32) -> f32 {
 /// The widest hour name, measured once.
 fn widest() -> f32 {
     static W: OnceLock<f32> = OnceLock::new();
-    *W.get_or_init(|| (1..24).map(|h| popups::width(&clock(h * 60), SMALL)).fold(0.0, f32::max).ceil())
+    *W.get_or_init(|| (1..24).map(|h| mp_ui::words::width(&clock(h * 60), SMALL)).fold(0.0, f32::max).ceil())
 }
 
 /// The hour names' column: the widest name and, to the boxes, as much room as the
@@ -371,11 +370,11 @@ impl Hours {
         let size = |h: f32| Size::new(room, h);
         if two {
             let times = format!("{} \u{2013} {}", clock(start), clock(end % DAY));
-            renderer.fill_text(words(popups::cut(name, BODY, room), BODY, size(name_h), text::Alignment::Left), at(first), c.on_accent, r);
-            renderer.fill_text(words(popups::cut(&times, SMALL, room), SMALL, size(time_h), text::Alignment::Left), at(first + (name_h + time_h) / 2.0), c.on_accent, r);
+            renderer.fill_text(words(mp_ui::words::cut(name, BODY, room), BODY, size(name_h), text::Alignment::Left), at(first), c.on_accent, r);
+            renderer.fill_text(words(mp_ui::words::cut(&times, SMALL, room), SMALL, size(time_h), text::Alignment::Left), at(first + (name_h + time_h) / 2.0), c.on_accent, r);
         } else {
             let line = format!("{name}, {}", clock(start));
-            renderer.fill_text(words(popups::cut(&line, SMALL, room), SMALL, size(time_h), text::Alignment::Left), at(first), c.on_accent, r);
+            renderer.fill_text(words(mp_ui::words::cut(&line, SMALL, room), SMALL, size(time_h), text::Alignment::Left), at(first), c.on_accent, r);
         }
     }
 }
@@ -525,7 +524,7 @@ fn name_box<'a>(name: &'a str, c: Colours) -> iced::widget::TextInput<'a, Act> {
 pub fn view<'a>(items: &[Item], day: Day, now: Option<u32>, new: Option<(u32, u32)>, name: &'a str, c: Colours, width: f32, first: bool) -> Element<'a, Act> {
     let gutter = gutter();
     let pills = items.iter().filter(|i| !i.task && i.start.is_some_and(|s| s.min.is_none())).map(|i| {
-        let words = iced::widget::text(popups::cut(&i.name, SMALL, width - 2.0 * GAP_3)).size(SMALL).font(MEDIUM).line_height(LINE_TIGHT).color(c.on_accent);
+        let words = iced::widget::text(mp_ui::words::cut(&i.name, SMALL, width - 2.0 * GAP_3)).size(SMALL).font(MEDIUM).line_height(LINE_TIGHT).color(c.on_accent);
         let pill = container(words).padding([GAP_1, GAP_3]).style(move |_| container::Style { background: Some(c.accent.into()), border: border::rounded(ROUND_FULL), ..Default::default() });
         mouse_area(pill).on_press(Act::Open(i.at, day)).on_right_press(Act::Menu(i.at, day)).interaction(iced::mouse::Interaction::Pointer).into()
     });

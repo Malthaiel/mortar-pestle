@@ -53,7 +53,7 @@ pub fn playback<'a, Message: 'a>(now: &'a Now, c: Colours) -> Element<'a, Messag
     let at = Instant::now();
     let (heard, length) = if can { (clock(now.position(at)), clock(now.length)) } else { (clock(0.0), clock(0.0)) };
     let zeros = |s: &str| s.chars().map(|ch| if ch.is_ascii_digit() { '0' } else { ch }).collect::<String>();
-    let wide = mp_ui::drop::text_width_at(&zeros(if heard.len() > length.len() { &heard } else { &length }), SMALL, Shaping::Basic).ceil();
+    let wide = mp_ui::words::shaped(&zeros(if heard.len() > length.len() { &heard } else { &length }), SMALL, Shaping::Basic).ceil();
     let time = |s: String| container(text(s).size(SMALL).line_height(LINE_TIGHT).color(c.muted)).width(wide).center_x(wide);
     row![time(heard), Element::new(Wavy { now, colours: c }), time(length)].spacing(GAP_2).align_y(iced::Alignment::Center).into()
 }
@@ -215,6 +215,11 @@ fn rounded(x: f32, y: f32, w: f32, h: f32, left: f32, right: f32) -> Option<Path
     p.finish()
 }
 
+/// `c` as tiny-skia takes a colour (the cookie's too).
+pub(super) fn skia(c: Color) -> tiny_skia::Color {
+    tiny_skia::Color::from_rgba(c.r.clamp(0.0, 1.0), c.g.clamp(0.0, 1.0), c.b.clamp(0.0, 1.0), c.a.clamp(0.0, 1.0)).unwrap_or(tiny_skia::Color::BLACK)
+}
+
 /// The bar `w` across, `HELD` tall (room for the held handle), as the window's
 /// premultiplied `0xAARRGGBB`.
 fn paint(w: f32, fill: f32, handle: f32, phase: f32, c: &Colours, can: bool) -> Arc<[u32]> {
@@ -224,7 +229,7 @@ fn paint(w: f32, fill: f32, handle: f32, phase: f32, c: &Colours, can: bool) -> 
     let (fg, bg) = if can { (c.accent, c.wash) } else { (faded(0.38), faded(0.1)) };
     let paint = |colour: Color, alpha: f32| {
         let mut p = Paint { anti_alias: true, ..Paint::default() };
-        p.set_color(tiny_skia::Color::from_rgba(colour.r.clamp(0.0, 1.0), colour.g.clamp(0.0, 1.0), colour.b.clamp(0.0, 1.0), (colour.a * alpha).clamp(0.0, 1.0)).unwrap_or(tiny_skia::Color::BLACK));
+        p.set_color(skia(colour.scale_alpha(alpha)));
         p
     };
     let mid = HELD / 2.0;

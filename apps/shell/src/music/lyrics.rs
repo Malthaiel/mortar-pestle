@@ -9,13 +9,14 @@
 use std::time::Duration;
 
 use iced::advanced::layout::{self, Layout};
-use iced::advanced::text::{self, Paragraph as _, Renderer as _};
+use iced::advanced::text::{self, Renderer as _};
 use iced::advanced::widget::{Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
+use mp_ui::paint::quad;
 use iced::alignment::Vertical;
 use iced::gradient::Linear;
 use iced::time::Instant;
-use iced::{Background, Color, Element, Event, Length, Pixels, Point, Radians, Rectangle, Renderer, Size, Theme, border, window};
+use iced::{Background, Color, Element, Event, Length, Pixels, Point, Radians, Rectangle, Renderer, Size, Theme, window};
 use mp_ui::colours::Colours;
 use mp_ui::motion::{self, Tween};
 use mp_ui::style::{BODY, GAP_1, GAP_3, LINE};
@@ -40,14 +41,6 @@ fn words_text<T>(content: T, width: f32) -> text::Text<T> {
         shaping: text::Shaping::Advanced,
         wrapping: text::Wrapping::Word,
     }
-}
-
-fn quad(bounds: Rectangle, radius: f32) -> renderer::Quad {
-    renderer::Quad { bounds, border: border::rounded(radius), ..Default::default() }
-}
-
-fn shade(c: Color, a: f32) -> Color {
-    Color { a: c.a * a, ..c }
 }
 
 pub struct Lyrics<'a> {
@@ -104,7 +97,7 @@ impl Lyrics<'_> {
         let laid = lines
             .iter()
             .map(|l| {
-                let b = <Renderer as text::Renderer>::Paragraph::with_text(words_text(if l.text.is_empty() { " " } else { l.text.as_str() }, width)).min_bounds();
+                let b = mp_ui::words::bounds(words_text(if l.text.is_empty() { " " } else { l.text.as_str() }, width));
                 // An empty line is its padding alone: Windows' lone space collapses.
                 let h = if l.text.is_empty() { 2.0 * PAD.height } else { (b.height + 2.0 * PAD.height).round() };
                 let top = y;
@@ -252,7 +245,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Lyrics<'_> {
                 _ => ("Finding words", c.muted),
             };
             let d = Rectangle::new(Point::new((b.center_x() - DOT / 2.0).round(), b.y + GAP_3), Size::new(DOT, DOT));
-            renderer.fill_quad(quad(d, DOT / 2.0), shade(c.faint, 0.5));
+            renderer.fill_quad(quad(d, DOT / 2.0), c.faint.scale_alpha(0.5));
             let t = text::Text { align_x: text::Alignment::Center, wrapping: text::Wrapping::None, ..words_text(words.to_string(), b.width) };
             renderer.fill_text(t, Point::new(b.center_x(), d.y + DOT + GAP_3), colour, b);
             return;
@@ -266,7 +259,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Lyrics<'_> {
                 let (top, w, h) = (s.lit[0].value(now), s.lit[1].value(now), s.lit[2].value(now));
                 let pill = Rectangle::new(Point::new(b.x, (b.y + top - scroll).round()), Size::new(w.round(), h.round()));
                 if !out(pill.y, pill.height) {
-                    renderer.fill_quad(quad(pill, pill.height.min(pill.width) / 2.0), shade(c.wash, lit));
+                    renderer.fill_quad(quad(pill, pill.height.min(pill.width) / 2.0), c.wash.scale_alpha(lit));
                 }
             }
             for (i, (line, &(top, h, _))) in lines.iter().zip(&s.laid.2).enumerate() {
@@ -277,7 +270,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Lyrics<'_> {
                 let at = Point::new(b.x + PAD.width, y + PAD.height);
                 // A clip reaching past the layer, so the layer cuts the words
                 // (iced_tiny_skia masks a text only when its clip isn't inside).
-                let say = |renderer: &mut Renderer, colour: Color, a: f32| renderer.fill_text(words_text(line.text.clone(), b.width), at, shade(colour, a), *viewport);
+                let say = |renderer: &mut Renderer, colour: Color, a: f32| renderer.fill_text(words_text(line.text.clone(), b.width), at, colour.scale_alpha(a), *viewport);
                 if !synced {
                     say(renderer, c.ink, 1.0);
                     continue;
@@ -298,7 +291,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Lyrics<'_> {
         let band = (0.12 * b.height).round();
         renderer.with_layer(cut, |renderer| {
             for (r, (edge, inner)) in [(Rectangle::new(b.position(), Size::new(b.width, band)), (1.0, 0.0)), (Rectangle::new(Point::new(b.x, b.y + b.height - band), Size::new(b.width, band)), (0.0, 1.0))] {
-                let fade = Linear::new(Radians(std::f32::consts::PI)).add_stop(0.0, shade(c.ground, edge)).add_stop(1.0, shade(c.ground, inner));
+                let fade = Linear::new(Radians(std::f32::consts::PI)).add_stop(0.0, c.ground.scale_alpha(edge)).add_stop(1.0, c.ground.scale_alpha(inner));
                 renderer.fill_quad(renderer::Quad { bounds: r, ..Default::default() }, Background::Gradient(fade.into()));
             }
         });
