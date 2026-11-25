@@ -27,9 +27,9 @@ use mp_ui::colours::{self, Colours};
 use mp_ui::drop::{self, Item, Letter, Row};
 use mp_ui::icon::Pair;
 use mp_ui::measured::measured;
-use mp_ui::pill::Highlight;
+use mp_ui::pill::{self, Highlight};
 use mp_ui::seam::{self, Seam};
-use mp_ui::style::{BODY, CONTROL, GAP_1, GAP_2, GAP_3, GAP_4, ICON, ICON_SM, LINE_TIGHT, ROUND_MEDIUM};
+use mp_ui::style::{BODY, GAP_1, GAP_2, GAP_3, GAP_4, ICON, ICON_SM, LINE_TIGHT, ROUND_MEDIUM};
 use mp_ui::{FONT_TTF, MEDIUM, ask, pic, scroll, search};
 
 use links::{Dest, Index};
@@ -737,7 +737,7 @@ impl Notes {
                 // Its picked picture, after the arrow and before the name (Iconize's).
                 let picture = self.picks.letter(&e.path).map(|l| text(l.to_string()).font(icons::FONT).size(ICON as f32).line_height(Pixels(ICON as f32)).color(c.ink).wrapping(text::Wrapping::None));
                 let line = row![space().width(e.depth as f32 * GAP_4), arrow].push(picture).push(text(e.name.as_str()).size(BODY).line_height(LINE_TIGHT).color(c.ink).wrapping(text::Wrapping::None)).spacing(GAP_1).align_y(Alignment::Center);
-                let cell = container(line).padding([0.0, GAP_3]).height(CONTROL).width(Length::Fill).align_y(Alignment::Center).clip(true);
+                let cell = pill::row(line);
                 if lit { cell.into() } else { mouse_area(cell).on_press(Message::Pick(e.path.clone(), e.kind)).on_right_press(Message::Context(Some(e.path.clone()))).interaction(mouse::Interaction::Pointer).into() }
             }))
             .into()
@@ -759,7 +759,7 @@ impl Notes {
         ]
         .spacing(GAP_3)
         .align_y(Alignment::Center);
-        let cell = container(line).padding([0.0, GAP_3]).height(CONTROL).width(Length::Fill).align_y(Alignment::Center).clip(true);
+        let cell = pill::row(line);
         let press = mouse_area(cell).on_press(if self.root.is_some() { Message::Menu(!self.menu) } else { Message::AddVault }).interaction(mouse::Interaction::Pointer);
         measured(Highlight::hover(column![press], &c), Message::Switch).into()
     }
@@ -896,7 +896,7 @@ impl Notes {
     fn page<'a>(&'a self) -> Element<'a, Message> {
         let c = self.colours;
         if self.root.is_none() {
-            return container(ask::choice("Open Folder as Vault", c.accent, c.on_accent, Message::AddVault)).center(Length::Fill).into();
+            return container(ask::choice("Open Folder as Vault", c.accent, c.on_accent, Some(Message::AddVault))).center(Length::Fill).into();
         }
         match &self.shown {
             Shown::Nothing => space().into(),
