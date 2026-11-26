@@ -1906,6 +1906,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mp-voice"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "serde_json",
+ "zbus",
+]
+
+[[package]]
 name = "mp-youtube"
 version = "0.1.0"
 

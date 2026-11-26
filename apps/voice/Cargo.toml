@@ -1,0 +1,24 @@
+[package]
+name = "mp-voice"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+# Voice typing (Voice Notes plan): the Super + V press starts it, it records the mic and
+# works the words out with Moonshine while he talks, and it exits after the let go, so
+# nothing runs or stays loaded between presses. Moonshine's library is the makers' own
+# Linux build (moonshine/fetch.sh), linked by build.rs.
+
+[dependencies]
+# The let go (SIGUSR1) in a signalfd, the pid check, the measured RAM and processor time.
+libc.workspace = true
+# Moonshine's own list of a model's files (JSON): the serde_json every app builds.
+serde_json.workspace = true
+# The model-download notices (org.freedesktop.Notifications, served by mp-shell): the zbus
+# every app builds.
+zbus = { workspace = true, features = ["service"] }
+
+[lints]
+workspace = true
