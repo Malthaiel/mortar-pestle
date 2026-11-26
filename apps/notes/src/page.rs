@@ -21,7 +21,7 @@ use iced::{Alignment, Color, Element, Font, Length, Padding, Pixels, Rectangle, 
 use mp_ui::colours::Colours;
 use mp_ui::icon::Pair;
 use mp_ui::measured::measured;
-use mp_ui::style::{BODY, GAP_1, GAP_2, GAP_3, GAP_4, ICON, ICON_SM, LINE, LINE_TIGHT, ROUND_FULL, ROUND_XS, STROKE, TITLE};
+use mp_ui::style::{BODY, GAP_1, GAP_2, GAP_3, GAP_4, ICON, ICON_SM, LINE_TIGHT, ROUND_FULL, ROUND_XS, STROKE, TITLE};
 use mp_ui::{BOLD, MEDIUM};
 
 use crate::doc::{self, Alignment as Align, Block, Doc, Inline, Item, Run};
@@ -761,20 +761,8 @@ fn cut_code(spans: &mut Vec<Span<'_, usize>>, at: usize, cut: usize) -> bool {
 fn letter() -> f32 {
     static WIDE: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
     *WIDE.get_or_init(|| {
-        let lay = |s: &str| {
-            <Renderer as iced::advanced::text::Renderer>::Paragraph::with_text(iced::advanced::text::Text {
-                content: s,
-                bounds: Size::INFINITE,
-                size: Pixels(100.0),
-                line_height: LINE.into(),
-                font: MONO,
-                align_x: iced::advanced::text::Alignment::Left,
-                align_y: iced::alignment::Vertical::Top,
-                shaping: iced::advanced::text::Shaping::Advanced,
-                wrapping: Wrapping::None,
-            })
-            .min_width()
-        };
+        // Shaped as a page's spans are drawn (Advanced); a line's height changes no width.
+        let lay = |s: &str| mp_ui::words::bounds(iced::advanced::text::Text { font: MONO, shaping: iced::advanced::text::Shaping::Advanced, ..mp_ui::words::text(s, 100.0, f32::INFINITY, false) }).width;
         ((lay("0\u{a0}0") - lay("00")) / 100.0).max(0.1)
     })
 }

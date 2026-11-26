@@ -1,9 +1,10 @@
 //! The Start menu (M&P Shell plan, step 3): Windows' program finder
 //! (`web/src/components/chrome/Launcher.jsx`, after Caelestia's launcher) held to
 //! the rulebook (`style.rs`): the programs as two-line rows, the accent pill on
-//! the cursor row, the search box under them. niri's Mod+D sends a SIGUSR1
-//! (`signal.rs`); its card slides up from behind the bottom middle of the mouse's
-//! screen (`menu.rs`, `Edge::Bottom`) and holds the keyboard until it closes.
+//! the cursor row, the search box under them. niri's Super tap sends a SIGUSR1
+//! (`mp_ui::signals`, from `main`); its card slides up from behind the bottom middle
+//! of the mouse's screen (`menu.rs`, `Edge::Bottom`) and holds the keyboard until it
+//! closes.
 
 use iced::advanced::image::{self, Renderer as _};
 use iced::advanced::text::{self, Renderer as _};

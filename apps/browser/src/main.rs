@@ -11,7 +11,6 @@
 mod engine;
 mod keys;
 mod page;
-mod tap;
 
 use std::time::Instant;
 
@@ -51,11 +50,13 @@ fn main() -> iced::Result {
     let first = std::env::args().skip(1).find(|a| !a.starts_with("--"));
     let folder = mp_ui::desktop::xdg("XDG_DATA_HOME", ".local/share").join("mp-browser").to_string_lossy().into_owned();
     let c = colours::load();
-    if !engine::start(&folder, first.as_deref().unwrap_or("about:blank"), refresh(), is_dark(&c), c.ground) {
+    if !engine::start(&folder, first.as_deref().unwrap_or("about:blank"), refresh(), c.dark, c.ground) {
         eprintln!("mp-browser: the engine did not start");
         return Ok(());
     }
-    tap::catch();
+    // After the engine's start, which clears the signal mask its threads start with:
+    // the shared listener catches the tap wherever it lands (`mp_ui::signals`).
+    colours::hold();
     let done = iced::daemon(move || Browser::new(first.is_none()), Browser::update, Browser::view)
         .title(Browser::title)
         .subscription(Browser::subscription)
@@ -79,12 +80,6 @@ fn refresh() -> u32 {
     let current = field("current_mode", &json).unwrap_or(0) as usize;
     let modes = json.split("\"refresh_rate\":").skip(1).filter_map(|m| m.split(|c: char| !c.is_ascii_digit()).next()?.parse::<u64>().ok()).collect::<Vec<_>>();
     modes.get(current).map_or(60, |mhz| (mhz / 1000).max(1) as u32)
-}
-
-/// Sites follow the desktop (his pick): read from the card colour mp-theme wrote.
-fn is_dark(c: &Colours) -> bool {
-    let g = c.ground;
-    0.2126 * g.r + 0.7152 * g.g + 0.0722 * g.b < 0.5
 }
 
 /// What the address box was given: an address goes there, words go to DuckDuckGo.
@@ -196,7 +191,7 @@ impl Browser {
         Subscription::batch([
             frames,
             Subscription::run(engine::pump).map(|()| Message::Work),
-            Subscription::run(tap::taps).map(|()| Message::Colours),
+            colours::changes().map(|()| Message::Colours),
             // iced closes the window itself and tells only of the close (Settings' way).
             window::close_events().map(|_| Message::Closed),
             iced::event::listen_with(|event, status, _| match &event {
@@ -255,7 +250,7 @@ impl Browser {
             Message::Colours => {
                 self.colours = colours::load();
                 self.glass = search::glass(&self.colours);
-                engine::dark(is_dark(&self.colours));
+                engine::dark(self.colours.dark);
             }
             Message::Input(event, captured) => return self.input(event, captured),
             Message::Closed => return iced::exit(),

@@ -16,7 +16,6 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::sync::Arc;
 
-use iced::futures::channel::mpsc;
 use iced::widget::{Column, Id, column, container, image, mouse_area, row, space, stack, text};
 use iced::border;
 use iced::{Alignment, Color, Element, Length, Size, Subscription, Task, keyboard, mouse, window};
@@ -54,13 +53,13 @@ fn main() -> iced::Result {
     }
     mp_ui::only_our_font();
     colours::hold();
-    // SAFETY: this thread's mask only, before any thread starts; they inherit it.
-    unsafe { libc::pthread_sigmask(libc::SIG_BLOCK, &usr1(), std::ptr::null_mut()) };
+    // A second `mp-settings keybinds` asks the open one for the Keybinds page (below).
+    mp_ui::signals::hold(&[libc::SIGUSR1]);
     if let Some(open) = mp_ui::niri::focus(APP_ID) {
         if start == Tab::Keybinds
             && let Some(pid) = open["pid"].as_i64()
         {
-            // SAFETY: a signal to the open Settings, which waits for it in `show_keys`.
+            // SAFETY: a signal to the open Settings, which takes it (`mp_ui::signals`).
             unsafe { libc::kill(pid as libc::pid_t, libc::SIGUSR1) };
         }
         return Ok(());
@@ -75,32 +74,6 @@ fn main() -> iced::Result {
         .style(|s: &Settings, _| iced::theme::Style { background_color: s.colours.ground, text_color: s.colours.ink })
         .settings(iced::Settings { fonts: vec![FONT_TTF.into()], default_font: MEDIUM, default_text_size: BODY.into(), ..Default::default() })
         .run()
-}
-
-fn usr1() -> libc::sigset_t {
-    // SAFETY: sigemptyset fills the set before sigaddset reads it.
-    unsafe {
-        let mut set = std::mem::zeroed();
-        libc::sigemptyset(&mut set);
-        libc::sigaddset(&mut set, libc::SIGUSR1);
-        set
-    }
-}
-
-/// One message each time a second `mp-settings keybinds` asks for the Keybinds page.
-fn show_keys() -> Subscription<Message> {
-    Subscription::run(|| {
-        let (mut tx, rx) = mpsc::channel(1);
-        std::thread::spawn(move || {
-            let set = usr1();
-            let mut signal = 0;
-            // SAFETY: sigwait reads the set and writes the signal's number.
-            while unsafe { libc::sigwait(&set, &mut signal) } == 0 && !tx.is_closed() {
-                let _ = tx.try_send(Message::Tab(Tab::Keybinds));
-            }
-        });
-        rx
-    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -514,7 +487,8 @@ impl Settings {
                 _ => None,
             }),
             colours::changes().map(|()| Message::Colours),
-            show_keys(),
+            // A second `mp-settings keybinds`: the Keybinds page.
+            mp_ui::signals::taps(libc::SIGUSR1).map(|()| Message::Tab(Tab::Keybinds)),
             keys,
         ];
         if self.recording.is_some() {

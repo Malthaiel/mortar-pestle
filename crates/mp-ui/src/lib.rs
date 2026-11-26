@@ -38,6 +38,7 @@ pub mod scroll;
 pub mod search;
 pub mod seam;
 pub mod shape;
+pub mod signals;
 pub mod slide;
 pub mod sort;
 pub mod style;

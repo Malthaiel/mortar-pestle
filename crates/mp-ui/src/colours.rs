@@ -1,11 +1,10 @@
 //! The colour list mp-theme writes (`~/.config/mp-theme/colours.toml`): `mode`,
 //! then one `[dark]` and one `[light]` section of `name = "#rrggbb"` lines. mp-theme
 //! taps every M&P program that holds SIGUSR2 once it has written new ones (`hold` +
-//! `changes`; the shell waits for it among its own signals).
+//! `changes`, on the shared listener `crate::signals`).
 
 use std::{fs, path::PathBuf};
 
-use iced::futures::channel::mpsc;
 use iced::{Color, Subscription};
 
 /// The desktop's colours, a light and a dark set mp-theme writes: since 2026-11-21
@@ -62,6 +61,8 @@ pub struct Colours {
     /// first section; the frame's own in mp-wallpaper reads the same two). 0 = none.
     pub shadow: f32,
     pub shadow_blur: f32,
+    /// The dark set is on (colours.toml's `mode`): read, never guessed from a colour.
+    pub dark: bool,
 }
 
 /// `$XDG_CONFIG_HOME`, else `~/.config`.
@@ -99,6 +100,7 @@ pub fn load() -> Colours {
         on_accent: get("on-accent"),
         shadow: number("shadow"),
         shadow_blur: number("shadow-blur"),
+        dark: mode != "light",
     }
 }
 
@@ -123,39 +125,15 @@ fn hex(s: &str) -> Option<Color> {
     Some(Color::from_rgb8((v >> 16) as u8, (v >> 8) as u8, v as u8))
 }
 
-fn usr2() -> libc::sigset_t {
-    // SAFETY: the set is emptied before it is filled and read.
-    unsafe {
-        let mut set = std::mem::zeroed();
-        libc::sigemptyset(&mut set);
-        libc::sigaddset(&mut set, libc::SIGUSR2);
-        set
-    }
-}
-
-/// Keeps SIGUSR2 (which would end the program) off every thread started after
-/// this, so `changes` takes it and mp-theme knows this program listens: first
-/// thing in `main`, before any thread starts.
+/// Takes mp-theme's tap (SIGUSR2, which would end the program) for `changes`, and
+/// shows mp-theme this program listens: first thing in `main`, before any thread starts.
 pub fn hold() {
-    // SAFETY: changes this thread's signal mask only; new threads inherit it.
-    unsafe { libc::pthread_sigmask(libc::SIG_BLOCK, &usr2(), std::ptr::null_mut()) };
+    crate::signals::hold(&[libc::SIGUSR2]);
 }
 
 /// One message each time mp-theme has written new colours: read them with `load`.
-/// A thread waits in `sigwait`, so nothing runs in between.
 pub fn changes() -> Subscription<()> {
-    Subscription::run(|| {
-        let (mut tx, rx) = mpsc::channel(1);
-        std::thread::spawn(move || {
-            let set = usr2();
-            let mut signal = 0;
-            // SAFETY: sigwait reads the set and writes the signal's number.
-            while unsafe { libc::sigwait(&set, &mut signal) } == 0 && !tx.is_closed() {
-                let _ = tx.try_send(());
-            }
-        });
-        rx
-    })
+    crate::signals::taps(libc::SIGUSR2)
 }
 
 #[cfg(test)]

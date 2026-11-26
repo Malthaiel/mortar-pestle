@@ -42,7 +42,6 @@ mod record;
 mod recorder;
 mod share;
 mod side;
-mod signal;
 mod sound;
 mod start;
 mod weather;
@@ -576,8 +575,13 @@ fn main() -> Result<(), iced_exwlshell::Error> {
         libc::mallopt(libc::M_MMAP_THRESHOLD, 131_072);
         libc::mallopt(libc::M_ARENA_MAX, 1);
     }
-    // Before any thread starts, so they all leave Mod+D's and mp-theme's signals to `signal::events`.
-    signal::hold();
+    // Before any thread starts, so they all leave the taps to the shared listener: niri's
+    // Super tap (a release bind, `pkill -USR1 -x mp-shell`) opens the Start menu, Super+C
+    // the first spare real-time signal (`pkill -RTMIN+1 -x mp-shell`) the left panel,
+    // mp-theme's SIGUSR2 the new colours. (The music box's shortcut and the media keys
+    // come over the session bus instead: `music/bus.rs`.)
+    mp_ui::signals::hold(&[libc::SIGUSR1, calendar_key()]);
+    colours::hold();
     let (shell_broadcast, shell_events) = iced_wayland_subscriber::shell::channel();
     daemon(move || Shell::new(shell_events.clone()), || "mp-shell".to_string(), Shell::update, Shell::view)
         .subscription(Shell::subscription)
@@ -701,11 +705,9 @@ impl Shell {
             notices::events().map(|()| Message::Notices),
             share::events().map(|()| Message::Share),
             share_escape.unwrap_or_else(Subscription::none),
-            signal::events().map(|s| match s {
-                signal::Signal::Start => Message::Start,
-                signal::Signal::Colours => Message::Colours,
-                signal::Signal::Calendar => Message::CalendarKey,
-            }),
+            mp_ui::signals::taps(libc::SIGUSR1).map(|()| Message::Start),
+            mp_ui::signals::taps(calendar_key()).map(|()| Message::CalendarKey),
+            colours::changes().map(|()| Message::Colours),
             clicks.unwrap_or_else(Subscription::none),
             escape.unwrap_or_else(Subscription::none),
             left.unwrap_or_else(Subscription::none),
@@ -1853,7 +1855,7 @@ impl Shell {
                 list: &p.list,
                 faces: &p.faces,
                 quiet: notices::quiet(),
-                dark: theme::palette::is_dark(self.colours.frame),
+                dark: self.colours.dark,
                 pinned: p.pinned,
                 recording: self.capture.recording(),
                 saved: capture::Capture::checked(),
@@ -2144,6 +2146,11 @@ fn listener<T: Send + 'static>(wait: impl FnOnce(iced::futures::channel::mpsc::S
     let (tx, rx) = iced::futures::channel::mpsc::channel(1);
     std::thread::spawn(move || wait(tx));
     rx
+}
+
+/// Super+C's signal (niri's bind), the first spare real-time one.
+fn calendar_key() -> libc::c_int {
+    libc::SIGRTMIN() + 1
 }
 
 /// Settings (`mp-settings`, Settings Window plan): from the bar's cog and the Start

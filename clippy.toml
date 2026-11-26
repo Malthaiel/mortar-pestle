@@ -11,12 +11,12 @@
 disallowed-methods = [
     { path = "iced::widget::scrollable", reason = "every list scrolls one way: the shared bar and glide", replacement = "mp_ui::scroll::list (or scroll::sideways)" },
     { path = "iced::widget::text_input", reason = "every typing box is the shared one", replacement = "mp_ui::field::bare / field::on / field::boxed, or mp_ui::search::field" },
-    { path = "iced::theme::palette::is_dark", reason = "dark or light is mp-theme's `mode`, read, never guessed from a colour", replacement = "mp_ui::colours" },
-    { path = "libc::sigwait", reason = "mp-theme's tap and the other signals come through the shared listener", replacement = "mp_ui::colours::changes" },
-    { path = "libc::sigaction", reason = "mp-theme's tap and the other signals come through the shared listener", replacement = "mp_ui::colours::changes" },
+    { path = "iced::theme::palette::is_dark", reason = "dark or light is mp-theme's `mode`, read, never guessed from a colour", replacement = "mp_ui::colours::Colours::dark" },
+    { path = "libc::sigwait", reason = "mp-theme's tap and the other signals come through the shared listener", replacement = "mp_ui::signals::taps (mp-theme's: mp_ui::colours::changes)" },
+    { path = "libc::sigaction", reason = "mp-theme's tap and the other signals come through the shared listener", replacement = "mp_ui::signals::hold (mp-theme's: mp_ui::colours::hold)" },
     { path = "iced_core::text::Paragraph::with_text", reason = "words are measured one shared way, as they are drawn", replacement = "mp_ui::words (width, shaped, tall, cut, fit, bounds)" },
     { path = "std::fs::write", reason = "a crash mid-write leaves half a file: every save is whole or not at all", replacement = "mp_save::save (a terminal or other non-file: one #[allow] with its reason)" },
-    { path = "libc::pthread_sigmask", reason = "mp-theme's tap and the other signals come through the shared listener", replacement = "mp_ui::colours::hold" },
+    { path = "libc::pthread_sigmask", reason = "mp-theme's tap and the other signals come through the shared listener", replacement = "mp_ui::signals::hold (mp-theme's: mp_ui::colours::hold)" },
 ]
 disallowed-types = [
     { path = "iced_core::shadow::Shadow", reason = "one popup shadow, from the rulebook", replacement = "mp_ui::style::shadow()" },
