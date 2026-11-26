@@ -1752,7 +1752,7 @@ impl Library {
                 return Task::batch([region, mp_ui::scroll::back(&self.spots), typed]);
             }
             drawer::Event::Closed if !t.open(hold) => return self.read_kept(),
-            drawer::Event::Closed => {}
+            drawer::Event::Closed | drawer::Event::Sized(_) => {}
         }
         Task::none()
     }

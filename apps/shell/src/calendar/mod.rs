@@ -32,7 +32,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use iced::advanced::image;
 use iced::widget::scrollable::AbsoluteOffset;
-use iced::widget::{Column, Id, container, operation, space, text_editor};
+use iced::widget::{Column, Id, Row, container, operation, space, text_editor};
 use iced::{Element, Length, Point, Rectangle, Size, Task, Vector, window};
 
 use crate::colours::Colours;
@@ -257,6 +257,13 @@ pub struct Panel {
     /// The steps the mouse's Back and Forward walk (`walk`), kept while the shell runs.
     behind: Vec<Spot>,
     ahead: Vec<Spot>,
+    /// Full size (Left Panel Full Size, his picks 2026-11-26): across to the frame's
+    /// right side, the week beside the month and tasks. Not kept: it always reopens
+    /// small; only Super+Alt+C and Super+Shift+A open it full.
+    pub full: bool,
+    /// Its surface spans the screen (`main.rs` `left_surface`): from the start of a grow
+    /// till a shrink is over.
+    pub wide: bool,
 }
 
 impl Panel {
@@ -267,7 +274,7 @@ impl Panel {
         let (draft, naming, name, held, hit, menu) = (kept.draft, kept.naming, kept.name, false, Rectangle::default(), None);
         let (picked, showing, reopened) = (kept.picked.unwrap_or(today), kept.page.is_some(), !kept.spots.is_empty());
         let (month, behind, ahead) = (kept.month.unwrap_or((picked.0, picked.1)), kept.behind, kept.ahead);
-        Self { id, output, hold: Hold::new(key, !key), picked, writing, draft, naming, name, held, hit, menu, marks, showing, details: kept.page, back: kept.spots, reopened, typed: kept.typed, month, behind, ahead }
+        Self { id, output, hold: Hold::new(key, !key), picked, writing, draft, naming, name, held, hit, menu, marks, showing, details: kept.page, back: kept.spots, reopened, typed: kept.typed, month, behind, ahead, full: false, wide: false }
     }
 
     /// Shut: what it keeps for the next open (`Kept`; the spots come after, read off
@@ -333,11 +340,27 @@ impl Panel {
         if self.showing { self.details.as_mut() } else { None }
     }
 
-    /// Open as every panel is (`Hold::open`), and while you hold a press on the hours.
+    /// Open as every panel is (`Hold::open`), while you hold a press on the hours, and
+    /// at full size (his pick 2026-11-26: it stays till Esc, a key or its button).
     /// Your typing no longer holds it (his ask 2026-11-23): the screen-wide see-through
     /// sheet that caught a click off is gone.
     pub fn open(&self) -> bool {
-        self.hold.open(self.held)
+        self.hold.open(self.held || self.full)
+    }
+
+    /// It takes the keys: as every panel does (`Hold::keys`), and always at full size,
+    /// where it covers the windows (Esc must reach it with the pointer on the bar).
+    pub fn keys(&self) -> bool {
+        self.hold.keys() || (self.full && self.open())
+    }
+
+    /// Full size or back to small; back to small it is held again as if just opened by
+    /// its shortcut, so a pointer resting where the week was can't shut it at once.
+    pub fn resize(&mut self, full: bool) {
+        if self.full && !full {
+            self.hold.again();
+        }
+        self.full = full;
     }
 
     /// Super+C: shut when it shows (true), else held again (`Hold::press`).
@@ -617,10 +640,19 @@ pub fn column(frame: &Frame) -> Rectangle {
     drawer::left_column(frame, side::WIDTH)
 }
 
+/// Where the panel rests on a screen as it is: its column, or at full size across to the
+/// frame's right side (`drawer::left_full`).
+pub fn rest(p: &Panel, frame: &Frame) -> Rectangle {
+    if p.full { drawer::left_full(frame) } else { column(frame) }
+}
+
 /// The panel: the month, the day's tasks and its hours, each in a `ground` box as wide
 /// as the right panel's, the hours filling down to the panel's bottom; a menu on the
 /// drawer's own layer over them (a `stack` over the drawer told it the pointer had left
 /// while over the menu, and the panel shut: iced's `Stack` levitates lower layers).
+/// At full size (his pick 2026-11-26, frame 10 of the drawing page) the month and
+/// tasks stay as the left column, the tasks box filling down (the details page slides
+/// over it, so the hours stay in view), and the hours fill the rest.
 /// `now`: today and the minute.
 #[allow(clippy::too_many_arguments)]
 pub fn view<'a, M: 'a>(p: &'a Panel, store: &Store, (today, minute): (Day, u32), colours: Colours, arrows: &[image::Handle; 2], pictures: &'a Pictures, screen: Size, on_event: impl Fn(drawer::Event) -> M + 'a, on: fn(Act) -> M) -> Element<'a, M> {
@@ -633,17 +665,28 @@ pub fn view<'a, M: 'a>(p: &'a Panel, store: &Store, (today, minute): (Day, u32),
     });
     let list = tasks::view(tasks::rows(store, p.picked, today), &p.draft, p.writing, &pictures.plus, &pictures.check, colours, width);
     let new = p.naming.filter(|(on, ..)| *on == p.picked).map(|(_, start, end)| (start, end));
-    let hours = day::view(&store.on(p.picked), p.picked, (p.picked == today).then_some(minute), new, &p.name, colours, width, !p.reopened);
+    let frame = Frame::read(screen);
+    let rest = rest(p, &frame);
+    // At full size the hours take what the left column leaves.
+    let wide = if p.full { rest.width - 2.0 * drawer::PAD - side::inside() - mp_ui::style::SECTION_GAP - 2.0 * style::PANEL_PAD } else { width };
+    let hours = day::view(&store.on(p.picked), p.picked, (p.picked == today).then_some(minute), new, &p.name, colours, wide, !p.reopened);
     let card = |inside: Element<'a, Act>| mp_ui::card::section(container(inside).padding(style::PANEL_PAD).center_x(side::inside()), &colours);
-    let lower = [card(list).max_height(tasks::tallest() + 2.0 * style::PANEL_PAD).into(), card(hours).padding(mp_ui::scroll::margin()).height(Length::Fill).into()];
-    let lower: Element<'a, Act> = Column::with_children(lower).spacing(mp_ui::style::SECTION_GAP).height(Length::Fill).into();
-    // The details page beside them, the two lower boxes sliding over to it (the month stays).
+    // The details page beside the boxes under the month, which slide over to it.
     let page: Element<'a, Act> = match &p.details {
         Some(d) => card(details::view(d, prev, &pictures.trash, colours)).height(Length::Fill).into(),
         None => space().into(),
     };
-    let lower = mp_ui::slide::slide(vec![lower, page], p.showing as usize).gap(mp_ui::style::SECTION_GAP);
-    let insides: Element<'a, Act> = Column::with_children([card(month.into()).into(), lower.into()]).spacing(mp_ui::style::SECTION_GAP).height(Length::Fill).into();
+    let insides: Element<'a, Act> = if p.full {
+        let lower = mp_ui::slide::slide(vec![card(list).height(Length::Fill).into(), page], p.showing as usize).gap(mp_ui::style::SECTION_GAP);
+        let left = Column::with_children([card(month.into()).into(), lower.into()]).spacing(mp_ui::style::SECTION_GAP).width(side::inside()).height(Length::Fill);
+        let hours = mp_ui::card::section(container(hours).padding(mp_ui::scroll::margin()).width(Length::Fill).height(Length::Fill), &colours);
+        Row::with_children([left.into(), hours.into()]).spacing(mp_ui::style::SECTION_GAP).height(Length::Fill).into()
+    } else {
+        let lower = [card(list).max_height(tasks::tallest() + 2.0 * style::PANEL_PAD).into(), card(hours).padding(mp_ui::scroll::margin()).height(Length::Fill).into()];
+        let lower: Element<'a, Act> = Column::with_children(lower).spacing(mp_ui::style::SECTION_GAP).height(Length::Fill).into();
+        let lower = mp_ui::slide::slide(vec![lower, page], p.showing as usize).gap(mp_ui::style::SECTION_GAP);
+        Column::with_children([card(month.into()).into(), lower.into()]).spacing(mp_ui::style::SECTION_GAP).height(Length::Fill).into()
+    };
     // The menu at the pointer, in the layer's places (from the content's corner), kept
     // inside the panel's column (the part taking the pointer).
     let pop: Element<'a, M> = match p.menu.as_ref().filter(|_| p.open()) {
@@ -654,15 +697,14 @@ pub fn view<'a, M: 'a>(p: &'a Panel, store: &Store, (today, minute): (Day, u32),
                 Menu::Scope(_, one, task) => details::scopes(*one, *task),
                 Menu::List(field) => p.details.as_ref().map(|d| d.list(*field).0).unwrap_or_default(),
             };
-            let frame = Frame::read(screen);
-            let (col, corner) = (column(&frame), drawer::left_corner(&frame));
-            let room = Size::new(col.x + col.width - corner.x, col.y + col.height - style::BAR - corner.y);
+            let corner = drawer::left_corner(rest);
+            let room = Size::new(rest.x + rest.width - corner.x, rest.y + rest.height - style::BAR - corner.y);
             let at = drop::at_pointer(&items, *at - corner, room);
             drop::layer(items, Some(&pictures.mark), colours, at, room, Act::CloseMenu).map(on)
         }
         None => space().into(),
     };
-    drawer::drawer(insides.map(on), p.open(), screen, colours, on_event).left().over(pop).into()
+    drawer::drawer(insides.map(on), p.open(), screen, colours, on_event).left().full(p.full).over(pop).into()
 }
 
 /// Where reminders have got to: this clock's minute and the world's (minutes since 1970).

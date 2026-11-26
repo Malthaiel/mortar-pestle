@@ -522,7 +522,9 @@ enum Message {
     /// What the side panel keeps, read off it as it shut (its list's spot, the opened
     /// cards). Then it goes.
     SideKept(Option<side::Kept>),
-    CalendarKey,
+    /// A left panel shortcut: small (Super+C, Super+A) or full size (Super+Alt+C,
+    /// Super+Shift+A).
+    CalendarKey(bool),
     /// niri's windows or workspaces changed.
     Niri,
     /// The sound server's state changed.
@@ -579,11 +581,11 @@ fn main() -> Result<(), iced_exwlshell::Error> {
         libc::mallopt(libc::M_ARENA_MAX, 1);
     }
     // Before any thread starts, so they all leave the taps to the shared listener: niri's
-    // Super tap (a release bind, `pkill -USR1 -x mp-shell`) opens the Start menu, Super+C
-    // the first spare real-time signal (`pkill -RTMIN+1 -x mp-shell`) the left panel,
-    // mp-theme's SIGUSR2 the new colours. (The music box's shortcut and the media keys
-    // come over the session bus instead: `music/bus.rs`.)
-    mp_ui::signals::hold(&[libc::SIGUSR1, calendar_key()]);
+    // Super tap (a release bind, `pkill -USR1 -x mp-shell`) opens the Start menu, the left
+    // panel's four shortcuts the first spare real-time signals (`left_key`), mp-theme's
+    // SIGUSR2 the new colours. (The music box's shortcut and the media keys come over the
+    // session bus instead: `music/bus.rs`.)
+    mp_ui::signals::hold(&[libc::SIGUSR1, left_key(1), left_key(2), left_key(3), left_key(4)]);
     colours::hold();
     let (shell_broadcast, shell_events) = iced_wayland_subscriber::shell::channel();
     daemon(move || Shell::new(shell_events.clone()), || "mp-shell".to_string(), Shell::update, Shell::view)
@@ -709,7 +711,13 @@ impl Shell {
             share::events().map(|()| Message::Share),
             share_escape.unwrap_or_else(Subscription::none),
             mp_ui::signals::taps(libc::SIGUSR1).map(|()| Message::Start),
-            mp_ui::signals::taps(calendar_key()).map(|()| Message::CalendarKey),
+            // shortcut: Super+A (2) and Super+Shift+A (4), the whole panel, open the
+            // calendar as Super+C (1) and Super+Alt+C (3) do while it holds nothing else;
+            // with Notes beside it (Voice Notes step 4) they keep its last tab instead.
+            mp_ui::signals::taps(left_key(1)).map(|()| Message::CalendarKey(false)),
+            mp_ui::signals::taps(left_key(2)).map(|()| Message::CalendarKey(false)),
+            mp_ui::signals::taps(left_key(3)).map(|()| Message::CalendarKey(true)),
+            mp_ui::signals::taps(left_key(4)).map(|()| Message::CalendarKey(true)),
             colours::changes().map(|()| Message::Colours),
             clicks.unwrap_or_else(Subscription::none),
             escape.unwrap_or_else(Subscription::none),
@@ -791,7 +799,8 @@ impl Shell {
         let Some(s) = self.screens.values().find(|s| s.output() == output) else { return false };
         let screen = s.size();
         let frame = mp_ui::blob::Frame::read(screen);
-        let (b, c) = (mp_ui::drawer::rest(screen.width, music::size()), if left { calendar::column(&frame) } else { popout::column(&frame) });
+        let left_rest = || self.calendar.as_ref().filter(|p| p.output == output).map_or_else(|| calendar::column(&frame), |p| calendar::rest(p, &frame));
+        let (b, c) = (mp_ui::drawer::rest(screen.width, music::size()), if left { left_rest() } else { popout::column(&frame) });
         b.x < c.x + c.width && c.x < b.x + b.width
     }
 
@@ -930,7 +939,7 @@ impl Shell {
                 }
             }
             Message::SideKept(kept) => return self.side_shut(kept),
-            Message::CalendarKey => return self.calendar_key(),
+            Message::CalendarKey(full) => return self.calendar_key(full),
             Message::Notices => {
                 self.popups = notices::popups();
                 if let Some(p) = self.side.as_mut() {
@@ -1332,7 +1341,7 @@ impl Shell {
             // The keys follow the strip too (`Hold::keys`).
             Some(p) if p.output == output => {
                 p.hold.edge(on);
-                return keys(p.id, p.hold.keys());
+                return keys(p.id, p.keys());
             }
             Some(p) if on => {
                 p.hold.shut = true;
@@ -1341,29 +1350,30 @@ impl Shell {
             }
             // Off this strip again before it moved here: it only goes.
             Some(_) => _ = self.calendar_to.take_if(|o| *o == output),
-            None if on => return self.open_left(output, false),
+            None if on => return self.open_left(output, false, false),
             None => {}
         }
         Task::none()
     }
 
     /// The left panel on screen `output`, where it was when it shut (`key`: by Super+C or
-    /// a clock day, held), its own sheet: from the screen's left edge under the bar, as
-    /// wide as the panel's melt, shadow and any jelly need (`drawer::left_room`), over
-    /// the frame and a full-screen window as the right panel's (`Overlay`).
-    fn open_left(&mut self, output: String, key: bool) -> Task<Message> {
+    /// a clock day, held; `full`: by Super+Alt+C or Super+Shift+A, at full size), its own
+    /// sheet: from the screen's left edge under the bar, as wide as the panel's melt,
+    /// shadow and any jelly need (`left_layout`), over the frame and a full-screen
+    /// window as the right panel's (`Overlay`).
+    fn open_left(&mut self, output: String, key: bool, full: bool) -> Task<Message> {
         let Some(s) = self.screens.values().find(|s| s.output() == output) else { return Task::none() };
         let id = Id::unique();
-        let width = mp_ui::drawer::left_room(side::WIDTH, s.size(), &self.colours);
+        let (anchor, size) = left_layout(full, s.size(), &self.colours);
         let settings = NewLayerShellSettings {
-            anchor: Anchor::Top | Anchor::Bottom | Anchor::Left,
+            anchor,
             layer: Layer::Overlay,
             exclusive_zone: Some(-1),
-            size: LayerSize::fill_height(width as u32),
+            size,
             margin: Some(Margin { top: style::BAR as i32, ..Default::default() }),
             // Its keys only while the pointer is on it or its edge strip: opened from the
-            // strip, the pointer is there (`left_hover`).
-            keyboard_interactivity: keyboard(!key),
+            // strip, the pointer is there (`left_hover`); at full size always.
+            keyboard_interactivity: keyboard(!key || full),
             output_option: OutputOption::Output(s.info.wl_output()),
             namespace: Some("mp-shell-calendar".into()),
             ..Default::default()
@@ -1371,7 +1381,9 @@ impl Shell {
         if self.calendar_file.fresh() {
             self.calendar_kept.reread();
         }
-        self.calendar = Some(calendar::Panel::new(id, output, key, std::mem::take(&mut self.calendar_kept), self.now.date(), &self.calendar_file));
+        let mut p = calendar::Panel::new(id, output, key, std::mem::take(&mut self.calendar_kept), self.now.date(), &self.calendar_file);
+        (p.full, p.wide) = (full, full);
+        self.calendar = Some(p);
         Task::done(Message::NewLayerShell { settings, id })
     }
 
@@ -1386,33 +1398,58 @@ impl Shell {
             }
             None => Task::none(),
         };
-        let open = if self.calendar.is_none() { self.open_left(output, true) } else { Task::none() };
+        let open = if self.calendar.is_none() { self.open_left(output, true, false) } else { Task::none() };
         if let Some(p) = &mut self.calendar {
             p.show(day, &mut self.calendar_file);
         }
         Task::batch([close, open])
     }
 
-    /// Super+C: the left panel on niri's focused screen (the pointer's), held, or shut
-    /// when it shows, or held again while it slides away (`Hold::press`). Nothing while
-    /// the calendar is switched off (Calendar Panel step 6, his pick 2026-11-24).
-    fn calendar_key(&mut self) -> Task<Message> {
+    /// A left panel shortcut (his picks 2026-11-26, Left Panel Full Size). Small
+    /// (Super+C, Super+A): opens it small on niri's focused screen (the pointer's), held;
+    /// shuts it small; shrinks it full. Full (Super+Alt+C, Super+Shift+A): opens it full;
+    /// grows it small; shrinks it full, still open. Either, while it slides away: held
+    /// again (`Hold::press`). Nothing while the calendar is switched off (Calendar Panel
+    /// step 6, his pick 2026-11-24).
+    fn calendar_key(&mut self, full: bool) -> Task<Message> {
         if !self.calendar_on {
             return Task::none();
         }
         match &mut self.calendar {
+            Some(p) if p.open() && (full || p.full) => p.resize(!p.full),
             Some(p) => {
                 if p.press() {
                     left_keys(p);
+                } else if full {
+                    p.resize(true);
                 }
             }
             None => {
-                if let Some(output) = niri::focused_output() {
-                    return self.open_left(output, true);
-                }
+                return niri::focused_output().map_or_else(Task::none, |output| self.open_left(output, true, full));
             }
         }
-        Task::none()
+        self.left_size()
+    }
+
+    /// The left panel grew or shrank: its surface across the screen as it starts to grow
+    /// (back to its column's width only once a shrink is over: `drawer::Event::Sized`),
+    /// a screen-wide picture only while it is needed. The keys follow (`Panel::keys`).
+    fn left_size(&mut self) -> Task<Message> {
+        let Some(p) = &self.calendar else { return Task::none() };
+        let keys = keys(p.id, p.keys());
+        if !p.full || p.wide {
+            return keys;
+        }
+        Task::batch([self.left_surface(true), keys])
+    }
+
+    /// The left panel's surface across the screen (`wide`) or its column's width.
+    fn left_surface(&mut self, wide: bool) -> Task<Message> {
+        let Some(p) = &mut self.calendar else { return Task::none() };
+        let Some(s) = self.screens.values().find(|s| s.output() == p.output) else { return Task::none() };
+        p.wide = wide;
+        let (anchor, size) = left_layout(wide, s.size(), &self.colours);
+        Task::done(Message::LayoutChange { id: p.id, anchor, size })
     }
 
     fn left_event(&mut self, event: mp_ui::drawer::Event) -> Task<Message> {
@@ -1424,8 +1461,11 @@ impl Shell {
                 // name) stay in their boxes, unsaved (`calendar::Kept`). Saving them here
                 // turned his test letters into tasks (his ask 2026-11-23: "dont save it as
                 // a task just keep the letters in the type box").
-                return keys(p.id, p.hold.keys());
+                return keys(p.id, p.keys());
             }
+            // Back in its column after a shrink: its surface narrows again.
+            mp_ui::drawer::Event::Sized(false) if p.wide && !p.full => return self.left_surface(false),
+            mp_ui::drawer::Event::Sized(_) => {}
             mp_ui::drawer::Event::Hit(hit) => {
                 p.hit = hit;
                 // Its first layout: the lists back where they were when it shut, and your
@@ -1455,14 +1495,20 @@ impl Shell {
         let id = p.id;
         self.calendar_kept = p.kept();
         (self.calendar_kept.spots, self.calendar_kept.typed) = (spots, typed);
-        let moved = self.calendar_to.take().map_or_else(Task::none, |output| self.open_left(output, false));
+        let moved = self.calendar_to.take().map_or_else(Task::none, |output| self.open_left(output, false, false));
         Task::batch([iced::window::close(id), moved])
     }
 
     /// The left panel's insides (Calendar Panel step 3): a day, a task, your typing.
     fn calendar_act(&mut self, act: calendar::Act) -> Task<Message> {
         let Some(p) = &mut self.calendar else { return Task::none() };
-        p.act(act, &mut self.calendar_file).map(Message::Cal)
+        let full = p.full;
+        let task = p.act(act, &mut self.calendar_file).map(Message::Cal);
+        // Its corner button grew or shrank it.
+        if p.full != full {
+            return Task::batch([task, self.left_size()]);
+        }
+        task
     }
 
     /// The pointer came onto or left a side-panel zone: opens the panel when none shows,
@@ -2049,6 +2095,17 @@ fn zone(s: &Screen, anchor: Anchor, size: LayerSize, margin: Margin, namespace: 
     }
 }
 
+/// The left panel's surface: across the whole screen under the bar at full size, else
+/// from the left edge as wide as its column's melt, shadow and any jelly need
+/// (`drawer::left_room`).
+fn left_layout(full: bool, screen: Size, colours: &Colours) -> (Anchor, LayerSize) {
+    if full {
+        return (Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right, LayerSize::FILL);
+    }
+    let width = mp_ui::drawer::left_room(side::WIDTH, screen, colours);
+    (Anchor::Top | Anchor::Bottom | Anchor::Left, LayerSize::fill_height(width as u32))
+}
+
 fn left_keys(p: &calendar::Panel) {
     niri::focus_under(p.id, Some(p.output.clone()), |at, _| Some(at + iced::Vector::new(0.0, style::BAR)));
 }
@@ -2123,9 +2180,10 @@ fn listener<T: Send + 'static>(wait: impl FnOnce(iced::futures::channel::mpsc::S
     rx
 }
 
-/// Super+C's signal (niri's bind), the first spare real-time one.
-fn calendar_key() -> libc::c_int {
-    libc::SIGRTMIN() + 1
+/// The left panel's shortcuts (niri's binds, `mp_ui/keys/desktop.kdl`), the first spare
+/// real-time signals: 1 Super+C, 2 Super+A, 3 Super+Alt+C, 4 Super+Shift+A.
+fn left_key(n: libc::c_int) -> libc::c_int {
+    libc::SIGRTMIN() + n
 }
 
 /// Settings (`mp-settings`, Settings Window plan): from the bar's cog and the Start

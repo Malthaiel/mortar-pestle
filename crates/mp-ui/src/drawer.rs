@@ -40,6 +40,14 @@
 //! inside the room, so the left edge's strip keeps working. Its surface runs from the
 //! screen's left edge (`left_room`).
 //!
+//! `.full(true)` on `.left()`: the box glides (`motion::SPATIAL`) from its column to
+//! `left_full`, across to the frame's right side, `FULL_GAP` from the bar's edge, the
+//! right side and the bottom, still melted into the frame's left side (Left Panel Full Size,
+//! his picks 2026-11-26), and back again on `.full(false)`. The content is laid out at
+//! the size it is going to and rides the box's top; the grow feeds no jelly (only the
+//! slide does). `Event::Sized` once it has got there, so the program can narrow its
+//! surface again after a shrink.
+//!
 //! `.over(layer)`: a layer from the content's top left to the surface's far corner,
 //! drawn over the content and never cut to the box, for menus taller than the box
 //! (the music box's main page is about 300 tall; a song's menu with your playlists
@@ -91,6 +99,8 @@ pub enum Event {
     Hit(Rectangle),
     /// Shut and drawn away: the surface can go.
     Closed,
+    /// `.full`'s glide is over: full size (true) or back in its column.
+    Sized(bool),
 }
 
 pub struct Drawer<'a, Message> {
@@ -104,11 +114,12 @@ pub struct Drawer<'a, Message> {
     colours: Colours,
     on_event: Box<dyn Fn(Event) -> Message + 'a>,
     edge: Edge,
+    full: bool,
 }
 
 /// `content` in the top box, `open` or closing, on a screen `screen` big.
 pub fn drawer<'a, Message: 'a>(content: impl Into<Element<'a, Message>>, open: bool, screen: Size, colours: Colours, on_event: impl Fn(Event) -> Message + 'a) -> Drawer<'a, Message> {
-    Drawer { content: content.into(), over: iced::widget::space().into(), open, screen, colours, on_event: Box::new(on_event), edge: Edge::Top }
+    Drawer { content: content.into(), over: iced::widget::space().into(), open, screen, colours, on_event: Box::new(on_event), edge: Edge::Top, full: false }
 }
 
 impl<'a, Message: 'a> Drawer<'a, Message> {
@@ -125,6 +136,12 @@ impl<'a, Message: 'a> Drawer<'a, Message> {
     /// Out of the frame's left side, a column down the screen's left edge (see the top).
     pub fn left(mut self) -> Self {
         self.edge = Edge::Left;
+        self
+    }
+
+    /// `.left()`'s box at full size (`left_full`), or back in its column (see the top).
+    pub fn full(mut self, full: bool) -> Self {
+        self.full = full;
         self
     }
 }
@@ -158,11 +175,25 @@ pub fn left_column(frame: &Frame, width: f32) -> Rectangle {
     Rectangle { x: 0.0, y, width, height: (frame.screen.height - y).max(0.0) }
 }
 
-/// Where `.left()`'s content, and `.over`'s layer, start on its surface: a menu set at
-/// the pointer is placed from here.
-pub fn left_corner(frame: &Frame) -> Vector {
-    let column = left_column(frame, 0.0);
-    Vector::new(column.x + PAD, column.y - style::BAR + PAD)
+/// The gap round `.left()`'s box at full size, above, right and below (none left, where
+/// it grows from): 16 at first (his pick 2026-11-26), then his ask the same day on
+/// seeing it, "make it a decent amount smaller above right and bellow": Caelestia's
+/// largest padding (`Tokens.padding.extraExtraLarge`).
+const FULL_GAP: f32 = 48.0;
+
+/// Where `.left()`'s box rests at full size (`.full`): from the screen's left edge, over
+/// the frame's left side, across to `FULL_GAP` short of the frame's right side, from
+/// `FULL_GAP` under the bar's edge to as far over the frame's bottom.
+pub fn left_full(frame: &Frame) -> Rectangle {
+    let r = frame.room;
+    Rectangle { x: 0.0, y: r.y + FULL_GAP, width: (r.x + r.width - FULL_GAP).max(0.0), height: (r.height - 2.0 * FULL_GAP).max(0.0) }
+}
+
+/// Where `.left()`'s content, and `.over`'s layer, start on its surface when its box
+/// rests at `rest` (`left_column` or `left_full`): a menu set at the pointer is placed
+/// from here.
+pub fn left_corner(rest: Rectangle) -> Vector {
+    Vector::new(rest.x + PAD, rest.y - style::BAR + PAD)
 }
 
 /// The least surface a box `width` wide out of the frame's left side needs, across from
@@ -201,6 +232,12 @@ struct State {
     /// column), and where the surface starts on it.
     rest: Rectangle,
     left: f32,
+    /// `.full`'s glide: from where the box was to `rest` (0 .. 1), and the size laid out
+    /// last; whether `Event::Sized` has gone for it.
+    from: Rectangle,
+    grow: Tween,
+    full: bool,
+    sized: bool,
     /// 0 in the bar .. 1 out (1 - `offsetScale`).
     out: Tween,
     open: bool,
@@ -210,6 +247,16 @@ struct State {
     over: bool,
     hit: Option<Rectangle>,
     closed: bool,
+}
+
+impl State {
+    /// Where the box rests this picture: on its way from `from` to `rest` (`.full`).
+    fn resting(&self, now: Instant) -> Rectangle {
+        let t = self.grow.value(now);
+        let mix = |a: f32, b: f32| a + (b - a) * t;
+        let (a, b) = (self.from, self.rest);
+        Rectangle { x: mix(a.x, b.x), y: mix(a.y, b.y), width: mix(a.width, b.width), height: mix(a.height, b.height) }
+    }
 }
 
 impl<Message> Drawer<'_, Message> {
@@ -234,15 +281,18 @@ impl<Message> Drawer<'_, Message> {
                 (body, Vector::new(0.0, dy), s.jelly.matrix(), surface)
             }
             Edge::Left => {
-                let dx = -(s.rest.width + TUCK) * (1.0 - out);
-                let centre = s.rest.center() + Vector::new(dx, 0.0);
-                s.jelly.step(centre, now, JELLY_SIDE);
+                let rest = s.resting(now);
+                let dx = -(rest.width + TUCK) * (1.0 - out);
+                let centre = rest.center() + Vector::new(dx, 0.0);
+                // The slide alone feeds the jelly: a grow's moving centre would stretch it.
+                s.jelly.step(Point::new(dx, 0.0), now, JELLY_SIDE);
                 let matrix = s.jelly.matrix();
-                let h = s.rest.height / matrix[2].max(0.01) + 2.0;
-                let body = Rectangle { x: s.rest.x + dx, y: centre.y - h / 2.0, width: s.rest.width, height: h };
+                let h = rest.height / matrix[2].max(0.01) + 2.0;
+                let body = Rectangle { x: rest.x + dx, y: centre.y - h / 2.0, width: rest.width, height: h };
                 // Cut at the screen's edge and to the column's height.
-                let cut = Rectangle { x: s.rest.x, y: s.rest.y, width: (surface.x + surface.width - s.rest.x).max(0.0), height: s.rest.height };
-                (body, Vector::new(dx, 0.0), matrix, cut)
+                let cut = Rectangle { x: rest.x, y: rest.y, width: (surface.x + surface.width - rest.x).max(0.0), height: rest.height };
+                // The content, laid out where the box is going, rides its top.
+                (body, Vector::new(dx, rest.y - s.rest.y), matrix, cut)
             }
         };
         let whole_slide = Vector::new(slide.x.round(), slide.y.round());
@@ -251,7 +301,7 @@ impl<Message> Drawer<'_, Message> {
         s.look = Some(Look { body, slide: whole_slide, shown, pointer, matrix, alpha: out.clamp(0.0, 1.0) });
 
         // The body's picture: painted again only when something in it changed.
-        let moving = s.out.moving(now) || s.jelly.moving();
+        let moving = s.out.moving(now) || s.jelly.moving() || s.grow.moving(now);
         let shadow = Shadow::of(&self.colours);
         let panel = Panel { bounds: body, radius: style::ROUND_XL, jelly: matrix };
         let area = whole(panel.reach(&shadow)).intersection(&surface).filter(|_| out > 0.0 || moving);
@@ -265,6 +315,10 @@ impl<Message> Drawer<'_, Message> {
             shell.publish((self.on_event)(Event::Hit(zone)));
         }
 
+        if !s.sized && !s.grow.moving(now) {
+            s.sized = true;
+            shell.publish((self.on_event)(Event::Sized(s.full)));
+        }
         s.closed &= self.open;
         if !self.open && out <= 0.0 && !s.out.moving(now) && !s.closed {
             s.closed = true;
@@ -287,6 +341,10 @@ impl<Message> Widget<Message, Theme, Renderer> for Drawer<'_, Message> {
             frame: Frame::read(self.screen),
             rest: Rectangle::default(),
             left: 0.0,
+            from: Rectangle::default(),
+            grow: Tween::new(1.0, motion::SPATIAL),
+            full: self.full,
+            sized: true,
             out: Tween::new(0.0, motion::SPATIAL),
             open: false,
             jelly: Jelly::default(),
@@ -314,8 +372,10 @@ impl<Message> Widget<Message, Theme, Renderer> for Drawer<'_, Message> {
         let room = limits.max();
         let frame = tree.state.downcast_ref::<State>().frame;
         let column = left_column(&frame, 0.0);
+        let full = left_full(&frame);
         let inner = match self.edge {
             Edge::Top => Size::new(room.width - 2.0 * PAD, room.height - 2.0 * PAD),
+            Edge::Left if self.full => Size::new(full.width - 2.0 * PAD, full.height - 2.0 * PAD),
             Edge::Left => Size::new(room.width - column.x - 2.0 * PAD, column.height - 2.0 * PAD),
         };
         let inner = Size::new(inner.width.max(0.0), inner.height.max(0.0));
@@ -328,12 +388,22 @@ impl<Message> Widget<Message, Theme, Renderer> for Drawer<'_, Message> {
             }
             Edge::Left => {
                 s.left = 0.0;
-                s.rest = Rectangle { width: (content.size().width + 2.0 * PAD).ceil(), ..column };
+                let rest = if self.full { full } else { Rectangle { width: (content.size().width + 2.0 * PAD).ceil(), ..column } };
+                // A change of size glides there from wherever the box is now; the first
+                // layout has nowhere to come from.
+                if self.full != s.full && s.rest != Rectangle::default() {
+                    let now = Instant::now();
+                    s.from = s.resting(now);
+                    s.grow = Tween::new(0.0, motion::SPATIAL);
+                    s.grow.go(1.0, now);
+                    s.sized = false;
+                }
+                (s.full, s.rest) = (self.full, rest);
             }
         }
         let corner = match self.edge {
             Edge::Top => Point::new(s.rest.x - s.left + PAD, s.rest.y - style::BAR + PAD),
-            Edge::Left => Point::ORIGIN + left_corner(&frame),
+            Edge::Left => Point::ORIGIN + left_corner(s.rest),
         };
         let rest = Size::new((room.width - corner.x).max(0.0), (room.height - corner.y).max(0.0));
         let over = self.over.as_widget_mut().layout(&mut tree.children[1], renderer, &layout::Limits::new(Size::ZERO, rest));
