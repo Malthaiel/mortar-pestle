@@ -15,9 +15,8 @@
 //! niri's Mod+D opens the Start menu (`start.rs`) at the bottom of the mouse's screen;
 //! Mod+Shift+D opens the top drawer on Music, its three panels side by side (Dashboard,
 //! Music, Performance), sliding to the one picked last (`music/`). Only Music has
-//! content yet. Quick
-//! toggles' replay and camera pills open a capture pop-up centred on their screen
-//! (`capture.rs`). CPU drawing; nothing runs on a timer except the clock, once a minute
+//! content yet. The side panel's recorder box records, saves the instant replay's clip
+//! and takes screenshots (`recorder.rs`, `capture.rs`). CPU drawing; nothing runs on a timer except the clock, once a minute
 //! (it also asks the weather every 30 minutes, `weather.rs`), the wifi's signal read every 6 s while it is joined (`net.rs`), a recording's clock
 //! once a second while one runs (`capture.rs`), and motion while it moves; niri's, the
 //! sound server's, BlueZ's and the kernel's link events wake it.
@@ -199,9 +198,7 @@ struct Shell {
     /// The top drawer's panel shown, or shown last (`PANELS`).
     panel: usize,
     /// What the recorder does (a recording's clock for the panel and the pop-up), and
-    /// the capture pop-up while it shows.
     capture: capture::Capture,
-    capturing: Option<Capturing>,
     /// The share cards, one a screen, while a share waits on them (`share.rs`).
     sharing: Option<Sharing>,
     /// The top bar (its surface) the pointer is on: the pop-ups opened from it on its
@@ -239,18 +236,6 @@ struct Listed {
     picture: usize,
 }
 
-/// The capture pop-up while it shows: made on open, dropped on close.
-struct Capturing {
-    id: Id,
-    card: capture::Card,
-    /// The record card's settings page in.
-    settings: bool,
-    /// niri's name for its screen, and its focused window as it opened (the Window tile).
-    output: String,
-    window: Option<u64>,
-    pictures: capture::Pictures,
-}
-
 /// The side panel while it shows: made on open, dropped on close. It is drawn on its
 /// screen's sheet, the bar menu's (Caelestia Menus step 3, `popout.rs`).
 struct Panel {
@@ -285,6 +270,8 @@ struct Panel {
     leaving: bool,
     /// The recorder box's screenshot button pressed: taken once the panel is gone.
     shot: Option<capture::Shot>,
+    /// The recorder's settings menu open, from its settings face (`recorder::settings_at`).
+    settings: Option<(Rectangle, f32)>,
 }
 
 impl Panel {
@@ -556,13 +543,15 @@ enum Message {
     /// The music box's own messages; the shortcut, over the session bus.
     Music(music::Msg),
     MusicCall(music::bus::Call),
-    /// The capture pop-up: a tile, a setting, its page, Esc or a click off it.
+    /// The recorder's settings menu: a setting, or a click off it.
     Capture(capture::Out),
+    /// Super+Alt+R: save the instant replay's clip.
+    SaveClip,
     /// A share started or stopped waiting on the card (`share.rs`).
     Share,
     /// A share card's pick, by its surface.
     ShareCard(capture::Out),
-    /// A tile's job, once the pop-up has gone: its screen, its focused window.
+    /// The box's screenshot, once the panel has gone: its screen, a window to take.
     CaptureRun(capture::Kind, String, Option<u64>),
     /// Time to read what the recorder does (`capture::Capture::ticks`).
     CaptureTick,
@@ -585,7 +574,7 @@ fn main() -> Result<(), iced_exwlshell::Error> {
     // panel's four shortcuts the first spare real-time signals (`left_key`), mp-theme's
     // SIGUSR2 the new colours. (The music box's shortcut and the media keys come over the
     // session bus instead: `music/bus.rs`.)
-    mp_ui::signals::hold(&[libc::SIGUSR1, left_key(1), left_key(2), left_key(3), left_key(4)]);
+    mp_ui::signals::hold(&[libc::SIGUSR1, left_key(1), left_key(2), left_key(3), left_key(4), save_key()]);
     colours::hold();
     let (shell_broadcast, shell_events) = iced_wayland_subscriber::shell::channel();
     daemon(move || Shell::new(shell_events.clone()), || "mp-shell".to_string(), Shell::update, Shell::view)
@@ -632,7 +621,6 @@ impl Shell {
             music: None,
             panel,
             capture: capture::Capture::new(),
-            capturing: None,
             sharing: None,
             bar_over: None,
             programs: HashMap::new(),
@@ -667,7 +655,6 @@ impl Shell {
                 _ => None,
             })
         });
-        // While the capture pop-up shows (it holds the keyboard): Esc closes it.
         // While the left panel shows: the pointer kept for a task's right-click menu
         // (`drop::pointer`), and each press asks whether "Add a task" kept your typing.
         // The mouse's Back and Forward walk its steps (the music box's, his ask 2026-11-23).
@@ -684,12 +671,6 @@ impl Shell {
                 iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Back)) => Some(Message::CalWalk(id, true)),
                 iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Forward)) => Some(Message::CalWalk(id, false)),
                 iced::Event::Mouse(mouse::Event::ButtonPressed(_)) => Some(Message::Cal(calendar::Act::Pressed)),
-                _ => None,
-            })
-        });
-        let escape = self.capturing.as_ref().map(|_| {
-            iced::event::listen_with(|event, _, _| match event {
-                iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape), .. }) => Some(Message::Capture(capture::Out::Close)),
                 _ => None,
             })
         });
@@ -718,9 +699,9 @@ impl Shell {
             mp_ui::signals::taps(left_key(2)).map(|()| Message::CalendarKey(false)),
             mp_ui::signals::taps(left_key(3)).map(|()| Message::CalendarKey(true)),
             mp_ui::signals::taps(left_key(4)).map(|()| Message::CalendarKey(true)),
+            mp_ui::signals::taps(save_key()).map(|()| Message::SaveClip),
             colours::changes().map(|()| Message::Colours),
             clicks.unwrap_or_else(Subscription::none),
-            escape.unwrap_or_else(Subscription::none),
             left.unwrap_or_else(Subscription::none),
             pop.unwrap_or_else(Subscription::none),
             self.capture.ticks().map(|()| Message::CaptureTick),
@@ -864,7 +845,6 @@ impl Shell {
             }
             Message::ScreenRemoved(output) => {
                 if let Some(s) = self.screens.remove(&output) {
-                    let popup = self.capturing.take_if(|c| c.output == s.output()).map(|c| c.id);
                     // Its side panel goes with its sheet.
                     if self.side.take_if(|p| p.output == s.output()).is_some() {
                         notices::panel(false);
@@ -875,7 +855,7 @@ impl Shell {
                         id
                     });
                     let strips = [s.strip, s.side_zone, s.corner_zone].into_iter().chain(self.calendar_on.then_some(s.calendar_zone));
-                    return Task::batch(strips.chain(s.menu).chain(popup).chain(left).map(iced::window::close));
+                    return Task::batch(strips.chain(s.menu).chain(left).map(iced::window::close));
                 }
             }
             Message::MiddleAt(id, at) => {
@@ -953,7 +933,8 @@ impl Shell {
             Message::MusicCall(call) => return self.music_call(call),
             Message::Music(m) => return self.music.as_mut().map_or_else(Task::none, |music| music.update(m)),
             Message::Menu(id, event) => return self.menu_event(id, event),
-            Message::Capture(out) => return self.capture_event(out),
+            Message::Capture(out) => self.capture_event(out),
+            Message::SaveClip => self.capture.act(capture::Kind::Replay, "", None, &self.colours),
             Message::Share => return self.share_sync(),
             Message::ShareCard(out) => return self.share_card(out),
             Message::CaptureRun(kind, output, window) => self.capture.act(kind, &output, window, &self.colours),
@@ -985,9 +966,6 @@ impl Shell {
                 }
                 if let Some(p) = &mut self.side {
                     p.pictures = side::Pictures::new(&self.colours);
-                }
-                if let Some(c) = &mut self.capturing {
-                    c.pictures = capture::Pictures::new(&self.colours);
                 }
                 let music = self.music.as_mut().map_or_else(Task::none, |music| music.update(music::Msg::colours()));
                 return Task::batch([switched, music]);
@@ -1560,7 +1538,7 @@ impl Shell {
         let menu = self.screens.values().any(|s| s.output() == name && s.menu_over);
         let corner = !band && !bell;
         let hold = hold::Hold::new(bell, band || corner);
-        self.side = Some(Panel { band, corner, hold, bar, menu, leaving: false, list, faces, drawn, pictures: side::Pictures::new(&self.colours), output: name.clone(), pinned: false, shot: None });
+        self.side = Some(Panel { band, corner, hold, bar, menu, leaving: false, list, faces, drawn, pictures: side::Pictures::new(&self.colours), output: name.clone(), pinned: false, shot: None, settings: None });
         let Some(s) = self.screens.values_mut().find(|s| s.output() == name) else { return Task::none() };
         // Opened by the bell, the pointer on the bar: the keys at once.
         if s.menu.is_none() {
@@ -1608,13 +1586,13 @@ impl Shell {
             // The switches: dark / light (mp-theme taps the shell back), do not disturb.
             MenuEvent::Pick(0) => niri::act(json!({ "Spawn": { "command": ["mp-theme", "toggle"] } })),
             MenuEvent::Pick(side::PIN) => p.pinned = !p.pinned,
-            // The capture pills fold the panel and open their pop-up on its screen.
-            MenuEvent::Pick(pill @ (side::REC | side::SHOT)) => {
-                p.hold.shut = true;
-                let output = p.output.clone();
-                return self.open_capture(if pill == side::REC { capture::Card::Record } else { capture::Card::Shot }, output);
+            // The recorder box: Save Clip, its settings menu, a mode on the panel's screen,
+            // pause, stop.
+            MenuEvent::Pick(side::SAVE) => self.capture.act(capture::Kind::Replay, &p.output, None, &self.colours),
+            MenuEvent::Pick(side::SETTINGS) => {
+                p.settings = Some(recorder::settings_at());
+                self.capture.read_screens();
             }
-            // The recorder box: a mode on the panel's screen, pause, stop.
             MenuEvent::Pick(i @ side::START..side::PAUSE) => {
                 let (region, sound) = recorder::MODES[i - side::START];
                 self.capture.act(capture::Kind::Record { region, sound }, &p.output, None, &self.colours);
@@ -1656,51 +1634,15 @@ impl Shell {
         close.chain(Task::done(Message::CaptureRun(capture::Kind::Shot(shot), p.output, None)))
     }
 
-    /// The capture pop-up on screen `output`, made on open (Left Strip Return step 5): the
-    /// whole screen in the overlay layer, over the strip and a full-screen window, its
-    /// windows blurred by niri (the `mp-shell-capture` layer rule, in dots); it holds the
-    /// keyboard while it shows, for Esc. The record card brings the replay in line with
-    /// his choices (as the panel's open did, `record::sync`); the screenshot card reads
-    /// the focused window first, as the pop-up's keyboard hold may change it.
-    fn open_capture(&mut self, card: capture::Card, output: String) -> Task<Message> {
-        let Some(screen) = self.screens.values().find(|s| s.output() == output) else { return Task::none() };
-        if self.capturing.is_some() {
-            return Task::none();
+    /// The recorder's settings menu: a pick sets it and shuts the menu (Caelestia's), as a
+    /// click off it does.
+    fn capture_event(&mut self, out: capture::Out) {
+        if let capture::Out::Set(set) = out {
+            self.capture.set(set);
         }
-        let settings = capture_layer(screen, KeyboardInteractivity::Exclusive);
-        let window = if card == capture::Card::Shot { niri::focused_window() } else { None };
-        if card == capture::Card::Record {
-            std::thread::spawn(record::sync);
+        if let Some(p) = &mut self.side {
+            p.settings = None;
         }
-        let id = Id::unique();
-        self.capturing = Some(Capturing { id, card, settings: false, output, window, pictures: capture::Pictures::new(&self.colours) });
-        Task::done(Message::NewLayerShell { settings, id })
-    }
-
-    /// The capture pop-up: a tile closes it and runs its job once the surface is asked
-    /// away (so it is in no shot or recording); a setting or its page stays in it.
-    fn capture_event(&mut self, out: capture::Out) -> Task<Message> {
-        let Some(c) = &mut self.capturing else { return Task::none() };
-        match out {
-            capture::Out::Page(on) => {
-                c.settings = on;
-                if on {
-                    self.capture.read_screens();
-                }
-            }
-            capture::Out::Set(set) => self.capture.set(set),
-            capture::Out::Tab(_) | capture::Out::Choose(_) | capture::Out::Go => {}
-            capture::Out::Close => {
-                let id = c.id;
-                self.capturing = None;
-                return iced::window::close(id);
-            }
-            capture::Out::Act(kind) => {
-                let Some(c) = self.capturing.take() else { return Task::none() };
-                return iced::window::close(c.id).chain(Task::done(Message::CaptureRun(kind, c.output, c.window)));
-            }
-        }
-        Task::none()
     }
 
     /// The pointer came onto or left the top bar `strip`: the pop-ups opened from the bar
@@ -1802,9 +1744,6 @@ impl Shell {
     }
 
     fn view(&self, id: Id) -> Element<'_, Message> {
-        if let Some(c) = self.capturing.as_ref().filter(|c| c.id == id) {
-            return self.capture.view(c.card, c.settings, &c.pictures, &self.colours).map(Message::Capture);
-        }
         if let Some(sharing) = self.sharing.as_ref().filter(|s| s.id == id) {
             let tiles = if sharing.tab == 0 {
                 sharing.windows.iter().map(|w| capture::ShareTile { picture: &sharing.programs[w.picture], name: &w.name, is: capture::Shared::Window(w.id) }).collect()
@@ -1878,16 +1817,20 @@ impl Shell {
                 quiet: notices::quiet(),
                 dark: self.colours.dark,
                 pinned: p.pinned,
-                recording: self.capture.recording(),
-                saved: capture::Capture::checked(),
                 live: self.capture.live(),
                 starting: self.capture.starting(),
+                replay: self.capture.replay(),
                 colours: self.colours,
                 cards: &self.pictures.notices,
                 pictures: &p.pictures,
                 kept: &self.side_kept,
             };
-            return popout.side(Box::new(body), p.open(), Message::Side).into();
+            // The recorder's settings menu on the panel's own layer (`Popout::over`).
+            let popout = popout.side(Box::new(body), p.open(), Message::Side);
+            return match p.settings.filter(|_| p.open()) {
+                Some(at) => popout.over(self.capture.menu(at, &p.pictures.menu, c).map(Message::Capture)).into(),
+                None => popout.into(),
+            };
         }
         // A button whose menu shows while the pointer is on its column (`columns`).
         let button = |content: Element<'static, Message>, pop: Pop| {
@@ -2128,9 +2071,9 @@ fn input_region(id: Id, hits: Vec<Rectangle>) -> Task<Message> {
     Task::done(Message::SetInputRegion { id, callback: region })
 }
 
-/// A capture pop-up's surface on `screen` (the share cards' too): the whole screen in the
-/// overlay layer, over the strip and a full-screen window, its windows blurred by niri
-/// (the `mp-shell-capture` layer rule, in dots).
+/// The share card's surface on `screen` (the capture pop-ups' until 2026-11-26): the
+/// whole screen in the overlay layer, over the strip and a full-screen window, its
+/// windows blurred by niri (the `mp-shell-capture` layer rule, in dots).
 fn capture_layer(screen: &Screen, keys: KeyboardInteractivity) -> NewLayerShellSettings {
     NewLayerShellSettings {
         anchor: Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right,
@@ -2184,6 +2127,11 @@ fn listener<T: Send + 'static>(wait: impl FnOnce(iced::futures::channel::mpsc::S
 /// real-time signals: 1 Super+C, 2 Super+A, 3 Super+Alt+C, 4 Super+Shift+A.
 fn left_key(n: libc::c_int) -> libc::c_int {
     libc::SIGRTMIN() + n
+}
+
+/// Super+Alt+R's signal, after the left panel's four: the instant replay's clip saved.
+fn save_key() -> libc::c_int {
+    libc::SIGRTMIN() + 5
 }
 
 /// Settings (`mp-settings`, Settings Window plan): from the bar's cog and the Start

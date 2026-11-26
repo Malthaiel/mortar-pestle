@@ -6,18 +6,23 @@
 //! `RecordCard.jsx` + `SplitButton.jsx`, held to the rulebook (`mp_ui::style`) as the
 //! switches box under it is.
 //!
-//! Two rows, each a picture, a title and a strip pill (`side::Pill`, pictures only), then
-//! a swatch pill that shows or hides the row's list right under it, gliding open (his
-//! asks 2026-11-06). The head: the camcorder, bare (no circle), "Screen Recorder" over its
-//! state ("Recording for 1:05" while one runs, his ask 2026-11-05), and the record pill in
-//! place of Caelestia's split button and its list of four modes: fullscreen and region
-//! each record and become the picked one, the PC's sound turns on and off (its picture
-//! shows which). While a recording runs, pause (none inside the instant replay, which
-//! can't pause) and stop take the pill's place (his ask 2026-11-05; Caelestia's REC chip
-//! and its blink gone). Then the image picture, "Screenshot" and the pill of the three
-//! shots, whole screen, an area, one window; a press folds the panel, then niri takes the
-//! shot. Each pill's accent rests on its picked button, goes to the one pointed at and
-//! comes back; a swatch's shows while its list does. The lists, the recordings and saved
+//! Two rows, each a picture, a title and its buttons, then a swatch pill that shows or
+//! hides the row's list right under it, gliding open (his asks 2026-11-06). The buttons
+//! are Caelestia's split button's faces (`components/controls/SplitButton.qml`, his ask
+//! 2026-11-26 in place of the strip pills: our sizes, pictures only, every choice its own
+//! face, no list to pick from): `accent` faces joined `GAP_JOIN` apart, the row's ends
+//! round, `ROUND_MEDIUM / 2` where two meet, easing round all over while held (its expand
+//! button's `rad`; `mp_ui::press::Corners`). The head: the camcorder, bare (no circle),
+//! "Recorder" over its state ("Recording for 1:05" while one runs, his ask 2026-11-05), the
+//! modes, fullscreen and region recording at once, the PC's sound turning on and off (its
+//! picture shows which), then Save Clip (the instant replay's last stretch, out of reach
+//! while it is off) and the settings, whose menu (`capture::Capture::menu`, on the panel's
+//! own layer) holds the replay's switches, length and screen (his asks 2026-11-26: the
+//! capture pop-ups went). While a recording runs, pause and stop take the modes' place (his
+//! ask 2026-11-05; Caelestia's REC chip and its blink gone). Then the image picture,
+//! "Screenshot" and the three shots, whole screen, an area, one window; a press folds the
+//! panel, then niri takes the shot. A swatch's accent shows while its list does. The lists,
+//! the recordings and saved
 //! clips, and niri's screenshots: newest first, 3 rows (Caelestia's shut list; its head
 //! and the wider list went 2026-11-06), the wheel scrolling on; each row what and when,
 //! open (a recording in mpv, a screenshot held in mpv) and its folder (mp-files), both
@@ -25,12 +30,13 @@
 //! 2026-11-03). Colours as his Windows box: no red.
 //!
 //! What runs is the shell's one `capture::Capture`, told to the box (`Recorder.live`);
-//! the box asks it to start, pause and stop through the panel's picks (`side::START`,
-//! `side::PAUSE`, `side::STOP`, the shots `side::SNAP`), so the box, the replay pill and
-//! the pop-up agree.
+//! the box asks it to start, pause, stop and save through the panel's picks (`side::START`,
+//! `side::PAUSE`, `side::STOP`, `side::SAVE`, the shots `side::SNAP`), and opens the
+//! settings menu with `side::SETTINGS` (where: `settings_at`).
 
 use std::sync::atomic::Ordering::Relaxed;
-use std::sync::atomic::{AtomicBool, AtomicUsize};
+use std::sync::Mutex;
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use iced::advanced::image::{self as img, Renderer as _};
@@ -51,6 +57,7 @@ use crate::record::{self, Live, Saved};
 use crate::side::{Glide, Item, Pill};
 use crate::{icon, side, style};
 use mp_ui::bar::THICK;
+use mp_ui::press::Corners;
 use mp_ui::{pic, scroll};
 
 /// Windows' card padding (Caelestia `padding.large`), the room between its parts
@@ -71,20 +78,45 @@ const LIST: f32 = GAP + ROWS * C;
 /// The modes: an area picked or the whole screen, the PC's sound; a mode's place here
 /// is `area + 2 * sound`.
 pub const MODES: [(bool, bool); 4] = [(false, false), (true, false), (false, true), (true, true)];
-/// The record pill's pictures: fullscreen, region, the sound off, on.
-fn split_pictures() -> [&'static [u8]; 4] {
-    [pic!("bx-fullscreen"), pic!("bx-square-dashed"), pic!("bx-volume-mute"), pic!("bx-volume-full")]
+
+/// A face: as tall as the swatch pill beside it, square (Caelestia's expand button).
+const FACE: f32 = THICK;
+
+/// `n` faces side by side, `GAP_JOIN` apart (Caelestia's `spacing.extraSmall / 2`).
+fn faces_w(n: usize) -> f32 {
+    n as f32 * FACE + (n as f32 - 1.0) * mp_ui::style::GAP_JOIN
+}
+
+/// Face `i` of a row starting at `at`.
+fn face(at: Point, i: usize) -> Rectangle {
+    Rectangle { x: at.x + i as f32 * (FACE + mp_ui::style::GAP_JOIN), y: at.y, width: FACE, height: FACE }
+}
+
+/// Face `i` of `n`'s rest corners (top left, top right, bottom right, bottom left): the
+/// row's ends round, `ROUND_MEDIUM / 2` where two meet (Caelestia's `rounding.medium / 2`).
+fn corners(i: usize, n: usize) -> [f32; 4] {
+    let inner = style::ROUND_MEDIUM / 2.0;
+    let left = if i == 0 { style::ROUND_FULL } else { inner };
+    let right = if i + 1 == n { style::ROUND_FULL } else { inner };
+    [left, right, right, left]
+}
+
+/// The settings face's place, from the panel content's top left, and the content's
+/// height, as the face was last pressed: its menu opens under it (`settings_at`).
+static MENU_AT: Mutex<(Rectangle, f32)> = Mutex::new((Rectangle { x: 0.0, y: 0.0, width: 0.0, height: 0.0 }, 0.0));
+
+/// Where the settings menu opens from (`MENU_AT`).
+pub fn settings_at() -> (Rectangle, f32) {
+    *MENU_AT.lock().unwrap()
 }
 
 /// The screenshot buttons' jobs, in the pill's order.
 pub const SHOTS: [Shot; 3] = [Shot::Screen, Shot::Region, Shot::Window];
 
-/// An area picked over the whole screen, the PC's sound, the last screenshot taken, and
-/// each list shown (0 the recordings, 1 the screenshots), kept while the shell runs
-/// (Caelestia's `props`).
+/// An area picked over the whole screen, the PC's sound, and each list shown (0 the
+/// recordings, 1 the screenshots), kept while the shell runs (Caelestia's `props`).
 static AREA: AtomicBool = AtomicBool::new(false);
 static SOUND: AtomicBool = AtomicBool::new(false);
-static SNAPPED: AtomicUsize = AtomicUsize::new(0);
 static SHOWN: [AtomicBool; 2] = [AtomicBool::new(false), AtomicBool::new(false)];
 
 /// Each list shown, as the box glides to.
@@ -102,8 +134,12 @@ pub struct Pictures {
     /// The camcorder; the picture before "Screenshot" (Boxicons' image: his pick 2026-11-06).
     tile: image::Handle,
     image: image::Handle,
-    /// The record pill's (`split_pictures`): plain + lit, and faint while a start is awaited.
-    split: [[[image::Handle; 2]; 2]; 4],
+    /// The faces' pictures, `on_accent` and the out-of-reach `ink` (faded when drawn):
+    /// the modes (fullscreen, region, the sound off, on), Save Clip and the settings, the
+    /// shots (whole screen, an area, one window).
+    modes: [[image::Handle; 2]; 4],
+    tools: [[image::Handle; 2]; 2],
+    shots: [[image::Handle; 2]; 3],
     pause: image::Handle,
     resume: image::Handle,
     stop: image::Handle,
@@ -114,18 +150,19 @@ pub struct Pictures {
     folder: image::Handle,
     trash: image::Handle,
     none: image::Handle,
-    /// The screenshot pill's: whole screen, an area, one window (plain, lit).
-    shots: [[image::Handle; 2]; 3],
 }
 
 impl Pictures {
     pub fn new(c: &Colours) -> Self {
         let svg = |data: &[u8], size: u32, colour: Color| icon::svg(data, size, colour);
         let small = style::ICON_SM;
+        let face = |data: &[u8]| [svg(data, style::ICON, c.on_accent), svg(data, style::ICON, c.ink)];
         Self {
             tile: svg(pic!("bx-camcoder"), style::ICON_LG, c.ink),
             image: svg(pic!("bx-image"), style::ICON_LG, c.ink),
-            split: split_pictures().map(|d| [side::pair(d, c), [(); 2].map(|_| svg(d, style::ICON, c.faint))]),
+            modes: [pic!("bx-fullscreen"), pic!("bx-square-dashed"), pic!("bx-volume-mute"), pic!("bx-volume-full")].map(face),
+            tools: [pic!("bx-repeat"), pic!("bx-cog")].map(face),
+            shots: [pic!("bx-fullscreen"), pic!("bx-square-dashed"), pic!("bx-window")].map(face),
             pause: svg(pic!("bx-pause"), style::ICON, c.ink),
             resume: svg(pic!("bx-play"), style::ICON, c.ground),
             stop: svg(pic!("bx-stop"), style::ICON, c.ground),
@@ -134,7 +171,6 @@ impl Pictures {
             folder: svg(pic!("bx-folder"), style::ICON, c.muted),
             trash: svg(pic!("bx-trash"), style::ICON, c.ink),
             none: svg(pic!("bx-list-x"), small, c.faint),
-            shots: [side::pair(pic!("bx-fullscreen"), c), side::pair(pic!("bx-square-dashed"), c), side::pair(pic!("bx-window"), c)],
         }
     }
 }
@@ -142,10 +178,12 @@ impl Pictures {
 /// What the pointer is on.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Part {
-    /// A record pill button: fullscreen, region, the sound.
-    Split(usize),
+    /// A mode's face: fullscreen, region, the sound.
+    Mode(usize),
     Pause,
     Stop,
+    Save,
+    Settings,
     /// A screenshot button (`SHOTS`).
     Shot(usize),
     /// Row `l`'s swatch (0 the recorder's, 1 the screenshots'): shows or hides its list.
@@ -180,11 +218,14 @@ pub struct State {
     lists: [List; 2],
     /// A recording shown at the last look: its end reloads the list (its file in it).
     was: bool,
-    /// The record, screenshot and swatch pills' accent pills, and the part last pointed at.
-    split: Glide,
-    shot: Glide,
+    /// The swatch pills' accent pills, the part last pointed at, each face's corners
+    /// (the modes, Save Clip and the settings, the shots) and the face held.
     swatch: [Glide; 2],
     last: Option<Part>,
+    modes: [Corners; 3],
+    tools: [Corners; 2],
+    shots: [Corners; 3],
+    held: Option<Part>,
 }
 
 impl State {
@@ -239,18 +280,16 @@ fn row_buttons(rows: Rectangle, y: f32) -> [Rectangle; 3] {
 }
 
 pub struct Recorder<'a> {
-    /// The recording running, and a start asked for not yet seen (`capture::Capture`).
+    /// The recording running, a start asked for not yet seen, the instant replay on
+    /// (`capture::Capture`).
     pub live: Option<Live>,
     pub starting: bool,
+    pub replay: bool,
     pub colours: Colours,
     pub pictures: &'a Pictures,
 }
 
 impl Recorder<'_> {
-    fn busy(&self) -> bool {
-        self.live.is_some() || self.starting
-    }
-
     /// Row `l`'s swatch pill, at the box's padded right.
     fn swatch(&self, l: usize, o: [f32; 2]) -> (Pill<'_>, Point) {
         let pill = Pill(vec![Item { picture: &self.pictures.swatch, word: None }]);
@@ -259,35 +298,49 @@ impl Recorder<'_> {
         (pill, at)
     }
 
-    /// Where row `l`'s pill (or pause and stop) ends: a gap-2 before its swatch.
-    fn end(&self, l: usize, o: [f32; 2]) -> f32 {
-        self.swatch(l, o).1.x - GAP
-    }
-
-    /// A pill on row `l`, ending before its swatch.
-    fn place<'p>(&self, pill: Pill<'p>, l: usize, o: [f32; 2]) -> (Pill<'p>, Point) {
+    /// Row `l`'s faces, `n` of them, ending `end`: their first's top left.
+    fn faces_at(l: usize, o: [f32; 2], end: f32, n: usize) -> Point {
         let (y, h) = row(l, o);
-        let at = Point::new(self.end(l, o) - pill.w(), y + (h - THICK) / 2.0);
-        (pill, at)
+        Point::new(end - faces_w(n), y + (h - FACE) / 2.0)
     }
 
-    /// The screenshot pill and its place on its row.
-    fn shots(&self, o: [f32; 2]) -> (Pill<'_>, Point) {
-        self.place(Pill(self.pictures.shots.iter().map(|picture| Item { picture, word: None }).collect()), 1, o)
+    /// Save Clip and the settings: a gap-2 before the head's swatch.
+    fn tools_at(&self) -> Point {
+        Self::faces_at(0, [0.0; 2], self.swatch(0, [0.0; 2]).1.x - GAP, 2)
     }
 
-    /// The record pill and its place on the head: fullscreen, region, the sound off or on
-    /// (faint while a start is awaited).
-    fn split(&self) -> (Pill<'_>, Point) {
-        let (p, f) = (self.pictures, self.starting as usize);
-        let sound = 2 + SOUND.load(Relaxed) as usize;
-        self.place(Pill([0, 1, sound].into_iter().map(|i| Item { picture: &p.split[i][f], word: None }).collect()), 0, [0.0; 2])
+    /// The modes, or pause and stop: a gap-2 before Save Clip.
+    fn end(&self) -> f32 {
+        self.tools_at().x - GAP
     }
 
-    /// Pause and stop: in the record pill's place, Caelestia's `ButtonRow`
+    fn modes_at(&self) -> Point {
+        Self::faces_at(0, [0.0; 2], self.end(), 3)
+    }
+
+    /// The shots: a gap-2 before their swatch.
+    fn shots_at(&self, o: [f32; 2]) -> Point {
+        Self::faces_at(1, o, self.swatch(1, o).1.x - GAP, 3)
+    }
+
+    /// The faces and what each is, from the box's top left: the modes (none while a
+    /// recording runs), Save Clip and the settings, the shots. A face out of reach (the
+    /// modes while a start is awaited, Save Clip while the replay is off) is `None`.
+    fn faces(&self, o: [f32; 2]) -> Vec<(Rectangle, Option<Part>)> {
+        let mut out = Vec::new();
+        if self.live.is_none() {
+            out.extend((0..3).map(|i| (face(self.modes_at(), i), (!self.starting).then_some(Part::Mode(i)))));
+        }
+        out.push((face(self.tools_at(), 0), self.replay.then_some(Part::Save)));
+        out.push((face(self.tools_at(), 1), Some(Part::Settings)));
+        out.extend((0..3).map(|i| (face(self.shots_at(o), i), Some(Part::Shot(i)))));
+        out
+    }
+
+    /// Pause and stop: in the modes' place, Caelestia's `ButtonRow`
     /// (`spacing.extraSmall`).
     fn stop_rect(&self) -> Rectangle {
-        Rectangle { x: self.end(0, [0.0; 2]) - BUTTON, y: PAD + (head() - C) / 2.0, width: BUTTON, height: C }
+        Rectangle { x: self.end() - BUTTON, y: PAD + (head() - C) / 2.0, width: BUTTON, height: C }
     }
 
     fn pause_rect(&self) -> Rectangle {
@@ -299,26 +352,24 @@ impl Recorder<'_> {
         self.live.is_some()
     }
 
-    /// Each pill's accent: on the button pointed at, else resting on its picked one (the
-    /// record pill's mode, the last screenshot; his asks 2026-11-06), a swatch's while its
-    /// list shows; the record pill's none while a start is awaited.
+    /// A swatch's accent while it is pointed at or its list shows; each face's corners
+    /// to its rest, round all over while held.
     fn glide(&self, s: &mut State, now: Instant) {
         let o = s.shown(now);
-        let split = match s.last {
-            _ if self.starting => None,
-            Some(Part::Split(i)) => Some(i),
-            _ => Some(AREA.load(Relaxed) as usize),
-        };
-        s.split.go(split.map(|i| self.split().0.span(i)), now);
-        let shot = match s.last {
-            Some(Part::Shot(i)) => i,
-            _ => SNAPPED.load(Relaxed),
-        };
-        s.shot.go(Some(self.shots(o).0.span(shot)), now);
         for (l, shown) in SHOWN.iter().enumerate() {
             let on = s.last == Some(Part::Swatch(l)) || shown.load(Relaxed);
             s.swatch[l].go(on.then(|| self.swatch(l, o).0.span(0)), now);
         }
+        let held = s.held;
+        let aim = |c: &mut [Corners], part: &dyn Fn(usize) -> Part| {
+            let n = c.len();
+            for (i, c) in c.iter_mut().enumerate() {
+                c.aim(corners(i, n), (held == Some(part(i))).then_some(style::ROUND_FULL), FACE / 2.0, now);
+            }
+        };
+        aim(&mut s.modes, &Part::Mode);
+        aim(&mut s.tools, &|i| [Part::Save, Part::Settings][i]);
+        aim(&mut s.shots, &Part::Shot);
     }
 
     /// Made as the panel opens, a recording running or not: each pill's accent already
@@ -329,10 +380,12 @@ impl Recorder<'_> {
         State {
             lists: [List::new(record::saved(), 0), List::new(record::shots(), 1)],
             was: self.live.is_some(),
-            split: if self.starting { Glide::new() } else { Glide::at(self.split().0.span(AREA.load(Relaxed) as usize)) },
-            shot: Glide::at(self.shots(o).0.span(SNAPPED.load(Relaxed))),
             swatch: [swatch(0), swatch(1)],
             last: None,
+            modes: [0, 1, 2].map(|i| Corners::new(corners(i, 3))),
+            tools: [0, 1].map(|i| Corners::new(corners(i, 2))),
+            shots: [0, 1, 2].map(|i| Corners::new(corners(i, 3))),
+            held: None,
         }
     }
 
@@ -365,15 +418,9 @@ impl Recorder<'_> {
             if self.pauses() && self.pause_rect().contains(p) {
                 return Some(Part::Pause);
             }
-        } else if !self.busy() {
-            let (pill, at) = self.split();
-            if let Some(i) = pill.at(at, p) {
-                return Some(Part::Split(i));
-            }
         }
-        let (pill, at) = self.shots(o);
-        if let Some(i) = pill.at(at, p) {
-            return Some(Part::Shot(i));
+        if let Some((_, part)) = self.faces(o).into_iter().find(|(r, _)| r.contains(p)) {
+            return part;
         }
         for (l, list) in s.lists.iter().enumerate() {
             let (pill, at) = self.swatch(l, o);
@@ -407,23 +454,30 @@ impl Recorder<'_> {
         }
     }
 
-    pub fn press(&self, s: &mut State, part: Part, now: Instant) -> Reply {
+    /// A press on `part`; `at`: the box's top left from the panel content's, which is
+    /// `height` tall (where the settings menu opens from).
+    pub fn press(&self, s: &mut State, part: Part, at: Vector, height: f32, now: Instant) -> Reply {
+        if matches!(part, Part::Mode(_) | Part::Save | Part::Settings | Part::Shot(_)) {
+            s.held = Some(part);
+            self.glide(s, now);
+        }
         match part {
-            // The sound turns on and off; fullscreen or region records and is picked.
-            Part::Split(2) => {
+            // The sound turns on and off; fullscreen or region records.
+            Part::Mode(2) => {
                 SOUND.fetch_xor(true, Relaxed);
             }
-            Part::Split(i) => {
+            Part::Mode(i) => {
                 AREA.store(i == 1, Relaxed);
-                self.glide(s, now);
                 return Reply::Pick(side::START + mode());
             }
             Part::Pause => return Reply::Pick(side::PAUSE),
             Part::Stop => return Reply::Pick(side::STOP),
-            Part::Shot(i) => {
-                SNAPPED.store(i, Relaxed);
-                return Reply::Pick(side::SNAP + i);
+            Part::Save => return Reply::Pick(side::SAVE),
+            Part::Settings => {
+                *MENU_AT.lock().unwrap() = (face(self.tools_at(), 1) + at, height);
+                return Reply::Pick(side::SETTINGS);
             }
+            Part::Shot(i) => return Reply::Pick(side::SNAP + i),
             Part::Swatch(l) => {
                 let shown = !SHOWN[l].fetch_xor(true, Relaxed);
                 s.lists[l].shown.go(shown as u8 as f32, now);
@@ -451,6 +505,13 @@ impl Recorder<'_> {
         Reply::Used
     }
 
+    /// The button let go: a held face's corners back to rest.
+    pub fn release(&self, s: &mut State, now: Instant) {
+        if s.held.take().is_some() {
+            self.glide(s, now);
+        }
+    }
+
     /// The list whose rows are under `p` (from the box's top left): its glide, for the
     /// wheel, and how far it scrolls.
     pub fn list_at<'s>(&self, s: &'s mut State, p: Point, now: Instant) -> Option<(&'s mut scroll::Glide, f32)> {
@@ -462,7 +523,9 @@ impl Recorder<'_> {
     }
 
     pub fn moving(&self, s: &State, now: Instant) -> bool {
-        s.lists.iter().any(|l| l.shown.moving(now) || l.scroll.moving(now) || l.bar.moving(now)) || [&s.split, &s.shot, &s.swatch[0], &s.swatch[1]].iter().any(|g| g.moving(now))
+        s.lists.iter().any(|l| l.shown.moving(now) || l.scroll.moving(now) || l.bar.moving(now))
+            || s.swatch.iter().any(|g| g.moving(now))
+            || s.modes.iter().chain(&s.tools).chain(&s.shots).any(|c| c.moving(now))
     }
 
     /// The next frame though nothing glides: the clock's next second while a recording
@@ -488,8 +551,9 @@ impl Recorder<'_> {
         let o = s.shown(now);
         renderer.fill_quad(quad(at(Rectangle { x: 0.0, y: 0.0, width: inside(), height: card.height }), mp_ui::style::SECTION_CORNER.into()), fade(col.ground));
 
-        // The head: the camcorder, the title over its state, then pause and stop while
-        // recording, else the record pill (out of reach while a start is awaited).
+        // The head: the camcorder, the title over its state (cut to the room before the
+        // buttons), then pause and stop while recording, else the modes, then Save Clip
+        // and the settings.
         let big = style::ICON_LG as f32;
         let t = at(tile(0, o));
         picture(renderer, &p.tile, centred(t, big));
@@ -501,7 +565,9 @@ impl Recorder<'_> {
         };
         let x = t.x + big + GAP;
         let top = card.y + PAD + ((head() - TITLE_LINE - SMALL_LINE) / 2.0).round();
-        say(renderer, words::text("Screen Recorder", style::BODY, f32::INFINITY, false), Point::new(x, top + TITLE_LINE / 2.0), fade(col.ink), card, clip);
+        let room = if self.live.is_some() { self.pause_rect().x } else { self.modes_at().x } - GAP - (x - card.x);
+        let state = words::cut(&state, style::SMALL, room);
+        say(renderer, words::text("Recorder", style::BODY, f32::INFINITY, false), Point::new(x, top + TITLE_LINE / 2.0), fade(col.ink), card, clip);
         say(renderer, words::text(&state, style::SMALL, f32::INFINITY, false), Point::new(x, top + TITLE_LINE + SMALL_LINE / 2.0), fade(col.muted), card, clip);
 
         let half = C / 2.0;
@@ -524,18 +590,37 @@ impl Recorder<'_> {
                 renderer.fill_quad(quad(sb, half.into()), patch(col.ground));
             }
             picture(renderer, &p.stop, centred(sb, style::ICON as f32));
-        } else {
-            let (pill, spot) = self.split();
-            pill.draw(renderer, on(spot), &s.split, col, alpha, clip, now);
         }
 
         // The image picture under the camcorder, "Screenshot" in the title's column and
-        // size, its pill.
+        // size.
         let r = at(tile(1, o));
         picture(renderer, &p.image, centred(r, big));
         say(renderer, words::text("Screenshot", style::BODY, f32::INFINITY, false), Point::new(x, r.center_y()), fade(col.ink), card, clip);
-        let (pill, spot) = self.shots(o);
-        pill.draw(renderer, on(spot), &s.shot, col, alpha, clip, now);
+
+        // The faces: `accent` with the hover patch (Caelestia's Filled type and state
+        // layer), out of reach `wash` with the picture faded (its disabled colours).
+        let sound = SOUND.load(Relaxed) as usize;
+        let pictures = (self.live.is_none().then_some([&p.modes[0], &p.modes[1], &p.modes[2 + sound]]).into_iter().flatten()).chain(&p.tools).chain(&p.shots);
+        let corners = (self.live.is_none().then_some(&s.modes).into_iter().flatten()).chain(&s.tools).chain(&s.shots);
+        for (((b, part), pictures), corners) in self.faces(o).into_iter().zip(pictures).zip(corners) {
+            let b = at(b);
+            let shape = quad(b, corners.radius(now));
+            let spot = centred(b, style::ICON as f32);
+            match part {
+                Some(part) => {
+                    renderer.fill_quad(shape, fade(col.accent));
+                    if over == Some(part) {
+                        renderer.fill_quad(shape, patch(col.on_accent));
+                    }
+                    picture(renderer, &pictures[0], spot);
+                }
+                None => {
+                    renderer.fill_quad(shape, fade(col.wash));
+                    renderer.draw_image(img::Image { opacity: alpha * mp_ui::style::FADED, ..img::Image::new(pictures[1].clone()) }, spot, clip);
+                }
+            }
+        }
 
         // Each row's swatch and its list under it.
         for l in 0..2 {

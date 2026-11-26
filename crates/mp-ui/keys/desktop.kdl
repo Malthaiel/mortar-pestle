@@ -129,6 +129,9 @@ Mod+Alt+WheelScrollUp cooldown-ms=150 hotkey-overlay-title="Move column to the p
 Print hotkey-overlay-title="Whole screen" { screenshot-screen; }
 Mod+Shift+S hotkey-overlay-title="Pick an area" { screenshot; }
 Alt+Print hotkey-overlay-title="One window" { screenshot-window; }
+// The instant replay lives in mp-shell: the real-time signal after the left panel's four
+// saves its clip (the recorder box's Save Clip).
+Mod+Alt+R hotkey-overlay-title="Save replay clip" { spawn "pkill" "-RTMIN+5" "-x" "mp-shell"; }
 
 // Group: System
 Mod+Shift+Slash hotkey-overlay-title="niri's shortcut list" { show-hotkey-overlay; }

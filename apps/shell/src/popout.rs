@@ -144,6 +144,8 @@ pub struct Popout<'a, Message> {
     on_event: Box<dyn Fn(MenuEvent) -> Message + 'a>,
     side: Option<SidePart<'a, Message>>,
     notices: Option<NoticesPart<'a, Message>>,
+    /// A layer over the side panel's insides (`over`).
+    over: Element<'a, Message>,
 }
 
 /// The side panel on the menu's sheet: what it holds, whether it is open, its own events
@@ -161,9 +163,18 @@ struct NoticesPart<'a, Message> {
     on_event: Box<dyn Fn(MenuEvent) -> Message + 'a>,
 }
 
-impl<'a, Message> Popout<'a, Message> {
+impl<'a, Message: 'a> Popout<'a, Message> {
     pub fn new(pages: Vec<(f32, Box<dyn Page + 'a>)>, current: usize, open: bool, screen: Size, colours: Colours, on_event: impl Fn(MenuEvent) -> Message + 'a) -> Self {
-        Self { pages, current, open, screen, colours, on_event: Box::new(on_event), side: None, notices: None }
+        Self { pages, current, open, screen, colours, on_event: Box::new(on_event), side: None, notices: None, over: iced::widget::space().into() }
+    }
+
+    /// A layer from the side panel's content's top left to the sheet's far corner, over
+    /// it and never cut to it: its menus (the recorder's settings, `mp_ui::drop::layer`),
+    /// as `mp_ui::drawer`'s `over`. A menu goes here, never in a `stack` over the sheet:
+    /// iced's `Stack` tells a lower layer the pointer has gone while it is over an upper
+    /// one, and the panel would shut under its menu.
+    pub fn over(self, layer: impl Into<Element<'a, Message>>) -> Self {
+        Self { over: layer.into(), ..self }
     }
 
     /// The side panel on the same sheet, out of the frame's right side.
@@ -764,11 +775,19 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
         })
     }
 
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.over)]
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(&[&self.over]);
+    }
+
     fn size(&self) -> Size<Length> {
         Size::new(Length::Fill, Length::Fill)
     }
 
-    fn layout(&mut self, tree: &mut Tree, _renderer: &Renderer, limits: &layout::Limits) -> layout::Node {
+    fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &layout::Limits) -> layout::Node {
         let s = tree.state.downcast_mut::<State>();
         s.sizes = self
             .pages
@@ -808,10 +827,15 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
             }
             None => s.notices = None,
         }
-        layout::Node::new(limits.max())
+        // The layer over the side panel, from its content's top left as last drawn.
+        let corner = s.side.as_ref().and_then(|d| d.look).map_or(Point::ORIGIN, |l| Point::new(l.content.x - s.left, l.content.y - style::BAR));
+        let room = limits.max();
+        let rest = Size::new((room.width - corner.x).max(0.0), (room.height - corner.y).max(0.0));
+        let over = self.over.as_widget_mut().layout(&mut tree.children[0], renderer, &layout::Limits::new(Size::ZERO, rest));
+        layout::Node::with_children(room, vec![over.move_to(corner)])
     }
 
-    fn update(&mut self, tree: &mut Tree, event: &Event, layout: Layout<'_>, cursor: mouse::Cursor, _renderer: &Renderer, _clipboard: &mut dyn Clipboard, shell: &mut Shell<'_, Message>, _viewport: &Rectangle) {
+    fn update(&mut self, tree: &mut Tree, event: &Event, layout: Layout<'_>, cursor: mouse::Cursor, renderer: &Renderer, clipboard: &mut dyn Clipboard, shell: &mut Shell<'_, Message>, viewport: &Rectangle) {
         let s = tree.state.downcast_mut::<State>();
         let now = match event {
             Event::Window(window::Event::RedrawRequested(now)) => {
@@ -835,6 +859,15 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
                 _ => from(p, s.left),
             });
         }
+        // The layer over the side panel hears the pointer first, as a stack's top layer
+        // does: a press it takes stops there, and where it shows something the parts
+        // below are not under the pointer (they still hold the panel open).
+        let over_at = layout.children().next().expect("over");
+        self.over.as_widget_mut().update(&mut tree.children[0], event, over_at, cursor, renderer, clipboard, shell, viewport);
+        if shell.is_event_captured() {
+            return;
+        }
+        let covered = self.over.as_widget().mouse_interaction(&tree.children[0], over_at, cursor, viewport, renderer) != mouse::Interaction::None;
         let Some(look) = s.look else { return };
         let pointer = s.pointer;
         let on = |r: Rectangle| pointer.is_some_and(|p| r.contains(p));
@@ -854,7 +887,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
             && let Some(l) = n.look
         {
             let busy = part.page.busy(&*n.page);
-            let at = pointer.filter(|_| busy || on_notices).map(|p| Point::new(p.x - l.content.x, p.y - l.content.y));
+            let at = pointer.filter(|_| (busy || on_notices) && !covered).map(|p| Point::new(p.x - l.content.x, p.y - l.content.y));
             if let Reply::Used = part.page.update(&mut *n.page, event, at, now) {
                 shell.capture_event();
                 shell.invalidate_layout();
@@ -876,7 +909,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
             }
             let rising = part.open && side.out.moving(now);
             let content = look.content;
-            let at = pointer.filter(|_| busy || (own && !rising)).map(|p| Point::new(p.x - content.x, p.y - content.y));
+            let at = pointer.filter(|_| busy || (own && !rising && !covered)).map(|p| Point::new(p.x - content.x, p.y - content.y));
             match part.page.update(&mut *side.page, event, at, now) {
                 Reply::None => {}
                 Reply::Used => {
@@ -897,7 +930,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
         // The page shown hears the pointer on the card (or held, wherever it is).
         let inside = busy || (self.open && look.card.intersection(&look.shown).is_some_and(on));
         let content = page_at(look.card, s.sizes[page]);
-        let at = pointer.filter(|_| inside).map(|p| Point::new(p.x - content.x, p.y - content.y));
+        let at = pointer.filter(|_| inside && !covered).map(|p| Point::new(p.x - content.x, p.y - content.y));
         match self.pages[page].1.update(&mut *s.pages[page], event, at, now) {
             Reply::None => {}
             Reply::Used => {
@@ -916,7 +949,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
         }
     }
 
-    fn draw(&self, tree: &Tree, renderer: &mut Renderer, _theme: &Theme, _style: &renderer::Style, layout: Layout<'_>, _cursor: mouse::Cursor, _viewport: &Rectangle) {
+    fn draw(&self, tree: &Tree, renderer: &mut Renderer, theme: &Theme, style: &renderer::Style, layout: Layout<'_>, cursor: mouse::Cursor, _viewport: &Rectangle) {
         let s = tree.state.downcast_ref::<State>();
         let Some(look) = s.look else { return };
         let now = s.now;
@@ -946,6 +979,10 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
                 r.with_layer(shown, |r| part.page.draw_in(&*n.page, r, l.content + o, shown, 1.0, now));
             });
         }
+        // The layer over the side panel, never cut to it.
+        let all = layout.bounds();
+        let over_at = layout.children().next().expect("over");
+        renderer.with_layer(all, |r| self.over.as_widget().draw(&tree.children[0], r, theme, style, over_at, cursor, &all));
         let alpha = s.alpha.value(now).clamp(0.0, 1.0);
         if alpha <= 0.0 || look.shown.height <= 0.0 {
             return;
@@ -966,7 +1003,11 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
         });
     }
 
-    fn mouse_interaction(&self, tree: &Tree, _layout: Layout<'_>, _cursor: mouse::Cursor, _viewport: &Rectangle, _renderer: &Renderer) -> mouse::Interaction {
+    fn mouse_interaction(&self, tree: &Tree, layout: Layout<'_>, cursor: mouse::Cursor, viewport: &Rectangle, renderer: &Renderer) -> mouse::Interaction {
+        let on_over = self.over.as_widget().mouse_interaction(&tree.children[0], layout.children().next().expect("over"), cursor, viewport, renderer);
+        if on_over != mouse::Interaction::None {
+            return on_over;
+        }
         let s = tree.state.downcast_ref::<State>();
         let menu = s.alive && self.pages[s.current].1.clickable(&*s.pages[s.current]);
         let side = self.side.as_ref().zip(s.side.as_ref()).is_some_and(|(part, side)| part.page.clickable(&*side.page));
@@ -976,10 +1017,12 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
 
     /// The side panel's page by its name, so what it keeps is read off it as it shuts
     /// (`menu::read`, `side::kept`).
-    fn operate(&mut self, tree: &mut Tree, layout: Layout<'_>, _renderer: &Renderer, operation: &mut dyn iced::advanced::widget::Operation) {
+    fn operate(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &Renderer, operation: &mut dyn iced::advanced::widget::Operation) {
         if let Some(side) = tree.state.downcast_mut::<State>().side.as_mut() {
             operation.custom(Some(&side::id()), layout.bounds(), side.page.as_mut());
         }
+        // The layer over the side panel (a long menu's scroll).
+        self.over.as_widget_mut().operate(&mut tree.children[0], layout.children().next().expect("over"), renderer, operation);
     }
 }
 

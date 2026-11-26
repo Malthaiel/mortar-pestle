@@ -132,12 +132,6 @@ pub fn focused_output() -> Option<String> {
     ask("FocusedOutput")?["name"].as_str().map(String::from)
 }
 
-/// niri's focused window's id (the keyboard's), asked on the caller's thread: a
-/// capture pop-up reads it as it opens, since its own keyboard hold may change it.
-pub fn focused_window() -> Option<u64> {
-    ask("FocusedWindow")?["id"].as_u64()
-}
-
 /// niri's windows with their names, asked on the caller's thread (the bar keeps no names:
 /// a renamed window wakes nothing, `Window`): id, workspace, program and name.
 pub fn named_windows() -> Vec<(u64, Option<u64>, String, String)> {

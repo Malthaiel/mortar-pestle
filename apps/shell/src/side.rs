@@ -23,12 +23,10 @@
 //! Over Quick toggles, the screen recorder (`recorder.rs`, Caelestia's `Record.qml`,
 //! back by his ask 2026-11-05: Caelestia's order, keep awake left out): its height
 //! glides as its list opens or a recording starts, the list's box's bottom with it.
-//! Quick toggles, no title (his call 2026-11-04): a centred row of strip pills (`Pill`),
-//! a gap-2 apart: dark / light (`mp-theme toggle`) and do not disturb, each picture
-//! showing what is on now; then [replay] and [camera] (back from the top strip, Left
-//! Strip Return step 5), each pressed folding the panel and opening its pop-up
-//! (`capture.rs`). While a recording runs the replay pill shows a red dot and its time;
-//! a moment after a clip is saved, a check.
+//! Quick toggles, no title (his call 2026-11-04): a centred strip pill (`Pill`): dark /
+//! light (`mp-theme toggle`) and do not disturb, each picture showing what is on now. The
+//! replay and camera pills and their pop-ups went 2026-11-26 (his ask): saving a clip and
+//! the replay's settings are the recorder box's.
 
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
@@ -49,7 +47,7 @@ use crate::popups::{self, centred, say};
 use mp_ui::words::{self, cut, tall, width};
 use crate::record::Live;
 use crate::recorder::{self, Part, Recorder};
-use crate::{icon, style};
+use crate::{capture, icon, style};
 
 /// The panel's width: Caelestia's `sizes.sidebar.width` (its notices' too).
 pub const WIDTH: f32 = popups::WIDTH;
@@ -89,12 +87,12 @@ fn dino() -> u32 {
 }
 const NO_BODY: &str = "No body here! :/";
 
-/// The two switches pick 0 and 1, then the pin, the replay pill, the camera; the
-/// recorder box starts a mode (`START` + its place in `recorder::MODES`), pauses, stops,
+/// The two switches pick 0 and 1, then the pin; the recorder box saves a clip, opens its
+/// settings, starts a mode (`START` + its place in `recorder::MODES`), pauses, stops,
 /// takes a screenshot (`SNAP` + its place in `recorder::SHOTS`).
 pub const PIN: usize = 2;
-pub const REC: usize = 3;
-pub const SHOT: usize = 4;
+pub const SAVE: usize = 3;
+pub const SETTINGS: usize = 4;
 pub const START: usize = 5;
 pub const PAUSE: usize = START + recorder::MODES.len();
 pub const STOP: usize = PAUSE + 1;
@@ -253,16 +251,9 @@ pub struct Pictures {
     /// Each switch's pictures by what is on now (plain, lit): light / dark (a sun, a
     /// moon), notices / do not disturb (a bell, a bell struck through).
     switches: [[[image::Handle; 2]; 2]; 2],
-    /// The capture pills': instant replay, the check after a save, a recording's red dot
-    /// (the rulebook's error), the camera; the widest digit and the colon, so the
-    /// recording's time holds still as it counts.
-    replay: [image::Handle; 2],
-    check: [image::Handle; 2],
-    dot: [image::Handle; 2],
-    camera: [image::Handle; 2],
-    digit_w: f32,
-    colon_w: f32,
     rec: recorder::Pictures,
+    /// The recorder's settings menu's (`capture::Capture::menu`).
+    pub menu: capture::Pictures,
 }
 
 impl Pictures {
@@ -275,19 +266,9 @@ impl Pictures {
             down: icon::svg(pic!("bx-chevron-down"), style::ICON_SM, c.muted),
             up: icon::svg(pic!("bx-chevron-up"), style::ICON_SM, c.muted),
             switches: [[pair(pic!("bx-sun")), pair(pic!("bx-moon"))], [pair(pic!("bx-bell")), pair(pic!("bx-bell-slash"))]],
-            replay: pair(pic!("bx-repeat")),
-            check: pair(pic!("bx-check")),
-            dot: [icon::svg(pic!("bx-circle"), style::ICON, c.warn), icon::svg(pic!("bx-circle"), style::ICON, c.ink)],
-            camera: pair(pic!("bx-camera")),
-            digit_w: (0..10).map(|d| width(&d.to_string(), style::SMALL)).fold(0.0, f32::max),
-            colon_w: width(":", style::SMALL),
             rec: recorder::Pictures::new(c),
+            menu: capture::Pictures::new(c),
         }
-    }
-
-    /// A recording's time's room: each digit as wide as the widest.
-    fn time_w(&self, time: &str) -> f32 {
-        time.chars().map(|c| if c.is_ascii_digit() { self.digit_w } else { self.colon_w }).sum::<f32>().ceil()
     }
 }
 
@@ -300,12 +281,11 @@ pub struct Side<'a> {
     pub dark: bool,
     /// Kept open by the pin.
     pub pinned: bool,
-    /// A recording's time while one runs; a clip saved a moment ago.
-    pub recording: Option<&'a str>,
-    pub saved: bool,
-    /// The recording running, and a start asked for not yet seen (the recorder box's).
+    /// The recording running, a start asked for not yet seen, the instant replay on (the
+    /// recorder box's).
     pub live: Option<Live>,
     pub starting: bool,
+    pub replay: bool,
     pub colours: Colours,
     pub cards: &'a popups::Pictures,
     pub pictures: &'a Pictures,
@@ -410,8 +390,6 @@ enum Over {
     Clear,
     Pin,
     Switch(usize),
-    /// The replay pill (0) or the camera (1).
-    Capture(usize),
     Rec(Part),
 }
 
@@ -450,7 +428,6 @@ pub struct State {
     over: Over,
     press: Option<Press>,
     switches: Glide,
-    capture: [Glide; 2],
     rec: recorder::State,
     /// The content's height, as tall as its room (`Body::fit`).
     height: f32,
@@ -472,7 +449,7 @@ impl Side<'_> {
     }
 
     fn recorder(&self) -> Recorder<'_> {
-        Recorder { live: self.live, starting: self.starting, colours: self.colours, pictures: &self.pictures.rec }
+        Recorder { live: self.live, starting: self.starting, replay: self.replay, colours: self.colours, pictures: &self.pictures.rec }
     }
 
     /// The recorder's box, from the content's top left: over the switches, its height
@@ -514,29 +491,9 @@ impl Side<'_> {
         Pill(vec![Item { picture: &s[0][self.dark as usize], word: None }, Item { picture: &s[1][self.quiet as usize], word: None }])
     }
 
-    /// The capture pills: replay (a recording's red dot and time, the check a moment
-    /// after a save) and the camera.
-    fn capture(&self) -> [Pill<'_>; 2] {
-        let p = self.pictures;
-        let replay = match self.recording {
-            Some(time) => Item { picture: &p.dot, word: Some((time, p.time_w(time))) },
-            None => Item { picture: if self.saved { &p.check } else { &p.replay }, word: None },
-        };
-        [Pill(vec![replay]), Pill(vec![Item { picture: &p.camera, word: None }])]
-    }
-
-    /// The row's pills from the content's top left (the switches, replay, the camera):
-    /// centred, a gap-2 apart.
-    fn pills_at(&self, s: &State) -> [Point; 3] {
-        let [rec, shot] = self.capture();
-        let ws = [self.switches().w(), rec.w(), shot.w()];
-        let mut x = ((inside() - ws.iter().sum::<f32>() - 2.0 * style::GAP_2) / 2.0).round();
-        let y = self.switches_y(s) + row_top();
-        ws.map(|w| {
-            let at = Point::new(x, y);
-            x += w + style::GAP_2;
-            at
-        })
+    /// The switches' pill from the content's top left: centred.
+    fn pills_at(&self, s: &State) -> Point {
+        Point::new(((inside() - self.switches().w()) / 2.0).round(), self.switches_y(s) + row_top())
     }
 
     /// A card's notices with their places from the card's top left: one line each shut
@@ -579,15 +536,8 @@ impl Side<'_> {
         if let Some(part) = self.recorder().over(&s.rec, Point::new(p.x - rec.x, p.y - rec.y), rec.height, now) {
             return Over::Rec(part);
         }
-        let [at, rec_at, shot_at] = self.pills_at(s);
-        let switches = self.switches();
-        if let Some(i) = switches.at(at, p) {
+        if let Some(i) = self.switches().at(self.pills_at(s), p) {
             return Over::Switch(i);
-        }
-        for (t, (pill, at)) in self.capture().iter().zip([rec_at, shot_at]).enumerate() {
-            if pill.at(at, p).is_some() {
-                return Over::Capture(t);
-            }
         }
         if Self::pin_rect().contains(p) {
             return Over::Pin;
@@ -676,7 +626,6 @@ impl Body for Side<'_> {
             over: Over::Nothing,
             press: None,
             switches: Glide::new(),
-            capture: [Glide::new(), Glide::new()],
             rec: self.recorder().state(),
             height: 0.0,
         }
@@ -764,7 +713,6 @@ impl Body for Side<'_> {
             || s.scroll.moving(now)
             || s.bar.moving(now)
             || s.switches.moving(now)
-            || s.capture.iter().any(|g| g.moving(now))
             || self.recorder().moving(&s.rec, now)
             || any(&s.y)
             || any(&s.h)
@@ -818,10 +766,6 @@ impl Side<'_> {
         let rec = self.rec_rect(s, now);
         self.recorder().hover(&mut s.rec, part, at.map(|p| Point::new(p.x - rec.x, p.y - rec.y)), now);
         s.bar.hover(at.is_some_and(|p| self.list_rect(s, now).contains(p)), now);
-        let pills = self.capture();
-        for (t, glide) in s.capture.iter_mut().enumerate() {
-            glide.go((s.over == Over::Capture(t)).then(|| pills[t].span(0)), now);
-        }
         let toggle = |s: &mut State, app: String| {
             if !s.open.remove(&app) {
                 s.open.insert(app);
@@ -868,9 +812,11 @@ impl Side<'_> {
                 let Some(p) = at else { return Reply::None };
                 match s.over.clone() {
                     Over::Nothing => return Reply::None,
-                    Over::Rec(part) => return self.recorder().press(&mut s.rec, part, now),
+                    Over::Rec(part) => {
+                        let r = self.rec_rect(s, now);
+                        return self.recorder().press(&mut s.rec, part, Vector::new(r.x, r.y), s.height, now);
+                    }
                     Over::Switch(i) => return Reply::Pick(i),
-                    Over::Capture(t) => return Reply::Pick(REC + t),
                     Over::Pin => return Reply::Pick(PIN),
                     Over::Clear => {
                         // Caelestia's pace: quicker the more there are.
@@ -896,6 +842,7 @@ impl Side<'_> {
                 Reply::Used
             }
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
+                self.recorder().release(&mut s.rec, now);
                 let Some(press) = s.press.take() else { return Reply::None };
                 match press.held {
                     Held::Group(app) => {
@@ -1012,12 +959,8 @@ impl Side<'_> {
         let fade = |colour: Color| Color { a: colour.a * alpha, ..colour };
         let card = at(Rectangle { x: 0.0, y: self.switches_y(s), width: inside(), height: switches_h() });
         renderer.fill_quad(quad(card, mp_ui::style::SECTION_CORNER), fade(col.ground));
-        let [p, rec, shot] = self.pills_at(s);
-        let on = |p: Point| Point::new(c.x + p.x, c.y + p.y);
-        self.switches().draw(renderer, on(p), &s.switches, col, alpha, clip, now);
-        for ((pill, p), glide) in self.capture().iter().zip([rec, shot]).zip(&s.capture) {
-            pill.draw(renderer, on(p), glide, col, alpha, clip, now);
-        }
+        let p = self.pills_at(s);
+        self.switches().draw(renderer, Point::new(c.x + p.x, c.y + p.y), &s.switches, col, alpha, clip, now);
         let r = self.rec_rect(s, now);
         let rec = Rectangle { x: (c.x + r.x).round(), y: (c.y + r.y).round(), width: r.width, height: r.height.round() };
         let part = match s.over {

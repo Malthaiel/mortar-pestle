@@ -1,43 +1,31 @@
-//! The capture pop-ups (Left Strip Return plan step 5, Malthaiel's asks 2026-11-05; the
-//! process side is `record.rs`, recordings are the side panel's box, `recorder.rs`).
-//! Quick toggles' [replay] and [camera] pills (`side.rs`) fold the panel and open one,
-//! centred on that screen over its windows, blurred (niri's layer rule on
-//! `mp-shell-capture`, in dots) and faded to the frame colour
-//! (`mp_ui::ask::over`): a card (`ask::bare`) of square picture buttons, no words
-//! anywhere but the settings page (Malthaiel's ask 2026-11-05): a 28 picture padded
-//! gap-3 (`mp_ui::ask::press`).
+//! What the screen capture runs (Left Strip Return plan step 5; the process side is
+//! `record.rs`, the side panel's box `recorder.rs`): recordings, the instant replay's
+//! saves and niri's screenshots, the recorder's settings menu, and the share card.
 //!
-//! - Instant replay (his pick 2026-11-05: the replay alone, recordings went to the
-//!   box): save the last 30 s / 1 min / 2 min (greyed while the replay is off),
-//!   Settings. While a recording runs the time shows on the panel's pill.
-//! - Screenshot: Whole screen, Region (niri's own picker), Window (the one focused as
-//!   the pop-up opened), Files.
+//! The capture pop-ups (the replay's and the screenshots', blurring the screen) went
+//! 2026-11-26 (his ask): the box saves a clip and takes the shots itself, and its settings
+//! face opens the menu (`Capture::menu`, `mp_ui::drop`'s, on the side panel's own layer):
+//! Instant Replay on / off and its sound (a check when on), its length and its screen (a
+//! check on the picked one). A pick sets it and shuts the menu, as Caelestia's.
 //!
-//! A button closes the pop-up, and its job runs once the surface is gone, so no shot or
-//! recording has it in. Settings slides a page in inside the card (`mp_ui::slide`, Back
-//! slides it out): Instant replay on / off and its sound (the switch,
-//! `mp_ui::switch::toggle`), its length and its screen (`mp_ui::drop::menu`'s rows, a
-//! check on the picked one). Esc or a click off the card closes it.
-//!
-//! One `Capture` (what runs) serves the panel, its recorder box and the pop-ups. Nothing
-//! runs at rest: /proc is read ten times a second only while a start, stop or save is
-//! awaited (or a saved clip's check shows), once a second while a recording runs.
+//! One `Capture` (what runs) serves the panel and its recorder box. Nothing runs at rest:
+//! /proc is read ten times a second only while a start, stop or save is awaited, once a
+//! second while a recording runs.
 
 use std::sync::atomic::Ordering::Relaxed;
 use std::thread;
 use std::time::Duration;
 
 use iced::time::Instant;
-use iced::widget::{column, container, image, row, space, text};
-use iced::{Alignment, Color, Element, Length, Subscription};
+use iced::widget::{column, container, image, row, space};
+use iced::{Color, Element, Length, Point, Rectangle, Size, Subscription};
 use mp_ui::pic;
 use mp_ui::drop::{self, Item, Pair};
-use mp_ui::style::{BODY, CONTROL, GAP_1, GAP_2, GAP_3, GAP_4, ICON, ICON_LG, ICON_XL, LINE_TIGHT, STROKE};
-use mp_ui::{ask, slide, switch};
+use mp_ui::style::{CONTROL, GAP_1, GAP_2, GAP_3, GAP_4, ICON, ICON_XL, STROKE};
+use mp_ui::ask;
 use serde_json::json;
 
 use crate::colours::Colours;
-use crate::icon;
 use crate::niri;
 use crate::record::{self, LENGTHS, Live, SAVED};
 
@@ -47,22 +35,10 @@ const POLL: u64 = 100;
 const SECOND: u64 = 1000;
 const GIVE_UP: Duration = Duration::from_secs(2);
 const SAVE_WAIT: Duration = Duration::from_secs(10);
-/// How long a saved clip's check shows, in ms.
-const CHECKED: u64 = 1500;
 
-/// A tile's side: its picture padded gap-3 all round.
-const TILE: f32 = 2.0 * GAP_3 + ICON_LG as f32;
-
-/// The replay's lengths' words, as `LENGTHS`; the settings page's switches' words.
-const LENGTH_WORDS: [&str; 3] = ["30 seconds", "1 minute", "2 minutes"];
-const SWITCHES: [&str; 2] = ["Instant replay", "Replay sound"];
-
-/// Which pop-up: the instant replay's or the screenshots' (the share card is `share`).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Card {
-    Record,
-    Shot,
-}
+/// The replay's lengths' words, as `LENGTHS`; the menu's switches' words.
+const LENGTH_WORDS: [&str; 3] = ["30 Seconds", "1 Minute", "2 Minutes"];
+const SWITCHES: [&str; 2] = ["Instant Replay", "Replay Sound"];
 
 /// niri's own screenshots, as his keys Print / Super+Shift+S / Alt+Print.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -72,7 +48,7 @@ pub enum Shot {
     Window,
 }
 
-/// A tile's job.
+/// A job the box asks for.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Kind {
     Replay,
@@ -85,11 +61,9 @@ pub enum Kind {
     Stop,
     Pause,
     Shot(Shot),
-    /// The screenshots' folder, in mp-files.
-    Files,
 }
 
-/// A setting flipped or picked on the settings page.
+/// A setting flipped or picked in the settings menu.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Set {
     ReplayOn,
@@ -99,13 +73,10 @@ pub enum Set {
     Screen(String),
 }
 
-/// What a pop-up tells the shell.
+/// What the settings menu or the share card tells the shell.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Out {
-    Act(Kind),
     Set(Set),
-    /// The settings page in (true) or out.
-    Page(bool),
     /// The share card: a tab shown (0 applications, 1 screens), a tile picked, Go Live.
     Tab(usize),
     Choose(Shared),
@@ -113,17 +84,11 @@ pub enum Out {
     Close,
 }
 
-/// The pop-ups' pictures, drawn as one opens (and on a recolour).
+/// The settings menu's row pictures (plain, lit): the replay, its sound, a length, a
+/// screen, the check.
 pub struct Pictures {
-    /// Instant replay, plain and greyed (the replay off).
-    replay: [image::Handle; 2],
-    full: image::Handle,
-    region: image::Handle,
-    window: image::Handle,
-    files: image::Handle,
-    settings: image::Handle,
-    /// The settings page's Back, and its rows' (plain, lit): a length, a screen, the check.
-    back: image::Handle,
+    replay: Pair,
+    sound: Pair,
     length: Pair,
     screen: Pair,
     check: Pair,
@@ -131,21 +96,8 @@ pub struct Pictures {
 
 impl Pictures {
     pub fn new(c: &Colours) -> Self {
-        let big = |svg: &[u8]| icon::svg(svg, ICON_LG, c.ink);
         let pair = |svg: &[u8]| Pair::new(svg, ICON, c.ink, c.ink);
-        let replay = pic!("bx-repeat");
-        Self {
-            replay: [big(replay), icon::svg(replay, ICON_LG, c.faint)],
-            full: big(pic!("bx-fullscreen")),
-            region: big(pic!("bx-square-dashed")),
-            window: big(pic!("bx-window")),
-            files: big(pic!("bx-folder")),
-            settings: big(pic!("bx-cog")),
-            back: icon::svg(pic!("bx-chevron-left"), ICON, c.ink),
-            length: pair(pic!("bx-clock")),
-            screen: pair(pic!("bx-desktop")),
-            check: pair(pic!("bx-check")),
-        }
+        Self { replay: pair(pic!("bx-repeat")), sound: pair(pic!("bx-volume-full")), length: pair(pic!("bx-clock")), screen: pair(pic!("bx-desktop")), check: pair(pic!("bx-check")) }
     }
 }
 
@@ -163,10 +115,8 @@ pub struct Capture {
     wait: Option<Wait>,
     /// A clip asked for at, and `SAVED` then: waited for till it changes.
     saving: Option<(Instant, u64)>,
-    /// A recording's clock, as the panel's pill shows it.
-    time: String,
-    /// His replay choices, and niri's screens to pick from (read as the settings first
-    /// show).
+    /// His replay choices, and niri's screens to pick from (read as the menu first
+    /// shows).
     want: record::Want,
     screens: Vec<(String, String, u64)>,
 }
@@ -174,20 +124,12 @@ pub struct Capture {
 impl Capture {
     /// Read live as the shell starts (a recording outlives a shell restart).
     pub fn new() -> Self {
-        let mut c = Self { live: record::look().live, wait: None, saving: None, time: String::new(), want: record::want(), screens: Vec::new() };
-        c.clock();
-        c
+        Self { live: record::look().live, wait: None, saving: None, want: record::want(), screens: Vec::new() }
     }
 
-    fn clock(&mut self) {
-        if let Some(l) = self.live {
-            self.time = record::clock(l.filmed(record::now_ms()));
-        }
-    }
-
-    /// A recording's clock while one runs.
-    pub fn recording(&self) -> Option<&str> {
-        self.live.map(|_| self.time.as_str())
+    /// The instant replay on (Save Clip in reach).
+    pub fn replay(&self) -> bool {
+        self.want.on
     }
 
     /// The recording running, and a start asked for and not yet seen (the box's state).
@@ -199,14 +141,9 @@ impl Capture {
         matches!(self.wait, Some(Wait::Start(..)))
     }
 
-    /// A clip saved a moment ago: the replay picture shows a check.
-    pub fn checked() -> bool {
-        record::now_ms().saturating_sub(SAVED.load(Relaxed)) < CHECKED
-    }
-
     /// How often it wants reading now, in ms; none at rest.
     fn pace(&self) -> Option<u64> {
-        if self.wait.is_some() || self.saving.is_some() || Self::checked() { Some(POLL) } else { self.live.map(|_| SECOND) }
+        if self.wait.is_some() || self.saving.is_some() { Some(POLL) } else { self.live.map(|_| SECOND) }
     }
 
     /// Its reads, on a thread of their own at `pace` (as the clock's minutes).
@@ -246,11 +183,10 @@ impl Capture {
             }
             None => self.live = self.live.and_then(|l| l.again()),
         }
-        self.clock();
     }
 
-    /// A tile's or the box's job, run once the pop-up has gone: a recording films
-    /// `output` (the box's screen), a window shot takes `window` (focused as it opened).
+    /// The box's job (a shot once the panel has gone): a recording films `output` (the
+    /// box's screen), a window shot takes `window` (niri's focused one when none).
     pub fn act(&mut self, kind: Kind, output: &str, window: Option<u64>, c: &Colours) {
         let now = Instant::now();
         match kind {
@@ -271,7 +207,6 @@ impl Capture {
             Kind::Pause => {
                 if let Some(l) = self.live {
                     self.live = record::pause(&l);
-                    self.clock();
                 }
             }
             Kind::Shot(shot) => niri::act(match shot {
@@ -279,7 +214,6 @@ impl Capture {
                 Shot::Region => json!({ "Screenshot": { "show_pointer": true, "path": null } }),
                 Shot::Window => json!({ "ScreenshotWindow": { "id": window, "write_to_disk": true, "show_pointer": false, "path": null } }),
             }),
-            Kind::Files => record::show(&record::shots_folder()),
         }
     }
 
@@ -295,59 +229,30 @@ impl Capture {
         record::set_want(w);
     }
 
-    /// niri's screens, for the replay's screen rows: read as the settings first show.
+    /// niri's screens, for the replay's screen rows: read as the menu first shows.
     pub fn read_screens(&mut self) {
         if self.screens.is_empty() {
             self.screens = niri::screens();
         }
     }
 
-    /// The card's tiles: picture and job (none: greyed).
-    fn tiles<'a>(&'a self, card: Card, p: &'a Pictures) -> Vec<(&'a image::Handle, Option<Out>)> {
-        let act = |k| Some(Out::Act(k));
-        match card {
-            Card::Shot => vec![(&p.full, act(Kind::Shot(Shot::Screen))), (&p.region, act(Kind::Shot(Shot::Region))), (&p.window, act(Kind::Shot(Shot::Window))), (&p.files, act(Kind::Files))],
-            Card::Record => {
-                let on = self.want.on;
-                vec![(&p.replay[!on as usize], on.then_some(Out::Act(Kind::Replay))), (&p.settings, Some(Out::Page(true)))]
-            }
-        }
-    }
-
-    /// The pop-up: card `card` (with its settings page in), centred on the screen faded
-    /// to the frame colour; it glides to the shown page's size.
-    pub fn view<'a>(&'a self, card: Card, settings: bool, p: &'a Pictures, c: &Colours) -> Element<'a, Out> {
-        let row = row(self.tiles(card, p).into_iter().map(|(picture, on)| tile(picture, on, c))).spacing(GAP_2);
-        let inside: Element<'a, Out> = match card {
-            Card::Shot => row.into(),
-            Card::Record => slide::slide(vec![row.into(), self.settings(p, c)], settings as usize).into(),
-        };
-        ask::over(ask::bare(inside, c), Out::Close, c)
-    }
-
-    /// The settings page: Back, the switches, the replay's lengths and screens; as wide
-    /// as its widest part, measured (the rows' menu, or a switch's words and the switch).
-    fn settings<'a>(&'a self, p: &'a Pictures, c: &Colours) -> Element<'a, Out> {
-        let c = *c;
-        let words = |s: &'a str| text(s).size(BODY).line_height(LINE_TIGHT).color(c.ink);
-        let back = row![image(p.back.clone()).width(ICON).height(ICON), words("Back")].spacing(GAP_1).align_y(Alignment::Center);
-        let back = ask::press(back, CONTROL, GAP_3, c.wash, c.ink, Some(Out::Page(false)));
-        let switch = |label: &'a str, on: bool, set: Set| row![words(label), space::horizontal(), switch::toggle(on, &c, Out::Set(set))].align_y(Alignment::Center).height(CONTROL);
+    /// The settings menu (`mp_ui::drop`'s, his ask 2026-11-26), from the settings face
+    /// `face` in the panel content's places (`content` tall): under it, their right edges
+    /// in line, a gap-1 apart (Caelestia's `Menu` attached to its expand button), above it
+    /// when there is no room under.
+    pub fn menu<'a>(&'a self, (face, content): (Rectangle, f32), p: &'a Pictures, c: &Colours) -> Element<'a, Out> {
         let want = &self.want;
-        let mut rows = vec![Item::Header("Replay length")];
-        rows.extend(LENGTHS.iter().zip(LENGTH_WORDS).map(|(&secs, label)| Item::Row(drop::Row { icon: p.length.clone(), label, after: None, picked: want.secs == secs, pick: Out::Set(Set::Length(secs)) })));
-        rows.push(Item::Header("Replay screen"));
-        rows.extend(self.screens.iter().map(|(name, model, _)| Item::Row(drop::Row { icon: p.screen.clone(), label: model.as_str(), after: None, picked: want.screen == *name, pick: Out::Set(Set::Screen(name.clone())) })));
-        let labels = SWITCHES.iter().map(|l| mp_ui::words::shaped(l, BODY, text::Shaping::Auto)).fold(0.0, f32::max);
-        let w = drop::width(&rows).max(labels + GAP_3 + switch::size().width).ceil();
-        column![back, switch(SWITCHES[0], want.on, Set::ReplayOn), switch(SWITCHES[1], want.sound, Set::ReplaySound), drop::menu(rows, Some(&p.check), c),].spacing(GAP_2).width(w).into()
+        let row = |icon: &Pair, label, picked, set| Item::Row(drop::Row { icon: icon.clone(), label, after: None, picked, pick: Out::Set(set) });
+        let mut rows = vec![row(&p.replay, SWITCHES[0], want.on, Set::ReplayOn), row(&p.sound, SWITCHES[1], want.sound, Set::ReplaySound), Item::Header("Replay Length")];
+        rows.extend(LENGTHS.iter().zip(LENGTH_WORDS).map(|(&secs, label)| row(&p.length, label, want.secs == secs, Set::Length(secs))));
+        rows.push(Item::Header("Replay Screen"));
+        rows.extend(self.screens.iter().map(|(name, model, _)| row(&p.screen, model.as_str(), want.screen == *name, Set::Screen(name.clone()))));
+        let (w, h) = (drop::width(&rows), drop::height(&rows));
+        let under = face.y + face.height + GAP_1;
+        let y = if under + h <= content { under } else { face.y - GAP_1 - h };
+        let room = Size::new(face.x + face.width, content);
+        drop::layer(rows, Some(&p.check), *c, Point::new(face.x + face.width - w, y), room, Out::Close)
     }
-}
-
-/// A tile: its picture, square, on the panel colour; no job greys it and nothing
-/// presses it (`ask::press` with none).
-fn tile<'a>(picture: &image::Handle, on: Option<Out>, c: &Colours) -> Element<'a, Out> {
-    ask::press(image(picture.clone()).width(ICON_LG).height(ICON_LG), TILE, GAP_3, c.wash, c.ink, on)
 }
 
 /// What a share card's tile shares: a screen by niri's name, a window by niri's id.
