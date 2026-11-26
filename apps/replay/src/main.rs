@@ -158,6 +158,12 @@ fn open(name: &str) -> Result<(kms::Screen, kms::Helper, gpu::Gpu, enc::Encoder,
 /// same settings, same surroundings, makes and uses everything once first (`warm`); the
 /// driver keeps the compiled result on the drive (`~/.cache/nvidia/GLCache`) and this run
 /// finds it there. A failed warm-up only costs that memory: said, and the run goes on.
+///
+/// Not covered, and nothing here can cover it (measured 2026-11-25, driver 620.73.04): 8-18 s
+/// into some runs the driver builds a shader on a thread of its own and keeps +15-28 MB for the
+/// program's life. It follows no call of ours (not the picture count: a 300-picture warm-up did
+/// not wake it; not the pointer; not a busy screen), no driver setting stops it, and a start that
+/// finds its result in the cache stays flat. `ram_check`'s line counts it in.
 fn warm_up(screen: &str) {
     let ran = std::env::current_exe().and_then(|me| std::process::Command::new(me).args(["--warm", "--screen", screen]).status());
     match ran {
