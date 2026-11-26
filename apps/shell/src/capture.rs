@@ -3,12 +3,17 @@
 //! saves and niri's screenshots, the recorder's settings menu, and the share card.
 //!
 //! The capture pop-ups (the replay's and the screenshots', blurring the screen) went
-//! 2026-11-26 (his ask): the box saves a clip and takes the shots itself, and its settings
-//! face opens the menu (`Capture::menu`, `mp_ui::drop`'s, on the side panel's own layer):
-//! Instant Replay on / off and its sound (a check when on), its length and its screen (a
-//! check on the picked one). A pick sets it and shuts the menu, as Caelestia's.
+//! 2026-11-26 (his ask): the tools save a clip and take the shots themselves, and each
+//! gear opens a menu (`Capture::menu`, `mp_ui::drop`'s, on the sheet's top layer): the
+//! recorder's Record Sound (the PC's sound in a recording, out of its button row since
+//! Right Panel Split step 2, his pick), Instant Replay on / off and its sound (a check
+//! when on), its length and its screen (a check on the picked one); the screenshots' Show
+//! Pointer (niri's `show_pointer` for whole-screen and area shots, his pick). A pick sets
+//! it and shuts the menu, as Caelestia's. Record Sound and Show Pointer are remembered
+//! across strip restarts in a file of their own (`choices`, his pick "Remember both"),
+//! the replay's file keeping its shape.
 //!
-//! One `Capture` (what runs) serves the panel and its recorder box. Nothing runs at rest:
+//! One `Capture` (what runs) serves the tools. Nothing runs at rest:
 //! /proc is read ten times a second only while a start, stop or save is awaited, once a
 //! second while a recording runs.
 
@@ -40,6 +45,12 @@ const SAVE_WAIT: Duration = Duration::from_secs(10);
 const LENGTH_WORDS: [&str; 3] = ["30 Seconds", "1 Minute", "2 Minutes"];
 const SWITCHES: [&str; 2] = ["Instant Replay", "Replay Sound"];
 
+/// Record Sound and Show Pointer: `sound pointer`, either word `mute` / `no-pointer` when
+/// off; none saved yet = no sound, the pointer shown.
+fn choices() -> std::path::PathBuf {
+    crate::apps::state("capture")
+}
+
 /// niri's own screenshots, as his keys Print / Super+Shift+S / Alt+Print.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Shot {
@@ -52,11 +63,10 @@ pub enum Shot {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Kind {
     Replay,
-    /// A recording of the whole screen, or of an area picked first (slurp), with or
-    /// without the PC's sound (the side panel's box).
+    /// A recording of the whole screen, or of an area picked first (slurp), with the
+    /// PC's sound when Record Sound is on.
     Record {
         region: bool,
-        sound: bool,
     },
     Stop,
     Pause,
@@ -66,6 +76,8 @@ pub enum Kind {
 /// A setting flipped or picked in the settings menu.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Set {
+    RecordSound,
+    ShowPointer,
     ReplayOn,
     ReplaySound,
     Length(u32),
@@ -84,20 +96,21 @@ pub enum Out {
     Close,
 }
 
-/// The settings menu's row pictures (plain, lit): the replay, its sound, a length, a
-/// screen, the check.
+/// The settings menus' row pictures (plain, lit): the replay, the sound, a length, a
+/// screen, the pointer, the check.
 pub struct Pictures {
     replay: Pair,
     sound: Pair,
     length: Pair,
     screen: Pair,
+    pointer: Pair,
     check: Pair,
 }
 
 impl Pictures {
     pub fn new(c: &Colours) -> Self {
         let pair = |svg: &[u8]| Pair::new(svg, ICON, c.ink, c.ink);
-        Self { replay: pair(pic!("bx-repeat")), sound: pair(pic!("bx-volume-full")), length: pair(pic!("bx-clock")), screen: pair(pic!("bx-desktop")), check: pair(pic!("bx-check")) }
+        Self { replay: pair(pic!("bx-repeat")), sound: pair(pic!("bx-volume-full")), length: pair(pic!("bx-clock")), screen: pair(pic!("bx-desktop")), pointer: pair(pic!("bx-mouse")), check: pair(pic!("bx-check")) }
     }
 }
 
@@ -119,12 +132,18 @@ pub struct Capture {
     /// shows).
     want: record::Want,
     screens: Vec<(String, String, u64)>,
+    /// Record Sound and Show Pointer (`choices`).
+    sound: bool,
+    pointer: bool,
 }
 
 impl Capture {
     /// Read live as the shell starts (a recording outlives a shell restart).
     pub fn new() -> Self {
-        Self { live: record::look().live, wait: None, saving: None, want: record::want(), screens: Vec::new() }
+        let kept = std::fs::read_to_string(choices()).unwrap_or_default();
+        let mut words = kept.split_whitespace();
+        let (sound, pointer) = (words.next() == Some("sound"), words.next() != Some("no-pointer"));
+        Self { live: record::look().live, wait: None, saving: None, want: record::want(), screens: Vec::new(), sound, pointer }
     }
 
     /// The instant replay on (Save Clip in reach).
@@ -194,8 +213,8 @@ impl Capture {
                 self.saving = Some((now, SAVED.load(Relaxed)));
                 record::save();
             }
-            Kind::Record { region, sound } => {
-                record::start(output, region, sound, c.accent, c.frame);
+            Kind::Record { region } => {
+                record::start(output, region, self.sound, c.accent, c.frame);
                 self.wait = Some(Wait::Start(now, now));
             }
             Kind::Stop => {
@@ -210,17 +229,27 @@ impl Capture {
                 }
             }
             Kind::Shot(shot) => niri::act(match shot {
-                Shot::Screen => json!({ "ScreenshotScreen": { "write_to_disk": true, "show_pointer": true, "path": null } }),
-                Shot::Region => json!({ "Screenshot": { "show_pointer": true, "path": null } }),
+                Shot::Screen => json!({ "ScreenshotScreen": { "write_to_disk": true, "show_pointer": self.pointer, "path": null } }),
+                Shot::Region => json!({ "Screenshot": { "show_pointer": self.pointer, "path": null } }),
                 Shot::Window => json!({ "ScreenshotWindow": { "id": window, "write_to_disk": true, "show_pointer": false, "path": null } }),
             }),
         }
     }
 
-    /// A setting flipped or picked: the replay is brought in line at once.
+    /// A setting flipped or picked: the replay is brought in line at once; Record Sound
+    /// and Show Pointer are kept in their own file.
     pub fn set(&mut self, set: Set) {
+        if matches!(set, Set::RecordSound | Set::ShowPointer) {
+            match set {
+                Set::RecordSound => self.sound = !self.sound,
+                _ => self.pointer = !self.pointer,
+            }
+            let text = format!("{} {}\n", if self.sound { "sound" } else { "mute" }, if self.pointer { "pointer" } else { "no-pointer" });
+            return crate::apps::save(&choices(), text);
+        }
         let w = &mut self.want;
         match set {
+            Set::RecordSound | Set::ShowPointer => {}
             Set::ReplayOn => w.on = !w.on,
             Set::ReplaySound => w.sound = !w.sound,
             Set::Length(secs) => w.secs = secs,
@@ -236,22 +265,26 @@ impl Capture {
         }
     }
 
-    /// The settings menu (`mp_ui::drop`'s, his ask 2026-11-26), from the settings face
-    /// `face` in the panel content's places (`content` tall): under it, their right edges
-    /// in line, a gap-1 apart (Caelestia's `Menu` attached to its expand button), above it
-    /// when there is no room under.
-    pub fn menu<'a>(&'a self, (face, content): (Rectangle, f32), p: &'a Pictures, c: &Colours) -> Element<'a, Out> {
+    /// A gear's settings menu (`mp_ui::drop`'s, his asks 2026-11-26; 0 the recorder's,
+    /// 1 the screenshots'), from its button row `row` on a sheet `room` big: under it,
+    /// their right edges in line (the gear is the row's last), a gap-1 apart (Caelestia's
+    /// `Menu` attached to its button), above it when there is no room under.
+    pub fn menu<'a>(&'a self, which: usize, row: Rectangle, room: Size, p: &'a Pictures, c: &Colours) -> Element<'a, Out> {
         let want = &self.want;
-        let row = |icon: &Pair, label, picked, set| Item::Row(drop::Row { icon: icon.clone(), label, after: None, picked, pick: Out::Set(set) });
-        let mut rows = vec![row(&p.replay, SWITCHES[0], want.on, Set::ReplayOn), row(&p.sound, SWITCHES[1], want.sound, Set::ReplaySound), Item::Header("Replay Length")];
-        rows.extend(LENGTHS.iter().zip(LENGTH_WORDS).map(|(&secs, label)| row(&p.length, label, want.secs == secs, Set::Length(secs))));
-        rows.push(Item::Header("Replay Screen"));
-        rows.extend(self.screens.iter().map(|(name, model, _)| row(&p.screen, model.as_str(), want.screen == *name, Set::Screen(name.clone()))));
+        let check = |icon: &Pair, label, picked, set| Item::Row(drop::Row { icon: icon.clone(), label, after: None, picked, pick: Out::Set(set) });
+        let rows = if which == 0 {
+            let mut rows = vec![check(&p.sound, "Record Sound", self.sound, Set::RecordSound), check(&p.replay, SWITCHES[0], want.on, Set::ReplayOn), check(&p.sound, SWITCHES[1], want.sound, Set::ReplaySound), Item::Header("Replay Length")];
+            rows.extend(LENGTHS.iter().zip(LENGTH_WORDS).map(|(&secs, label)| check(&p.length, label, want.secs == secs, Set::Length(secs))));
+            rows.push(Item::Header("Replay Screen"));
+            rows.extend(self.screens.iter().map(|(name, model, _)| check(&p.screen, model.as_str(), want.screen == *name, Set::Screen(name.clone()))));
+            rows
+        } else {
+            vec![check(&p.pointer, "Show Pointer", self.pointer, Set::ShowPointer)]
+        };
         let (w, h) = (drop::width(&rows), drop::height(&rows));
-        let under = face.y + face.height + GAP_1;
-        let y = if under + h <= content { under } else { face.y - GAP_1 - h };
-        let room = Size::new(face.x + face.width, content);
-        drop::layer(rows, Some(&p.check), *c, Point::new(face.x + face.width - w, y), room, Out::Close)
+        let under = row.y + row.height + GAP_1;
+        let y = if under + h <= room.height { under } else { row.y - GAP_1 - h };
+        drop::layer(rows, Some(&p.check), *c, Point::new(row.x + row.width - w, y), room, Out::Close)
     }
 }
 

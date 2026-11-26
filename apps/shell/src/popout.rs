@@ -210,14 +210,13 @@ impl<'a, Message: 'a> Popout<'a, Message> {
 
     /// The tools on the same sheet, out of the frame's bottom side in the right corner:
     /// `view` laid out `side::inside()` wide.
-    #[allow(dead_code, reason = "Right Panel Split step 2's second part puts the corner's tools here")]
     pub fn tools(self, view: impl Into<Element<'a, Message>>, open: bool, on_event: impl Fn(MenuEvent) -> Message + 'a) -> Self {
         Self { tools_view: view.into(), tools: Some(ToolsPart { open, on_event: Box::new(on_event) }), ..self }
     }
 
-    /// A layer from the side panel's content's top left to the sheet's far corner, over
-    /// it and never cut to it: its menus (the recorder's settings, `mp_ui::drop::layer`),
-    /// as `mp_ui::drawer`'s `over`. A menu goes here, never in a `stack` over the sheet:
+    /// A layer over the whole sheet, from its top left, never cut to a part: their menus
+    /// (the tools' gears', `mp_ui::drop::layer`, placed by the sheet's own layout places,
+    /// as a part inside reads them with `mp_ui::measured`), as `mp_ui::drawer`'s `over`. A menu goes here, never in a `stack` over the sheet:
     /// iced's `Stack` tells a lower layer the pointer has gone while it is over an upper
     /// one, and the panel would shut under its menu.
     /// While it holds a menu the whole sheet takes the pointer (a menu may reach past the
@@ -228,6 +227,7 @@ impl<'a, Message: 'a> Popout<'a, Message> {
     }
 
     /// The side panel on the same sheet, out of the frame's right side.
+    #[allow(dead_code, reason = "Right Panel Split step 3: the right panel, its slot holding ordinary parts")]
     pub fn side(self, page: Box<dyn Page + 'a>, open: bool, on_event: impl Fn(MenuEvent) -> Message + 'a) -> Self {
         Self { side: Some(SidePart { page, open, on_event: Box::new(on_event) }), ..self }
     }
@@ -981,10 +981,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
             }
             None => s.notices = None,
         }
-        // The layer over the side panel, from its content's top left as last drawn.
-        let corner = s.side.as_ref().and_then(|d| d.look).map_or(Point::ORIGIN, |l| Point::new(l.content.x - s.left, l.content.y - style::BAR));
         let room = limits.max();
-        let rest = Size::new((room.width - corner.x).max(0.0), (room.height - corner.y).max(0.0));
         // The tools' state comes and goes with them; what they hold is laid out at rest,
         // its slide only drawn (`draw`).
         match &self.tools {
@@ -995,13 +992,14 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
         }
         let frame = s.frame;
         let most = Size::new(side::inside(), (column(&frame).height - 2.0 * PAD).max(0.0));
-        let over = self.over.as_widget_mut().layout(&mut tree.children[0], renderer, &layout::Limits::new(Size::ZERO, rest));
+        // The layer over the sheet, from its top left (the sheet's own layout places).
+        let over = self.over.as_widget_mut().layout(&mut tree.children[0], renderer, &layout::Limits::new(Size::ZERO, room));
         let tools = self.tools_view.as_widget_mut().layout(&mut tree.children[1], renderer, &layout::Limits::new(Size::ZERO, most));
         let size = tools.size();
         tree.state.downcast_mut::<State>().tools_size = size;
         let at = tools_rest(&frame, tools_h(size));
         let tools_at = Point::new(at.x + PAD - (self.screen.width - room.width), at.y + PAD - style::BAR);
-        layout::Node::with_children(room, vec![over.move_to(corner), tools.move_to(tools_at)])
+        layout::Node::with_children(room, vec![over, tools.move_to(tools_at)])
     }
 
     fn update(&mut self, tree: &mut Tree, event: &Event, layout: Layout<'_>, cursor: mouse::Cursor, renderer: &Renderer, clipboard: &mut dyn Clipboard, shell: &mut Shell<'_, Message>, viewport: &Rectangle) {

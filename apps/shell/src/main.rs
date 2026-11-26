@@ -10,13 +10,13 @@
 //! before, his ask 2026-11-22); resting on the clock, power, Bluetooth or the speaker grows Caelestia's bar
 //! menu down out of the bar (`popout.rs`: a month calendar, the power buttons, the
 //! Bluetooth box, the sound box), gliding between them; the pointer elsewhere on the bar,
-//! off bar and menu, or Esc shuts it (Caelestia Menus step 1). The side panel grows out of
-//! the frame's right side on the same sheet, one blob with that menu (step 3).
+//! off bar and menu, or Esc shuts it (Caelestia Menus step 1). The tools grow up out of
+//! the frame's bottom-right corner on the same sheet (Right Panel Split step 2).
 //! niri's Mod+D opens the Start menu (`start.rs`) at the bottom of the mouse's screen;
 //! Mod+Shift+D opens the top drawer on Music, its three panels side by side (Dashboard,
 //! Music, Performance), sliding to the one picked last (`music/`). Only Music has
-//! content yet. The side panel's recorder box records, saves the instant replay's clip
-//! and takes screenshots (`recorder.rs`, `capture.rs`). CPU drawing; nothing runs on a timer except the clock, once a minute
+//! content yet. The tools record, save the instant replay's clip
+//! and take screenshots (`recorder.rs`, `capture.rs`). CPU drawing; nothing runs on a timer except the clock, once a minute
 //! (it also asks the weather every 30 minutes, `weather.rs`), the wifi's signal read every 6 s while it is joined (`net.rs`), a recording's clock
 //! once a second while one runs (`capture.rs`), and motion while it moves; niri's, the
 //! sound server's, BlueZ's and the kernel's link events wake it.
@@ -169,8 +169,11 @@ struct Shell {
     start: Option<Start>,
     /// The notices popping up (`notices.rs`), as of their last change.
     popups: Vec<notices::Notice>,
-    /// The side panel (or the switches alone) while it shows.
-    side: Option<Panel>,
+    /// The tools from the bottom-right corner while they show (Right Panel Split step 2),
+    /// and each of their lists shown (0 the recordings, 1 the screenshots), kept while the
+    /// shell runs (Caelestia's `props`).
+    tools: Option<Tools>,
+    tools_shown: [bool; 2],
     /// The bell's list while a sheet shows (`notices_list::Data`, `bell_sync`), whether
     /// it shows (`notices::panel`), and where it was as it last shut, for the next open
     /// (the reopen-as-shut rule, his pick 2026-11-23): the list tells it each layout, as
@@ -182,12 +185,11 @@ struct Shell {
     /// shut, where it was, for the next open (`calendar::Kept`).
     calendar: Option<calendar::Panel>,
     calendar_kept: calendar::Kept,
-    /// A side panel on its way to another screen (its edge there): that screen, once what
-    /// it keeps has been read off it and it has gone (the music box's way, his pick
-    /// 2026-11-24). The right one's also says which zone it was opened from there (the
-    /// right band's or the corner's).
+    /// A side panel or the tools on their way to another screen (its edge there): that
+    /// screen, once what it keeps has been read off it and it has gone (the music box's
+    /// way, his pick 2026-11-24).
     calendar_to: Option<String>,
-    side_to: Option<(String, bool)>,
+    tools_to: Option<String>,
     /// The calendar's saved file, read at start and again on each open if it changed.
     calendar_file: calendar::Store,
     /// Where the calendar's reminders have got to.
@@ -241,51 +243,30 @@ struct Listed {
     picture: usize,
 }
 
-/// The side panel while it shows: made on open, dropped on close. It is drawn on its
-/// screen's sheet, the bar menu's (Caelestia Menus step 3, `popout.rs`).
-struct Panel {
-    /// The pointer on the right band's zone and on the corner's (the bar's menu reads
-    /// them too); together they are its edge strip in `hold`.
-    band: bool,
-    corner: bool,
-    /// Why it shows (its edge strips, the pointer on its boxes, shut on purpose): the
-    /// rule the left panel and the music box share (`crate::hold`). No shortcut since
-    /// the bell opens its own menu (Right Panel Split step 1).
+/// The tools while they show (`recorder.rs`): made on open, dropped on close. They are
+/// drawn on their screen's sheet, the bar menu's (`Popout::tools`), and join nothing
+/// there yet: the bar and its menus no longer hold them (step 3's right panel rests on
+/// their top).
+struct Tools {
+    /// Why they show (the corner's zone, the pointer on them or a menu of theirs, shut on
+    /// purpose): the rule every panel shares (`crate::hold`).
     hold: hold::Hold,
-    pictures: side::Pictures,
-    /// niri's name for its screen.
+    pictures: recorder::Pictures,
+    /// niri's name for their screen.
     output: String,
-    /// The pointer on its screen's top bar: held open, and it holds the keyboard (his
-    /// asks 2026-11-12); on the bar's menu there, held as by the bar (Caelestia Menus
-    /// step 3: the two are one blob, the menu over its top).
-    bar: bool,
-    menu: bool,
-    /// On its way back into the frame (its own word, `MenuEvent::Out`): the bar and its
-    /// menu hold it no more, so the pointer reaching them then never brings it back (his
-    /// find 2026-11-22: from the panel to a window and up onto the bar, it slid out again).
-    /// Reached in the same moment as it is left, it was not yet on its way: they hold it.
-    leaving: bool,
-    /// The recorder box's screenshot button pressed: taken once the panel is gone.
+    /// A screenshot button pressed: taken once the tools are gone.
     shot: Option<capture::Shot>,
-    /// The recorder's settings menu open, from its settings face (`recorder::settings_at`).
-    settings: Option<(Rectangle, f32)>,
+    /// The gear whose menu shows (0 the recorder's, 1 the screenshots'), and where each
+    /// gear's row was laid out on the sheet (its menu opens under it).
+    menu: Option<usize>,
+    rows: [Rectangle; 2],
+    /// The two lists' files: read on open, the recordings' again when a recording ends.
+    saved: [Vec<record::Saved>; 2],
 }
 
-impl Panel {
-    /// What holds it besides the rule every panel shares: the bar and the bar's menu over
-    /// it.
-    fn also(&self) -> bool {
-        self.bar || self.menu
-    }
-
+impl Tools {
     fn open(&self) -> bool {
-        self.hold.open(self.also())
-    }
-
-    /// Its zones changed: together they are its edge strip.
-    fn zones(&mut self) {
-        let edge = self.band || self.corner;
-        self.hold.edge(edge);
+        self.hold.open(false)
     }
 }
 
@@ -429,9 +410,9 @@ struct Screen {
     /// No pop-ups on its sheet (none came, or all have gone in): the sheet may go
     /// (Caelestia Menus step 4: they grow out of the corner on it, their own box before).
     notices_in: bool,
-    /// The side panel's hover zones, invisible in niri's gap at the screen's edge: the
-    /// right edge (the whole panel, or the list added over the switches), and the bottom
-    /// edge's right end (the switches alone; Windows' `.side-zone` and `.c-corner-zone`,
+    /// The right side's hover zones, invisible in niri's gap at the screen's edge: the
+    /// right edge (nothing till step 3's right panel), and the bottom edge's right end
+    /// (the tools; Windows' `.side-zone` and `.c-corner-zone`,
     /// his picks 2026-11-03 and 2026-11-08, Noctalia Look step 3).
     side_zone: Id,
     corner_zone: Id,
@@ -494,8 +475,10 @@ enum Message {
     /// Settings' cog on the bar: `mp-settings` starts (or comes forward).
     Settings,
     Menu(Id, MenuEvent),
-    /// The side panel's own (on its screen's sheet, `Popout::side`).
-    Side(MenuEvent),
+    /// The tools' own (on their screen's sheet, `Popout::tools`): hover, closed; and a
+    /// press in them.
+    Tools(MenuEvent),
+    Tool(recorder::Tool),
     /// The left panel's own (its sheet, `mp_ui::drawer`), a day picked in it, Super+C.
     Left(mp_ui::drawer::Event),
     Cal(calendar::Act),
@@ -612,14 +595,15 @@ impl Shell {
             shell_events,
             start: None,
             popups: Vec::new(),
-            side: None,
+            tools: None,
+            tools_shown: [false; 2],
             bell: None,
             bell_shows: false,
             bell_kept: Default::default(),
             calendar: None,
             calendar_kept: calendar::Kept::default(),
             calendar_to: None,
-            side_to: None,
+            tools_to: None,
             calendar_file: calendar::load(),
             reminded: calendar::Reminded::new(),
             calendar_on: mp_ui::parts::on(mp_ui::parts::CALENDAR),
@@ -635,7 +619,7 @@ impl Shell {
     fn subscription(&self) -> Subscription<Message> {
         // While the Start menu shows: a click on the shell's own surfaces closes it (a
         // click on a window never reaches it, see `open_start`).
-        let popped = self.side.is_some() || self.calendar.is_some() || self.screens.values().any(|s| s.menu.is_some() && s.opened);
+        let popped = self.tools.is_some() || self.calendar.is_some() || self.screens.values().any(|s| s.menu.is_some() && s.opened);
         let clicks = self.start.is_some().then(|| {
             iced::event::listen_with(|event, _, id| match event {
                 iced::Event::Mouse(mouse::Event::ButtonPressed(_)) => Some(Message::Clicked(id)),
@@ -751,7 +735,7 @@ impl Shell {
             } else if left {
                 self.calendar.iter_mut().for_each(|p| p.hold.shut = true);
             } else {
-                self.side.iter_mut().for_each(|p| p.hold.shut = true);
+                self.tools.iter_mut().for_each(|p| p.hold.shut = true);
             }
         }
         Task::batch([task, shut])
@@ -772,21 +756,25 @@ impl Shell {
         }
     }
 
-    /// The screens the music box, the side panel and the left panel are open on (the
-    /// box's none: niri's active one).
+    /// The screens the music box, the tools and the left panel are open on (the box's
+    /// none: niri's active one).
     fn opened(&self) -> (Option<Option<String>>, Option<String>, Option<String>) {
         let music = self.music.as_ref().filter(|m| m.open()).map(|m| m.screen().map(str::to_string));
-        (music, self.side.as_ref().filter(|p| p.open()).map(|p| p.output.clone()), self.calendar.as_ref().filter(|p| p.open()).map(|p| p.output.clone()))
+        (music, self.tools.as_ref().filter(|p| p.open()).map(|p| p.output.clone()), self.calendar.as_ref().filter(|p| p.open()).map(|p| p.output.clone()))
     }
 
-    /// Whether the music box and the side panel's column (the left panel's: `left`)
-    /// overlap on screen `output`, each where its own code places it.
+    /// Whether the music box and the left panel (`left`) overlap on screen `output`, each
+    /// where its own code places it. The tools sit at the screen's bottom, under the box:
+    /// they never meet it (step 3's right panel, its column, comes back here).
     fn crowded(&self, output: &str, left: bool) -> bool {
+        if !left {
+            return false;
+        }
         let Some(s) = self.screens.values().find(|s| s.output() == output) else { return false };
         let screen = s.size();
         let frame = mp_ui::blob::Frame::read(screen);
         let left_rest = || self.calendar.as_ref().filter(|p| p.output == output).map_or_else(|| calendar::column(&frame), |p| calendar::rest(p, &frame));
-        let (b, c) = (mp_ui::drawer::rest(screen.width, music::size()), if left { left_rest() } else { popout::column(&frame) });
+        let (b, c) = (mp_ui::drawer::rest(screen.width, music::size()), left_rest());
         b.x < c.x + c.width && c.x < b.x + b.width
     }
 
@@ -850,8 +838,8 @@ impl Shell {
             }
             Message::ScreenRemoved(output) => {
                 if let Some(s) = self.screens.remove(&output) {
-                    // Its side panel goes with its sheet.
-                    self.side.take_if(|p| p.output == s.output());
+                    // Its tools go with its sheet.
+                    self.tools.take_if(|p| p.output == s.output());
                     let left = self.calendar.take_if(|p| p.output == s.output()).map(|p| {
                         let id = p.id;
                         self.calendar_kept = p.kept();
@@ -905,7 +893,8 @@ impl Shell {
             }
             Message::MusicHover(id, on) => return self.music_hover(id, on),
             Message::Menu(id, event) if self.start.as_ref().is_some_and(|s| s.id == id) => return self.start_event(event),
-            Message::Side(event) => return self.side_event(event),
+            Message::Tools(event) => return self.tools_event(event),
+            Message::Tool(tool) => return self.tool(tool),
             Message::NoticeBox(id, event) => return self.notices_event(id, event),
             Message::Left(event) => return self.left_event(event),
             Message::Cal(act) => return self.calendar_act(act),
@@ -924,7 +913,7 @@ impl Shell {
                 return self.show_notices(None);
             }
             Message::Zone(id, on) if self.screens.values().any(|s| s.calendar_zone == id) => return self.left_hover(id, on),
-            Message::Zone(id, on) => return self.side_hover(id, on),
+            Message::Zone(id, on) => return self.tools_hover(id, on),
             Message::MusicCall(call) => return self.music_call(call),
             Message::Music(m) => return self.music.as_mut().map_or_else(Task::none, |music| music.update(m)),
             Message::Menu(id, event) => return self.menu_event(id, event),
@@ -933,7 +922,14 @@ impl Shell {
             Message::Share => return self.share_sync(),
             Message::ShareCard(out) => return self.share_card(out),
             Message::CaptureRun(kind, output, window) => self.capture.act(kind, &output, window, &self.colours),
-            Message::CaptureTick => self.capture.tick(),
+            Message::CaptureTick => {
+                // A recording ended: its file is in the recordings' list.
+                let was = self.capture.live().is_some();
+                self.capture.tick();
+                if let Some(p) = self.tools.as_mut().filter(|_| was && self.capture.live().is_none()) {
+                    p.saved[0] = record::saved();
+                }
+            }
             Message::BarOver(id, on) => {
                 if on {
                     self.bar_over = Some(id);
@@ -959,8 +955,8 @@ impl Shell {
                 if let Some(start) = &mut self.start {
                     start.pictures = start::Pictures::new(&self.colours);
                 }
-                if let Some(p) = &mut self.side {
-                    p.pictures = side::Pictures::new(&self.colours);
+                if let Some(p) = &mut self.tools {
+                    p.pictures = recorder::Pictures::new(&self.colours);
                 }
                 if let Some(d) = &mut self.bell {
                     d.pictures = notices_list::Pictures::new(&self.colours);
@@ -1045,12 +1041,11 @@ impl Shell {
     /// made on the first; on the bar elsewhere, or off bar and menu, it shuts. Esc or a
     /// pick shuts it till the pointer next comes onto a button.
     fn hover(&mut self, id: Id) -> Task<Message> {
-        let Some((strip, output)) = self.screens.values().find(|s| s.strip == id || s.menu == Some(id)).map(|s| (s.strip, s.output().to_string())) else { return Task::none() };
+        let Some(strip) = self.screens.values().find(|s| s.strip == id || s.menu == Some(id)).map(|s| s.strip) else { return Task::none() };
         let bar = self.bar_over == Some(strip);
-        // The pointer gone on from a menu still out to the side panel's edge zones there:
-        // the menu stays (his ask 2026-11-21: the side panel opens under it). Onto the
-        // panel itself it goes (his ask 2026-11-22).
-        let side = self.side.as_ref().is_some_and(|p| p.output == output && !p.hold.shut && (p.band || p.corner));
+        // shortcut: the right edge strip held a right-side menu while a side panel opened
+        // under it (his ask 2026-11-21); the tools join nothing, so none does till step 3's
+        // right panel brings it back.
         let Some(s) = self.screen(id) else { return Task::none() };
         let on = s.buttons.iter().find(|(_, b)| b.over).map(|(p, _)| *p);
         if let Some(pop) = on {
@@ -1060,7 +1055,7 @@ impl Shell {
             // and menu (Right Panel Split step 1, his pick 5: the pin still holds it).
             s.shown = Pop::Bell;
         }
-        s.opened = on.is_some() || s.menu_over || s.pinned || (side && !s.menu_in);
+        s.opened = on.is_some() || s.menu_over || s.pinned;
         if !s.opened {
             return Task::none();
         }
@@ -1069,9 +1064,9 @@ impl Shell {
     }
 
     /// Screen `output`'s sheet goes once nothing is on it: the bar's menu all the way in,
-    /// no side panel and no pop-ups there.
+    /// no tools and no pop-ups there.
     fn close_sheet(&mut self, output: &str) -> Task<Message> {
-        let side = self.side.as_ref().is_some_and(|p| p.output == output);
+        let side = self.tools.as_ref().is_some_and(|p| p.output == output);
         let Some(s) = self.screens.values_mut().find(|s| s.output() == output) else { return Task::none() };
         if side || s.opened || !s.menu_in || !s.notices_in {
             return Task::none();
@@ -1081,11 +1076,11 @@ impl Shell {
     }
 
     /// The sheet's keys on screen `output` (Esc): while the pointer is on the bar's menu,
-    /// the side panel or its edge zones (`Hold::keys`) or the bar (his asks 2026-11-12),
-    /// let go otherwise.
+    /// the tools or their corner zone (`Hold::keys`) or the bar (his asks 2026-11-12), let
+    /// go otherwise.
     fn sheet_keys(&self, output: &str) -> Task<Message> {
         let Some(s) = self.screens.values().find(|s| s.output() == output) else { return Task::none() };
-        let side = self.side.as_ref().is_some_and(|p| p.output == output && p.hold.keys());
+        let side = self.tools.as_ref().is_some_and(|p| p.output == output && p.hold.keys());
         s.menu.map_or_else(Task::none, |id| keys(id, s.menu_over || side || self.bar_over == Some(s.strip)))
     }
 
@@ -1113,8 +1108,8 @@ impl Shell {
         }
     }
 
-    /// Esc on surface `id`: on a sheet, the bar's menu and the side panel there shut, a
-    /// pinned one too (his pick 6, Caelestia Menus step 3).
+    /// Esc on surface `id`: on a sheet, the bar's menu and the tools there shut (a menu of
+    /// theirs with them), a pinned one too (his pick 6, Caelestia Menus step 3).
     fn esc(&mut self, id: Id) {
         if let Some(p) = self.calendar.as_mut().filter(|p| p.id == id) {
             p.escape(&mut self.calendar_file);
@@ -1126,8 +1121,8 @@ impl Shell {
         let Some(s) = self.screens.values_mut().find(|s| s.menu == Some(id)) else { return };
         (s.opened, s.pinned) = (false, false);
         let output = s.output().to_string();
-        if let Some(p) = self.side.as_mut().filter(|p| p.output == output) {
-            p.hold.shut = true;
+        if let Some(p) = self.tools.as_mut().filter(|p| p.output == output) {
+            (p.hold.shut, p.menu) = (true, None);
         }
         // Shut under a resting pointer: the window there takes the keys (the sheet is
         // pinned to the screen's right edge, its top on the bar's edge).
@@ -1162,10 +1157,6 @@ impl Shell {
             MenuEvent::Hover(on) => {
                 s.menu_over = on;
                 let output = s.output().to_string();
-                // The pointer on the bar's menu holds the side panel under it, as the bar does.
-                if let Some(p) = self.side.as_mut().filter(|p| p.output == output) {
-                    p.menu = on && !p.leaving;
-                }
                 return Task::batch([self.sheet_keys(&output), self.hover(id)]);
             }
             MenuEvent::Closed if !s.opened => {
@@ -1179,7 +1170,7 @@ impl Shell {
                 }
                 return self.close_sheet(&output);
             }
-            // The side panel's word, heard on its own channel (`side_event`).
+            // The tools' word, heard on their own channel (`tools_event`).
             MenuEvent::Closed | MenuEvent::Out(_) => {}
         }
         Task::none()
@@ -1512,50 +1503,40 @@ impl Shell {
         task
     }
 
-    /// The pointer came onto or left a side-panel zone: opens the panel when none shows,
-    /// from either zone (one card since his ask 2026-11-09, "make the right panel one").
-    /// The keys follow the zones too (`Hold::keys`: Esc with the pointer pushed against
-    /// the screen's edge, the left panel's fix of 2026-11-23, here 2026-11-24). One on
-    /// another screen moves here, as the left panel does (`left_hover`, `side_shut`).
-    fn side_hover(&mut self, id: Id, on: bool) -> Task<Message> {
-        let Some(s) = self.screens.values().find(|s| s.side_zone == id || s.corner_zone == id) else { return Task::none() };
-        let band = s.side_zone == id;
-        let (hole, name, strip) = (s.hole(), s.output().to_string(), s.strip);
-        let opened = match &mut self.side {
+    /// The pointer came onto or left a right-side zone: the corner's opens the tools when
+    /// none show and holds them (`Hold::edge`); the right band's opens nothing till step
+    /// 3's right panel. The keys follow the corner too (`Hold::keys`: Esc with the pointer
+    /// pushed against the screen's edge, the left panel's fix of 2026-11-23). Tools on
+    /// another screen move here, as the left panel does (`left_hover`, `tools_shut`).
+    fn tools_hover(&mut self, id: Id, on: bool) -> Task<Message> {
+        let Some(s) = self.screens.values().find(|s| s.corner_zone == id) else { return Task::none() };
+        let (hole, name) = (s.hole(), s.output().to_string());
+        match &mut self.tools {
             Some(p) if p.output == name => {
-                if band {
-                    p.band = on;
-                } else {
-                    p.corner = on;
-                }
-                p.zones();
+                p.hold.edge(on);
                 self.sheet_keys(&name)
             }
             Some(p) if on && hole > 0.0 => {
                 p.hold.shut = true;
-                self.side_to = Some((name, band));
-                self.side_shut()
+                self.tools_to = Some(name);
+                self.tools_shut()
             }
-            // Off this zone again before it moved here: it only goes.
+            // Off this zone again before they moved here: they only go.
             Some(_) => {
-                self.side_to.take_if(|(o, b)| *o == name && *b == band);
+                self.tools_to.take_if(|o| *o == name);
                 Task::none()
             }
-            None if on && hole > 0.0 => self.open_side(band, name),
+            None if on && hole > 0.0 => self.open_tools(name),
             None => Task::none(),
-        };
-        // The bar's menu there stays while the pointer is on these.
-        Task::batch([opened, self.hover(strip)])
+        }
     }
 
-    /// The side panel (the recorder and switches), opened from the right band's zone
-    /// (`band`) or the bottom edge's (not), its pictures made with it: on its screen's sheet, made now when the bar's menu has none (Caelestia
-    /// Menus step 3). Pop-ups showing stay over it till their time runs out (step 4).
-    fn open_side(&mut self, band: bool, name: String) -> Task<Message> {
+    /// The tools, opened from the corner's zone, their pictures made and their lists read
+    /// with them: on their screen's sheet, made now when the bar's menu has none.
+    fn open_tools(&mut self, name: String) -> Task<Message> {
         let bar = self.bar_over.is_some_and(|b| self.screens.values().any(|s| s.strip == b && s.output() == name));
-        let menu = self.screens.values().any(|s| s.output() == name && s.menu_over);
-        let hold = hold::Hold::new(false, true);
-        self.side = Some(Panel { band, corner: !band, hold, bar, menu, leaving: false, pictures: side::Pictures::new(&self.colours), output: name.clone(), shot: None, settings: None });
+        let pictures = recorder::Pictures::new(&self.colours);
+        self.tools = Some(Tools { hold: hold::Hold::new(false, true), pictures, output: name.clone(), shot: None, menu: None, rows: [Rectangle::default(); 2], saved: [record::saved(), record::shots()] });
         let Some(s) = self.screens.values_mut().find(|s| s.output() == name) else { return Task::none() };
         if s.menu.is_none() {
             return sheet(s, bar);
@@ -1563,90 +1544,105 @@ impl Shell {
         self.sheet_keys(&name)
     }
 
-    fn side_event(&mut self, event: MenuEvent) -> Task<Message> {
-        let slot = &mut self.side;
-        let Some(p) = slot else { return Task::none() };
+    /// The tools' own word: the pointer on them (or a menu of theirs), gone in.
+    fn tools_event(&mut self, event: MenuEvent) -> Task<Message> {
+        let Some(p) = &mut self.tools else { return Task::none() };
         match event {
             MenuEvent::Hover(on) => {
                 p.hold.hover(on);
                 let output = p.output.clone();
-                // The bar's menu there stays while the pointer is on it.
-                let strip = self.screens.values().find(|s| s.output() == output).map(|s| s.strip);
-                return Task::batch([self.sheet_keys(&output), strip.map_or_else(Task::none, |id| self.hover(id))]);
+                return self.sheet_keys(&output);
             }
             MenuEvent::Dismiss => p.hold.shut = true,
-            MenuEvent::Out(out) => p.leaving = !out,
-            // The switches: dark / light (mp-theme taps the shell back), do not disturb.
-            MenuEvent::Pick(0) => niri::act(json!({ "Spawn": { "command": ["mp-theme", "toggle"] } })),
-            // The recorder box: Save Clip, its settings menu, a mode on the panel's screen,
-            // pause, stop.
-            MenuEvent::Pick(side::SAVE) => self.capture.act(capture::Kind::Replay, &p.output, None, &self.colours),
-            MenuEvent::Pick(side::SETTINGS) => {
-                p.settings = Some(recorder::settings_at());
-                self.capture.read_screens();
-            }
-            MenuEvent::Pick(i @ side::START..side::PAUSE) => {
-                let (region, sound) = recorder::MODES[i - side::START];
-                self.capture.act(capture::Kind::Record { region, sound }, &p.output, None, &self.colours);
-            }
-            MenuEvent::Pick(side::PAUSE) => self.capture.act(capture::Kind::Pause, &p.output, None, &self.colours),
-            MenuEvent::Pick(side::STOP) => self.capture.act(capture::Kind::Stop, &p.output, None, &self.colours),
-            // A screenshot button: the panel folds first (a pinned one too).
-            MenuEvent::Pick(i @ side::SNAP..) if i < side::SNAP + recorder::SHOTS.len() => {
-                p.shot = Some(recorder::SHOTS[i - side::SNAP]);
-                p.hold.shut = true;
-            }
-            MenuEvent::Pick(_) => notices::set_quiet(!notices::quiet()),
-            // Gone in: it goes (`side_shut`).
-            MenuEvent::Closed if !p.open() => return self.side_shut(),
+            // Gone in: they go (`tools_shut`).
+            MenuEvent::Closed if !p.open() => return self.tools_shut(),
             _ => {}
         }
         Task::none()
     }
 
-    /// The side panel's place read as it shut (`side::Kept`): kept for the next open, and
-    /// the panel gone, unless it opened again meanwhile (then a move to another screen
-    /// is off too). On its way to another screen (`side_hover`, `bell`), it opens there.
-    fn side_shut(&mut self) -> Task<Message> {
-        let Some(p) = self.side.take_if(|p| !p.open()) else {
-            self.side_to = None;
+    /// A press in the tools (`recorder::Tool`): a recording on their screen, Save Clip, a
+    /// gear's menu, a shot (the tools fold first, a pinned one too), a list shown or hidden,
+    /// a row's open and folder (the tools shut, as Caelestia's) or delete, the switches.
+    fn tool(&mut self, tool: recorder::Tool) -> Task<Message> {
+        use recorder::Tool;
+        let Some(p) = &mut self.tools else { return Task::none() };
+        let (output, c) = (p.output.clone(), &self.colours);
+        match tool {
+            Tool::Record { region } => self.capture.act(capture::Kind::Record { region }, &output, None, c),
+            Tool::Pause => self.capture.act(capture::Kind::Pause, &output, None, c),
+            Tool::Stop => self.capture.act(capture::Kind::Stop, &output, None, c),
+            Tool::Save => self.capture.act(capture::Kind::Replay, &output, None, c),
+            Tool::Gear(l) => {
+                p.menu = Some(l);
+                if l == 0 {
+                    self.capture.read_screens();
+                }
+            }
+            Tool::Shot(shot) => (p.shot, p.hold.shut) = (Some(shot), true),
+            Tool::Swatch(l) => self.tools_shown[l] = !self.tools_shown[l],
+            Tool::Open(l, i) | Tool::Folder(l, i) => {
+                if let Some(saved) = p.saved[l].get(i) {
+                    match (matches!(tool, Tool::Open(..)), l) {
+                        (true, 0) => record::play(&saved.path),
+                        (true, _) => record::view(&saved.path),
+                        (false, 0) => record::show(&record::folder()),
+                        (false, _) => record::show(&record::shots_folder()),
+                    }
+                    p.hold.shut = true;
+                }
+            }
+            // To the Bin, no question (his call 2026-11-03): the one shared Bin.
+            Tool::Trash(l, i) => {
+                if p.saved[l].get(i).is_some_and(|saved| mp_ui::bin::bin(&saved.path).is_ok()) {
+                    p.saved[l].remove(i);
+                }
+            }
+            // Dark / light (mp-theme taps the shell back), do not disturb.
+            Tool::Theme => niri::act(json!({ "Spawn": { "command": ["mp-theme", "toggle"] } })),
+            Tool::Quiet => notices::set_quiet(!notices::quiet()),
+            Tool::Row(l, at) => p.rows[l] = at,
+        }
+        Task::none()
+    }
+
+    /// The tools gone in: dropped, unless they opened again meanwhile (then a move to
+    /// another screen is off too). On their way to another screen (`tools_hover`), they
+    /// open there.
+    fn tools_shut(&mut self) -> Task<Message> {
+        let Some(p) = self.tools.take_if(|p| !p.open()) else {
+            self.tools_to = None;
             return Task::none();
         };
         let close = self.close_sheet(&p.output);
-        // niri's shot once it is all the way in and its sheet asked away when nothing else
-        // is on it (the window shot: niri's focused one, as the panel never takes it).
+        // niri's shot once they are all the way in and their sheet asked away when nothing
+        // else is on it (the window shot: niri's focused one, as the tools never take it).
         let Some(shot) = p.shot else {
-            let moved = self.side_to.take().map_or_else(Task::none, |(name, band)| self.open_side(band, name));
-
+            let moved = self.tools_to.take().map_or_else(Task::none, |name| self.open_tools(name));
             return Task::batch([close, moved]);
         };
-        self.side_to = None;
+        self.tools_to = None;
         close.chain(Task::done(Message::CaptureRun(capture::Kind::Shot(shot), p.output, None)))
     }
 
-    /// The recorder's settings menu: a pick sets it and shuts the menu (Caelestia's), as a
-    /// click off it does.
+    /// A gear's settings menu: a pick sets it and shuts the menu (Caelestia's), as a click
+    /// off it does.
     fn capture_event(&mut self, out: capture::Out) {
         if let capture::Out::Set(set) = out {
             self.capture.set(set);
         }
-        if let Some(p) = &mut self.side {
-            p.settings = None;
+        if let Some(p) = &mut self.tools {
+            p.menu = None;
         }
     }
 
-    /// The pointer came onto or left the top bar `strip`: the pop-ups opened from the bar
-    /// on its screen (its floating panel, the side panel; not the notices, which come by
-    /// themselves, his pick) hold the keyboard while it is there, and the side panel stays
-    /// open (his asks 2026-11-12, Pop-up Title Strips). The music box answers to its own
-    /// button only since Caelestia Menus step 2 (`music_hover`).
+    /// The pointer came onto or left the top bar `strip`: the menu opened from the bar on
+    /// its screen holds the keyboard while it is there (his asks 2026-11-12, Pop-up Title
+    /// Strips; not the notices, which come by themselves, his pick). The music box answers
+    /// to its own button only since Caelestia Menus step 2 (`music_hover`).
     fn bar_held(&mut self, strip: Id) -> Task<Message> {
-        let on = self.bar_over == Some(strip);
         let Some(s) = self.screens.values().find(|s| s.strip == strip) else { return Task::none() };
         let output = s.output().to_string();
-        if let Some(p) = self.side.as_mut().filter(|p| p.output == output) {
-            p.bar = on && !p.leaving;
-        }
         self.sheet_keys(&output)
     }
 
@@ -1799,22 +1795,24 @@ impl Shell {
             // (Caelestia Menus step 4).
             let cards = popups::Popups { cards: &self.popups, colours: *c, pictures: &self.pictures.notices };
             let popout = popout::Popout::new(pages, current, s.opened, s.size(), *c, move |e| Message::Menu(id, e)).notices(Box::new(cards), move |e| Message::NoticeBox(id, e));
-            // The side panel on its screen's sheet: one blob with the menu (Caelestia Menus
-            // step 3).
-            let Some(p) = self.side.as_ref().filter(|p| p.output == s.output()) else { return popout.into() };
-            let body = side::Side {
-                quiet: notices::quiet(),
-                dark: self.colours.dark,
+            // The tools on their screen's sheet, out of the bottom-right corner (Right Panel
+            // Split step 2); their clock re-drawn with each `CaptureTick`.
+            let Some(p) = self.tools.as_ref().filter(|p| p.output == s.output()) else { return popout.into() };
+            let tools = recorder::Tools {
                 live: self.capture.live(),
                 starting: self.capture.starting(),
                 replay: self.capture.replay(),
-                colours: self.colours,
+                quiet: notices::quiet(),
+                dark: self.colours.dark,
+                saved: &p.saved,
+                shown: self.tools_shown,
                 pictures: &p.pictures,
+                colours: self.colours,
             };
-            // The recorder's settings menu on the panel's own layer (`Popout::over`).
-            let popout = popout.side(Box::new(body), p.open(), Message::Side);
-            return match p.settings.filter(|_| p.open()) {
-                Some(at) => popout.over(self.capture.menu(at, &p.pictures.menu, c).map(Message::Capture)).into(),
+            let popout = popout.tools(recorder::view(&tools).map(Message::Tool), p.open(), Message::Tools);
+            // A gear's menu on the sheet's top layer (`Popout::over`), under its row.
+            return match p.menu.filter(|_| p.open()) {
+                Some(l) => popout.over(self.capture.menu(l, p.rows[l], Size::new(s.sheet_width, s.hole()), &p.pictures.menu, c).map(Message::Capture)).into(),
                 None => popout.into(),
             };
         }
