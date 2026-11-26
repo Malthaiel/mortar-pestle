@@ -205,6 +205,20 @@ pub fn left_room(width: f32, screen: Size, colours: &Colours) -> f32 {
     (reach.x + reach.width).ceil()
 }
 
+/// The part of a body surely solid whatever its corners and jelly, in to whole dots: in
+/// from its edges by its corner, a dot for the edge's ramp, and as far as the jelly's
+/// stretch and shear could pull an edge in (its matrix's distance from rest times the
+/// body's larger half). None when nothing is left.
+fn middle(panel: &Panel) -> Option<Rectangle> {
+    let b = panel.bounds;
+    let m = panel.jelly;
+    let off = (m[0] - 1.0).abs() + m[1].abs() + (m[2] - 1.0).abs();
+    let inset = panel.radius.min(b.width.min(b.height) / 2.0) + 1.0 + off * b.width.max(b.height) / 2.0;
+    let (x, y) = ((b.x + inset).ceil(), (b.y + inset).ceil());
+    let (r, d) = ((b.x + b.width - inset).floor(), (b.y + b.height - inset).floor());
+    (r - x >= 1.0 && d - y >= 1.0).then(|| Rectangle { x, y, width: r - x, height: d - y })
+}
+
 /// Out to whole dots.
 fn whole(r: Rectangle) -> Rectangle {
     let (x, y) = (r.x.floor(), r.y.floor());
@@ -244,6 +258,8 @@ struct State {
     jelly: Jelly,
     look: Option<Look>,
     picture: Option<Picture>,
+    /// The body's middle, surely solid: one flat box instead of dots (`middle`).
+    middle: Option<Rectangle>,
     over: bool,
     hit: Option<Rectangle>,
     closed: bool,
@@ -306,7 +322,13 @@ impl<Message> Drawer<'_, Message> {
         let panel = Panel { bounds: body, radius: style::ROUND_XL, jelly: matrix };
         let area = whole(panel.reach(&shadow)).intersection(&surface).filter(|_| out > 0.0 || moving);
         let colour = self.colours.frame;
-        s.picture = area.map(|area| Picture::keep(s.picture.take(), &s.frame, &[panel], &[area], colour, &shadow));
+        // Dots only round the edges: the solid middle is one flat box (`draw`). Blending a
+        // body-sized dot picture every picture held the full-size grow to ~48 a second
+        // on the small screen (20 ms gaps, measured 2026-11-26; the shape's own paint
+        // was 1 ms): the shadow ring's fix (`reference_iced_tiny_skia_glide_frame_cost`).
+        s.middle = area.and_then(|a| middle(&panel).and_then(|m| m.intersection(&a)));
+        let areas = area.map_or_else(Vec::new, |a| blob::less(a, s.middle.as_slice()));
+        s.picture = area.map(|_| Picture::keep(s.picture.take(), &s.frame, &[panel], &areas, colour, &shadow));
 
         // The part that takes the pointer: what shows, while open (Caelestia's mask).
         let zone = pointer.filter(|_| self.open).map_or(Rectangle::default(), |r| whole(r) + Vector::new(-s.left, -style::BAR));
@@ -350,6 +372,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Drawer<'_, Message> {
             jelly: Jelly::default(),
             look: None,
             picture: None,
+            middle: None,
             over: false,
             hit: None,
             closed: false,
@@ -449,6 +472,9 @@ impl<Message> Widget<Message, Theme, Renderer> for Drawer<'_, Message> {
         let o = Vector::new(all.x - s.left, all.y - style::BAR);
         for (area, dots) in s.picture.iter().flat_map(Picture::parts) {
             renderer.draw_pixels(*area + o, area.width as u32, dots.clone());
+        }
+        if let Some(m) = s.middle.filter(|_| s.picture.is_some()) {
+            renderer.fill_quad(crate::paint::quad(m + o, 0.0), self.colours.frame);
         }
         let Some(shown) = look.shown else { return };
         // The content at its place in the box, moving with the slide, cut to the shown
