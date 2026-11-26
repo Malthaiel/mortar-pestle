@@ -1,5 +1,6 @@
-//! The Wallpaper page (Wallpaper Changer plan, his picks 2026-11-22; Caelestia's nexus
-//! `WallpaperAndStyle` + `WallpaperSelect` on one page): the picture on now big at the
+//! The Appearance page's wallpaper section (Wallpaper Changer plan, his picks 2026-11-22;
+//! Caelestia's nexus `WallpaperAndStyle` + `WallpaperSelect`; its own page until
+//! 2026-11-26, when the page became Appearance, his ask): the picture on now big at the
 //! top, cut as it sits on the screen this window is on; Add pictures under it (the
 //! desktop's Open window, the picks copied into the folder); then every JPEG and PNG
 //! in ~/Pictures/Wallpapers as a tile in its own shape, all one height, its name under
@@ -14,8 +15,8 @@ use std::{fs, io};
 use iced::widget::{column, container, image, row, space, text};
 use iced::{Alignment, Element, Length, Task};
 use mp_ui::colours::{self, Colours};
-use mp_ui::style::{BODY, GAP_2, GAP_3, GAP_4, HEADER, LINE_TIGHT, ROUND_LARGE, ROUND_LARGER};
-use mp_ui::{ask, cover, scroll};
+use mp_ui::style::{BODY, GAP_3, GAP_4, LINE_TIGHT, ROUND_LARGE, ROUND_LARGER};
+use mp_ui::{ask, cover};
 
 use crate::Message;
 
@@ -222,6 +223,7 @@ impl Page {
         self.open(self.screen)
     }
 
+    /// The section's insides; its heading and the page's scroll are the Appearance page's.
     pub fn view(&self, c: &Colours) -> Element<'_, Message> {
         let centred = |e: Element<'static, Message>| container(e).width(Length::Fill).align_x(Alignment::Center);
         let big: Element<'_, Message> = match (&self.big, self.big_width()) {
@@ -235,9 +237,7 @@ impl Page {
         } else {
             row(self.pictures.iter().map(|p| self.tile_view(p, c))).spacing(GAP_4).width(Length::Fill).wrap().vertical_spacing(GAP_3).align_x(Alignment::Center).into()
         };
-        let body = column![centred(big), centred(add), container(tiles).width(Length::Fill).align_x(Alignment::Center)].spacing(GAP_4);
-        let title = text("Wallpaper").size(HEADER).line_height(LINE_TIGHT).color(c.ink);
-        column![title, scroll::list(body, *c).height(Length::Fill)].spacing(GAP_2).into()
+        column![centred(big), centred(add), container(tiles).width(Length::Fill).align_x(Alignment::Center)].spacing(GAP_4).into()
     }
 
     /// One tile (`mp_ui::tile`): the picture (its room kept while it is read), its name under it.

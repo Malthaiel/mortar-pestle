@@ -1,8 +1,9 @@
 //! Settings (Settings Window plan; Keybinds plan step 2): one small window, started on
 //! demand (the Start menu's list, the bar's cog, Super+I) and gone when its window closes
 //! (Super+Q, or Esc: windows have no title strip since Search Look step 1). A second start
-//! brings the open window forward and ends. A side list picks the page: Wallpaper (the
-//! desktop's picture, `wallpaper.rs`; the first page), Keybinds (every desktop
+//! brings the open window forward and ends. A side list picks the page: Appearance (the
+//! desktop's picture, `wallpaper.rs`, and the terminal knot's colours; the first page;
+//! the Wallpaper page until 2026-11-26), Keybinds (every desktop
 //! shortcut, changed by recording new keys), Display (the main screen games measure,
 //! read by our X bridge) or Panels (the desktop's parts a switch takes off,
 //! `mp_ui::parts`: the Calendar, Calendar Panel step 6).
@@ -42,8 +43,8 @@ fn main() -> iced::Result {
         }
         return Ok(());
     }
-    let start = if arg.as_deref() == Some("keybinds") { Tab::Keybinds } else { Tab::Wallpaper };
-    // Freed memory goes back to the system: the Wallpaper page reads each picture whole
+    let start = if arg.as_deref() == Some("keybinds") { Tab::Keybinds } else { Tab::Appearance };
+    // Freed memory goes back to the system: the wallpaper section reads each picture whole
     // (tens of MB) on threads of their own before shrinking it (the File Explorer's
     // settings and reason).
     // SAFETY: before any thread starts.
@@ -78,7 +79,7 @@ fn main() -> iced::Result {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tab {
-    Wallpaper,
+    Appearance,
     Keybinds,
     Display,
     Panels,
@@ -86,7 +87,7 @@ enum Tab {
 
 /// The side list's pages: name, the note under it (Caelestia's `description`).
 const TABS: [(Tab, &str, &str); 4] = [
-    (Tab::Wallpaper, "Wallpaper", "Background picture"),
+    (Tab::Appearance, "Appearance", "Wallpaper and colours"),
     (Tab::Keybinds, "Keybinds", "Keyboard shortcuts"),
     (Tab::Display, "Display", "Main screen for games"),
     (Tab::Panels, "Panels", "What the desktop shows"),
@@ -140,13 +141,33 @@ fn main_screen_file() -> PathBuf {
 }
 
 /// The size of the screen this window is on (niri: the window, its workspace, that
-/// workspace's screen): the Wallpaper page's big picture takes its shape.
+/// workspace's screen): the wallpaper section's big picture takes its shape.
 fn this_screen() -> Option<(u32, u32)> {
     let me = mp_ui::niri::window(APP_ID, Some(std::process::id()))?;
     let workspaces = mp_ui::niri::ask("Workspaces")?;
     let output = workspaces.as_array()?.iter().find(|w| w["id"] == me["workspace_id"])?["output"].as_str()?.to_owned();
     let size = &mp_ui::niri::ask("Outputs")?[&output]["logical"];
     Some((size["width"].as_u64()? as u32, size["height"].as_u64()? as u32))
+}
+
+/// The terminal knot's colours (his ask 2026-11-26): `tiktok` = the TikTok's own pink and
+/// blue; no file = the desktop's accent. `~/Code/dots/knot` reads it at each start.
+fn knot_file() -> PathBuf {
+    colours::config_dir().join("mp-ui/knot")
+}
+
+fn knot_tiktok() -> bool {
+    std::fs::read_to_string(knot_file()).is_ok_and(|s| s.trim() == "tiktok")
+}
+
+fn save_knot(tiktok: bool) -> std::io::Result<()> {
+    match tiktok {
+        true => mp_save::save(knot_file(), "tiktok\n"),
+        false => match std::fs::remove_file(knot_file()) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            done => done,
+        },
+    }
 }
 
 fn main_screen() -> Option<String> {
@@ -204,6 +225,8 @@ struct Settings {
     /// The Panels page's Calendar switch, read each time it is picked.
     calendar: bool,
     wall: wallpaper::Page,
+    /// The Appearance page's knot pick (true = TikTok), read each time it is picked.
+    knot: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -212,7 +235,9 @@ enum Message {
     MainScreen(Option<String>),
     /// The Calendar switched on or off (the Panels page).
     Calendar(bool),
-    /// The Wallpaper page: a tile read, the big picture read, a tile clicked, Add
+    /// The knot's colours picked (the Appearance page): true = TikTok.
+    Knot(bool),
+    /// The wallpaper section: a tile read, the big picture read, a tile clicked, Add
     /// pictures pressed, its Open window done.
     Tile(Option<(PathBuf, image::Handle)>),
     Big(Option<(PathBuf, image::Handle)>),
@@ -261,18 +286,19 @@ impl Settings {
             main: None,
             calendar: parts::on(parts::CALENDAR),
             wall: wallpaper::Page::default(),
+            knot: knot_tiktok(),
         };
         (settings, open.discard())
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
-            // The Wallpaper page's big picture takes the shape of the screen the window
+            // The wallpaper section's big picture takes the shape of the screen the window
             // is on (`this_screen`), which niri knows only once it shows the window: a
             // start on that page fills it then, never at `new` (no screen yet).
             Message::Focused if !self.shown => {
                 self.shown = true;
-                if self.tab == Tab::Wallpaper {
+                if self.tab == Tab::Appearance {
                     return self.wall.open(this_screen());
                 }
             }
@@ -291,6 +317,11 @@ impl Settings {
                 }
                 Err(e) => eprintln!("mp-settings: saving the calendar switch: {e}"),
             },
+            Message::Knot(tiktok) if tiktok != self.knot => match save_knot(tiktok) {
+                Ok(()) => self.knot = tiktok,
+                Err(e) => eprintln!("mp-settings: saving the knot's colours: {e}"),
+            },
+            Message::Knot(_) => {}
             Message::Tab(tab) => {
                 self.stop();
                 self.tab = tab;
@@ -301,7 +332,8 @@ impl Settings {
                 if tab == Tab::Panels {
                     self.calendar = parts::on(parts::CALENDAR);
                 }
-                if tab == Tab::Wallpaper {
+                if tab == Tab::Appearance {
+                    self.knot = knot_tiktok();
                     return self.wall.open(this_screen());
                 }
             }
@@ -380,7 +412,7 @@ impl Settings {
                 if self.recording.is_none() && self.asking.is_none() {
                     self.binds = keys::desktop();
                 }
-                if self.tab == Tab::Wallpaper {
+                if self.tab == Tab::Appearance {
                     return self.wall.tapped();
                 }
             }
@@ -503,7 +535,7 @@ impl Settings {
     /// The side list on the left, the page on the right, a box over both while asking.
     fn view(&self, _: window::Id) -> Element<'_, Message> {
         let page = match self.tab {
-            Tab::Wallpaper => self.wall.view(&self.colours),
+            Tab::Appearance => self.appearance(),
             Tab::Keybinds => self.keybinds(),
             Tab::Display => self.display(),
             Tab::Panels => self.panels(),
@@ -516,7 +548,7 @@ impl Settings {
         }
     }
 
-    /// Wallpaper, Keybinds, Display and Panels as Caelestia's settings side list
+    /// Appearance, Keybinds, Display and Panels as Caelestia's settings side list
     /// (`modules/nexus/navpane/NavLocations.qml` @0e6da61, his ask 2026-11-22): a row
     /// each, 4 apart, `raised`, joined (one group: the ends `ROUND_XL`, 4 between), the
     /// picked one `wash` and round all over (32); held, each eases to 12. In a row, 16
@@ -546,6 +578,16 @@ impl Settings {
     fn joined<'a>(&self, inside: impl Into<Element<'a, Message>>, i: usize, n: usize, on: Option<Message>) -> Element<'a, Message> {
         let look = Look { face: self.colours.raised, words: self.colours.ink, rest: press::joined(i, n, ROUND_XS), held: None };
         press::button(inside, look, on).padding([GAP_3, GAP_4]).into()
+    }
+
+    /// The Appearance page: its title, then its sections in one scroll (Keybinds' groups):
+    /// the wallpaper (`wallpaper.rs`), then the terminal knot's colours under it.
+    fn appearance(&self) -> Element<'_, Message> {
+        let c = &self.colours;
+        let choices = vec![("Accent", Message::Knot(false)), ("TikTok", Message::Knot(true))];
+        let knot = self.choice_row("Knot colours", "The knot in each new terminal", choices, Some(self.knot as usize));
+        let sections = column![section("Wallpaper", self.wall.view(c), c), section("Terminal", self.joined(knot, 0, 1, None), c)].spacing(GAP_4);
+        column![text("Appearance").size(HEADER).line_height(LINE_TIGHT).color(c.ink), scroll::list(sections, *c).height(Length::Fill)].spacing(GAP_2).into()
     }
 
     /// The Display page: its title, then the main screen row, Fastest then each screen, its
@@ -603,10 +645,9 @@ impl Settings {
             container(text("Nothing matches.").size(BODY).color(c.faint)).padding([GAP_2, GAP_3]).into()
         } else {
             Column::with_children(groups.into_iter().map(|(group, rows)| {
-                let heading = container(text(group).size(SMALL).line_height(LINE_TIGHT).color(c.muted)).padding([0.0, GAP_2]);
                 let n = rows.len();
                 let rows = Column::with_children(rows.into_iter().enumerate().map(|(k, i)| self.joined(self.row(i), k, n, Some(Message::Record(i))))).spacing(GAP_JOIN);
-                column![heading, rows].spacing(GAP_1).into()
+                section(group, rows, &c)
             }))
             .spacing(GAP_4)
             .into()
@@ -655,6 +696,13 @@ impl Settings {
             Asking::ResetAll => ask::card("Reset all shortcuts?", Some("Every shortcut goes back to the keys it came with.".into()), None, vec![cancel, ask::choice("Reset all", c.accent, c.on_accent, Some(Message::ResetAll))], &c),
         })
     }
+}
+
+/// A page's section (Caelestia's settings sections): its heading `muted`, 8 in and 4 over
+/// what it holds (Keybinds' groups, the Appearance page's).
+fn section<'a>(name: &'a str, body: impl Into<Element<'a, Message>>, c: &Colours) -> Element<'a, Message> {
+    let heading = container(text(name).size(SMALL).line_height(LINE_TIGHT).color(c.muted)).padding([0.0, GAP_2]);
+    column![heading, body.into()].spacing(GAP_1).into()
 }
 
 /// The reset arrow, `muted` as the bar's pictures (`apps/settings/assets/README.md`).
