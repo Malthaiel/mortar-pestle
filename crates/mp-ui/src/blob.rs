@@ -200,21 +200,43 @@ impl Blur {
 /// by dot. The rows of tiles are shared out over up to `CORES` cores, taking turns (a
 /// body's middle is cheap and its edges dear, so turns even the load): on one core the
 /// bar's clock menu took 2.3 ms a picture, over half of the big screen's 4.2.
+///
+/// Along a straight side, away from every corner, a dot depends only on how far it is
+/// from that side (`Scene::flat`): there one column of a tile row is worked out and
+/// copied along it, or one row of a tile down it. The left panel at full size painted
+/// ~450k edge dots one by one, 6.6 ms a picture on the big screen (measured
+/// 2026-11-26); the copies come out dot for dot the same (test
+/// `straight_sides_copy_dot_for_dot`).
 pub fn paint(frame: &Frame, panels: &[Panel], area: Rectangle, colour: Color, shadow: &Shadow) -> Arc<[u32]> {
+    paint_with(frame, panels, &[area], colour, shadow, true).pop().unwrap_or_else(|| Arc::from([]))
+}
+
+/// `paint` for several areas at once, one shadow table and one share-out over the
+/// cores for all (the drawer paints four strips round a body's middle: four of each
+/// cost ~0.5 ms a picture), with the straight sides copied (`copy`) or every dot
+/// worked out.
+fn paint_with(frame: &Frame, panels: &[Panel], areas: &[Rectangle], colour: Color, shadow: &Shadow, copy: bool) -> Vec<Arc<[u32]>> {
     let scene = Scene::new(frame, panels);
+    let flat = if copy { scene.straight() } else { None };
     let blur = Blur::new(shadow);
-    let (x0, y0) = (area.x.round(), area.y.round());
-    let (w, h) = (area.width.round().max(0.0) as usize, area.height.round().max(0.0) as usize);
     let rgb = [colour.r, colour.g, colour.b].map(|v| v.clamp(0.0, 1.0) * 255.0);
     let solid = dot(1.0, 1.0, rgb);
-    let mut out = vec![0u32; w * h];
-    if w == 0 || h == 0 {
-        return Arc::from(out);
-    }
-    // One row of tiles: `band` holds its dots, from row `ty` of the picture.
-    let row_of_tiles = |ty: usize, band: &mut [u32]| {
+    // Each area's top left, size and dots.
+    let mut outs: Vec<((f32, f32), (usize, usize), Vec<u32>)> = areas
+        .iter()
+        .map(|a| {
+            let (w, h) = (a.width.round().max(0.0) as usize, a.height.round().max(0.0) as usize);
+            ((a.x.round(), a.y.round()), (w, h), vec![0u32; w * h])
+        })
+        .collect();
+    // One row of tiles of an area at `(x0, y0)`, `w` x `h`: `band` holds its dots, from
+    // row `ty` of the picture.
+    let row_of_tiles = |(x0, y0): (f32, f32), (w, h): (usize, usize), ty: usize, band: &mut [u32]| {
         let th = TILE.min(h - ty);
         let mut grid = [0.0f32; (TILE + 1) * (TILE + 1)];
+        // One column of this row of tiles along a top or bottom side, left of the panel's
+        // middle and right of it (its corners may differ, so its distances may by a bit).
+        let mut along: [Option<[u32; TILE]>; 2] = [None, None];
         for tx in (0..w).step_by(TILE) {
             let tw = TILE.min(w - tx);
             // The tile's first and last dot centres on the screen.
@@ -227,6 +249,38 @@ pub fn paint(frame: &Frame, panels: &[Panel], area: Rectangle, colour: Color, sh
                         row[tx..tx + tw].fill(solid);
                     }
                 }
+                Tile::Edges if let Some(way) = flat.as_ref().and_then(|f| f.way(left, top, right + 1.0, bottom + 1.0)) => match way {
+                    Way::Rows(right_half) => {
+                        // Each row the same all along: worked out once for the row of tiles
+                        // at the first such tile's left column, exactly as below.
+                        let column = along[usize::from(right_half)].get_or_insert_with(|| {
+                            let mut column = [0u32; TILE];
+                            for (j, c) in column.iter_mut().enumerate().take(th) {
+                                let y = top + j as f32;
+                                let d = scene.distance(left, y);
+                                let slope = (scene.distance(left + 1.0, y) - d).hypot(scene.distance(left, y + 1.0) - d);
+                                *c = scene.dot(left, y, d, slope, &blur, rgb);
+                            }
+                            column
+                        });
+                        for (row, &c) in band.chunks_mut(w).zip(column.iter()) {
+                            row[tx..tx + tw].fill(c);
+                        }
+                    }
+                    Way::Columns => {
+                        // Each column the same all down: its top row, copied down.
+                        for i in 0..tw {
+                            let x = left + i as f32;
+                            let d = scene.distance(x, top);
+                            let slope = (scene.distance(x + 1.0, top) - d).hypot(scene.distance(x, top + 1.0) - d);
+                            band[tx + i] = scene.dot(x, top, d, slope, &blur, rgb);
+                        }
+                        let (first, rest) = band.split_at_mut(w);
+                        for row in rest.chunks_mut(w).take(th - 1) {
+                            row[tx..tx + tw].copy_from_slice(&first[tx..tx + tw]);
+                        }
+                    }
+                },
                 Tile::Edges => {
                     // The shape's distance at each dot and one more right and below, for
                     // its slope: the edge's ramp stays one dot wide however steep the
@@ -248,20 +302,28 @@ pub fn paint(frame: &Frame, panels: &[Panel], area: Rectangle, colour: Color, sh
         }
     };
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get()).min(CORES);
-    let mut shares: Vec<Vec<(usize, &mut [u32])>> = (0..cores).map(|_| Vec::new()).collect();
-    for (i, band) in out.chunks_mut(TILE * w).enumerate() {
-        shares[i % cores].push((i * TILE, band));
+    type Band<'a> = ((f32, f32), (usize, usize), usize, &'a mut [u32]);
+    let mut shares: Vec<Vec<Band>> = (0..cores).map(|_| Vec::new()).collect();
+    let mut i = 0;
+    for (at, (w, h), out) in &mut outs {
+        if *w == 0 || *h == 0 {
+            continue;
+        }
+        for (j, band) in out.chunks_mut(TILE * *w).enumerate() {
+            shares[i % cores].push((*at, (*w, *h), j * TILE, band));
+            i += 1;
+        }
     }
     let row_of_tiles = &row_of_tiles;
     std::thread::scope(|s| {
         let mut shares = shares.into_iter();
         let mine = shares.next().unwrap_or_default();
-        for share in shares {
-            s.spawn(move || share.into_iter().for_each(|(ty, band)| row_of_tiles(ty, band)));
+        for share in shares.filter(|share| !share.is_empty()) {
+            s.spawn(move || share.into_iter().for_each(|(at, size, ty, band)| row_of_tiles(at, size, ty, band)));
         }
-        mine.into_iter().for_each(|(ty, band)| row_of_tiles(ty, band));
+        mine.into_iter().for_each(|(at, size, ty, band)| row_of_tiles(at, size, ty, band));
     });
-    Arc::from(out)
+    outs.into_iter().map(|(_, _, out)| Arc::from(out)).collect()
 }
 
 /// A sheet's dot pictures and what they were painted for, so a still sheet is never
@@ -282,7 +344,7 @@ impl Picture {
     pub fn keep(old: Option<Self>, frame: &Frame, panels: &[Panel], areas: &[Rectangle], colour: Color, shadow: &Shadow) -> Self {
         match old {
             Some(p) if p.panels == panels && p.colour == colour && p.shadow == *shadow && p.parts.iter().map(|(a, _)| *a).eq(areas.iter().copied()) => p,
-            _ => Self { panels: panels.to_vec(), colour, shadow: *shadow, parts: areas.iter().map(|&a| (a, paint(frame, panels, a, colour, shadow))).collect() },
+            _ => Self { panels: panels.to_vec(), colour, shadow: *shadow, parts: areas.iter().copied().zip(paint_with(frame, panels, areas, colour, shadow, true)).collect() },
         }
     }
 
@@ -473,6 +535,65 @@ enum Tile {
     Edges,
 }
 
+/// Which way a stretch of edge tiles runs straight (`Flat::way`).
+enum Way {
+    /// Along a top or bottom side: each row one dot all along; in the right half of
+    /// the panel (true) or the left.
+    Rows(bool),
+    /// Down a left or right side: each column one dot all down.
+    Columns,
+}
+
+/// Where one panel with no sideways slant (its jelly only stretching and squeezing) and
+/// the frame run straight: there each distance `Scene::distance` and `Scene::dot`
+/// read is a sum of the same numbers whatever the dot's place along the side, so the
+/// dots are too, bit for bit.
+struct Flat {
+    rect: Rect,
+    /// The jelly's inverse along x and y (no slant: the other two are 0).
+    a: f32,
+    d: f32,
+    /// The panel's largest corner.
+    round: f32,
+    /// The room's centre, half size and corner.
+    room: (f32, f32, f32, f32, f32),
+}
+
+impl Flat {
+    /// Which way the box of dot centres `left..=right`, `top..=bottom` (its slope's dots
+    /// included) runs straight, if it does: each test below holds on a convex set once
+    /// the box keeps to one side of the panel's middle and the room's, so its four
+    /// corners holding means all of it does.
+    fn way(&self, left: f32, top: f32, right: f32, bottom: f32) -> Option<Way> {
+        let r = &self.rect;
+        let (fx, fy, fw, fh, fr) = self.room;
+        // One side of each middle (the jelly's inverse is above 0, so its sign follows
+        // the dot's: two corners tell).
+        let right_half = self.a * (left - r.cx) > 0.0;
+        if right_half != (self.a * (right - r.cx) > 0.0) || (self.d * (top - r.cy) > 0.0) != (self.d * (bottom - r.cy) > 0.0) || (left > fx) != (right > fx) || (top > fy) != (bottom > fy) {
+            return None;
+        }
+        let squeezed = r.prox != (0.0, 0.0);
+        let corners = [(left, top), (right, top), (left, bottom), (right, bottom)];
+        // Along a top or bottom: nearer that side than the panel's left or right, past its
+        // corners' round (`sd_rounded_box4` is then |Y| - hh), the frame's too
+        // (`-sd_rounded_box`); down a side the same, turned.
+        let (mut rows, mut columns) = (true, true);
+        for (x, y) in corners {
+            let (vx, vy) = (x - r.cx, y - r.cy);
+            let (big_x, big_y) = ((self.a * vx).abs(), (self.d * vy).abs());
+            let (rx, ry) = ((x - fx).abs(), (y - fy).abs());
+            let (sx, sy) = (vx.abs() - r.shx, vy.abs() - r.shy);
+            rows &= big_x <= r.hw - self.round && big_x - r.hw <= big_y - r.hh && (!squeezed || sy - sx >= 4.0) && rx <= fw - fr && rx - fw <= ry - fh;
+            columns &= big_y <= r.hh - self.round && big_y - r.hh <= big_x - r.hw && (!squeezed || sx - sy >= 4.0) && ry <= fh - fr && ry - fh <= rx - fw;
+            if !rows && !columns {
+                return None;
+            }
+        }
+        if rows { Some(Way::Rows(right_half)) } else { Some(Way::Columns) }
+    }
+}
+
 impl Scene {
     fn new(frame: &Frame, panels: &[Panel]) -> Self {
         let k = style::MELT;
@@ -547,6 +668,18 @@ impl Scene {
         smin(merged, self.frame.distance(x, y), k)
     }
 
+    /// Where the sides run straight (`Flat`): one panel, no slant. Two or more meet in
+    /// fillets of their own; every dot is worked out there.
+    fn straight(&self) -> Option<Flat> {
+        let [rect] = self.rects.as_slice() else { return None };
+        let [a, b, c, d] = rect.inv;
+        if b != 0.0 || c != 0.0 || a <= 0.0 || d <= 0.0 {
+            return None;
+        }
+        let (fx, fy, fw, fh) = centre_half(self.frame.room);
+        Some(Flat { rect: *rect, a, d, round: rect.radii.iter().copied().fold(0.0, f32::max), room: (fx, fy, fw, fh, self.frame.radius) })
+    }
+
     /// What a tile of dot centres `left..=right`, `top..=bottom` needs.
     fn tile(&self, left: f32, top: f32, right: f32, bottom: f32, shadow: &Shadow) -> Tile {
         // Both distances move no faster than the point (the jelly's `minEig` keeps a
@@ -554,7 +687,12 @@ impl Scene {
         // the tile.
         let (mx, my) = ((left + right) / 2.0, (top + bottom) / 2.0);
         let spread = ((right - left) / 2.0).hypot((bottom - top) / 2.0);
-        let rects: Vec<f32> = self.rects.iter().map(|r| r.distance(mx - r.cx, my - r.cy)).collect();
+        // On the stack: a list made per tile cost ~70k allocations a picture at full size.
+        let mut rects = [0.0f32; MOST];
+        for (d, r) in rects.iter_mut().zip(&self.rects) {
+            *d = r.distance(mx - r.cx, my - r.cy);
+        }
+        let rects = &rects[..self.rects.len()];
         // A fillet or more from every panel the shape is the frame's or a panel's own
         // (`smin` is the plain min there), and past the shadow's fade the panels cast
         // nothing: nothing to add.
@@ -657,6 +795,59 @@ mod tests {
     /// bar (Caelestia's pop-out `extraWidth` 0.2), corners 28.
     fn menu(x: f32, w: f32, shown: f32, jelly: [f32; 3]) -> Panel {
         Panel { bounds: Rectangle { x, y: 38.0 - 0.2 * shown, width: w, height: 1.2 * shown }, radius: 28.0, jelly }
+    }
+
+    /// The big screen (3440 x 1440): struts 8, the bar 48, corner 25.
+    const BIG: Frame = Frame { room: Rectangle { x: 8.0, y: 48.0, width: 3424.0, height: 1384.0 }, radius: 25.0, screen: Size::new(3440.0, 1440.0) };
+
+    /// Copying the straight sides gives every dot exactly as working each out does: the
+    /// left panel small and full size, sliding, wobbling and growing, the music box, the
+    /// side panel, a bar menu, a slanted jelly (never copied) and two panels at once.
+    #[test]
+    fn straight_sides_copy_dot_for_dot() {
+        let shadow = Shadow::new(0.7, 15.0);
+        let colour = Color::from_rgb(0.08, 0.09, 0.11);
+        let left = |x: f32, w: f32, y: f32, h: f32, jelly: [f32; 3]| Panel { bounds: Rectangle { x, y, width: w, height: h / jelly[2] + 2.0 }, radius: 28.0, jelly };
+        let scenes: [(&str, Frame, Vec<Panel>); 12] = [
+            ("left small", BIG, vec![left(0.0, 462.0, 40.0, 1400.0, REST)]),
+            ("left small sliding", BIG, vec![left(-200.0, 462.0, 40.0, 1400.0, [1.02, 0.0, 0.98])]),
+            ("left full", BIG, vec![left(0.0, 3384.0, 96.0, 1288.0, REST)]),
+            ("left full sliding", BIG, vec![left(-1500.0, 3384.0, 96.0, 1288.0, [1.04, 0.0, 1.0 / 1.04])]),
+            ("left full wobbling", BIG, vec![left(-3.0, 3384.0, 96.0, 1288.0, [0.985, 0.0, 1.012])]),
+            ("left growing", BIG, vec![left(0.0, 1811.5, 71.25, 1340.3, REST)]),
+            ("left on the small screen", FRAME, vec![left(0.0, 1856.0, 86.0, 938.0, REST)]),
+            ("music box", BIG, vec![menu(1000.0, 1472.0, 340.0, [0.99, 0.0, 1.03])]),
+            ("side panel", FRAME, vec![Panel { bounds: Rectangle { x: 1490.0, y: 40.0, width: 430.0, height: 1040.0 }, radius: 28.0, jelly: [1.01, 0.0, 0.99] }]),
+            ("bar menu", FRAME, vec![menu(700.0, 370.0, 200.0, REST)]),
+            ("slanted", FRAME, vec![menu(700.0, 370.0, 200.0, [1.02, 0.01, 0.98])]),
+            ("two", FRAME, vec![menu(1482.0, 430.0, 300.0, REST), Panel { bounds: Rectangle { x: 1482.0, y: 343.0, width: 430.0, height: 729.0 }, radius: 28.0, jelly: REST }]),
+        ];
+        for (name, frame, panels) in scenes {
+            let screen = Rectangle::with_size(frame.screen);
+            let area = panels.iter().map(|p| p.reach(&shadow)).reduce(|a, b| a.union(&b)).and_then(|r| whole(r).intersection(&screen)).unwrap();
+            // The whole sheet, then only round the edges (the drawer's middle, 40 in).
+            let b = panels[0].bounds;
+            let middle = Rectangle { x: b.x + 40.0, y: b.y + 40.0, width: b.width - 80.0, height: b.height - 80.0 };
+            for (what, areas) in [("whole", vec![area]), ("edges", less(area, &[middle]))] {
+                let (mut slow, mut fast, mut off) = (Duration::ZERO, Duration::ZERO, 0);
+                let t = Instant::now();
+                let each = paint_with(&frame, &panels, &areas, colour, &shadow, false);
+                slow += t.elapsed();
+                let t = Instant::now();
+                let copied = paint_with(&frame, &panels, &areas, colour, &shadow, true);
+                fast += t.elapsed();
+                for (each, copied) in each.iter().zip(&copied) {
+                    off += each.iter().zip(copied.iter()).filter(|(a, b)| a != b).count();
+                }
+                println!("{name} ({what}): every dot {slow:.2?}, copied {fast:.2?}, {off} dots differ");
+                assert_eq!(off, 0, "{name}");
+            }
+        }
+    }
+
+    fn whole(r: Rectangle) -> Rectangle {
+        let (x, y) = (r.x.floor(), r.y.floor());
+        Rectangle { x, y, width: (r.x + r.width).ceil() - x, height: (r.y + r.height).ceil() - y }
     }
 
     #[test]
