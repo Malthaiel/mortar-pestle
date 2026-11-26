@@ -5,9 +5,11 @@
 //! desktop's picture, `wallpaper.rs`, and the terminal knot's colours; the first page;
 //! the Wallpaper page until 2026-11-26), Keybinds (every desktop
 //! shortcut, changed by recording new keys), Display (the main screen games measure,
-//! read by our X bridge) or Panels (the desktop's parts a switch takes off,
-//! `mp_ui::parts`: the Calendar, Calendar Panel step 6).
-//! `mp-settings keybinds` opens on Keybinds (with one open, it is told to switch: SIGUSR1);
+//! read by our X bridge), Panels (the desktop's parts a switch takes off,
+//! `mp_ui::parts`: the Calendar, Calendar Panel step 6) or Voice (voice typing on / off
+//! and its model, asked of `mp-voice`: Voice Notes step 3).
+//! `mp-settings <page>` opens on that page (`keybinds`, `voice`...; with one open, only
+//! `keybinds` switches it: SIGUSR1);
 //! `mp-settings --write-binds` writes niri's shortcut file and ends (at install).
 
 mod inhibit;
@@ -43,7 +45,7 @@ fn main() -> iced::Result {
         }
         return Ok(());
     }
-    let start = if arg.as_deref() == Some("keybinds") { Tab::Keybinds } else { Tab::Appearance };
+    let start = TABS.iter().find(|t| arg.as_deref().is_some_and(|a| t.1.eq_ignore_ascii_case(a))).map_or(Tab::Appearance, |t| t.0);
     // Freed memory goes back to the system: the wallpaper section reads each picture whole
     // (tens of MB) on threads of their own before shrinking it (the File Explorer's
     // settings and reason).
@@ -83,14 +85,16 @@ enum Tab {
     Keybinds,
     Display,
     Panels,
+    Voice,
 }
 
 /// The side list's pages: name, the note under it (Caelestia's `description`).
-const TABS: [(Tab, &str, &str); 4] = [
+const TABS: [(Tab, &str, &str); 5] = [
     (Tab::Appearance, "Appearance", "Wallpaper and colours"),
     (Tab::Keybinds, "Keybinds", "Keyboard shortcuts"),
     (Tab::Display, "Display", "Main screen for games"),
     (Tab::Panels, "Panels", "What the desktop shows"),
+    (Tab::Voice, "Voice", "Typing by talking"),
 ];
 
 /// The side list at most this wide, else a third of the window (Caelestia's
@@ -99,8 +103,8 @@ const SIDE_MOST: f32 = 600.0;
 
 /// Each page's picture in the side list, `ink` on its `wash` circle, `on_accent` on the
 /// picked page's `accent` one (`apps/settings/assets/README.md`).
-fn page_pictures(c: &Colours) -> [Pair; 4] {
-    let svgs: [&[u8]; 4] = [pic!("bx-image"), pic!("bx-keyboard"), pic!("bx-desktop"), pic!("bx-sidebar")];
+fn page_pictures(c: &Colours) -> [Pair; 5] {
+    let svgs: [&[u8]; 5] = [pic!("bx-image"), pic!("bx-keyboard"), pic!("bx-desktop"), pic!("bx-sidebar"), pic!("bx-microphone")];
     svgs.map(|d| Pair::new(d, ICON_LG, c.ink, c.on_accent))
 }
 
@@ -148,6 +152,42 @@ fn this_screen() -> Option<(u32, u32)> {
     let output = workspaces.as_array()?.iter().find(|w| w["id"] == me["workspace_id"])?["output"].as_str()?.to_owned();
     let size = &mp_ui::niri::ask("Outputs")?[&output]["logical"];
     Some((size["width"].as_u64()? as u32, size["height"].as_u64()? as u32))
+}
+
+/// What `mp-voice --models` says (the Voice page): the folders whose change may change it
+/// (the models', the pick's), then each model size. mp-voice alone knows what a model is.
+#[derive(Debug, Clone)]
+struct Models {
+    folders: Vec<PathBuf>,
+    sizes: Vec<Model>,
+}
+
+#[derive(Debug, Clone)]
+struct Model {
+    /// What `mp-voice --pick` takes.
+    word: String,
+    /// Fast, Balanced, Best.
+    name: String,
+    /// Its download, in bytes.
+    bytes: u64,
+    downloaded: bool,
+    picked: bool,
+}
+
+/// Asks mp-voice (its `--models` lines: two folders, then a size a line, tab between).
+fn models() -> Option<Models> {
+    let out = mp_child::child(&mut Command::new("mp-voice")).arg("--models").output();
+    let out = out.inspect_err(|e| eprintln!("mp-settings: mp-voice --models: {e}")).ok()?;
+    let text = String::from_utf8(out.stdout).ok()?;
+    let mut lines = text.lines();
+    let folders = vec![PathBuf::from(lines.next()?), PathBuf::from(lines.next()?)];
+    let sizes = lines
+        .filter_map(|line| {
+            let [word, name, bytes, downloaded, picked] = line.split('\t').collect::<Vec<_>>()[..] else { return None };
+            Some(Model { word: word.into(), name: name.into(), bytes: bytes.parse().ok()?, downloaded: downloaded == "1", picked: picked == "1" })
+        })
+        .collect();
+    Some(Models { folders, sizes })
 }
 
 /// The terminal knot's colours (his ask 2026-11-26): `tiktok` = the TikTok's own pink and
@@ -218,7 +258,7 @@ struct Settings {
     hold: Option<inhibit::Hold>,
     glass: Pair,
     reset: Pair,
-    pages: [Pair; 4],
+    pages: [Pair; 5],
     /// The Display page's screens and saved pick, read each time it is picked.
     screens: Vec<Screen>,
     main: Option<String>,
@@ -227,6 +267,11 @@ struct Settings {
     wall: wallpaper::Page,
     /// The Appearance page's knot pick (true = TikTok), read each time it is picked.
     knot: bool,
+    /// The Voice page's switch, read each time it is picked.
+    voice: bool,
+    /// The Voice page's models, asked of mp-voice when it is picked and on each change in
+    /// the folders it names; `None` until it answers, or when it doesn't.
+    models: Option<Models>,
 }
 
 #[derive(Debug, Clone)]
@@ -237,6 +282,12 @@ enum Message {
     Calendar(bool),
     /// The knot's colours picked (the Appearance page): true = TikTok.
     Knot(bool),
+    /// Voice typing switched on or off, a model size picked (its word), mp-voice's answer,
+    /// a change in its folders (the Voice page).
+    Voice(bool),
+    PickModel(String),
+    Models(Option<Models>),
+    ModelsChanged,
     /// The wallpaper section: a tile read, the big picture read, a tile clicked, Add
     /// pictures pressed, its Open window done.
     Tile(Option<(PathBuf, image::Handle)>),
@@ -287,20 +338,20 @@ impl Settings {
             calendar: parts::on(parts::CALENDAR),
             wall: wallpaper::Page::default(),
             knot: knot_tiktok(),
+            voice: parts::on(parts::VOICE),
+            models: None,
         };
         (settings, open.discard())
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
-            // The wallpaper section's big picture takes the shape of the screen the window
-            // is on (`this_screen`), which niri knows only once it shows the window: a
-            // start on that page fills it then, never at `new` (no screen yet).
+            // The first page is filled as a click on it would, once niri shows the window:
+            // the wallpaper section's big picture takes the shape of the screen the window
+            // is on (`this_screen`), which niri knows only then, never at `new`.
             Message::Focused if !self.shown => {
                 self.shown = true;
-                if self.tab == Tab::Appearance {
-                    return self.wall.open(this_screen());
-                }
+                return self.update(Message::Tab(self.tab));
             }
             Message::Focused => {}
             Message::MainScreen(name) if name != self.main => match save_main_screen(name.as_deref()) {
@@ -322,6 +373,29 @@ impl Settings {
                 Err(e) => eprintln!("mp-settings: saving the knot's colours: {e}"),
             },
             Message::Knot(_) => {}
+            // Saved, then niri's file written again: off, it leaves Super+V out (the row
+            // under `// Part: voice`), so the keys reach the window under them.
+            Message::Voice(on) => match parts::set(parts::VOICE, on) {
+                Ok(()) => {
+                    self.voice = on;
+                    self.save_niri();
+                }
+                Err(e) => eprintln!("mp-settings: saving the voice switch: {e}"),
+            },
+            // niri starts it, so a download outlives this window; the page shows the pick
+            // when mp-voice has saved it (its folders' change).
+            Message::PickModel(word) => {
+                if let Err(e) = mp_ui::niri::spawn(vec!["mp-voice".into(), "--pick".into(), word]) {
+                    eprintln!("mp-settings: starting mp-voice --pick: {e}");
+                }
+            }
+            Message::Models(models) => {
+                if models.is_none() {
+                    eprintln!("mp-settings: mp-voice gave no model list");
+                }
+                self.models = models;
+            }
+            Message::ModelsChanged => return mp_ui::off(models, |m| Message::Models(m.flatten())),
             Message::Tab(tab) => {
                 self.stop();
                 self.tab = tab;
@@ -331,6 +405,10 @@ impl Settings {
                 }
                 if tab == Tab::Panels {
                     self.calendar = parts::on(parts::CALENDAR);
+                }
+                if tab == Tab::Voice {
+                    self.voice = parts::on(parts::VOICE);
+                    return mp_ui::off(models, |m| Message::Models(m.flatten()));
                 }
                 if tab == Tab::Appearance {
                     self.knot = knot_tiktok();
@@ -500,6 +578,13 @@ impl Settings {
         }
     }
 
+    /// niri's file written again (a part switched).
+    fn save_niri(&self) {
+        if let Err(e) = keys::write_niri(&self.binds) {
+            eprintln!("mp-settings: writing {}: {e}", keys::binds_file().display());
+        }
+    }
+
     /// Recording over: niri's shortcuts are its own again.
     fn stop(&mut self) {
         self.recording = None;
@@ -523,6 +608,9 @@ impl Settings {
             mp_ui::signals::taps(libc::SIGUSR1).map(|()| Message::Tab(Tab::Keybinds)),
             keys,
         ];
+        if let (Tab::Voice, Some(m)) = (self.tab, &self.models) {
+            all.push(mp_ui::watch::changes((), m.folders.clone()).map(|()| Message::ModelsChanged));
+        }
         if self.recording.is_some() {
             all.push(iced::event::listen_with(|event, _, _| match event {
                 iced::Event::Mouse(mouse::Event::WheelScrolled { delta }) if scroll::notches(delta) != 0.0 => Some(Message::Wheel(scroll::notches(delta) < 0.0)),
@@ -539,6 +627,7 @@ impl Settings {
             Tab::Keybinds => self.keybinds(),
             Tab::Display => self.display(),
             Tab::Panels => self.panels(),
+            Tab::Voice => self.voice(),
         };
         let both = row![self.side(), container(page).width(Length::FillPortion(2)).height(Length::Fill)].spacing(PANEL_PAD);
         let both: Element<'_, Message> = container(both).padding(PANEL_PAD).width(Length::Fill).height(Length::Fill).into();
@@ -610,6 +699,31 @@ impl Settings {
         column![text("Panels").size(HEADER).line_height(LINE_TIGHT).color(c.ink), self.joined(calendar, 0, 1, None)].spacing(GAP_2).into()
     }
 
+    /// The Voice page: voice typing on / off (`mp_ui::parts`), then the model sizes as
+    /// joined rows, each its name over Downloaded or its download size, the pick `wash` and
+    /// round all over (the side list's picked row); a click picks one (`mp-voice --pick`, which fetches it when
+    /// it isn't on the drive, a notice counting up).
+    fn voice(&self) -> Element<'_, Message> {
+        let c = self.colours;
+        // Its keys, read off the row under `// Part: voice`: Keybinds may have moved it.
+        let keys = self.binds.iter().find(|b| b.part.as_deref() == Some(parts::VOICE)).and_then(|b| b.keys.as_ref()).map_or("its shortcut".into(), |k| k.caps().join(" + "));
+        let typing = self.setting("Voice typing", format!("Hold {keys} and talk; let go and the words are typed"), switch::toggle(self.voice, &c, Message::Voice(!self.voice)));
+        let mut page = column![text("Voice").size(HEADER).line_height(LINE_TIGHT).color(c.ink), section("Typing", self.joined(typing, 0, 1, None), &c)].spacing(GAP_2);
+        let rows: Element<'_, Message> = match &self.models {
+            Some(m) => Column::with_children(m.sizes.iter().enumerate().map(|(i, s)| {
+                let note = if s.downloaded { "Downloaded".to_string() } else { format!("{} MB", s.bytes / 1_000_000) };
+                let rest = if s.picked { [ROUND_XLARGER; 4] } else { press::joined(i, m.sizes.len(), ROUND_XS) };
+                let look = Look { face: if s.picked { c.wash } else { c.raised }, words: c.ink, rest, held: None };
+                press::button(named(&s.name, note, &c), look, Some(Message::PickModel(s.word.clone()))).padding([GAP_3, GAP_4]).into()
+            }))
+            .spacing(GAP_JOIN)
+            .into(),
+            None => container(text("No model list from mp-voice.").size(BODY).color(c.faint)).padding([GAP_2, GAP_3]).into(),
+        };
+        page = page.push(section("Model", rows, &c));
+        page.into()
+    }
+
     /// One setting: its choices on the default button bar (`setting`), the accent on
     /// `lit` (the saved one).
     fn choice_row<'a>(&self, name: &'a str, note: &'a str, choices: Vec<(&'a str, Message)>, lit: Option<usize>) -> Element<'a, Message> {
@@ -620,11 +734,8 @@ impl Settings {
     }
 
     /// One setting: its name and note on the left, what changes it on the right.
-    fn setting<'a>(&self, name: &'a str, note: &'a str, control: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
-        let c = self.colours;
-        // The note in `faint`: Caelestia's rows' `m3outline`.
-        let name = column![text(name).size(BODY).line_height(LINE_TIGHT).color(c.ink), text(note).size(SMALL).line_height(LINE_TIGHT).color(c.faint)].spacing(GAP_1);
-        row![container(name).width(Length::Fill), control.into()].align_y(Alignment::Center).into()
+    fn setting<'a>(&self, name: &'a str, note: impl text::IntoFragment<'a>, control: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+        row![named(name, note, &self.colours), control.into()].align_y(Alignment::Center).into()
     }
 
     /// The Keybinds page: its title, the search field, the shortcuts in their groups
@@ -703,6 +814,13 @@ impl Settings {
 fn section<'a>(name: &'a str, body: impl Into<Element<'a, Message>>, c: &Colours) -> Element<'a, Message> {
     let heading = container(text(name).size(SMALL).line_height(LINE_TIGHT).color(c.muted)).padding([0.0, GAP_2]);
     column![heading, body.into()].spacing(GAP_1).into()
+}
+
+/// A row's name over its note, filling the row's width; the note `faint` (Caelestia's rows'
+/// `m3outline`).
+fn named<'a>(name: &'a str, note: impl text::IntoFragment<'a>, c: &Colours) -> Element<'a, Message> {
+    let words = column![text(name).size(BODY).line_height(LINE_TIGHT).color(c.ink), text(note).size(SMALL).line_height(LINE_TIGHT).color(c.faint)].spacing(GAP_1);
+    container(words).width(Length::Fill).into()
 }
 
 /// The reset arrow, `muted` as the bar's pictures (`apps/settings/assets/README.md`).

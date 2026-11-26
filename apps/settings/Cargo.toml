@@ -12,6 +12,7 @@ publish = false
 mp-ui = { path = "../../crates/mp-ui" }
 # Every save of his, whole or not at all (Ponytail Audit finding 3).
 mp-save = { path = "../../crates/mp-save" }
+mp-child = { path = "../../crates/mp-child" }
 iced = { workspace = true, features = ["tiny-skia", "wayland", "thread-pool", "crisp", "advanced", "image-without-codecs"] }
 # The Wallpaper page's pictures (JPEG, PNG): `image`, already built in under mp-ui's
 # covers with the same readers, so nothing new is compiled.

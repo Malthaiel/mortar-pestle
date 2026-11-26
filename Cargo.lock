@@ -1857,6 +1857,7 @@ dependencies = [
  "iced",
  "image",
  "libc",
+ "mp-child",
  "mp-save",
  "mp-ui",
  "wayland-client",
@@ -1921,6 +1922,7 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "mp-child",
+ "mp-save",
  "serde_json",
  "wayland-client",
  "wayland-protocols-misc",

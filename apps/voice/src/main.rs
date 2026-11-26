@@ -7,9 +7,14 @@
 //!
 //! `$XDG_RUNTIME_DIR/mp-voice` holds its pid while it runs; a start while one lives exits at
 //! once. Two minutes with no let go ends it as one. With the picked model not on the drive
-//! yet it fetches it instead (a notice before and after) and types nothing. Started by niri
-//! (no terminal), it says what each run cost, never the words, in
+//! yet it fetches it instead (a notice counting up, then one when ready) and types nothing.
+//! Started by niri (no terminal), it says what each run cost, never the words, in
 //! `$XDG_STATE_HOME/mp-voice.log`, made afresh each run.
+//!
+//! Settings' Voice page (Voice Notes step 3) asks it, so what a model is stays here alone:
+//! `mp-voice --models` lists the sizes, `mp-voice --pick <word>` saves the pick and fetches
+//! it when it isn't on the drive. Voice typing switched off there (`voice-off`), a start
+//! ends at once.
 
 mod moonshine;
 mod typing;
@@ -34,6 +39,11 @@ const AGENT: &str = "MortarPestle/0.1 ( https://github.com/Malthaiel/mortar-pest
 const SIZES: [(&str, u32, &str); 3] = [("tiny", 2, "Fast"), ("small", 4, "Balanced"), ("medium", 5, "Best")];
 
 fn main() {
+    let arg = std::env::args().nth(1);
+    // Settings' Voice page reads the list; nothing else runs (and the last run's log stays).
+    if arg.as_deref() == Some("--models") {
+        return models();
+    }
     // On Linux Moonshine leaves ONNX Runtime its pool of a thread per core, spinning while it
     // waits (its no-spin setting is Windows only: core/ort-utils/ort-utils.cpp
     // `ort_configure_cpu_threading` at d8d8fa29). The makers' switch runs it all on our one
@@ -47,16 +57,32 @@ fn main() {
     if unsafe { libc::isatty(libc::STDERR_FILENO) } == 0 {
         let _ = mp_child::log_to(&xdg("XDG_STATE_HOME", ".local/state").join("mp-voice.log"));
     }
+    let picking = arg.as_deref() == Some("--pick");
+    if picking {
+        if let Err(e) = pick(&std::env::args().nth(2).unwrap_or_default()) {
+            eprintln!("mp-voice: pick: {e}");
+            notice(0, "Voice model not picked", &e);
+            std::process::exit(1);
+        }
+    } else if config().join("voice-off").exists() {
+        // `mp_ui::parts::VOICE` off: niri's file has no shortcut for it then; a start by
+        // hand ends here.
+        eprintln!("mp-voice: off in Settings");
+        return;
+    }
+    // Held for a pick too: the let go of a press (`pkill -USR1 -x mp-voice`) reaches every
+    // copy, and would end a download.
     let sig = stop_signals();
     let pid = runtime().join("mp-voice");
     if !claim(&pid) {
+        // A press while one fetches, or a pick while one listens: the next press fetches it.
         return;
     }
-    let ran = run(sig);
+    let ran = if picking { get() } else { run(sig) };
     let _ = fs::remove_file(&pid);
     if let Err(e) = ran {
         eprintln!("mp-voice: stopped: {e}");
-        notice("Voice typing stopped", &e);
+        notice(0, "Voice typing stopped", &e);
         std::process::exit(1);
     }
 }
@@ -120,17 +146,68 @@ fn alive(path: &Path) -> bool {
     !held.trim().is_empty() && comm(held.trim()).is_some_and(|c| Some(c) == comm("self"))
 }
 
-/// The size picked in Settings (`~/.config/mp-ui/voice-model`), Balanced when none is.
+/// The desktop's settings folder, Settings' (`~/.config/mp-ui`).
+fn config() -> PathBuf {
+    xdg("XDG_CONFIG_HOME", ".config").join("mp-ui")
+}
+
+/// The size picked in Settings: its word in this file.
+fn pick_file() -> PathBuf {
+    config().join("voice-model")
+}
+
+/// Each size's folder of model files is in here.
+fn models_dir() -> PathBuf {
+    xdg("XDG_DATA_HOME", ".local/share").join("mp-voice")
+}
+
+/// The size picked in Settings, Balanced when none is.
 fn picked() -> (&'static str, u32, &'static str) {
-    let want = fs::read_to_string(xdg("XDG_CONFIG_HOME", ".config").join("mp-ui/voice-model")).unwrap_or_default();
+    let want = fs::read_to_string(pick_file()).unwrap_or_default();
     SIZES.into_iter().find(|s| s.0 == want.trim()).unwrap_or(SIZES[1])
 }
 
+/// `--models`, for Settings' Voice page: the two folders it watches (the models', the
+/// pick's), then a line a size: its word, name, download size in bytes, 1 when it is on the
+/// drive, 1 when it is the pick (tabs between).
+fn models() {
+    let folder = models_dir();
+    // Made here, so Settings can watch it before the first download.
+    let _ = fs::create_dir_all(&folder);
+    println!("{}\n{}", folder.display(), config().display());
+    let picked = picked().0;
+    for (word, arch, label) in SIZES {
+        let bytes = moonshine::files(arch).map_or(0, |f| f.iter().filter_map(|f| f.2).sum::<u64>());
+        println!("{word}\t{label}\t{bytes}\t{}\t{}", folder.join(word).is_dir() as u8, (word == picked) as u8);
+    }
+}
+
+/// `--pick`: Settings' pick saved for the next press.
+fn pick(word: &str) -> Result<(), String> {
+    if !SIZES.iter().any(|s| s.0 == word) {
+        return Err(format!("no model size {word:?}"));
+    }
+    mp_save::save(pick_file(), format!("{word}\n")).map_err(|e| format!("{}: {e}", pick_file().display()))
+}
+
+/// Fetches the picked model until the one picked is on the drive: a pick made while one
+/// downloads is fetched after it.
+fn get() -> Result<(), String> {
+    loop {
+        let (size, arch, label) = picked();
+        let dir = models_dir().join(size);
+        if dir.is_dir() {
+            return Ok(());
+        }
+        fetch(&dir, arch, label)?;
+    }
+}
+
 fn run(sig: i32) -> Result<(), String> {
-    let (size, arch, label) = picked();
-    let dir = xdg("XDG_DATA_HOME", ".local/share").join("mp-voice").join(size);
+    let (size, arch, _) = picked();
+    let dir = models_dir().join(size);
     if !dir.is_dir() {
-        return fetch(&dir, arch, label);
+        return get();
     }
     let start = Instant::now();
     let mut rec = child(&mut Command::new("pw-record"))
@@ -227,14 +304,28 @@ fn watch(sig: i32, rec: u32) -> Arc<OnceLock<Instant>> {
     at
 }
 
-/// Fetches a model's files into `dir`, whole or not at all, with a notice before and after.
-fn fetch(dir: &Path, arch: u32, label: &str) -> Result<(), String> {
+/// Fetches a model's files into `dir`, whole or not at all: one notice, counting up each
+/// second as the files come (replaced in place), then saying it is ready.
+fn fetch(dir: &Path, arch: u32, label: &'static str) -> Result<(), String> {
     let files = moonshine::files(arch)?;
-    let mb = files.iter().filter_map(|f| f.2).sum::<u64>() / 1_000_000;
-    notice("Getting the voice model", &format!("{label}, {mb} MB. Voice typing works once it is here."));
+    let total = files.iter().filter_map(|f| f.2).sum::<u64>();
+    let mb = |b: u64| b / 1_000_000;
+    let id = notice(0, "Getting the voice model", &format!("{label}, {} MB. Voice typing works once it is here.", mb(total)));
     let new = dir.with_extension("new");
     let _ = fs::remove_dir_all(&new);
     fs::create_dir_all(&new).map_err(|e| format!("{}: {e}", new.display()))?;
+    let (stop, stopped) = mpsc::channel::<()>();
+    let counted = new.clone();
+    // Each count replaces the last; its id kept, so a first notice that failed (0) is not
+    // followed by a new one every second.
+    let counter = std::thread::spawn(move || {
+        let mut id = id;
+        while let Err(mpsc::RecvTimeoutError::Timeout) = stopped.recv_timeout(Duration::from_secs(1)) {
+            let have: u64 = fs::read_dir(&counted).into_iter().flatten().flatten().filter_map(|e| e.metadata().ok()).map(|m| m.len()).sum();
+            id = notice(id, "Getting the voice model", &format!("{label}: {} of {} MB", mb(have), mb(total)));
+        }
+        id
+    });
     for (name, url, size) in &files {
         // The library's own list; still, a name must be one plain file and an address a web one.
         if name.contains('/') || name.starts_with('.') || !url.starts_with("https://") {
@@ -242,29 +333,34 @@ fn fetch(dir: &Path, arch: u32, label: &str) -> Result<(), String> {
             return Err(format!("an odd entry in Moonshine's file list: {name} {url}"));
         }
         let to = new.join(name);
-        let got = Command::new("curl").args(["-sSfL", "--speed-limit", "10000", "--speed-time", "30", "-A", AGENT, "-o"]).arg(&to).arg(url).status();
+        let got = child(&mut Command::new("curl")).args(["-sSfL", "--speed-limit", "10000", "--speed-time", "30", "-A", AGENT, "-o"]).arg(&to).arg(url).status();
         let whole = got.is_ok_and(|s| s.success()) && size.is_none_or(|s| fs::metadata(&to).is_ok_and(|m| m.len() == s));
         if !whole {
             let _ = fs::remove_dir_all(&new);
             return Err(format!("could not fetch {url}"));
         }
     }
+    // The counter stops before the last word, so no count lands over it.
+    drop(stop);
+    let id = counter.join().unwrap_or(id);
     fs::rename(&new, dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    notice("Voice model ready", &format!("{label} is on the drive."));
+    notice(id, "Voice model ready", &format!("{label} is on the drive."));
     Ok(())
 }
 
-/// A desktop notice (mp-shell serves them); a failed one goes to stderr.
-fn notice(summary: &str, body: &str) {
+/// A desktop notice (mp-shell serves them), in place of notice `replaces` when not 0; its id,
+/// 0 when it failed (said on stderr).
+fn notice(replaces: u32, summary: &str, body: &str) -> u32 {
     let sent = zbus::block_on(async {
         let bus = zbus::Connection::session().await?;
         let hints = std::collections::HashMap::<&str, zbus::Variant>::new();
-        let call = ("Voice typing", 0u32, "", summary, body, Vec::<&str>::new(), hints, -1i32);
-        bus.call_method(Some("org.freedesktop.Notifications"), "/org/freedesktop/Notifications", Some("org.freedesktop.Notifications"), "Notify", &call).await
+        let call = ("Voice typing", replaces, "", summary, body, Vec::<&str>::new(), hints, -1i32);
+        bus.call_method(Some("org.freedesktop.Notifications"), "/org/freedesktop/Notifications", Some("org.freedesktop.Notifications"), "Notify", &call).await?.body().deserialize::<u32>()
     });
-    if let Err(e) = sent {
+    sent.unwrap_or_else(|e| {
         eprintln!("mp-voice: notice: {e}");
-    }
+        0
+    })
 }
 
 /// This run's peak RAM (MB) and processor time (s), as the kernel counted them.

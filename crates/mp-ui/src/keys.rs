@@ -4,6 +4,8 @@
 //! `= none`), as `mp-ui/icons` holds the picture pick; niri's own file
 //! `<config>/mp-ui/binds.kdl` is the list with his changes laid over it, written by
 //! Settings, which niri's config includes (it watches it, so a change works at once).
+//! A row under `// Part: <name>` belongs to that desktop part (`mp_ui::parts`): while the
+//! part is off, niri's file leaves it out, so its keys reach the window under them.
 
 use std::path::PathBuf;
 
@@ -259,6 +261,9 @@ pub struct Bind {
     pub name: String,
     pub default: Option<Combo>,
     pub keys: Option<Combo>,
+    /// The desktop part it belongs to (`// Part:` over it), left out of niri's file while
+    /// that part is off.
+    pub part: Option<String>,
     /// The line after the keys: options, title, `{ action; }`.
     rest: String,
 }
@@ -315,10 +320,15 @@ fn title(rest: &str) -> Option<String> {
 /// The list as it comes, parsed: every line that isn't blank or a comment is a row.
 pub fn defaults(list: &str) -> Vec<Bind> {
     let mut group = String::new();
+    let mut part = None;
     let mut binds = Vec::new();
     for line in list.lines().map(str::trim) {
         if let Some(name) = line.strip_prefix("// Group:") {
             group = name.trim().to_string();
+            continue;
+        }
+        if let Some(name) = line.strip_prefix("// Part:") {
+            part = Some(name.trim().to_string());
             continue;
         }
         if line.is_empty() || line.starts_with("//") {
@@ -327,7 +337,7 @@ pub fn defaults(list: &str) -> Vec<Bind> {
         let (keys, rest) = line.split_once(' ').unwrap_or((line, ""));
         let combo = Combo::parse(keys);
         let name = title(rest).unwrap_or_else(|| keys.to_string());
-        binds.push(Bind { group: group.clone(), name, default: combo.clone(), keys: combo, rest: rest.trim().to_string() });
+        binds.push(Bind { group: group.clone(), name, default: combo.clone(), keys: combo, part: part.take(), rest: rest.trim().to_string() });
     }
     binds
 }
@@ -369,10 +379,10 @@ pub fn changes(binds: &[Bind]) -> String {
     binds.iter().filter(|b| b.changed()).map(|b| format!("{} = {}\n", b.name, b.keys.as_ref().map_or("none".into(), Combo::niri))).collect()
 }
 
-/// niri's file's text.
-pub fn niri_file(binds: &[Bind]) -> String {
+/// niri's file's text, leaving out a row whose part `on` says is off (`parts::on`).
+pub fn niri_file(binds: &[Bind], on: impl Fn(&str) -> bool) -> String {
     let mut out = String::from("// Written by Settings (mp-settings) from its Keybinds tab: change them there.\nbinds {\n");
-    for line in binds.iter().filter_map(Bind::line) {
+    for line in binds.iter().filter(|b| b.part.as_deref().is_none_or(&on)).filter_map(Bind::line) {
         out.push_str(&line);
         out.push('\n');
     }
@@ -391,7 +401,7 @@ pub fn save(binds: &[Bind]) -> std::io::Result<()> {
 /// Writes niri's file (`mp-settings --write-binds` at install, and on every start).
 pub fn write_niri(binds: &[Bind]) -> std::io::Result<()> {
     let file = binds_file();
-    let text = niri_file(binds);
+    let text = niri_file(binds, crate::parts::on);
     // Unchanged: not rewritten, so niri doesn't reload for nothing.
     if std::fs::read_to_string(&file).is_ok_and(|old| old == text) {
         return Ok(());
@@ -449,18 +459,18 @@ mod tests {
         let mut again = defaults(DESKTOP);
         apply(&mut again, &text);
         assert_eq!(again, binds);
-        let niri = niri_file(&binds);
+        let niri = niri_file(&binds, |_| true);
         assert!(niri.contains("    Mod+Shift+T hotkey-overlay-title=\"Terminal: foot\" { spawn \"foot\"; }\n"));
         assert!(!niri.contains("close-window"));
     }
 
     #[test]
     fn a_lone_modifier_fires_on_release() {
-        let niri = niri_file(&defaults(DESKTOP));
+        let niri = niri_file(&defaults(DESKTOP), |_| true);
         assert!(niri.contains("    Mod hotkey-overlay-title=\"Start menu\" { release { spawn \"pkill\" \"-USR1\" \"-x\" \"mp-shell\"; }; }\n"));
         let mut binds = defaults(DESKTOP);
         apply(&mut binds, "Start menu = Mod+D\nOverview = Alt\n");
-        let niri = niri_file(&binds);
+        let niri = niri_file(&binds, |_| true);
         assert!(niri.contains("    Mod+D hotkey-overlay-title=\"Start menu\" { spawn"));
         assert!(niri.contains("    Alt repeat=false hotkey-overlay-title=\"Overview\" { release { toggle-overview; }; }\n"));
     }
@@ -468,11 +478,21 @@ mod tests {
     #[test]
     fn a_press_and_release_row_keeps_its_own_two() {
         let voice = "{ press { spawn \"mp-voice\"; }; release { spawn \"pkill\" \"-USR1\" \"-x\" \"mp-voice\"; }; }";
-        let niri = niri_file(&defaults(DESKTOP));
+        let niri = niri_file(&defaults(DESKTOP), |_| true);
         assert!(niri.contains(&format!("    Mod+V repeat=false hotkey-overlay-title=\"Voice typing\" {voice}\n")));
         // Moved onto a lone modifier, it is not wrapped in a second `release`.
         let mut binds = defaults(DESKTOP);
         apply(&mut binds, "Voice typing = Alt\nOverview = none\n");
-        assert!(niri_file(&binds).contains(&format!("    Alt repeat=false hotkey-overlay-title=\"Voice typing\" {voice}\n")));
+        assert!(niri_file(&binds, |_| true).contains(&format!("    Alt repeat=false hotkey-overlay-title=\"Voice typing\" {voice}\n")));
+    }
+
+    #[test]
+    fn a_part_switched_off_leaves_its_rows_out() {
+        let binds = defaults(DESKTOP);
+        assert_eq!(binds.iter().filter(|b| b.part.as_deref() == Some(crate::parts::VOICE)).count(), 1);
+        let niri = niri_file(&binds, |part| part != crate::parts::VOICE);
+        assert!(!niri.contains("mp-voice"));
+        // Only the row under the mark: the one after it keeps its line.
+        assert!(niri.contains("hotkey-overlay-title=\"Lock the screen\""));
     }
 }

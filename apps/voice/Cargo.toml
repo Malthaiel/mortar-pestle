@@ -23,6 +23,7 @@ zbus = { workspace = true, features = ["service"] }
 # pw-record starts with no signal held (the let go's SIGINT reaches it) and ends with us;
 # what it says goes into a file when niri starts it (`log_to`).
 mp-child = { path = "../../crates/mp-child" }
+mp-save = { path = "../../crates/mp-save" }
 # Typing the words (Voice Notes step 2): niri's virtual keyboard, zwp_virtual_keyboard_v1,
 # over the pure-Rust Wayland link mp-shell builds (no libwayland).
 wayland-client = "0.31.15"
