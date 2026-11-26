@@ -150,8 +150,18 @@ pub struct Tools<'a> {
     pub colours: Colours,
 }
 
-/// The three boxes, `side::inside()` wide.
+/// What the tools show now: the recorder box alone, empty (his redesign from scratch,
+/// 2026-11-26: "remove the screenshot section for right now and only show the recorder.
+/// remove everything inside of the recorder"). Its functions come back one by one (the
+/// plan page's list), copied from `full`.
 pub fn view<'a>(t: &Tools<'a>) -> Element<'a, Tool> {
+    card::section(container(space()).padding(GAP_3).width(Length::Fill), &t.colours).width(side::inside()).into()
+}
+
+/// The three boxes as built in Right Panel Split step 2 part B (`7a2d29d`), `side::inside()`
+/// wide: kept to copy each function back from.
+#[allow(dead_code, reason = "his redesign adds these back one by one (Right Panel Split plan's list)")]
+fn full<'a>(t: &Tools<'a>) -> Element<'a, Tool> {
     let (c, p) = (t.colours, t.pictures);
     // A quick toggle: `on` lit, no message out of reach.
     let button = |picture: &Pair, on: bool, tool: Option<Tool>| {
