@@ -18,16 +18,47 @@ use iced::font::{Family, Style, Weight};
 use iced::widget::text::{Span, Wrapping};
 use iced::widget::{Column, column, container, image, mouse_area, row, space, stack, text};
 use iced::{Alignment, Color, Element, Font, Length, Padding, Pixels, Rectangle, Renderer, Size, border, mouse};
-use mp_ui::colours::Colours;
-use mp_ui::icon::Pair;
-use mp_ui::measured::measured;
-use mp_ui::style::{BODY, GAP_1, GAP_2, GAP_3, GAP_4, ICON, ICON_SM, LINE_TIGHT, ROUND_FULL, ROUND_XS, STROKE, TITLE};
-use mp_ui::{BOLD, MEDIUM};
+use crate::colours::Colours;
+use crate::icon::Pair;
+use crate::measured::measured;
+use crate::style::{BODY, GAP_1, GAP_2, GAP_3, GAP_4, ICON, ICON_SM, LINE_TIGHT, ROUND_FULL, ROUND_XS, STROKE, TITLE};
+use crate::{BOLD, MEDIUM};
 
-use crate::doc::{self, Alignment as Align, Block, Doc, Inline, Item, Run};
-use crate::links::{Dest, Index};
-use crate::props;
-use crate::tree::{self, Kind};
+use doc::{Alignment as Align, Block, Doc, Inline, Item, Run};
+use links::{Dest, Index};
+
+pub mod doc;
+pub mod fold;
+pub mod icons;
+pub mod links;
+pub mod props;
+
+/// Rubik's own slanted letters, trimmed to the Latin ones (`assets/README.md`).
+pub const ITALIC_TTF: &[u8] = include_bytes!("../../assets/RubikItalic.ttf");
+/// The fonts a page needs past Rubik, for an app to load before it draws one (iced
+/// copies each into the heap: 356 KB).
+pub const FONTS: [&[u8]; 2] = [ITALIC_TTF, icons::FONT_TTF];
+
+/// What a file in a vault is, by its end (Notes' side list, a link's page).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Folder,
+    Page,
+    /// A picture Notes draws itself (PNG, JPEG, SVG).
+    Picture,
+    /// A file its usual app opens (a PDF, other pictures).
+    Other,
+}
+
+/// What a file is by its end; none: not shown.
+pub fn kind(path: &Path) -> Option<Kind> {
+    match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+        "md" => Some(Kind::Page),
+        "png" | "jpg" | "jpeg" | "svg" => Some(Kind::Picture),
+        "pdf" | "gif" | "webp" | "bmp" | "avif" => Some(Kind::Other),
+        _ => None,
+    }
+}
 
 /// The terminal's letters (`fc-match monospace` on this PC), linked into the apps' font
 /// folder by dots' `install.sh`; Regular, so it never stands in for Rubik's 500 / 700.
@@ -200,8 +231,11 @@ pub struct Page {
     pub dests: Vec<Dest>,
     /// Each picture shown on the page, by its link.
     pictures: HashMap<usize, image::Handle>,
-    /// Each table's columns (by its count): their narrowest and widest words, measured once.
-    columns: HashMap<usize, Vec<(f32, f32)>>,
+    /// Each table's columns (by its count): their narrowest and widest words, measured once,
+    /// on the table's first draw: a page made before the window's fonts load (an app's first
+    /// page: iced loads them as its first window opens) measured another font, and its
+    /// columns broke their words ("Size" as "Siz" / "e", 2026-11-26).
+    columns: std::cell::RefCell<HashMap<usize, Vec<(f32, f32)>>>,
     /// The room the words have (the page's column, measured; the line width until then).
     pub room: f32,
     /// Where each line's code is cut where it wraps (`code_cuts`), by the line, its part
@@ -210,47 +244,42 @@ pub struct Page {
 }
 
 impl Page {
-    pub fn new(path: &Path, source: &str, index: &Index, picks: &crate::icons::Picks, room: f32, c: &Colours) -> Self {
+    pub fn new(path: &Path, source: &str, index: &Index, picks: &crate::page::icons::Picks, room: f32) -> Self {
         let doc = doc::read(source);
         let title = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         let dests = index.dests(&doc.links, path);
         let link_pictures = dests.iter().enumerate().filter_map(|(i, d)| if let Dest::File(p, _) = d { Some((i, picks.letter(p)?)) } else { None }).collect();
-        let mut page = Self { title, picture: picks.letter(path), link_pictures, dests, doc, pictures: HashMap::new(), columns: HashMap::new(), room, cuts: Default::default() };
-        page.found(c);
+        let mut page = Self { title, picture: picks.letter(path), link_pictures, dests, doc, pictures: HashMap::new(), columns: Default::default(), room, cuts: Default::default() };
+        page.found();
         page
     }
 
-    fn found(&mut self, c: &Colours) {
+    fn found(&mut self) {
         let mut shown = Vec::new();
         std::iter::once(&self.doc.blocks).chain(&self.doc.notes).for_each(|b| walk(b, &mut |l| shown.extend(l.iter().filter_map(|i| if let Inline::Picture { link, .. } = i { Some(*link) } else { None }))));
         self.pictures = shown.into_iter().filter_map(|link| Some((link, picture(self.dest_path(link)?, Some(self.room as u32))?))).collect();
-        let mut columns = HashMap::new();
-        for blocks in std::iter::once(&self.doc.blocks).chain(&self.doc.notes) {
-            walk_tables(blocks, &mut |at, head, rows| {
-                columns.insert(at, (0..head.len()).map(|i| std::iter::once(&head[i]).chain(rows.iter().filter_map(|r| r.get(i))).map(|cell| self.natural(cell, c)).fold((0.0f32, 0.0f32), |(a, b), (x, y)| (a.max(x), b.max(y)))).collect());
-            });
-        }
-        self.columns = columns;
     }
 
     fn dest_path(&self, link: usize) -> Option<&Path> {
         match self.dests.get(link)? {
-            Dest::File(p, _) if tree::kind(p) == Some(Kind::Picture) => Some(p),
+            Dest::File(p, _) if kind(p) == Some(Kind::Picture) => Some(p),
             _ => None,
         }
     }
 
-    /// A cell's narrowest (its longest word) and widest (one line) width.
-    fn natural(&self, cell: &[Inline], c: &Colours) -> (f32, f32) {
+    /// A cell's narrowest (its longest word) and widest (one line) width, in the letters
+    /// it is drawn in (the heading row's are bold: measured in Medium, "Size" broke into
+    /// "Siz" / "e", 2026-11-26).
+    fn natural(&self, cell: &[Inline], font: Font, c: &Colours) -> (f32, f32) {
         let mut spans = Vec::new();
-        cell.iter().for_each(|i| place(&mut spans, self.inline_words(i, MEDIUM, TITLE, high(TITLE, WORDS), false, None, c)));
+        cell.iter().for_each(|i| place(&mut spans, self.inline_words(i, font, TITLE, high(TITLE, WORDS), false, None, c)));
         let lay = |w: f32| {
             <Renderer as iced::advanced::text::Renderer>::Paragraph::with_spans(iced::advanced::text::Text {
                 content: &spans[..],
                 bounds: Size::new(w, f32::INFINITY),
                 size: Pixels(TITLE),
                 line_height: WORDS.into(),
-                font: MEDIUM,
+                font,
                 align_x: iced::advanced::text::Alignment::Left,
                 align_y: iced::alignment::Vertical::Top,
                 shaping: iced::advanced::text::Shaping::Advanced,
@@ -267,7 +296,7 @@ impl Page {
         // A picked picture before it, on its first line (Iconize's flex row: a long name
         // wraps beside the picture, not under it).
         let title: Element<'a, Act> = match self.picture {
-            Some(p) => row![name(p.to_string(), crate::icons::FONT), name(self.title.clone(), BOLD)].spacing(NAME_PICTURE_GAP).into(),
+            Some(p) => row![name(p.to_string(), crate::page::icons::FONT), name(self.title.clone(), BOLD)].spacing(NAME_PICTURE_GAP).into(),
             None => name(self.title.clone(), BOLD).into(),
         };
         let mut page = column![container(title).padding(Padding::default().bottom((size(0) * NAME_GAP).round()))];
@@ -340,7 +369,7 @@ impl Page {
         // 1.3 of 16 is 20.8: Obsidian's boxes are 100.8 tall on part pixels and paint 100
         // or 101 by turns; 21 drifts least over a page (+2 after six boxes, 20 drifted -4).
         let tall = high(TITLE, TIGHT);
-        let letter = |name: &str| text(crate::icons::letter(name).map(String::from).unwrap_or_default()).font(crate::icons::FONT).size(TITLE).line_height(Pixels(tall)).color(tint);
+        let letter = |name: &str| text(crate::page::icons::letter(name).map(String::from).unwrap_or_default()).font(crate::page::icons::FONT).size(TITLE).line_height(Pixels(tall)).color(tint);
         let open = fold.map_or(1.0, |f| l.open.get(&Fold::Callout(at)).copied().unwrap_or(if f { 1.0 } else { 0.0 }));
         let inner = room - CALLOUT_LEFT - CALLOUT_SIDE;
         let arrow = fold.map(|_| letter(if open > 0.5 { "chevron-down" } else { "chevron-right" }));
@@ -357,7 +386,7 @@ impl Page {
         if !blocks.is_empty() {
             let top = if matches!(blocks.first(), Some(Block::Callout { .. })) { CALLOUT_NEST } else { GAP_4 };
             let body = container(self.blocks(blocks, inner, l, false, Inside { callout: true, ..Inside::default() })).padding(Padding::default().top(top).bottom(GAP_4));
-            inside = inside.push(if fold.is_some() { Element::from(crate::fold::reveal(body, open)) } else { body.into() });
+            inside = inside.push(if fold.is_some() { Element::from(crate::page::fold::reveal(body, open)) } else { body.into() });
         }
         let face = Color { a: TAG_TINT, ..tint };
         container(inside)
@@ -378,7 +407,7 @@ impl Page {
         let open = l.open.get(&Fold::Details).copied().unwrap_or(1.0);
         let arrow: Element<'a, Act> = if l.details_over || open < 1.0 {
             let name = if open > 0.5 { "chevron-down" } else { "chevron-right" };
-            text(crate::icons::letter(name).map(String::from).unwrap_or_default()).font(crate::icons::FONT).size(ICON_SM as f32).line_height(Pixels(DETAILS_HEAD)).color(if open < 1.0 { c.accent } else { c.faint }).into()
+            text(crate::page::icons::letter(name).map(String::from).unwrap_or_default()).font(crate::page::icons::FONT).size(ICON_SM as f32).line_height(Pixels(DETAILS_HEAD)).color(if open < 1.0 { c.accent } else { c.faint }).into()
         } else {
             space().width(ICON_SM as f32).into()
         };
@@ -391,7 +420,7 @@ impl Page {
         let words = self.room - DETAILS_KEY - 2.0 * GAP_2;
         let rows = Column::with_children(self.doc.details.iter().map(|d| {
             let key = row![
-                text(crate::icons::letter(detail_picture(d.kind)).map(String::from).unwrap_or_default()).font(crate::icons::FONT).size(ICON as f32).line_height(Pixels(ICON as f32)).color(c.muted),
+                text(crate::page::icons::letter(detail_picture(d.kind)).map(String::from).unwrap_or_default()).font(crate::page::icons::FONT).size(ICON as f32).line_height(Pixels(ICON as f32)).color(c.muted),
                 text(d.key.as_str()).size(BODY).line_height(Pixels(DETAILS_LINE)).color(c.muted).wrapping(Wrapping::None)
             ]
             .spacing(GAP_2)
@@ -400,7 +429,7 @@ impl Page {
             row![key, self.detail_value(d, words, l)].into()
         }))
         .spacing(DETAILS_GAP);
-        let body = column![heading, crate::fold::reveal(container(rows).padding(Padding::default().top(GAP_2)), open)];
+        let body = column![heading, crate::page::fold::reveal(container(rows).padding(Padding::default().top(GAP_2)), open)];
         container(body).padding(Padding::default().top(GAP_2).bottom(GAP_2 + 2.0 * GAP_4)).into()
     }
 
@@ -413,7 +442,7 @@ impl Page {
         match &d.value {
             doc::Shown::Empty => pad(plain("Empty", c.faint), GAP_1),
             doc::Shown::Warn(w) => pad(plain(w.as_str(), c.warn), GAP_1),
-            doc::Shown::Tick(done) => pad(mp_ui::switch::tick(*done, l.check, &c), (DETAILS_ROW - ICON as f32) / 2.0),
+            doc::Shown::Tick(done) => pad(crate::switch::tick(*done, l.check, &c), (DETAILS_ROW - ICON as f32) / 2.0),
             doc::Shown::Lines(lines) => match d.kind {
                 props::Kind::List | props::Kind::Aliases | props::Kind::Tags => {
                     let tag = d.kind == props::Kind::Tags;
@@ -451,7 +480,7 @@ impl Page {
             for (at, cut) in cuts {
                 cut_code(&mut spans, at, cut);
             }
-            mp_ui::rich(spans, size).font(font).line_height(Pixels(tall)).color(ink).wrapping(Wrapping::WordOrGlyph).on_link_click(Act::Link).into()
+            crate::rich(spans, size).font(font).line_height(Pixels(tall)).color(ink).wrapping(Wrapping::WordOrGlyph).on_link_click(Act::Link).into()
         };
         for (k, i) in line.iter().enumerate() {
             match i {
@@ -522,7 +551,7 @@ impl Page {
             s = s.size(small);
         }
         if m.icon {
-            s = s.font(crate::icons::FONT);
+            s = s.font(crate::page::icons::FONT);
         }
         let s = match r.link {
             Some(link) => self.span_link(s, link, c),
@@ -542,8 +571,8 @@ impl Page {
         if matches!(line.get(k + 1), Some(Inline::Run(n)) if n.link == Some(*link)) {
             return None;
         }
-        let arrow = crate::icons::letter(crate::icons::WEB)?;
-        Some(Span::new(arrow.to_string()).font(crate::icons::FONT).size(size * WEB_SIZE).color(c.ink).link(*link))
+        let arrow = crate::page::icons::letter(crate::page::icons::WEB)?;
+        Some(Span::new(arrow.to_string()).font(crate::page::icons::FONT).size(size * WEB_SIZE).color(c.ink).link(*link))
     }
 
     /// The picture picked for the page a link goes to, when `line[k]` is the link's first
@@ -560,7 +589,7 @@ impl Page {
             return None;
         }
         let p = self.link_pictures.get(&link)?;
-        Some(Span::new(p.to_string()).font(crate::icons::FONT).color(c.accent).link(link))
+        Some(Span::new(p.to_string()).font(crate::page::icons::FONT).color(c.accent).link(link))
     }
 
     /// Words made a link: `accent`, underlined; dimmed and not pressable when it goes nowhere.
@@ -583,7 +612,7 @@ impl Page {
         let at = |k: usize| (k as f32 * ITEM_ROOM * TITLE).round();
         Column::with_children(items.iter().enumerate().map(|(n, item)| {
             let (mark, gap): (Element<'a, Act>, f32) = match (item.tick, start) {
-                (Some(done), _) => (mp_ui::switch::tick(done, l.check, &c), GAP_2),
+                (Some(done), _) => (crate::switch::tick(done, l.check, &c), GAP_2),
                 (None, Some(first)) => (text(format!("{}.", first + n as u64)).size(TITLE).line_height(Pixels(line)).color(c.faint).into(), GAP_2),
                 (None, None) => {
                     let dot = container(space()).width(bullet).height(bullet).style(move |_| container::Style { background: Some(c.faint.into()), border: border::rounded(ROUND_FULL), ..Default::default() });
@@ -608,7 +637,7 @@ impl Page {
         let mut layers = stack![face];
         if l.hover == Some(at) || l.done == Some(at) {
             let pic = if l.done == Some(at) { l.copied } else { l.copy };
-            let button = mouse_area(image(pic.get(false)).width(mp_ui::style::ICON as f32).height(mp_ui::style::ICON as f32)).on_press(Act::Copy(at)).interaction(mouse::Interaction::Pointer);
+            let button = mouse_area(image(pic.get(false)).width(crate::style::ICON as f32).height(crate::style::ICON as f32)).on_press(Act::Copy(at)).interaction(mouse::Interaction::Pointer);
             layers = layers.push(container(button).width(Length::Fill).align_x(Alignment::End).padding(GAP_3));
         }
         mouse_area(layers).on_enter(Act::CodeIn(Some(at))).on_exit(Act::CodeIn(None)).into()
@@ -619,7 +648,7 @@ impl Page {
     /// rows: iced 0.14's `table` draws its lines only in its theme's grey).
     fn table<'a>(&'a self, align: &'a [Align], head: &'a [doc::Line], rows: &'a [Vec<doc::Line>], at: usize, room: f32, l: &Look<'a>) -> Element<'a, Act> {
         let c = l.c;
-        let Some(natural) = self.columns.get(&at) else { return space().into() };
+        let natural = self.columns.borrow_mut().entry(at).or_insert_with(|| (0..head.len()).map(|i| std::iter::once(self.natural(&head[i], BOLD, &c)).chain(rows.iter().filter_map(|r| r.get(i)).map(|cell| self.natural(cell, MEDIUM, &c))).fold((0.0f32, 0.0f32), |(a, b), (x, y)| (a.max(x), b.max(y)))).collect()).clone();
         let n = natural.len();
         let spare = (room - n as f32 * 2.0 * GAP_2 - (n as f32 + 1.0) * STROKE).max(n as f32);
         let (least, most): (f32, f32) = natural.iter().fold((0.0, 0.0), |(a, b), (x, y)| (a + x, b + y));
@@ -762,7 +791,7 @@ fn letter() -> f32 {
     static WIDE: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
     *WIDE.get_or_init(|| {
         // Shaped as a page's spans are drawn (Advanced); a line's height changes no width.
-        let lay = |s: &str| mp_ui::words::bounds(iced::advanced::text::Text { font: MONO, shaping: iced::advanced::text::Shaping::Advanced, ..mp_ui::words::text(s, 100.0, f32::INFINITY, false) }).width;
+        let lay = |s: &str| crate::words::bounds(iced::advanced::text::Text { font: MONO, shaping: iced::advanced::text::Shaping::Advanced, ..crate::words::text(s, 100.0, f32::INFINITY, false) }).width;
         ((lay("0\u{a0}0") - lay("00")) / 100.0).max(0.1)
     })
 }
@@ -780,7 +809,7 @@ fn rule<'a>(c: Colours) -> Element<'a, Act> {
 /// than `most`.
 pub fn picture(path: &Path, most: Option<u32>) -> Option<image::Handle> {
     if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg")) {
-        mp_ui::icon::drawing(&std::fs::read(path).ok()?, most)
+        crate::icon::drawing(&std::fs::read(path).ok()?, most)
     } else {
         Some(image::Handle::from_path(path))
     }
@@ -803,14 +832,3 @@ fn walk(blocks: &[Block], f: &mut impl FnMut(&[Inline])) {
     }
 }
 
-/// Every table, with the count `doc` gave it.
-fn walk_tables(blocks: &[Block], f: &mut impl FnMut(usize, &[doc::Line], &[Vec<doc::Line>])) {
-    for b in blocks {
-        match b {
-            Block::Table { head, rows, at, .. } => f(*at, head, rows),
-            Block::List { items, .. } => items.iter().for_each(|i| walk_tables(&i.blocks, f)),
-            Block::Quote(b) | Block::Callout { blocks: b, .. } => walk_tables(b, f),
-            _ => {}
-        }
-    }
-}

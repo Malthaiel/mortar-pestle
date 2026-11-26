@@ -8,31 +8,14 @@ use std::collections::HashSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
-    Folder,
-    Page,
-    /// A picture Notes draws itself (PNG, JPEG, SVG).
-    Picture,
-    /// A file its usual app opens (a PDF, other pictures).
-    Other,
-}
+/// What a file is (moved into `mp_ui::page` with the page, Voice Notes step 4).
+pub use mp_ui::page::{Kind, kind};
 
 pub struct Entry {
     pub path: PathBuf,
     pub name: String,
     pub depth: usize,
     pub kind: Kind,
-}
-
-/// What a file is by its end; none: not shown.
-pub fn kind(path: &Path) -> Option<Kind> {
-    match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
-        "md" => Some(Kind::Page),
-        "png" | "jpg" | "jpeg" | "svg" => Some(Kind::Picture),
-        "pdf" | "gif" | "webp" | "bmp" | "avif" => Some(Kind::Other),
-        _ => None,
-    }
 }
 
 /// A file's name as the side list shows it: a page without its `.md`.

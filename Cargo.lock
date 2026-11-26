@@ -1812,7 +1812,6 @@ dependencies = [
  "iced",
  "mp-save",
  "mp-ui",
- "pulldown-cmark",
  "zbus",
 ]
 
@@ -1911,6 +1910,7 @@ dependencies = [
  "image",
  "libc",
  "mp-save",
+ "pulldown-cmark",
  "resvg",
  "serde_json",
  "zbus",

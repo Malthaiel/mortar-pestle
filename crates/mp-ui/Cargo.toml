@@ -24,6 +24,9 @@ zbus = { workspace = true, features = ["service"] }
 serde_json.workspace = true
 # Every save of his, whole or not at all (Ponytail Audit finding 3).
 mp-save = { path = "../mp-save" }
+# A page's markdown (`page::doc`, M&P Notes piece B; here since Voice Notes step 4, the left
+# panel's Notes tab drawing it too): CommonMark, tables, ticks, footnotes, `[[links]]`; no HTML writer.
+pulldown-cmark = { version = "0.13.5", default-features = false }
 
 [lints]
 workspace = true

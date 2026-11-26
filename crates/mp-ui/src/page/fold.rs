@@ -8,7 +8,7 @@ use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Operation, Tree, Widget};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
 use iced::{Element, Event, Length, Rectangle, Renderer, Size, Theme};
-use mp_ui::motion::Motion;
+use crate::motion::Motion;
 
 /// Obsidian's open (100 ms, `cubic-bezier(.3, .2, .5, 1)`) and shut (its `z$` 100 ms,
 /// `cubic-bezier(.02, .01, .47, 1)`).

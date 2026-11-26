@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 use pulldown_cmark::{Event, LinkType, Options, Parser, Tag, TagEnd};
 
-use crate::props;
+use crate::page::props;
 
 pub use pulldown_cmark::Alignment;
 
@@ -555,7 +555,7 @@ fn target(dest: &str, kind: LinkType) -> Target {
         LinkType::Email => Target::Web(format!("mailto:{dest}")),
         _ if scheme(dest) => Target::Web(dest.to_string()),
         _ => {
-            let (page, heading) = split(&mp_ui::portal::unescape(dest));
+            let (page, heading) = split(&crate::portal::unescape(dest));
             Target::Page { page, heading }
         }
     }
@@ -780,7 +780,7 @@ fn pictures(line: Line) -> Line {
         let (mut from, mut scan) = (0, 0);
         while let Some(open) = r.text[scan..].find(':').map(|a| a + scan) {
             let Some(close) = r.text[open + 1..].find(':').map(|a| a + open + 1) else { break };
-            match crate::icons::letter(&r.text[open + 1..close]) {
+            match crate::page::icons::letter(&r.text[open + 1..close]) {
                 Some(letter) => {
                     out.push(Inline::Run(Run { text: r.text[from..open].to_string(), ..r.clone() }));
                     out.push(Inline::Run(Run { text: letter.to_string(), marks: Marks { icon: true, ..r.marks }, link: r.link }));
@@ -982,7 +982,7 @@ mod tests {
     /// words' look; the rest, code, times and addresses stay as written.
     #[test]
     fn picture_codes() {
-        let fire = crate::icons::letter("fire").unwrap().to_string();
+        let fire = crate::page::icons::letter("fire").unwrap().to_string();
         let d = read("a cozy fire :fire: at 10:30:45, x:no-such:fire: **:fire:** ==:fire:== [go :fire:](https://e.org:8080/a:b) `:fire:` :Fire:\n");
         let r = runs(&d.blocks[0]);
         let shown: Vec<(String, Marks, Option<usize>)> = r.iter().filter(|x| x.1.icon).cloned().collect();

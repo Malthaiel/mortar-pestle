@@ -8,12 +8,6 @@
 //! One window; a second start hands its file over (`bus`).
 
 mod bus;
-mod doc;
-mod fold;
-mod icons;
-mod links;
-mod page;
-mod props;
 mod tree;
 
 use std::collections::{HashMap, HashSet};
@@ -30,6 +24,7 @@ use mp_ui::measured::measured;
 use mp_ui::pill::{self, Highlight};
 use mp_ui::seam::{self, Seam};
 use mp_ui::style::{BODY, GAP_1, GAP_2, GAP_3, GAP_4, ICON, ICON_SM, LINE_TIGHT, ROUND_MEDIUM};
+use mp_ui::page::{self, doc, fold, icons, links};
 use mp_ui::{FONT_TTF, MEDIUM, ask, pic, scroll, search};
 
 use links::{Dest, Index};
@@ -44,8 +39,6 @@ const APP_ID: &str = "mp-notes";
 const SIDE: f32 = 300.0;
 const SIDE_MIN: f32 = 200.0;
 const SIDE_MOST: f32 = 0.8;
-/// Rubik's own slanted letters, trimmed to the Latin ones (`assets/README.md`), Notes only.
-const ITALIC_TTF: &[u8] = include_bytes!("../assets/RubikItalic.ttf");
 /// Obsidian's copy button shows its check this long (`setTimeout(..., 1e3)`).
 const COPIED: std::time::Duration = std::time::Duration::from_secs(1);
 
@@ -89,7 +82,7 @@ fn main() -> iced::Result {
         .title(|_: &Notes| "Notes".to_string())
         .subscription(Notes::subscription)
         .style(|s: &Notes, _| iced::theme::Style { background_color: s.colours.ground, text_color: s.colours.ink })
-        .settings(iced::Settings { fonts: vec![FONT_TTF.into(), ITALIC_TTF.into(), icons::FONT_TTF.into()], default_font: MEDIUM, default_text_size: BODY.into(), ..Default::default() })
+        .settings(iced::Settings { fonts: std::iter::once(FONT_TTF).chain(page::FONTS).map(Into::into).collect(), default_font: MEDIUM, default_text_size: BODY.into(), ..Default::default() })
         .window(window::Settings { platform_specific: window::settings::PlatformSpecific { application_id: APP_ID.into(), ..Default::default() }, ..Default::default() })
         .run()
 }
@@ -351,7 +344,7 @@ impl Notes {
         match tree::kind(path) {
             Some(Kind::Picture) => page::picture(path, None).map_or_else(|| Shown::Unread("This picture can't be read".into()), Shown::Picture),
             _ => match std::fs::read_to_string(path) {
-                Ok(t) => Shown::Page(Box::new(Page::new(path, &t, &self.index, &self.picks, self.room(), &self.colours))),
+                Ok(t) => Shown::Page(Box::new(Page::new(path, &t, &self.index, &self.picks, self.room()))),
                 Err(e) => Shown::Unread(e.to_string()),
             },
         }

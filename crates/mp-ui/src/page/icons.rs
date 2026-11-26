@@ -12,10 +12,10 @@ use std::sync::OnceLock;
 
 use iced::Font;
 
-pub const FONT_TTF: &[u8] = include_bytes!("../assets/boxicons/boxicons-filled.ttf");
+pub const FONT_TTF: &[u8] = include_bytes!("../../assets/boxicons/boxicons-filled.ttf");
 /// The font's own family name (its `name` table).
 pub const FONT: Font = Font::with_name("boxicons-filled");
-const NAMES: &str = include_str!("../assets/boxicons/names");
+const NAMES: &str = include_str!("../../assets/boxicons/names");
 const FIRST: u32 = 0xF101;
 
 /// Obsidian's picture after a web link (`public/external-link.svg`, a box with an arrow
@@ -45,7 +45,7 @@ pub fn names() -> &'static [&'static str] {
     static SORTED: OnceLock<Vec<&'static str>> = OnceLock::new();
     SORTED.get_or_init(|| {
         let mut all: Vec<&'static str> = NAMES.lines().collect();
-        all.sort_by(|a, b| mp_ui::sort::natural(a, b));
+        all.sort_by(|a, b| crate::sort::natural(a, b));
         all
     })
 }
@@ -64,7 +64,7 @@ pub fn find(query: &str, recent: &[&str]) -> (Vec<&'static str>, usize) {
         let n = lead.len();
         return (lead.into_iter().chain(names().iter().copied()).collect(), n);
     }
-    let mut scored: Vec<(&'static str, i32)> = names().iter().map(|&n| (n, mp_ui::sort::score(&q, n))).filter(|&(_, s)| s >= 0).collect();
+    let mut scored: Vec<(&'static str, i32)> = names().iter().map(|&n| (n, crate::sort::score(&q, n))).filter(|&(_, s)| s >= 0).collect();
     scored.sort_by_key(|&(n, s)| (n != q, !n.starts_with(&q), -s, n.len()));
     (scored.into_iter().map(|(n, _)| n).collect(), 0)
 }
@@ -82,7 +82,7 @@ pub struct Picks {
 }
 
 fn picks_file() -> PathBuf {
-    mp_ui::colours::config_dir().join("mp-notes/icons")
+    crate::colours::config_dir().join("mp-notes/icons")
 }
 
 impl Picks {
@@ -217,11 +217,11 @@ mod tests {
         let (hits, lead) = find("Fire", &["star"]);
         assert_eq!((lead, hits[0]), (0, "fire"));
         assert!(hits[1].starts_with("fire"), "{}", hits[1]);
-        assert!(hits.iter().all(|h| mp_ui::sort::score("fire", h) >= 0));
+        assert!(hits.iter().all(|h| crate::sort::score("fire", h) >= 0));
         assert_eq!(find("arrow up", &[]).0[0], find("arrowup", &[]).0[0]);
         assert!(find("zzzzqqq", &[]).0.is_empty());
         let n = names();
-        assert!(n.windows(2).all(|w| mp_ui::sort::natural(w[0], w[1]).is_le()));
+        assert!(n.windows(2).all(|w| crate::sort::natural(w[0], w[1]).is_le()));
     }
 
     #[test]

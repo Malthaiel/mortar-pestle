@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 
-use crate::doc::Target;
+use crate::page::doc::Target;
 
 #[derive(Default)]
 pub struct Index {
