@@ -294,9 +294,9 @@ impl Recorder<'_> {
         Rectangle { x: self.stop_rect().x - SMALL - BUTTON, ..self.stop_rect() }
     }
 
-    /// Pause shows unless the recording runs inside the replay.
+    /// Pause shows while a recording runs (inside the replay too since Replay Engine step 3).
     fn pauses(&self) -> bool {
-        self.live.is_some_and(|l| !l.inside)
+        self.live.is_some()
     }
 
     /// Each pill's accent: on the button pointed at, else resting on its picked one (the

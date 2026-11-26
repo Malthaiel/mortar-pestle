@@ -8,6 +8,9 @@
 //! recording first) and takes its calls on the session bus (`bus`): save the kept stretch, record,
 //! pause, stop. For tests, `--for <s>` ends it after a while and `--save <file>` writes what it
 //! kept at the end. `--sound`: the PC's sound too. `--warm`: the throwaway first run (`warm_up`).
+//! `--log <file>`: everything it says goes there (the strip starts it through niri, which throws
+//! a started program's own output away); its last line is `mp-replay: stopped: <why>` when it
+//! ends on an error, which the strip quotes in a notice.
 
 mod bus;
 mod enc;
@@ -39,11 +42,12 @@ struct Args {
     sound: bool,
     secs: Option<u64>,
     warm: bool,
+    log: Option<PathBuf>,
 }
 
 fn args() -> Result<Args, String> {
     let mut a = std::env::args().skip(1);
-    let (mut screen, mut keep, mut save, mut secs, mut sound, mut warm) = (None, 120, None, None, false, false);
+    let (mut screen, mut keep, mut save, mut secs, mut sound, mut warm, mut log) = (None, 120, None, None, false, false, None);
     while let Some(flag) = a.next() {
         let mut value = || a.next().ok_or(format!("{flag} wants a value"));
         match flag.as_str() {
@@ -53,11 +57,24 @@ fn args() -> Result<Args, String> {
             "--sound" => sound = true,
             "--for" => secs = Some(value()?.parse().map_err(|_| "--for wants whole seconds")?),
             "--warm" => warm = true,
+            "--log" => log = Some(PathBuf::from(value()?)),
             _ => return Err(format!("unknown argument {flag}")),
         }
     }
-    let usage = "usage: mp-replay --screen DP-1 [--keep 120] [--sound] [--for 150] [--save kept.mp4]";
-    Ok(Args { screen: screen.ok_or(usage)?, keep: keep * 1_000_000, save, sound, secs, warm })
+    let usage = "usage: mp-replay --screen DP-1 [--keep 120] [--sound] [--log file] [--for 150] [--save kept.mp4]";
+    Ok(Args { screen: screen.ok_or(usage)?, keep: keep * 1_000_000, save, sound, secs, warm, log })
+}
+
+/// Everything said from here on goes into `path`, made afresh (the `--warm` child, started
+/// after, says its lines there too).
+fn log_to(path: &std::path::Path) -> Result<(), String> {
+    use std::os::fd::AsRawFd;
+    let file = std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    // SAFETY: two open fds of ours; the file's own copy closes as `file` drops.
+    if unsafe { libc::dup2(file.as_raw_fd(), libc::STDERR_FILENO) } < 0 {
+        return Err(format!("{}: {}", path.display(), std::io::Error::last_os_error()));
+    }
+    Ok(())
 }
 
 /// The kept stretch's folder: one per screen in the user's cache (on the drive; never the
@@ -104,8 +121,15 @@ fn main() {
         eprintln!("mp-replay: signalfd: {}", std::io::Error::last_os_error());
         std::process::exit(1);
     }
-    if let Err(e) = args().and_then(|a| if a.warm { warm(&a.screen) } else { run(&a, sig) }) {
-        eprintln!("mp-replay: {e}");
+    let ran = args().and_then(|a| {
+        if let Some(path) = &a.log {
+            log_to(path)?;
+        }
+        if a.warm { warm(&a.screen) } else { run(&a, sig) }
+    });
+    if let Err(e) = ran {
+        // The strip's notice quotes what follows `stopped: ` (`apps/shell/src/record.rs` `said`).
+        eprintln!("mp-replay: stopped: {e}");
         std::process::exit(1);
     }
 }
