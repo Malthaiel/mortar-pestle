@@ -88,6 +88,23 @@ version = "2.0"
 version = "0.4"
 default-features = false
 
+# M&P: sheets (src/sheet.rs) talk to niri on the window's own connection. All four
+# are already built for exwlshellev at these versions and features.
+[dependencies.raw-window-handle]
+version = "0.6"
+
+[dependencies.wayland-backend]
+version = "0.3.17"
+features = ["client_system"]
+
+[dependencies.wayland-client]
+version = "0.31.15"
+
+[dependencies.wayland-protocols]
+version = "0.32.13"
+features = ["client"]
+default-features = false
+
 [dependencies.tiny-skia]
 version = "0.11"
 features = [

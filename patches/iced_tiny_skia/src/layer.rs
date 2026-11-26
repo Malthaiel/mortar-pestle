@@ -25,6 +25,8 @@ pub struct Layer {
     // stretch this layer is drawn through (`Renderer::with_stretch`).
     pub dots: Vec<Dots>,
     pub stretch: Option<Stretch>,
+    // M&P: the sheet this layer is drawn onto (`Renderer::with_sheet`).
+    pub sheet: Option<u32>,
 }
 
 /// M&P: a picture worked out dot by dot: premultiplied `0xAARRGGBB`, `width`
@@ -403,6 +405,7 @@ impl Default for Layer {
             images: Vec::new(),
             dots: Vec::new(),
             stretch: None,
+            sheet: None,
         }
     }
 }
@@ -434,6 +437,7 @@ impl graphics::Layer for Layer {
         self.images.clear();
         self.dots.clear();
         self.stretch = None;
+        self.sheet = None;
     }
 
     // M&P: dots are drawn first, so they are the first level.

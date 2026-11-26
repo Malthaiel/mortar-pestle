@@ -3,8 +3,8 @@
 //! `modules/dashboard/Wrapper.qml`, `drawers/ContentWindow.qml` `dashBg`) under our top
 //! bar: it grows down out of the bar's middle, overshoots a little and settles, and goes
 //! back up into it on the same move. Its body is the frame's colour melted into the bar
-//! (`blob`) under Caelestia's one shadow; its content, `PAD` in, rides with it and fades
-//! with the slide; the jelly stretches both. Before, it slid in whole from behind the
+//! (`blob`) under Caelestia's one shadow; its content, `PAD` in, rides with it; the jelly
+//! stretches both. Before, it slid in whole from behind the
 //! bar and floated `BAR_GAP` under it (`.hung`), and waited 200 ms to close.
 //!
 //! Caelestia's numbers:
@@ -12,7 +12,8 @@
 //!   both ways.
 //! - The box (content and `PAD`) at `(-h - 5) x (1 - out)` from under the bar's boxes
 //!   (Wrapper's `topMargin`), centred on the screen, cut at the bar's edge.
-//! - The content fades with the slide (`opacity: 1 - offsetScale`, which Qt clamps).
+//! - Caelestia fades the content with the slide; ours doesn't (his pick 2026-11-26, "just
+//!   dont fade it at all": niri can't fade a sheet, below).
 //! - The body is the box itself (no `extraWidth`), its corners `ROUND_XL` (`PanelBg`).
 //! - The jelly: `deformAmount` 0.1 both ways, fed the body's centre; the content takes the
 //!   same matrix about that centre (`dashboard.transform: dashBg.deformMatrix`).
@@ -21,6 +22,15 @@
 //! Ours: the body moves on the exact slide, the content on whole dots (the CPU renderer
 //! leaves a part-covered edge dot behind as a line), half a dot apart at most while it
 //! moves, none at rest.
+//!
+//! Fast at every size (Fast Panel Motion, his pick 2026-11-26): the content and `.over`'s
+//! menus are painted at rest onto a sheet of their own (`Renderer::with_sheet`), and niri
+//! slides, stretches and cuts that sheet, so a moving box is painted again only where
+//! what it holds changes; the body's solid middle is one dot of its colour niri stretches
+//! (`fill_sheet`); we paint only the body's edge ring each picture (`blob`). Before, the
+//! whole box was painted and bent every picture: a full-size left panel slid at 36 a
+//! second on the 3440 x 1440 screen (measured 2026-11-26). A motion out of nothing starts
+//! a picture late (`State::wait`), once its sheet is painted.
 //!
 //! The surface starts at the bar's edge (it keeps clear of the bar's reserved edge), is
 //! centred by the compositor (whole halves: smithay's `LayerMap::arrange`, which also cuts
@@ -81,6 +91,11 @@ const TUCK: f32 = 5.0;
 /// Caelestia's `deformAmount` for the dashboard, opening and closing, and the sidebar's.
 const JELLY: f32 = 0.1;
 const JELLY_SIDE: f32 = 0.03;
+
+/// The drawer's sheets on its surface (`Renderer::with_sheet`): the body's solid middle
+/// under the content.
+const MIDDLE: u32 = 0;
+const INSIDES: u32 = 1;
 
 /// Where the box grows out of.
 #[derive(Clone, Copy, PartialEq)]
@@ -212,11 +227,29 @@ pub fn left_room(width: f32, screen: Size, colours: &Colours) -> f32 {
 fn middle(panel: &Panel) -> Option<Rectangle> {
     let b = panel.bounds;
     let m = panel.jelly;
-    let off = (m[0] - 1.0).abs() + m[1].abs() + (m[2] - 1.0).abs();
-    let inset = panel.radius.min(b.width.min(b.height) / 2.0) + 1.0 + off * b.width.max(b.height) / 2.0;
-    let (x, y) = ((b.x + inset).ceil(), (b.y + inset).ceil());
-    let (r, d) = ((b.x + b.width - inset).floor(), (b.y + b.height - inset).floor());
+    let corner = panel.radius.min(b.width.min(b.height) / 2.0) + 1.0;
+    // The jelly stretches the box about its centre (`blob::Rect`), so with no slant (the
+    // drawers' jelly is fed one way) its inner box lands at the centre plus each half
+    // times its own stretch. The bound for a slant pulls in by the larger half both ways:
+    // on a full-size panel that thickened the painted ring to ~170 dots all round while
+    // it wobbled, 1-3.5 million dots a picture (measured 2026-11-26).
+    let (hx, hy) = if m[1] == 0.0 {
+        (m[0] * (b.width / 2.0 - corner), m[2] * (b.height / 2.0 - corner))
+    } else {
+        let off = (m[0] - 1.0).abs() + m[1].abs() + (m[2] - 1.0).abs();
+        let inset = corner + off * b.width.max(b.height) / 2.0;
+        (b.width / 2.0 - inset, b.height / 2.0 - inset)
+    };
+    let c = b.center();
+    let (x, y) = ((c.x - hx).ceil(), (c.y - hy).ceil());
+    let (r, d) = ((c.x + hx).floor(), (c.y + hy).floor());
     (r - x >= 1.0 && d - y >= 1.0).then(|| Rectangle { x, y, width: r - x, height: d - y })
+}
+
+/// Each edge to its nearest whole dot.
+fn round(r: Rectangle) -> Rectangle {
+    let (x, y) = (r.x.round(), r.y.round());
+    Rectangle { x, y, width: (r.x + r.width).round() - x, height: (r.y + r.height).round() - y }
 }
 
 /// Out to whole dots.
@@ -230,13 +263,13 @@ fn whole(r: Rectangle) -> Rectangle {
 struct Look {
     /// The body; the content's slide from rest (whole dots); the part shown, below the
     /// bar's edge; the part that takes the pointer (out of the left side: inside the
-    /// room); the jelly; the content's strength.
+    /// room); the jelly; whether anything moves.
     body: Rectangle,
     slide: Vector,
     shown: Option<Rectangle>,
     pointer: Option<Rectangle>,
     matrix: [f32; 3],
-    alpha: f32,
+    moving: bool,
 }
 
 struct State {
@@ -263,6 +296,10 @@ struct State {
     over: bool,
     hit: Option<Rectangle>,
     closed: bool,
+    /// Pictures a motion waits before it starts: the first paints the content's sheet
+    /// whole (the dearest picture), and a clock started before it would skip the
+    /// motion's first steps.
+    wait: u8,
 }
 
 impl State {
@@ -283,9 +320,16 @@ impl<Message> Drawer<'_, Message> {
 
     /// One picture: the slide, the jelly fed, the body painted, the pointer's part sent.
     fn step(&self, s: &mut State, room: Size, now: Instant, shell: &mut Shell<'_, Message>) {
+        s.wait = s.wait.saturating_sub(1);
         if self.open != s.open {
             s.open = self.open;
-            s.out.go(if self.open { 1.0 } else { 0.0 }, now);
+            if self.open && s.out.value(now) <= 0.0 && !s.out.moving(now) {
+                s.wait = 1;
+            }
+        }
+        if s.wait == 0 {
+            s.out.go(if s.open { 1.0 } else { 0.0 }, now);
+            s.grow.go(1.0, now);
         }
         let out = s.out.value(now);
         let surface = Rectangle { x: s.left, y: style::BAR, width: room.width, height: room.height };
@@ -314,10 +358,10 @@ impl<Message> Drawer<'_, Message> {
         let whole_slide = Vector::new(slide.x.round(), slide.y.round());
         let shown = (body + (whole_slide - slide)).intersection(&cut);
         let pointer = if self.edge == Edge::Left { shown.and_then(|r| r.intersection(&s.frame.room)) } else { shown };
-        s.look = Some(Look { body, slide: whole_slide, shown, pointer, matrix, alpha: out.clamp(0.0, 1.0) });
+        let moving = s.out.moving(now) || s.jelly.moving() || s.grow.moving(now);
+        s.look = Some(Look { body, slide: whole_slide, shown, pointer, matrix, moving });
 
         // The body's picture: painted again only when something in it changed.
-        let moving = s.out.moving(now) || s.jelly.moving() || s.grow.moving(now);
         let shadow = Shadow::of(&self.colours);
         let panel = Panel { bounds: body, radius: style::ROUND_XL, jelly: matrix };
         let area = whole(panel.reach(&shadow)).intersection(&surface).filter(|_| out > 0.0 || moving);
@@ -337,7 +381,7 @@ impl<Message> Drawer<'_, Message> {
             shell.publish((self.on_event)(Event::Hit(zone)));
         }
 
-        if !s.sized && !s.grow.moving(now) {
+        if !s.sized && s.wait == 0 && !s.grow.moving(now) {
             s.sized = true;
             shell.publish((self.on_event)(Event::Sized(s.full)));
         }
@@ -346,7 +390,7 @@ impl<Message> Drawer<'_, Message> {
             s.closed = true;
             shell.publish((self.on_event)(Event::Closed));
         }
-        if moving {
+        if moving || s.wait > 0 {
             shell.request_redraw();
         }
     }
@@ -376,6 +420,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Drawer<'_, Message> {
             over: false,
             hit: None,
             closed: false,
+            wait: 0,
         })
     }
 
@@ -415,10 +460,9 @@ impl<Message> Widget<Message, Theme, Renderer> for Drawer<'_, Message> {
                 // A change of size glides there from wherever the box is now; the first
                 // layout has nowhere to come from.
                 if self.full != s.full && s.rest != Rectangle::default() {
-                    let now = Instant::now();
-                    s.from = s.resting(now);
+                    s.from = s.resting(Instant::now());
                     s.grow = Tween::new(0.0, motion::SPATIAL);
-                    s.grow.go(1.0, now);
+                    s.wait = 2;
                     s.sized = false;
                 }
                 (s.full, s.rest) = (self.full, rest);
@@ -474,20 +518,34 @@ impl<Message> Widget<Message, Theme, Renderer> for Drawer<'_, Message> {
             renderer.draw_pixels(*area + o, area.width as u32, dots.clone());
         }
         if let Some(m) = s.middle.filter(|_| s.picture.is_some()) {
-            renderer.fill_quad(crate::paint::quad(m + o, 0.0), self.colours.frame);
+            renderer.fill_sheet(MIDDLE, m + o, self.colours.frame);
         }
-        let Some(shown) = look.shown else { return };
-        // The content at its place in the box, moving with the slide, cut to the shown
-        // part (the layer does the cutting: a text's own clip only marks what to redraw),
-        // faded and stretched with the body.
-        let slide = look.slide;
-        let clip = shown + o;
-        let child = layout.children().next().expect("content");
-        renderer.with_stretch(clip, look.body.center() + o, look.matrix, look.alpha, |renderer| {
-            renderer.with_translation(slide, |renderer| self.content.as_widget().draw(&tree.children[0], renderer, theme, style, child, cursor, &(clip - slide)));
+        // Shut and still: nothing to show or keep painted.
+        if !self.open && !look.moving {
+            return;
+        }
+        // The content and the menus over it, at rest on their sheet from the content's
+        // top left to the surface's far corner. niri slides it on whole dots, stretches
+        // it about the body's centre (the jelly never slants here: it is fed one way) and
+        // cuts it to the part shown while it moves (at rest all of it, for menus past
+        // the box); while nothing shows it stays painted, unseen (`State::wait`).
+        let mut children = layout.children();
+        let (child, over) = (children.next().expect("content"), children.next().expect("over"));
+        let corner = child.bounds().position();
+        let sheet = Rectangle::new(corner, Size::new((all.x + all.width - corner.x).max(0.0), (all.y + all.height - corner.y).max(0.0)));
+        let place = look.shown.and_then(|shown| {
+            let from = if look.moving { shown + o - look.slide } else { sheet };
+            let from = round(from.intersection(&sheet)?);
+            let at = from + look.slide;
+            let (c, [a, _, d]) = (look.body.center() + o, look.matrix);
+            let (x, y) = (c.x + a * (at.x - c.x), c.y + d * (at.y - c.y));
+            let to = Rectangle { x, y, width: c.x + a * (at.x + at.width - c.x) - x, height: c.y + d * (at.y + at.height - c.y) - y };
+            Some((from, to))
         });
-        let over = layout.children().nth(1).expect("over");
-        renderer.with_layer(all, |renderer| renderer.with_translation(slide, |renderer| self.over.as_widget().draw(&tree.children[1], renderer, theme, style, over, cursor, &(all - slide))));
+        renderer.with_sheet(INSIDES, sheet, place, |renderer| {
+            self.content.as_widget().draw(&tree.children[0], renderer, theme, style, child, cursor, &sheet);
+            renderer.with_layer(sheet, |renderer| self.over.as_widget().draw(&tree.children[1], renderer, theme, style, over, cursor, &sheet));
+        });
     }
 
     fn mouse_interaction(&self, tree: &Tree, layout: Layout<'_>, cursor: mouse::Cursor, viewport: &Rectangle, renderer: &Renderer) -> mouse::Interaction {
@@ -516,5 +574,37 @@ impl<Message> Widget<Message, Theme, Renderer> for Drawer<'_, Message> {
 impl<'a, Message: 'a> From<Drawer<'a, Message>> for Element<'a, Message> {
     fn from(d: Drawer<'a, Message>) -> Self {
         Element::new(d)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iced::Color;
+
+    /// The colour sheet laid over `middle` meets the painted ring dot for dot: every
+    /// dot there, inside the frame, is the body's own colour, solid, however the jelly
+    /// stretches or squeezes the box and wherever it is on its slide.
+    #[test]
+    fn middle_is_solid_under_the_jelly() {
+        let frame = Frame::read(Size::new(3440.0, 1440.0));
+        let shadow = Shadow::new(0.7, 15.0);
+        let colour = Color::from_rgb(0.08, 0.09, 0.11);
+        let mut checked = 0;
+        for rest in [left_full(&frame), left_column(&frame, 462.0)] {
+            for jelly in [blob::REST, [1.05, 0.0, 1.0 / 1.05], [0.95, 0.0, 1.0 / 0.95], [1.0, 0.0, 1.08]] {
+                for dx in [-0.9 * rest.width, -0.3 * rest.width, 0.0] {
+                    let h = rest.height / jelly[2] + 2.0;
+                    let body = Rectangle { x: rest.x + dx, y: rest.center_y() - h / 2.0, width: rest.width, height: h };
+                    let panel = Panel { bounds: body, radius: style::ROUND_XL, jelly };
+                    let Some(area) = middle(&panel).and_then(|m| m.intersection(&whole(frame.room))) else { continue };
+                    let dots = blob::paint(&frame, &[panel], area, colour, &shadow);
+                    let first = dots[0];
+                    assert!(first >> 24 == 0xff && dots.iter().all(|&d| d == first), "{rest:?} {jelly:?} {dx}: not one solid colour");
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked >= 20, "only {checked} cases had a middle");
     }
 }

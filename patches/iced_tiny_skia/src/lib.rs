@@ -6,6 +6,7 @@ mod engine;
 mod layer;
 mod primitive;
 mod settings;
+mod sheet;
 mod stretch;
 mod text;
 
@@ -52,6 +53,10 @@ pub struct Renderer {
     // picture they are drawn onto.
     stretch: Option<stretch::Stretch>,
     scratch: stretch::Scratch,
+    // M&P: the sheet the layers opened now go onto (`with_sheet`), and the
+    // sheets asked for this frame, in the order asked.
+    sheet: Option<u32>,
+    sheets: Vec<sheet::Ask>,
 }
 
 impl Renderer {
@@ -63,6 +68,8 @@ impl Renderer {
             engine: Engine::new(),
             stretch: None,
             scratch: stretch::Scratch::default(),
+            sheet: None,
+            sheets: Vec::new(),
         }
     }
 
@@ -117,6 +124,12 @@ impl Renderer {
 
             while index < layers.len() {
                 let layer = &layers[index];
+
+                // M&P: a sheet's layers go onto its own picture (`with_sheet`).
+                if layer.sheet.is_some() {
+                    index += 1;
+                    continue;
+                }
 
                 // M&P: the layers drawn inside one `with_stretch` go through
                 // its scratch picture together.
@@ -210,6 +223,107 @@ impl Renderer {
         });
         self.with_layer(bounds, draw);
         self.stretch = None;
+    }
+
+    /// M&P: what `draw` draws onto a picture of its own, `bounds` big, which
+    /// niri shows above the window (`sheet.rs`): its part `from` (the
+    /// window's dots, whole, inside `bounds`) at `to` (whole dots), stretched
+    /// to fit, or kept painted but unseen (`None`). Painted again only where
+    /// what is drawn inside changes, so moving it costs nothing here. `id`
+    /// tells a window's sheets apart; they lie in the order drawn, each over
+    /// the window and the ones before it. Not in `screenshot`.
+    pub fn with_sheet(
+        &mut self,
+        id: u32,
+        bounds: Rectangle,
+        place: Option<(Rectangle, Rectangle)>,
+        draw: impl FnOnce(&mut Self),
+    ) {
+        use crate::core::Renderer as _;
+
+        let t = self.layers.transformation();
+
+        self.sheets.push(sheet::Ask {
+            id,
+            kind: sheet::Kind::Painted {
+                bounds: bounds * t,
+                place: place.map(|(from, to)| (from * t, to * t)),
+            },
+        });
+        let outer = self.sheet.replace(id);
+        self.with_layer(bounds, draw);
+        self.sheet = outer;
+    }
+
+    /// M&P: a sheet (`with_sheet`) of one `colour` over `to` (whole dots):
+    /// niri stretches one dot, so a big flat area costs nothing to move.
+    pub fn fill_sheet(&mut self, id: u32, to: Rectangle, colour: Color) {
+        let t = self.layers.transformation();
+
+        self.sheets.push(sheet::Ask {
+            id,
+            kind: sheet::Kind::Colour { to: to * t, colour },
+        });
+    }
+
+    pub(crate) fn sheets(&self) -> &[sheet::Ask] {
+        &self.sheets
+    }
+
+    /// M&P: the layers drawn inside `with_sheet(id, ..)` onto its picture,
+    /// within `damage` (the window's dots); `origin` is where the picture's
+    /// top left lies on the window, in its dots.
+    pub(crate) fn draw_sheet(
+        &mut self,
+        id: u32,
+        pixels: &mut tiny_skia::PixmapMut<'_>,
+        clip_mask: &mut tiny_skia::Mask,
+        origin: Point,
+        damage: Rectangle,
+        scale_factor: f32,
+    ) {
+        let base = Transformation::translate(-origin.x, -origin.y)
+            * Transformation::scale(scale_factor);
+        let area = damage * base;
+
+        if let Some(rect) =
+            tiny_skia::Rect::from_xywh(area.x, area.y, area.width, area.height)
+        {
+            pixels.fill_rect(
+                rect,
+                &tiny_skia::Paint {
+                    shader: tiny_skia::Shader::SolidColor(
+                        tiny_skia::Color::TRANSPARENT,
+                    ),
+                    anti_alias: false,
+                    blend_mode: tiny_skia::BlendMode::Source,
+                    ..Default::default()
+                },
+                tiny_skia::Transform::identity(),
+                None,
+            );
+        }
+
+        for layer in self.layers.as_slice() {
+            if layer.sheet != Some(id) {
+                continue;
+            }
+
+            let Some(layer_bounds) = (layer.bounds * base).intersection(&area)
+            else {
+                continue;
+            };
+
+            engine::adjust_clip_mask(clip_mask, layer_bounds);
+            draw_layer(
+                &mut self.engine,
+                layer,
+                base,
+                pixels,
+                clip_mask,
+                layer_bounds,
+            );
+        }
     }
 
     /// M&P: a picture worked out dot by dot, drawn as is (no cache, no
@@ -317,6 +431,7 @@ impl core::Renderer for Renderer {
         self.layers.push_clip(bounds);
         // M&P: a layer opened inside `with_stretch` is stretched with it.
         self.layers.current_mut().0.stretch = self.stretch;
+        self.layers.current_mut().0.sheet = self.sheet;
     }
 
     fn end_layer(&mut self) {
@@ -342,6 +457,7 @@ impl core::Renderer for Renderer {
 
     fn reset(&mut self, new_bounds: Rectangle) {
         self.layers.reset(new_bounds);
+        self.sheets.clear();
     }
 
     fn allocate_image(

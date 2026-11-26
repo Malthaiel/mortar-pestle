@@ -3,7 +3,7 @@ use crate::graphics::compositor::{self, Information};
 use crate::graphics::damage;
 use crate::graphics::error::{self, Error};
 use crate::graphics::{self, Shell, Viewport};
-use crate::{Layer, Renderer, Settings};
+use crate::{Layer, Renderer, Settings, sheet};
 
 use std::collections::VecDeque;
 use std::num::NonZeroU32;
@@ -11,9 +11,14 @@ use std::num::NonZeroU32;
 pub struct Compositor {
     context: softbuffer::Context<Box<dyn compositor::Display>>,
     settings: Settings,
+    // M&P: the sheets' connection (`sheet.rs`), made when first asked for;
+    // `Some(None)` when it could not be.
+    link: Option<Option<sheet::Link>>,
 }
 
 pub struct Surface {
+    // M&P: first, so the sheets go before the window's surface they sit on.
+    sheets: Option<sheet::Sheets>,
     window: softbuffer::Surface<
         Box<dyn compositor::Display>,
         Box<dyn compositor::Window>,
@@ -69,6 +74,7 @@ impl crate::graphics::Compositor for Compositor {
         .expect("Create softbuffer surface for window");
 
         let mut surface = Surface {
+            sheets: None,
             window,
             clip_mask: tiny_skia::Mask::new(1, 1).expect("Create clip mask"),
             layer_stack: VecDeque::new(),
@@ -122,6 +128,7 @@ impl crate::graphics::Compositor for Compositor {
             viewport,
             background_color,
             on_pre_present,
+            &mut self.link,
         )
     }
 
@@ -143,7 +150,11 @@ pub fn new(
     let context = softbuffer::Context::new(Box::new(display) as _)
         .expect("Create softbuffer context");
 
-    Compositor { context, settings }
+    Compositor {
+        context,
+        settings,
+        link: None,
+    }
 }
 
 pub fn present(
@@ -152,8 +163,40 @@ pub fn present(
     viewport: &Viewport,
     background_color: Color,
     on_pre_present: impl FnOnce(),
+    link: &mut Option<Option<sheet::Link>>,
 ) -> Result<(), compositor::SurfaceError> {
     let physical_size = viewport.physical_size();
+
+    // M&P: the sheets first; each waits for the window's commit below.
+    if !renderer.sheets().is_empty() || surface.sheets.is_some() {
+        let window: &dyn compositor::Window = surface.window.window().as_ref();
+        let link = link.get_or_insert_with(|| {
+            let link = sheet::Link::new(window);
+            if link.is_none() {
+                log::warn!("niri's sheets are unavailable: sheets stay unseen");
+            }
+            link
+        });
+
+        if let Some(link) = link {
+            if surface.sheets.is_none() {
+                surface.sheets = sheet::Sheets::new(link, window);
+            }
+
+            if let Some(sheets) = &mut surface.sheets {
+                let asks = renderer.sheets().to_vec();
+                sheets.present(link, renderer, &asks, viewport.scale_factor());
+            }
+        }
+    }
+
+    // M&P: the window's own layers, without the sheets'.
+    let layers: Vec<Layer> = renderer
+        .layers()
+        .iter()
+        .filter(|layer| layer.sheet.is_none())
+        .cloned()
+        .collect();
 
     let mut buffer = surface
         .window
@@ -178,7 +221,7 @@ pub fn present(
             (*last_background == background_color).then(|| {
                 damage::diff(
                     last_layers,
-                    renderer.layers(),
+                    &layers,
                     // M&P: a stretched layer reaches past its bounds.
                     Layer::footprint,
                     Layer::damage,
@@ -187,6 +230,14 @@ pub fn present(
         })
         .unwrap_or_else(|| vec![Rectangle::with_size(viewport.logical_size())]);
 
+    // M&P: niri is told only what changed (`present` told it all, so it took
+    // the whole picture again every frame: ~19 MB a frame on a full-size
+    // panel); what is painted is the one patch round it, below.
+    let told: Vec<softbuffer::Rect> = damage
+        .iter()
+        .filter_map(|r| sheet::physical(*r * viewport.scale_factor(), physical_size))
+        .collect();
+
     if damage.is_empty() {
         if let Some(last_layers) = last_layers {
             surface.layer_stack.push_front(last_layers.clone());
@@ -194,7 +245,7 @@ pub fn present(
     } else {
         surface
             .layer_stack
-            .push_front((renderer.layers().to_vec(), background_color));
+            .push_front((layers, background_color));
 
         // M&P: one patch round all that changed. A box only partly inside a
         // patch is painted whole under the clip mask (tiny-skia fills the full
@@ -226,7 +277,9 @@ pub fn present(
     }
 
     on_pre_present();
-    buffer.present().map_err(|_| compositor::SurfaceError::Lost)
+    buffer
+        .present_with_damage(&told)
+        .map_err(|_| compositor::SurfaceError::Lost)
 }
 
 pub fn screenshot(
