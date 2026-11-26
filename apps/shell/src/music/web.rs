@@ -9,7 +9,6 @@
 use std::collections::HashMap;
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::Mutex;
@@ -394,15 +393,8 @@ pub fn yt_dlp_within(seconds: &str, args: &[&str]) -> Option<String> {
     let run = || {
         let mut yt = Command::new("timeout");
         yt.args([seconds, "yt-dlp", "--ignore-config"]).args(args);
-        // SAFETY: one system call between fork and exec. The signal comes when the
-        // thread that started it ends, and that thread waits for it first.
-        unsafe {
-            yt.pre_exec(|| {
-                libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
-                Ok(())
-            })
-        };
-        let out = yt.output().map_err(|e| eprintln!("mp-shell: music: yt-dlp: {e}")).ok()?;
+        // Ends with this thread, which waits for it first.
+        let out = mp_child::child(&mut yt).output().map_err(|e| eprintln!("mp-shell: music: yt-dlp: {e}")).ok()?;
         if !out.status.success() {
             let error = String::from_utf8_lossy(&out.stderr).trim().lines().last().unwrap_or_default().to_string();
             eprintln!("mp-shell: music: yt-dlp: {error}");

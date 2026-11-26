@@ -11,9 +11,10 @@
 
 mod moonshine;
 
+use mp_child::child;
+
 use std::fs;
 use std::io::Read;
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
@@ -176,24 +177,6 @@ fn run(sig: i32) -> Result<(), String> {
     Ok(())
 }
 
-/// A child that dies with mp-voice, its signals unblocked first (mp-player's `child`,
-/// apps/player/src/web.rs). Rust's std hands a child the starting thread's held signals
-/// ("Inherit the signal mask from the parent", std/src/sys/process/unix/unix.rs, rustc
-/// 1.100): pw-record started bare never heard the SIGINT that stops it and the run hung
-/// (2026-11-26: its SigBlk 0x4202, the SIGINT left pending).
-fn child(cmd: &mut Command) -> &mut Command {
-    // SAFETY: async-signal-safe calls only between fork and exec. The death signal comes
-    // when the thread that started it ends: the main thread, which lives to the end.
-    unsafe {
-        cmd.pre_exec(|| {
-            let mut none: libc::sigset_t = std::mem::zeroed();
-            libc::sigemptyset(&mut none);
-            libc::sigprocmask(libc::SIG_SETMASK, &none, std::ptr::null_mut());
-            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
-            Ok(())
-        })
-    }
-}
 
 /// Reads pw-record's sound (little-endian floats) and sends it on in pieces as it comes.
 fn listen(mut sound: impl Read, tx: &mpsc::Sender<Vec<f32>>) {
@@ -305,23 +288,6 @@ mod tests {
         listen(Drip(bytes, 0), &tx);
         drop(tx);
         assert_eq!(rx.iter().flatten().collect::<Vec<_>>(), want);
-    }
-
-    #[test]
-    fn a_child_starts_with_no_signal_held() {
-        // SAFETY: this test thread's own mask; the child is started from this thread.
-        unsafe {
-            let mut set: libc::sigset_t = std::mem::zeroed();
-            libc::sigemptyset(&mut set);
-            libc::sigaddset(&mut set, libc::SIGINT);
-            libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut());
-        }
-        let mut sleep = child(Command::new("sleep").arg("5")).spawn().unwrap();
-        let status = fs::read_to_string(format!("/proc/{}/status", sleep.id())).unwrap();
-        sleep.kill().unwrap();
-        let _ = sleep.wait();
-        let held = status.lines().find_map(|l| l.strip_prefix("SigBlk:")).unwrap().trim();
-        assert_eq!(u64::from_str_radix(held, 16).unwrap(), 0);
     }
 
     #[test]

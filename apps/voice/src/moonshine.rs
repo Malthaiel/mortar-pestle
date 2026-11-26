@@ -149,8 +149,20 @@ impl Stream {
             .map(|l| unsafe { CStr::from_ptr(l.text) }.to_string_lossy().trim().to_owned())
             .filter(|w| !w.is_empty())
             .collect();
-        Ok(words.join(" "))
+        Ok(tidy(&words.join(" ")))
     }
+}
+
+/// Moonshine sometimes writes a comma twice ("or, however it goes,, I forget", every size
+/// on his 30 s clip, 2026-11-26): one is kept.
+fn tidy(words: &str) -> String {
+    let mut out = String::with_capacity(words.len());
+    for c in words.chars() {
+        if !(c == ',' && out.ends_with(',')) {
+            out.push(c);
+        }
+    }
+    out
 }
 
 /// A model's files as the library lists them (it knows its own models): name, web address
@@ -172,6 +184,11 @@ pub fn files(arch: u32) -> Result<Vec<(String, String, Option<u64>)>, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_doubled_comma_is_written_once() {
+        assert_eq!(super::tidy("or, however it goes,, I forget. Um,, The"), "or, however it goes, I forget. Um, The");
+    }
+
     #[test]
     fn the_library_lists_a_models_files() {
         let files = super::files(4).unwrap();

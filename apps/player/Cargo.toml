@@ -26,6 +26,8 @@ libc.workspace = true
 mp-tap = { path = "../../crates/mp-tap" }
 # Every save of his, whole or not at all (Ponytail Audit finding 3).
 mp-save = { path = "../../crates/mp-save" }
+# Its children (yt-dlp, curl) start with no signal held and end with it.
+mp-child = { path = "../../crates/mp-child" }
 # The look-up's format, lines and 10-minute rule, shared with the music box (mp-shell).
 mp-youtube = { path = "../../crates/mp-youtube" }
 # The music folder, a song's file and names, where the player stopped: one reader with

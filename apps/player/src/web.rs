@@ -9,7 +9,6 @@
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::os::fd::RawFd;
-use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
@@ -17,6 +16,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
+use mp_child::child;
 use mp_youtube::{FORMAT, PRINT};
 use symphonia::core::io::MediaSource;
 
@@ -110,22 +110,6 @@ pub fn clear() {
     let _ = fs::remove_dir_all(temp());
 }
 
-/// A child that dies with the player. Its signals are unblocked first: it inherits the
-/// player's SIGTERM / SIGINT block (they go to the signalfd), and the death signal
-/// would wait blocked for good (chat 43: a curl outlived the player by 20 min).
-fn child(cmd: &mut Command) -> &mut Command {
-    // SAFETY: async-signal-safe calls only between fork and exec. The signal comes when
-    // the thread that started it ends, and that thread waits for it first.
-    unsafe {
-        cmd.pre_exec(|| {
-            let mut none: libc::sigset_t = std::mem::zeroed();
-            libc::sigemptyset(&mut none);
-            libc::sigprocmask(libc::SIG_SETMASK, &none, std::ptr::null_mut());
-            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
-            Ok(())
-        })
-    }
-}
 
 /// A yt-dlp that hangs is ended after 60 s (coreutils' `timeout`, the strip's own
 /// `LOOK_UP` in `apps/shell/src/music/web.rs`; no crate is shared between them), so a

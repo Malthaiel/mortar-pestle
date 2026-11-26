@@ -20,5 +20,8 @@ serde_json.workspace = true
 # every app builds.
 zbus = { workspace = true, features = ["service"] }
 
+# pw-record starts with no signal held (the let go's SIGINT reaches it) and ends with us.
+mp-child = { path = "../../crates/mp-child" }
+
 [lints]
 workspace = true
