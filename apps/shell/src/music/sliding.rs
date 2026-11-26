@@ -215,9 +215,10 @@ impl<Message> Widget<Message, Theme, Renderer> for Sliding {
                     shell.request_redraw_at(now + REST);
                 }
             }
-            // The wheel's small moves: down shows the end, up the start.
-            Event::Mouse(mouse::Event::WheelScrolled { delta: mouse::ScrollDelta::Pixels { x, y } }) if far > 0.0 && cursor.is_over(b) => {
-                s.slid = (s.slid - x - y).clamp(0.0, far);
+            // The wheel's small moves (the music box's glide hands them down): down shows
+            // the end, up the start.
+            Event::Mouse(mouse::Event::WheelScrolled { delta }) if far > 0.0 && cursor.is_over(b) => {
+                s.slid = (s.slid - mp_ui::scroll::notches(*delta) * mp_ui::scroll::NOTCH).clamp(0.0, far);
                 s.mode = Mode::Held;
                 shell.capture_event();
                 shell.request_redraw();

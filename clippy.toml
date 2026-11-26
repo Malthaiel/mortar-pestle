@@ -3,11 +3,16 @@
 # the part to use). An app takes the `replacement`; crates/mp-ui alone allows these (the
 # top of its lib.rs), as it is where they are wrapped. A real exception is one
 # `#[allow(clippy::disallowed_methods, reason = "...")]` on that line. A new default
-# adds the raw piece it wraps here. Step 1: warn only, to list every copy; step 6 denies.
+# adds the raw piece it wraps here. Denied since step 6 (2026-11-25): the Citadel's
+# `commit-mortar-pestle.py` runs clippy on the packages a commit touches and refuses it
+# on a find. Test code is not checked (no --all-targets): tests write files and send
+# signals by hand on purpose.
 # Measured 2026-11-22 (clippy 0.1.100): calls and types in a signature or field are
 # caught; a struct written out (`Shadow { .. }`) and an enum in a pattern
-# (`ScrollDelta::Lines { .. }`, `WheelScrolled`) are not, so step 6 adds a text check
-# for those two beside this list.
+# (`ScrollDelta::Pixels { .. }`) are not, so the commit script's text check refuses a
+# `Shadow {` or `ScrollDelta::` line outside crates/mp-ui; a real exception carries
+# `// raw-ok: <reason>` on that line. `WheelScrolled { delta }` is fine: the delta goes
+# to `scroll::notches` / `steps` / `Glide::wheel`.
 disallowed-methods = [
     { path = "iced::widget::scrollable", reason = "every list scrolls one way: the shared bar and glide", replacement = "mp_ui::scroll::list (or scroll::sideways)" },
     { path = "iced::widget::text_input", reason = "every typing box is the shared one", replacement = "mp_ui::field::bare / field::on / field::boxed, or mp_ui::search::field" },

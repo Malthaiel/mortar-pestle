@@ -29,10 +29,10 @@ zbus = { version = "6.2", default-features = false, features = ["default-rt"] }
 [workspace.lints.clippy]
 dbg_macro = "deny"
 todo = "deny"
-# The raw pieces a default component wraps (clippy.toml): warn while the Default
-# Components plan folds the copies, deny from its step 6.
-disallowed_methods = "warn"
-disallowed_types = "warn"
+# The raw pieces a default component wraps (clippy.toml): denied since the Default
+# Components plan's step 6 (2026-11-25), and the commit script refuses a commit on a find.
+disallowed_methods = "deny"
+disallowed_types = "deny"
 type_complexity = "allow"
 undocumented_unsafe_blocks = "warn"
 
