@@ -311,6 +311,7 @@ pub struct ShareTile<'a> {
 /// the longer tab's (`most` tiles) on both, so the card keeps its size and the tabs stay under
 /// the pointer (his ask 2026-11-22); taller than the screen (`room`) less the bar above and
 /// below, it scrolls.
+#[allow(clippy::too_many_arguments, reason = "the card's eight inputs are each its own fact from main.rs; a struct would only rename them")]
 pub fn share<'a>(tabs: [&'a Pair; 2], tab: usize, tiles: Vec<ShareTile<'a>>, picked: Option<&Shared>, shape: f32, most: usize, room: f32, c: &Colours) -> Element<'a, Out> {
     let wide = ask::WIDTH - 2.0 * GAP_3;
     let (w, h) = (((wide - GAP_4) / 2.0).floor(), (((wide - GAP_4) / 2.0).floor() * shape).round());
