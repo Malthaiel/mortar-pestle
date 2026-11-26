@@ -292,9 +292,16 @@ impl Picture {
     }
 }
 
+/// `b` less every box in `taken`: boxes covering what of `b` lies outside them all, so
+/// the areas of several panels on one sheet are painted once each (the bar's menu, the
+/// pop-ups, the side panel).
+pub fn less(b: Rectangle, taken: &[Rectangle]) -> Vec<Rectangle> {
+    taken.iter().fold(vec![b], |rest, &a| rest.into_iter().flat_map(|r| less_one(r, a)).collect())
+}
+
 /// `b` less `a`: up to four boxes covering what of `b` lies outside `a` (above, below,
-/// then left and right between them), so two sheets' areas are painted once each.
-pub fn less(b: Rectangle, a: Rectangle) -> Vec<Rectangle> {
+/// then left and right between them).
+fn less_one(b: Rectangle, a: Rectangle) -> Vec<Rectangle> {
     let Some(i) = b.intersection(&a) else { return vec![b] };
     let (top, bottom) = (i.y, i.y + i.height);
     [
@@ -675,13 +682,23 @@ mod tests {
             Rectangle { x: 200.0, y: 0.0, width: 10.0, height: 10.0 },
             b,
         ] {
-            let rest = less(b, a);
+            let rest = less(b, &[a]);
             for y in 0..80 {
                 for x in 0..100 {
                     let p = Point::new(x as f32 + 0.5, y as f32 + 0.5);
                     let n = rest.iter().filter(|r| r.contains(p)).count();
                     assert_eq!(n, usize::from(!a.contains(p)), "{p:?} in {a:?}");
                 }
+            }
+        }
+        // Less two that overlap each other: every dot outside both, once.
+        let (a1, a2) = (Rectangle { x: 10.0, y: 10.0, width: 50.0, height: 30.0 }, Rectangle { x: 40.0, y: 25.0, width: 40.0, height: 40.0 });
+        let rest = less(b, &[a1, a2]);
+        for y in 0..80 {
+            for x in 0..100 {
+                let p = Point::new(x as f32 + 0.5, y as f32 + 0.5);
+                let n = rest.iter().filter(|r| r.contains(p)).count();
+                assert_eq!(n, usize::from(!a1.contains(p) && !a2.contains(p)), "{p:?}");
             }
         }
     }

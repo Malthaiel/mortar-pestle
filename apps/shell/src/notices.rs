@@ -78,7 +78,7 @@ pub struct Notice {
 /// Newest first.
 static LIST: Mutex<Vec<Notice>> = Mutex::new(Vec::new());
 static NEXT: AtomicU32 = AtomicU32::new(1);
-/// Do not disturb (step 6's switch), and the side panel open: no pop-ups then.
+/// Do not disturb (step 6's switch), and the side panel open: no new pop-ups then.
 static QUIET: AtomicBool = AtomicBool::new(false);
 static PANEL: AtomicBool = AtomicBool::new(false);
 static WAKE: Mutex<Option<mpsc::Sender<()>>> = Mutex::new(None);
@@ -114,9 +114,11 @@ pub fn list() -> Vec<Notice> {
     LIST.lock().unwrap().clone()
 }
 
-/// The side panel opened or closed. Open, nothing pops up, every pop-up leaves the
-/// corner (Caelestia's `NotifDock`: `popup = false` for all) and all are read
-/// (Windows' `markAllRead`).
+/// The side panel opened or closed. Open, nothing new pops up and all are read
+/// (Windows' `markAllRead`); the pop-ups already showing stay over it till their time
+/// runs out (Caelestia's order, his pick 2026-11-22, Caelestia Menus step 4: they had
+/// all left the corner, `NotifDock`'s `popup = false`), and a passing (transient) one
+/// goes with its pop-up (`popdown`).
 pub fn panel(open: bool) {
     PANEL.store(open, Relaxed);
     if !open {
@@ -125,11 +127,9 @@ pub fn panel(open: bool) {
     let mut list = LIST.lock().unwrap();
     for n in list.iter_mut() {
         n.read = true;
-        n.popup = false;
-        (n.face, n.badge, n.until) = (None, None, None);
     }
-    let gone: Vec<u32> = list.iter().filter(|n| n.transient).map(|n| n.id).collect();
-    list.retain(|n| !n.transient);
+    let gone: Vec<u32> = list.iter().filter(|n| n.transient && !n.popup).map(|n| n.id).collect();
+    list.retain(|n| !n.transient || n.popup);
     drop(list);
     for id in gone {
         tell(Out::Closed(id, 1));

@@ -438,8 +438,9 @@ struct Screen {
     shown: Pop,
     /// False while it closes.
     opened: bool,
-    /// The notices' box in the top-right corner under the bar, while any pops up.
-    notices: Option<Id>,
+    /// No pop-ups on its sheet (none came, or all have gone in): the sheet may go
+    /// (Caelestia Menus step 4: they grow out of the corner on it, their own box before).
+    notices_in: bool,
     /// The side panel's hover zones, invisible in niri's gap at the screen's edge: the
     /// right edge (the whole panel, or the list added over the switches), and the bottom
     /// edge's right end (the switches alone; Windows' `.side-zone` and `.c-corner-zone`,
@@ -548,6 +549,8 @@ enum Message {
     Zone(Id, bool),
     /// A notice came, or a pop-up's state changed (`notices.rs`).
     Notices,
+    /// The pop-ups on a screen's sheet (`popout.rs`): all gone in.
+    NoticeBox(Id, MenuEvent),
     /// The music box's own messages; the shortcut, over the session bus.
     Music(music::Msg),
     MusicCall(music::bus::Call),
@@ -839,7 +842,7 @@ impl Shell {
                     menu_in: true,
                     shown: Pop::Clock,
                     opened: false,
-                    notices: None,
+                    notices_in: true,
                     side_zone: Id::unique(),
                     corner_zone: Id::unique(),
                     calendar_zone: Id::unique(),
@@ -863,7 +866,7 @@ impl Shell {
                         id
                     });
                     let strips = [s.strip, s.side_zone, s.corner_zone].into_iter().chain(self.calendar_on.then_some(s.calendar_zone));
-                    return Task::batch(strips.chain(s.menu).chain(s.notices).chain(popup).chain(left).map(iced::window::close));
+                    return Task::batch(strips.chain(s.menu).chain(popup).chain(left).map(iced::window::close));
                 }
             }
             Message::MiddleAt(id, at) => {
@@ -916,8 +919,8 @@ impl Shell {
             }
             Message::MusicHover(id, on) => return self.music_hover(id, on),
             Message::Menu(id, event) if self.start.as_ref().is_some_and(|s| s.id == id) => return self.start_event(event),
-            Message::Menu(id, event) if self.screens.values().any(|s| s.notices == Some(id)) => return self.notices_event(id, event),
             Message::Side(event) => return self.side_event(event),
+            Message::NoticeBox(id, event) => return self.notices_event(id, event),
             Message::Left(event) => return self.left_event(event),
             Message::Cal(act) => return self.calendar_act(act),
             Message::CalShut(spots, typed) => return self.left_shut(spots, typed),
@@ -1076,12 +1079,12 @@ impl Shell {
         sheet(s, bar)
     }
 
-    /// Screen `output`'s sheet goes once nothing is on it: the bar's menu all the way in
-    /// and no side panel there.
+    /// Screen `output`'s sheet goes once nothing is on it: the bar's menu all the way in,
+    /// no side panel and no pop-ups there.
     fn close_sheet(&mut self, output: &str) -> Task<Message> {
         let side = self.side.as_ref().is_some_and(|p| p.output == output);
         let Some(s) = self.screens.values_mut().find(|s| s.output() == output) else { return Task::none() };
-        if side || s.opened || !s.menu_in {
+        if side || s.opened || !s.menu_in || !s.notices_in {
             return Task::none();
         }
         s.menu_over = false;
@@ -1242,62 +1245,36 @@ impl Shell {
         niri::act(json!({ "Spawn": { "command": command } }));
     }
 
-    /// The notices' box on every screen (Caelestia's: one per screen, the same
-    /// pop-ups), or on just a new screen: one surface each, made while any pops up
-    /// (the menu sizes it as they come and go), in the overlay layer so it shows over a
-    /// full-screen window, never taking the keyboard.
+    /// The pop-ups on every screen (Caelestia's: one per screen, the same pop-ups), or on
+    /// just a new screen: on its sheet (the bar's menu's, made now when none is there;
+    /// Caelestia Menus step 4), held there while any pops up. Never taking the keyboard.
     fn show_notices(&mut self, only: Option<&OutputId>) -> Task<Message> {
         if self.popups.is_empty() {
             return Task::none();
         }
-        let room = menu::corner_room(popups::size(&self.popups));
-        let mut tasks = Vec::new();
-        for (_, s) in self.screens.iter_mut().filter(|(o, s)| s.notices.is_none() && only.is_none_or(|x| x == *o)) {
-            let id = Id::unique();
-            s.notices = Some(id);
-            let settings = NewLayerShellSettings {
-                anchor: Anchor::Top | Anchor::Right,
-                layer: Layer::Overlay,
-                exclusive_zone: Some(0),
-                // Under the bar (it reserves its edge), at the frame's inner line: the card
-                // keeps its gap inside, so it slides in from behind the frame.
-                size: LayerSize::px(room.width as u32, room.height as u32),
-                margin: Some(Margin { right: self.struts.right as i32, ..Default::default() }),
-                keyboard_interactivity: KeyboardInteractivity::None,
-                output_option: OutputOption::Output(s.info.wl_output()),
-                namespace: Some("mp-shell-notices".into()),
-                ..Default::default()
-            };
-            tasks.push(Task::done(Message::NewLayerShell { settings, id }));
-        }
+        let tasks: Vec<_> = self
+            .screens
+            .iter_mut()
+            .filter(|(o, _)| only.is_none_or(|x| x == *o))
+            .map(|(_, s)| {
+                s.notices_in = false;
+                sheet(s, false)
+            })
+            .collect();
         Task::batch(tasks)
     }
 
+    /// The pop-ups' word from screen `id`'s sheet: all gone in (no card left), so the sheet
+    /// goes if nothing else is on it.
     fn notices_event(&mut self, id: Id, event: MenuEvent) -> Task<Message> {
-        // The close square: every card leaves the corner as a swipe-away sends it (his
-        // pick 2026-11-12), all still in the side panel's list.
-        if let MenuEvent::Dismiss = event {
-            for n in &self.popups {
-                notices::popdown(n.id);
-            }
+        let empty = self.popups.is_empty();
+        let Some(s) = self.screens.values_mut().find(|s| s.menu == Some(id)) else { return Task::none() };
+        if !matches!(event, MenuEvent::Closed) || !empty {
             return Task::none();
         }
-        let empty = self.popups.is_empty();
-        let Some(s) = self.screens.values_mut().find(|s| s.notices == Some(id)) else { return Task::none() };
-        match event {
-            MenuEvent::Size(size) => {
-                let size = LayerSize::px(size.width as u32, size.height as u32);
-                return Task::done(Message::LayoutChange { id, anchor: Anchor::Top | Anchor::Right, size });
-            }
-            MenuEvent::Hit(hit) => return input_region(id, hit),
-            MenuEvent::Hover(on) => return keys(id, on),
-            MenuEvent::Closed if empty => {
-                s.notices = None;
-                return iced::window::close(id);
-            }
-            _ => {}
-        }
-        Task::none()
+        s.notices_in = true;
+        let output = s.output().to_string();
+        self.close_sheet(&output)
     }
 
     /// A screen's two side-panel hover zones, empty surfaces over the frame and niri's gap
@@ -1527,7 +1504,7 @@ impl Shell {
     /// The side panel (the list over the recorder and switches), opened from the right
     /// band's zone (`band`), the bottom edge's (neither) or the bell, its pictures made
     /// with it: on its screen's sheet, made now when the bar's menu has none (Caelestia
-    /// Menus step 3). The list showing clears the corner's pop-ups.
+    /// Menus step 3). Pop-ups showing stay over it till their time runs out (step 4).
     fn open_side(&mut self, band: bool, bell: bool, name: String) -> Task<Message> {
         notices::panel(true);
         let list = notices::list();
@@ -1805,11 +1782,6 @@ impl Shell {
                 mp_ui::slide::slide(pages, self.panel).into()
             });
         }
-        if self.screens.values().any(|s| s.notices == Some(id)) {
-            let body = popups::Popups { cards: &self.popups, colours: self.colours, pictures: &self.pictures.notices };
-            let menu = Menu::new(vec![(0.0, Box::new(body))], 0, !self.popups.is_empty(), style::ROUND_XL, self.colours.ground, move |e| Message::Menu(id, e));
-            return menu.at_corner().into();
-        }
         if let Some(p) = self.calendar.as_ref().filter(|p| p.id == id) {
             let screen = self.screens.values().find(|s| s.output() == p.output).map_or(Size::ZERO, Screen::size);
             return calendar::view(p, &self.calendar_file, (self.now.date(), self.now.minute()), self.colours, &self.pictures.arrows, &self.pictures.calendar, screen, Message::Left, Message::Cal);
@@ -1847,7 +1819,10 @@ impl Shell {
                 })
                 .collect();
             let current = s.buttons.iter().position(|(p, _)| *p == s.shown).unwrap_or(0);
-            let popout = popout::Popout::new(pages, current, s.opened, s.size(), *c, move |e| Message::Menu(id, e));
+            // The pop-ups on every sheet, growing out of the corner while any pops up
+            // (Caelestia Menus step 4).
+            let cards = popups::Popups { cards: &self.popups, colours: *c, pictures: &self.pictures.notices };
+            let popout = popout::Popout::new(pages, current, s.opened, s.size(), *c, move |e| Message::Menu(id, e)).notices(Box::new(cards), move |e| Message::NoticeBox(id, e));
             // The side panel on its screen's sheet: one blob with the menu (Caelestia Menus
             // step 3).
             let Some(p) = self.side.as_ref().filter(|p| p.output == s.output()) else { return popout.into() };

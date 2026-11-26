@@ -1,5 +1,5 @@
-//! The shell's pop-up box, holding a `Body` (the Start menu, the notices; the bar's menu
-//! and the side panel draw theirs in `popout.rs` since Caelestia Menus): a card that
+//! The shell's pop-up box, holding a `Body` (the Start menu; the bar's menu, the side
+//! panel and the notices draw theirs in `popout.rs` since Caelestia Menus): a card that
 //! floats `BAR_GAP` (niri's `gaps`) from the bar and the frame round the screen (niri's
 //! struts, mp-wallpaper's frame: the shell places the surfaces at its inner line), so it
 //! lines up with the windows (his asks 2026-11-19: at Noctalia's `floating_offset`, `GAP_2`, a
@@ -16,9 +16,8 @@
 //! Caelestia's since Caelestia Menus step 1: `popout.rs`.)
 //!
 //! The Start menu
-//! (`Edge::Bottom`): bottom middle, up from behind the screen's bottom edge. The notices
-//! (`Edge::Corner`): top right, in from behind the right edge, as Noctalia's top-right
-//! notices (`notification_toast.cpp` `FromRight`).
+//! (`Edge::Bottom`): bottom middle, up from behind the screen's bottom edge. (The notices
+//! slid in from behind the right edge here, `Edge::Corner`, till Caelestia Menus step 4.)
 
 use std::any::Any;
 
@@ -35,11 +34,10 @@ use crate::style;
 
 const PAD: f32 = style::MENU_PAD;
 /// How far a floating panel's shadow reaches past its card, as tiny-skia draws it
-/// (`SHADOW_BLUR` round it, moved `SHADOW_DROP` down): its sides, above, below. The
+/// (`SHADOW_BLUR` round it, moved `SHADOW_DROP` down): its sides, above. The
 /// surface holds the card and its shadow, as Noctalia's (`panel_surface::bleed`).
 const REACH_X: f32 = style::SHADOW_BLUR;
 const REACH_UP: f32 = style::SHADOW_BLUR - style::SHADOW_DROP;
-const REACH_DOWN: f32 = style::SHADOW_BLUR + style::SHADOW_DROP;
 
 /// The Start menu's surface for its tallest card: the card, its shadow's reach at the
 /// sides and above, and `BAR_GAP` under it to the screen's bottom edge (the windows').
@@ -47,13 +45,7 @@ pub fn bottom_room(card: Size) -> Size {
     Size::new(card.width + 2.0 * REACH_X, card.height + REACH_UP + style::BAR_GAP)
 }
 
-/// The notices' surface for their card: its shadow's reach at its left and under it,
-/// `BAR_GAP` to the screen's right edge and under the bar (the windows').
-pub fn corner_room(card: Size) -> Size {
-    Size::new(card.width + REACH_X + style::BAR_GAP, card.height + style::BAR_GAP + REACH_DOWN)
-}
-
-/// A box's card round content `inside` big (the notices', the Start menu's): its padding.
+/// A box's card round content `inside` big (the Start menu's): its padding.
 pub fn card(inside: Size) -> Size {
     Size::new(inside.width + 2.0 * PAD, inside.height + 2.0 * PAD)
 }
@@ -169,10 +161,6 @@ enum Edge {
     /// for the tallest card, `bottom_room`), its height gliding with its bottom held. Up
     /// from behind the screen's bottom edge.
     Bottom,
-    /// `BAR_GAP` under the bar and from the screen's right edge; the surface sized to the
-    /// card by the menu (`MenuEvent::Size`, `corner_room`), since the notices change its
-    /// height. In from behind the right edge.
-    Corner,
 }
 
 pub struct Menu<'a, Message> {
@@ -200,17 +188,11 @@ impl<'a, Message> Menu<'a, Message> {
         Self { edge: Edge::Bottom, ..self }
     }
 
-    /// In from behind the right edge, under the bar, the surface sized to it (the notices).
-    pub fn at_corner(self) -> Self {
-        Self { edge: Edge::Corner, ..self }
-    }
-
     /// Menu `i`'s card at rest in a surface `room` big: `BAR_GAP` from the bar and its edges.
     fn boxed(&self, s: &State, i: usize, room: Size) -> Rectangle {
         let size = s.sizes[i];
         let at = match self.edge {
             Edge::Bottom => Point::new(((room.width - size.width) / 2.0).round(), room.height - style::BAR_GAP - size.height),
-            Edge::Corner => Point::new(room.width - style::BAR_GAP - size.width, style::BAR_GAP),
         };
         Rectangle::new(at, size)
     }
@@ -234,7 +216,8 @@ struct State {
     reveal: Tween,
     open: bool,
     over: bool,
-    sent: (Option<Size>, Option<Rectangle>),
+    /// The card's place last told (`MenuEvent::Hit`).
+    sent: Option<Rectangle>,
     closed: bool,
 }
 
@@ -254,7 +237,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Menu<'_, Message> {
             reveal: tween(motion::SPATIAL),
             open: false,
             over: false,
-            sent: (None, None),
+            sent: None,
             closed: false,
         })
     }
@@ -290,8 +273,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Menu<'_, Message> {
         let room = layout.bounds().size();
         let target = self.boxed(s, self.shown, room);
         let from = self.content_at(target);
-        if s.sent.1 != Some(target) {
-            s.sent.1 = Some(target);
+        if s.sent != Some(target) {
+            s.sent = Some(target);
             shell.publish((self.on_event)(MenuEvent::Hit(vec![target])));
         }
 
@@ -308,18 +291,6 @@ impl<Message> Widget<Message, Theme, Renderer> for Menu<'_, Message> {
         }
         s.open = open;
         s.closed &= !open;
-        if self.edge == Edge::Corner {
-            // The surface: grown at once, shrunk once the card's glide ends; held while
-            // the card slides out (it keeps its height, its last notice gone).
-            let extra = corner_room(Size::ZERO).height;
-            let held = s.sent.0.map_or(0.0, |z| z.height - extra);
-            let h = if s.h.moving(now) || !open { held.max(target.height) } else { target.height };
-            let size = corner_room(Size::new(target.width, h));
-            if s.sent.0 != Some(size) {
-                s.sent.0 = Some(size);
-                shell.publish((self.on_event)(MenuEvent::Size(size)));
-            }
-        }
 
         let o = layout.position();
         let on = |r: Rectangle| cursor.is_over(r + Vector::new(o.x, o.y));
@@ -383,7 +354,6 @@ impl<Message> Widget<Message, Theme, Renderer> for Menu<'_, Message> {
         let away = 1.0 - reveal;
         let slide = match self.edge {
             Edge::Bottom => Vector::new(0.0, (away * (h + style::BAR_GAP)).round()),
-            Edge::Corner => Vector::new((away * (rest.width + style::BAR_GAP)).round(), 0.0),
         };
         let card = rest + slide;
         // The surfaces end at their edge.

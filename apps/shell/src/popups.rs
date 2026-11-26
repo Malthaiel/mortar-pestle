@@ -1,7 +1,10 @@
 //! The notices' pop-ups (M&P Shell plan, step 2): Caelestia's
-//! `modules/notifications/Content.qml` + `Notification.qml` (@bcbb5d5) inside the `Menu`
-//! card at the top right, sliding in from behind the right edge (`Edge::Corner`).
-//! Caelestia's card motion, every size from the rulebook (his pick 2026-11-03).
+//! `modules/notifications/Content.qml` + `Notification.qml` (@bcbb5d5) in the top-right
+//! corner, grown out of the bar and the frame's right side on the bar menu's sheet
+//! (`popout.rs`, Caelestia Menus step 4; a card of their own sliding in from behind the
+//! right edge before). Caelestia's card motion, every size from the rulebook (his pick
+//! 2026-11-03); the cards spaced as the side panel's boxes (his even-gap rule): as wide
+//! as its insides, 12 apart, corners 12.
 //!
 //! Newest on top; a new card slides in from the right as the rest glide down, a
 //! leaving one flies out sideways as the rest close up. A card: the picture (the
@@ -23,22 +26,20 @@ use crate::colours::Colours;
 use crate::menu::{Body, Reply};
 use crate::motion::{self, Tween};
 use crate::notices::{self, Notice};
+use crate::side::inside;
 use crate::{icon, style};
 use mp_ui::pic;
 use mp_ui::words::{self, cut, tall, width};
 
 /// The box's width: Caelestia's `sizes.notifs.width` (= its sidebar's, and Windows'
-/// `--side-w`); off the rulebook, built to show him.
+/// `--side-w`); off the rulebook, built to show him. A card is the side panel's insides
+/// wide (`side::inside`).
 pub const WIDTH: f32 = 430.0;
-/// The box's insides (a notice card's width, the side panel's content): `WIDTH` less the
-/// menu's padding.
-pub fn inside() -> f32 {
-    WIDTH - 2.0 * style::MENU_PAD
-}
-/// A card's padding and the room between cards (Caelestia `padding.medium`,
-/// `spacing.medium`), and between a line's parts (`spacing.small`).
+/// A card's padding (Caelestia `padding.medium`), and the room between a line's parts
+/// (`spacing.small`); between cards, the side panel's boxes' (Caelestia's
+/// `spacing.medium` too).
 const PAD: f32 = style::GAP_2;
-const SPACE: f32 = style::GAP_2;
+const SPACE: f32 = mp_ui::style::SECTION_GAP;
 const SMALL_GAP: f32 = style::GAP_1;
 const PICTURE: f32 = notices::PICTURE as f32;
 /// The program's badge on the sender's picture (Caelestia `sizes.notifs.badge` 20).
@@ -407,7 +408,7 @@ impl Body for Popups<'_> {
             let open = card.opened(now);
             renderer.with_layer(cut, |renderer| {
                 let quad = |b: Rectangle, radius: f32| renderer::Quad { bounds: b, border: border::rounded(radius), ..Default::default() };
-                renderer.fill_quad(quad(at, style::ROUND_LARGE), fade(c.ground, 1.0));
+                renderer.fill_quad(quad(at, mp_ui::style::SECTION_CORNER), fade(c.ground, 1.0));
 
                 let spot = Rectangle { x: at.x + PAD, y: at.y + PAD, width: PICTURE, height: PICTURE };
                 picture(renderer, spot, (n.face.as_ref(), n.badge.as_ref()), n.critical, c, p, alpha, cut);
@@ -527,14 +528,6 @@ pub(crate) fn say(renderer: &mut Renderer, words: text::Text<&str>, to: Point, c
     let words = text::Text { content: content.to_string(), bounds, size, line_height, font, align_x, align_y, shaping, wrapping };
     let reach = Rectangle { x: near.x - near.width, y: near.y - near.width, width: 3.0 * near.width, height: 4096.0 };
     renderer.fill_text(words, to, colour, reach);
-}
-
-/// The box's size for the pop-ups now, before any card has a state (a new surface).
-pub fn size(cards: &[Notice]) -> Size {
-    let n = cards.len() as f32;
-    let h = if n > 0.0 { n * Card::shut_h() + (n - 1.0) * SPACE } else { 0.0 };
-    let card = crate::menu::card(Size::new(inside(), h));
-    Size::new(card.width, card.height.ceil())
 }
 
 #[cfg(test)]
