@@ -12,7 +12,7 @@ pub struct Hold {
     edge: bool,
     /// The pointer on the panel.
     over: bool,
-    /// Opened by its shortcut (Super+C, a clock day, the bell, the music key): held till
+    /// Opened by its shortcut (Super+C, a clock day, the music key): held till
     /// the pointer has come in and left.
     key: bool,
     entered: bool,

@@ -3,7 +3,7 @@
 //! every screen (Noctalia Look step 2, 2026-11-08: hooxoo's Noctalia picture) holding,
 //! left, Caelestia's workspaces, a pill each (`workspaces.rs`); in the middle the
 //! shortcuts button (niri's own list), the clock's box (the clock, the weather) and
-//! Settings' cog; right, a box of the bell (the side panel), network, Bluetooth, the
+//! Settings' cog; right, a box of the bell (its notices list), network, Bluetooth, the
 //! speaker and power (his asks 2026-11-22; the Dashboard / Performance page buttons are
 //! off the bar till he brings them back). The pointer resting on the empty bar as wide as
 //! the music box grows the music box out of it (Caelestia Menus step 2; Music's button
@@ -35,6 +35,7 @@ mod music;
 mod net;
 mod niri;
 mod notices;
+mod notices_list;
 mod popout;
 mod popups;
 mod record;
@@ -170,19 +171,23 @@ struct Shell {
     popups: Vec<notices::Notice>,
     /// The side panel (or the switches alone) while it shows.
     side: Option<Panel>,
-    /// Where the side panel was as it last shut, for the next open (the reopen-as-shut
-    /// rule, his pick 2026-11-23).
-    side_kept: side::Kept,
+    /// The bell's list while a sheet shows (`notices_list::Data`, `bell_sync`), whether
+    /// it shows (`notices::panel`), and where it was as it last shut, for the next open
+    /// (the reopen-as-shut rule, his pick 2026-11-23): the list tells it each layout, as
+    /// its state goes with its sheet.
+    bell: Option<notices_list::Data>,
+    bell_shows: bool,
+    bell_kept: std::cell::RefCell<notices_list::Kept>,
     /// The left panel, the calendar, while it shows (Calendar Panel plan step 2); while
     /// shut, where it was, for the next open (`calendar::Kept`).
     calendar: Option<calendar::Panel>,
     calendar_kept: calendar::Kept,
-    /// A side panel on its way to another screen (its edge there, or the bell there):
-    /// that screen, once what it keeps has been read off it and it has gone (the music
-    /// box's way, his pick 2026-11-24). The right one's also says how it was opened there
-    /// (from the right band's zone, by the bell).
+    /// A side panel on its way to another screen (its edge there): that screen, once what
+    /// it keeps has been read off it and it has gone (the music box's way, his pick
+    /// 2026-11-24). The right one's also says which zone it was opened from there (the
+    /// right band's or the corner's).
     calendar_to: Option<String>,
-    side_to: Option<(String, bool, bool)>,
+    side_to: Option<(String, bool)>,
     /// The calendar's saved file, read at start and again on each open if it changed.
     calendar_file: calendar::Store,
     /// Where the calendar's reminders have got to.
@@ -243,21 +248,13 @@ struct Panel {
     /// them too); together they are its edge strip in `hold`.
     band: bool,
     corner: bool,
-    /// Why it shows (its edge strips, the pointer on its boxes, the bell, shut on
-    /// purpose): the rule the left panel and the music box share (`crate::hold`). The
-    /// bell is its shortcut: held till the pointer has been on it and left, or the bell
-    /// is pressed again.
+    /// Why it shows (its edge strips, the pointer on its boxes, shut on purpose): the
+    /// rule the left panel and the music box share (`crate::hold`). No shortcut since
+    /// the bell opens its own menu (Right Panel Split step 1).
     hold: hold::Hold,
-    /// Every kept notice and each program's pictures, as of the last change.
-    list: Vec<notices::Notice>,
-    faces: HashMap<String, (Option<image::Handle>, Option<image::Handle>)>,
-    drawn: HashMap<(std::path::PathBuf, u32), image::Handle>,
     pictures: side::Pictures,
     /// niri's name for its screen.
     output: String,
-    /// Kept open by its pin till the pin is pressed again (Malthaiel's ask 2026-11-04).
-    /// Shut on purpose (`hold.shut`: Esc) it goes though pinned.
-    pinned: bool,
     /// The pointer on its screen's top bar: held open, and it holds the keyboard (his
     /// asks 2026-11-12); on the bar's menu there, held as by the bar (Caelestia Menus
     /// step 3: the two are one blob, the menu over its top).
@@ -275,10 +272,10 @@ struct Panel {
 }
 
 impl Panel {
-    /// What holds it besides the rule every panel shares: its pin, the bar and the bar's
-    /// menu over it.
+    /// What holds it besides the rule every panel shares: the bar and the bar's menu over
+    /// it.
     fn also(&self) -> bool {
-        self.pinned || self.bar || self.menu
+        self.bar || self.menu
     }
 
     fn open(&self) -> bool {
@@ -369,13 +366,16 @@ struct Start {
     open: bool,
 }
 
-/// A bar button that opens a floating panel: the clock, power, Bluetooth, the speaker.
+/// A bar button that opens a floating panel: the clock, power, Bluetooth, the speaker,
+/// the bell (its notices list since Right Panel Split step 1, his pick 2: a bar menu as
+/// the other four, its click doing nothing).
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Pop {
     Clock,
     Power,
     Bluetooth,
     Sound,
+    Bell,
 }
 
 /// A bar button with no panel of its own: the shortcuts, the cog.
@@ -403,8 +403,9 @@ struct Screen {
     middle: f32,
     /// The buttons, each with where it was laid out.
     buttons: Vec<(Pop, Button)>,
-    /// The pointer on the bell.
-    bell: bool,
+    /// The bell's list keeps its menu out, pinned (`notices_list::PIN`), till the pin is
+    /// pressed again or Esc shuts it (Malthaiel's ask 2026-11-04, the side panel's pin).
+    pinned: bool,
     /// The bar button with no panel under the pointer.
     spot_over: Option<Spot>,
     /// Where the bar's three groups were laid out (`Group`), so the empty bar between them
@@ -486,9 +487,6 @@ enum Message {
     PopShut(Id),
     /// The bar's clock box laid out.
     MiddleAt(Id, Rectangle),
-    /// The pointer onto or off the bell; a press on it (the side panel opens or shuts).
-    BellHover(Id, bool),
-    Bell(Id),
     /// The pointer onto or off a bar button with no panel.
     SpotHover(Id, Spot, bool),
     /// The keyboard button: niri's own list of its shortcuts.
@@ -506,9 +504,6 @@ enum Message {
     CalShut(Vec<(iced::widget::Id, iced::Vector)>, Option<iced::widget::Id>),
     /// The mouse's Back (or Forward) on a surface (the left panel's walks its steps).
     CalWalk(Id, bool),
-    /// What the side panel keeps, read off it as it shut (its list's spot, the opened
-    /// cards). Then it goes.
-    SideKept(Option<side::Kept>),
     /// A left panel shortcut: small (Super+C, Super+A) or full size (Super+Alt+C,
     /// Super+Shift+A).
     CalendarKey(bool),
@@ -577,7 +572,15 @@ fn main() -> Result<(), iced_exwlshell::Error> {
     mp_ui::signals::hold(&[libc::SIGUSR1, left_key(1), left_key(2), left_key(3), left_key(4), save_key()]);
     colours::hold();
     let (shell_broadcast, shell_events) = iced_wayland_subscriber::shell::channel();
-    daemon(move || Shell::new(shell_events.clone()), || "mp-shell".to_string(), Shell::update, Shell::view)
+    // After every message the bell's list follows its menu (`bell_sync`): one place for
+    // the many ways a menu opens, moves and shuts.
+    let update = |shell: &mut Shell, message| {
+        let task = shell.update(message);
+        shell.bell_sync();
+        task
+    };
+    daemon(move || Shell::new(shell_events.clone()), || "mp-shell".to_string(), update, Shell::view)
+
         .subscription(Shell::subscription)
         // The big music window's name in its title strip (Music Window plan step 2).
         .title(|shell: &Shell, id| shell.music.as_ref().and_then(|m| m.title(id)))
@@ -610,7 +613,9 @@ impl Shell {
             start: None,
             popups: Vec::new(),
             side: None,
-            side_kept: side::Kept::default(),
+            bell: None,
+            bell_shows: false,
+            bell_kept: Default::default(),
             calendar: None,
             calendar_kept: calendar::Kept::default(),
             calendar_to: None,
@@ -821,8 +826,8 @@ impl Shell {
                     strip: id,
                     strip_at: Rectangle::default(),
                     middle: 0.0,
-                    buttons: [Pop::Clock, Pop::Power, Pop::Bluetooth, Pop::Sound].map(|pop| (pop, Button::default())).into(),
-                    bell: false,
+                    buttons: [Pop::Clock, Pop::Power, Pop::Bluetooth, Pop::Sound, Pop::Bell].map(|pop| (pop, Button::default())).into(),
+                    pinned: false,
                     spot_over: None,
                     groups: [Rectangle::default(); 3],
                     music_over: false,
@@ -846,9 +851,7 @@ impl Shell {
             Message::ScreenRemoved(output) => {
                 if let Some(s) = self.screens.remove(&output) {
                     // Its side panel goes with its sheet.
-                    if self.side.take_if(|p| p.output == s.output()).is_some() {
-                        notices::panel(false);
-                    }
+                    self.side.take_if(|p| p.output == s.output());
                     let left = self.calendar.take_if(|p| p.output == s.output()).map(|p| {
                         let id = p.id;
                         self.calendar_kept = p.kept();
@@ -863,12 +866,6 @@ impl Shell {
                     s.middle = at.width;
                 }
             }
-            Message::BellHover(id, on) => {
-                if let Some(s) = self.screen(id) {
-                    s.bell = on;
-                }
-            }
-            Message::Bell(id) => return self.bell(id),
             Message::SpotHover(id, spot, on) => {
                 if let Some(s) = self.screen(id) {
                     if on {
@@ -918,13 +915,11 @@ impl Shell {
                     p.walk(back, &mut self.calendar_file);
                 }
             }
-            Message::SideKept(kept) => return self.side_shut(kept),
             Message::CalendarKey(full) => return self.calendar_key(full),
             Message::Notices => {
                 self.popups = notices::popups();
-                if let Some(p) = self.side.as_mut() {
-                    p.list = notices::list();
-                    p.faces = notices::group_pictures(&p.list, &mut p.drawn);
+                if let Some(d) = self.bell.as_mut() {
+                    d.read();
                 }
                 return self.show_notices(None);
             }
@@ -966,6 +961,9 @@ impl Shell {
                 }
                 if let Some(p) = &mut self.side {
                     p.pictures = side::Pictures::new(&self.colours);
+                }
+                if let Some(d) = &mut self.bell {
+                    d.pictures = notices_list::Pictures::new(&self.colours);
                 }
                 let music = self.music.as_mut().map_or_else(Task::none, |music| music.update(music::Msg::colours()));
                 return Task::batch([switched, music]);
@@ -1057,8 +1055,12 @@ impl Shell {
         let on = s.buttons.iter().find(|(_, b)| b.over).map(|(p, _)| *p);
         if let Some(pop) = on {
             s.shown = pop;
+        } else if s.pinned && !s.menu_over {
+            // Pinned, the bell's list is where the menu rests: back to it off every button
+            // and menu (Right Panel Split step 1, his pick 5: the pin still holds it).
+            s.shown = Pop::Bell;
         }
-        s.opened = on.is_some() || s.menu_over || (side && !s.menu_in);
+        s.opened = on.is_some() || s.menu_over || s.pinned || (side && !s.menu_in);
         if !s.opened {
             return Task::none();
         }
@@ -1088,8 +1090,27 @@ impl Shell {
     }
 
     /// The bar's menu shuts (it slides back into the bar; the surface goes once it has).
+    /// A pinned bell list stays (`hover` brings it back from another menu).
     fn pop_shut(&mut self) {
-        self.screens.values_mut().for_each(|s| s.opened = false);
+        self.screens.values_mut().for_each(|s| s.opened = s.pinned && s.shown == Pop::Bell);
+    }
+
+    /// After each message (`main`): the bell's list read while its menu shows on some
+    /// screen (made on the first show, gone with the last sheet, so its pictures hold no
+    /// memory while no bar menu is out), and the notices told while it shows
+    /// (`notices::panel`: nothing new pops up and all are read, as with the side panel's
+    /// list before).
+    fn bell_sync(&mut self) {
+        let shows = self.screens.values().any(|s| s.opened && s.shown == Pop::Bell);
+        if shows != self.bell_shows {
+            self.bell_shows = shows;
+            notices::panel(shows);
+        }
+        if shows && self.bell.is_none() {
+            self.bell = Some(notices_list::Data::new(&self.colours));
+        } else if self.screens.values().all(|s| s.menu.is_none()) {
+            self.bell = None;
+        }
     }
 
     /// Esc on surface `id`: on a sheet, the bar's menu and the side panel there shut, a
@@ -1103,7 +1124,7 @@ impl Shell {
             return;
         }
         let Some(s) = self.screens.values_mut().find(|s| s.menu == Some(id)) else { return };
-        s.opened = false;
+        (s.opened, s.pinned) = (false, false);
         let output = s.output().to_string();
         if let Some(p) = self.side.as_mut().filter(|p| p.output == output) {
             p.hold.shut = true;
@@ -1117,6 +1138,8 @@ impl Shell {
     fn menu_event(&mut self, id: Id, event: MenuEvent) -> Task<Message> {
         let Some(s) = self.screens.values_mut().find(|s| s.menu == Some(id)) else { return Task::none() };
         match event {
+            // The bell's list: its one pick, the pin, keeps the menu out or lets it go.
+            MenuEvent::Pick(notices_list::PIN) if s.shown == Pop::Bell => s.pinned = !s.pinned,
             MenuEvent::Pick(row) => {
                 // A clock day: the left panel opens on it (Calendar Panel step 2).
                 let clock = (s.shown == Pop::Clock).then(|| s.output().to_string());
@@ -1510,64 +1533,34 @@ impl Shell {
             }
             Some(p) if on && hole > 0.0 => {
                 p.hold.shut = true;
-                self.side_to = Some((name, band, false));
-                menu::read(side::id(), side::kept).map(Message::SideKept)
+                self.side_to = Some((name, band));
+                self.side_shut()
             }
             // Off this zone again before it moved here: it only goes.
             Some(_) => {
-                self.side_to.take_if(|(o, b, bell)| *o == name && *b == band && !*bell);
+                self.side_to.take_if(|(o, b)| *o == name && *b == band);
                 Task::none()
             }
-            None if on && hole > 0.0 => self.open_side(band, false, name),
+            None if on && hole > 0.0 => self.open_side(band, name),
             None => Task::none(),
         };
         // The bar's menu there stays while the pointer is on these.
         Task::batch([opened, self.hover(strip)])
     }
 
-    /// The side panel (the list over the recorder and switches), opened from the right
-    /// band's zone (`band`), the bottom edge's (neither) or the bell, its pictures made
-    /// with it: on its screen's sheet, made now when the bar's menu has none (Caelestia
+    /// The side panel (the recorder and switches), opened from the right band's zone
+    /// (`band`) or the bottom edge's (not), its pictures made with it: on its screen's sheet, made now when the bar's menu has none (Caelestia
     /// Menus step 3). Pop-ups showing stay over it till their time runs out (step 4).
-    fn open_side(&mut self, band: bool, bell: bool, name: String) -> Task<Message> {
-        notices::panel(true);
-        let list = notices::list();
-        let mut drawn = HashMap::new();
-        let faces = notices::group_pictures(&list, &mut drawn);
+    fn open_side(&mut self, band: bool, name: String) -> Task<Message> {
         let bar = self.bar_over.is_some_and(|b| self.screens.values().any(|s| s.strip == b && s.output() == name));
         let menu = self.screens.values().any(|s| s.output() == name && s.menu_over);
-        let corner = !band && !bell;
-        let hold = hold::Hold::new(bell, band || corner);
-        self.side = Some(Panel { band, corner, hold, bar, menu, leaving: false, list, faces, drawn, pictures: side::Pictures::new(&self.colours), output: name.clone(), pinned: false, shot: None, settings: None });
+        let hold = hold::Hold::new(false, true);
+        self.side = Some(Panel { band, corner: !band, hold, bar, menu, leaving: false, pictures: side::Pictures::new(&self.colours), output: name.clone(), shot: None, settings: None });
         let Some(s) = self.screens.values_mut().find(|s| s.output() == name) else { return Task::none() };
-        // Opened by the bell, the pointer on the bar: the keys at once.
         if s.menu.is_none() {
             return sheet(s, bar);
         }
         self.sheet_keys(&name)
-    }
-
-    /// The bar's bell, the side panel's shortcut (`Hold::press`): the whole side panel on
-    /// its screen, held open, shut when it shows there, held again while it slides away
-    /// (as Super+C, his pick 2026-11-24). One on another screen moves here.
-    fn bell(&mut self, id: Id) -> Task<Message> {
-        let Some(s) = self.screens.values().find(|s| s.strip == id) else { return Task::none() };
-        let (hole, name) = (s.hole(), s.output().to_string());
-        match &mut self.side {
-            Some(p) if p.output == name => {
-                let also = p.also();
-                p.hold.press(also);
-            }
-            Some(p) if hole > 0.0 => {
-                p.hold.shut = true;
-                self.side_to = Some((name, false, true));
-                return menu::read(side::id(), side::kept).map(Message::SideKept);
-            }
-            Some(_) => {}
-            None if hole > 0.0 => return self.open_side(false, true, name),
-            None => {}
-        }
-        Task::none()
     }
 
     fn side_event(&mut self, event: MenuEvent) -> Task<Message> {
@@ -1585,7 +1578,6 @@ impl Shell {
             MenuEvent::Out(out) => p.leaving = !out,
             // The switches: dark / light (mp-theme taps the shell back), do not disturb.
             MenuEvent::Pick(0) => niri::act(json!({ "Spawn": { "command": ["mp-theme", "toggle"] } })),
-            MenuEvent::Pick(side::PIN) => p.pinned = !p.pinned,
             // The recorder box: Save Clip, its settings menu, a mode on the panel's screen,
             // pause, stop.
             MenuEvent::Pick(side::SAVE) => self.capture.act(capture::Kind::Replay, &p.output, None, &self.colours),
@@ -1605,9 +1597,8 @@ impl Shell {
                 p.hold.shut = true;
             }
             MenuEvent::Pick(_) => notices::set_quiet(!notices::quiet()),
-            // Gone in: what it keeps read off it first, while it still shows (the left
-            // panel's `Closed`), then it goes (`side_shut`).
-            MenuEvent::Closed if !p.open() => return menu::read(side::id(), side::kept).map(Message::SideKept),
+            // Gone in: it goes (`side_shut`).
+            MenuEvent::Closed if !p.open() => return self.side_shut(),
             _ => {}
         }
         Task::none()
@@ -1616,18 +1607,17 @@ impl Shell {
     /// The side panel's place read as it shut (`side::Kept`): kept for the next open, and
     /// the panel gone, unless it opened again meanwhile (then a move to another screen
     /// is off too). On its way to another screen (`side_hover`, `bell`), it opens there.
-    fn side_shut(&mut self, kept: Option<side::Kept>) -> Task<Message> {
+    fn side_shut(&mut self) -> Task<Message> {
         let Some(p) = self.side.take_if(|p| !p.open()) else {
             self.side_to = None;
             return Task::none();
         };
-        self.side_kept = kept.unwrap_or_default();
-        notices::panel(false);
         let close = self.close_sheet(&p.output);
         // niri's shot once it is all the way in and its sheet asked away when nothing else
         // is on it (the window shot: niri's focused one, as the panel never takes it).
         let Some(shot) = p.shot else {
-            let moved = self.side_to.take().map_or_else(Task::none, |(name, band, bell)| self.open_side(band, bell, name));
+            let moved = self.side_to.take().map_or_else(Task::none, |(name, band)| self.open_side(band, name));
+
             return Task::batch([close, moved]);
         };
         self.side_to = None;
@@ -1799,6 +1789,7 @@ impl Shell {
                         Pop::Bluetooth => Box::new(bluetooth_menu::Menu { bt: bt.clone(), colours: *c, pictures: &self.pictures.bt_menu }),
                         Pop::Sound => Box::new(audio::Audio { sound: sound.clone(), colours: *c }),
                         Pop::Power => Box::new(menu::Buttons { pictures: self.pictures.power_buttons.clone(), colours: *c }),
+                        Pop::Bell => Box::new(notices_list::List { data: self.bell.as_ref(), pinned: s.pinned, tall: s.size().height / 2.0, colours: *c, cards: &self.pictures.notices, kept: &self.bell_kept }),
                     };
                     (b.at.center_x(), body)
                 })
@@ -1812,18 +1803,13 @@ impl Shell {
             // step 3).
             let Some(p) = self.side.as_ref().filter(|p| p.output == s.output()) else { return popout.into() };
             let body = side::Side {
-                list: &p.list,
-                faces: &p.faces,
                 quiet: notices::quiet(),
                 dark: self.colours.dark,
-                pinned: p.pinned,
                 live: self.capture.live(),
                 starting: self.capture.starting(),
                 replay: self.capture.replay(),
                 colours: self.colours,
-                cards: &self.pictures.notices,
                 pictures: &p.pictures,
-                kept: &self.side_kept,
             };
             // The recorder's settings menu on the panel's own layer (`Popout::over`).
             let popout = popout.side(Box::new(body), p.open(), Message::Side);
@@ -1929,7 +1915,7 @@ impl Shell {
         let icon_w = style::BAR_ICON as f32;
         let blue_w = icon_w + devices.len() as f32 * (icon_w + pad);
         let blue = row(std::iter::once(pic(&p.bluetooth[bluetooth(&bt)].get(over(Pop::Bluetooth))).into()).chain(devices)).spacing(pad);
-        let bell = mouse_area(cell(pic(&p.bell.get(s.bell)).into(), end, half)).on_press(Message::Bell(id)).on_enter(Message::BellHover(id, true)).on_exit(Message::BellHover(id, false)).interaction(mouse::Interaction::Pointer);
+        let bell = button(cell(pic(&p.bell.get(over(Pop::Bell))).into(), end, half), Pop::Bell);
         let members = row![
             bell,
             cell(pic(&p.network[network(net)]).into(), half, half),
@@ -1939,7 +1925,8 @@ impl Shell {
         ];
         let mut x = end;
         let mut shown = None;
-        for (w, on) in [(icon_w, s.bell), (icon_w, false), (blue_w, over(Pop::Bluetooth)), (icon_w, over(Pop::Sound)), (icon_w, over(Pop::Power))] {
+        for (w, on) in [(icon_w, over(Pop::Bell)), (icon_w, false),
+ (blue_w, over(Pop::Bluetooth)), (icon_w, over(Pop::Sound)), (icon_w, over(Pop::Power))] {
             if on {
                 shown = Some((x - half, w + pad));
             }

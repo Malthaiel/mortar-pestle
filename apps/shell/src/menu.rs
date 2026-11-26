@@ -395,40 +395,6 @@ pub fn embed<'a, B: Body, Message>(body: B, on_pick: impl Fn(usize) -> Message +
     Embed { body, on_pick: Box::new(on_pick) }
 }
 
-/// What a panel keeps of a body's state as it shuts, read off the live surface by the
-/// body's name (the side panel's page in `popout.rs`), so its next
-/// open starts there: the reopen-as-shut rule for a part that draws its own state, as
-/// `mp_ui::scroll::spots` is for lists. Read before the panel is dropped: a read runs
-/// once the surfaces are built again, so one sent as it went finds nothing. None when
-/// no body by that name and kind shows.
-pub fn read<S: 'static, R: Clone + Send + 'static>(id: iced::widget::Id, keep: fn(&S) -> R) -> iced::Task<Option<R>> {
-    iced::advanced::widget::operate(Read { id, keep, found: None })
-}
-
-struct Read<S, R> {
-    id: iced::widget::Id,
-    keep: fn(&S) -> R,
-    found: Option<R>,
-}
-
-impl<S: 'static, R: Clone + Send> iced::advanced::widget::Operation<Option<R>> for Read<S, R> {
-    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation<Option<R>>)) {
-        operate(self);
-    }
-
-    fn custom(&mut self, id: Option<&iced::widget::Id>, _: Rectangle, state: &mut dyn Any) {
-        if id == Some(&self.id)
-            && let Some(s) = state.downcast_ref::<S>()
-        {
-            self.found = Some((self.keep)(s));
-        }
-    }
-
-    fn finish(&self) -> iced::advanced::widget::operation::Outcome<Option<R>> {
-        iced::advanced::widget::operation::Outcome::Some(self.found.clone())
-    }
-}
-
 /// The body's state and the time of the last picture.
 struct Held<S> {
     body: S,
