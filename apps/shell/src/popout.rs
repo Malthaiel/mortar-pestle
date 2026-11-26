@@ -96,6 +96,20 @@
 //!   too (his catch: else they would jump up from under the pointer); over the side
 //!   panel, the side panel too. Off all, the menu goes back into the bar and the pop-ups
 //!   glide up into the corner.
+//!
+//! The tools share it too (Right Panel Split step 2, his picks 2026-11-26): Caelestia's
+//! utilities (`modules/utilities/Wrapper.qml`, `drawers/ContentWindow.qml` `utilsBg`,
+//! `drawers/Panels.qml`), a box in the bottom-right corner, `side::WIDTH` wide against the
+//! screen's right edge and bottom, holding ordinary widgets (`tools`), not a `Page`:
+//! - Its height is what it holds plus `PAD` round it, read each layout (a list inside
+//!   gliding open, `mp_ui::grow`, grows it up with it).
+//! - `out` on DefaultSpatial both ways, slid `(h + 5) x (1 - out)` behind the frame's
+//!   bottom side (`anchors.bottomMargin: (-implicitHeight - 5) * offsetScale`), its insides
+//!   `PAD` in, fading with `out`, cut at the frame; they hear the pointer only once out.
+//! - Its body reaches a fifth of its height more down past the screen (the menu's
+//!   `EXTRA` the other way), so the jelly never lifts it off.
+//! - The jelly: `deformAmount` 0.15 (no sidebar showing), fed the slide alone (the left
+//!   panel's way: a list gliding open moves the body's middle too).
 
 use std::any::Any;
 
@@ -131,6 +145,8 @@ const JELLY_CLOSING: f32 = 0.1;
 /// The side panel's (`sidebarBg`), and the pop-ups' (`notifsBg`, PanelBg's default).
 const JELLY_SIDE: f32 = 0.03;
 const JELLY_NOTICES: f32 = 0.15;
+/// The tools' (`utilsBg`, with no sidebar showing).
+const JELLY_TOOLS: f32 = 0.15;
 
 pub struct Popout<'a, Message> {
     /// Each button's page: its button's middle across the screen, and what it holds.
@@ -144,8 +160,19 @@ pub struct Popout<'a, Message> {
     on_event: Box<dyn Fn(MenuEvent) -> Message + 'a>,
     side: Option<SidePart<'a, Message>>,
     notices: Option<NoticesPart<'a, Message>>,
-    /// A layer over the side panel's insides (`over`).
+    /// A layer over the side panel's insides (`over`), and whether it holds a menu.
     over: Element<'a, Message>,
+    menu: bool,
+    /// The tools (`tools`): what they hold, always there (a blank by default) so they
+    /// never start afresh as they come and go; open, their own events.
+    tools_view: Element<'a, Message>,
+    tools: Option<ToolsPart<'a, Message>>,
+}
+
+/// The tools on the sheet: open, their own events (hover, out, closed).
+struct ToolsPart<'a, Message> {
+    open: bool,
+    on_event: Box<dyn Fn(MenuEvent) -> Message + 'a>,
 }
 
 /// The side panel on the menu's sheet: what it holds, whether it is open, its own events
@@ -165,7 +192,27 @@ struct NoticesPart<'a, Message> {
 
 impl<'a, Message: 'a> Popout<'a, Message> {
     pub fn new(pages: Vec<(f32, Box<dyn Page + 'a>)>, current: usize, open: bool, screen: Size, colours: Colours, on_event: impl Fn(MenuEvent) -> Message + 'a) -> Self {
-        Self { pages, current, open, screen, colours, on_event: Box::new(on_event), side: None, notices: None, over: iced::widget::space().into() }
+        Self {
+            pages,
+            current,
+            open,
+            screen,
+            colours,
+            on_event: Box::new(on_event),
+            side: None,
+            notices: None,
+            over: iced::widget::space().into(),
+            menu: false,
+            tools_view: iced::widget::space().into(),
+            tools: None,
+        }
+    }
+
+    /// The tools on the same sheet, out of the frame's bottom side in the right corner:
+    /// `view` laid out `side::inside()` wide.
+    #[allow(dead_code, reason = "Right Panel Split step 2's second part puts the corner's tools here")]
+    pub fn tools(self, view: impl Into<Element<'a, Message>>, open: bool, on_event: impl Fn(MenuEvent) -> Message + 'a) -> Self {
+        Self { tools_view: view.into(), tools: Some(ToolsPart { open, on_event: Box::new(on_event) }), ..self }
     }
 
     /// A layer from the side panel's content's top left to the sheet's far corner, over
@@ -173,8 +220,11 @@ impl<'a, Message: 'a> Popout<'a, Message> {
     /// as `mp_ui::drawer`'s `over`. A menu goes here, never in a `stack` over the sheet:
     /// iced's `Stack` tells a lower layer the pointer has gone while it is over an upper
     /// one, and the panel would shut under its menu.
+    /// While it holds a menu the whole sheet takes the pointer (a menu may reach past the
+    /// part it came from: a click off it closes it), and the pointer on the menu holds
+    /// the tools.
     pub fn over(self, layer: impl Into<Element<'a, Message>>) -> Self {
-        Self { over: layer.into(), ..self }
+        Self { over: layer.into(), menu: true, ..self }
     }
 
     /// The side panel on the same sheet, out of the frame's right side.
@@ -275,6 +325,28 @@ fn side_body(column: Rectangle, out: f32, m11: f32, grow: bool) -> Rectangle {
     if grow { Rectangle { height: h * out.max(0.0), ..rest } } else { Rectangle { x: column.x + (side::WIDTH + TUCK) * (1.0 - out), ..rest } }
 }
 
+/// The tools' box round what they hold, `content` tall: `PAD` round it, whole dots.
+fn tools_h(content: Size) -> f32 {
+    (content.height + 2.0 * PAD).ceil()
+}
+
+/// The tools' box at rest, `h` tall: against the screen's right edge and its bottom, over
+/// the frame's sides there (the side panel's way, `column`).
+fn tools_rest(frame: &Frame, h: f32) -> Rectangle {
+    Rectangle { x: frame.screen.width - side::WIDTH, y: frame.screen.height - h, width: side::WIDTH, height: h }
+}
+
+/// How far the tools' box is slid down behind the frame's bottom side, `out` of it.
+fn tools_drop(rest: Rectangle, out: f32) -> f32 {
+    (rest.height + TUCK) * (1.0 - out)
+}
+
+/// The tools' body `out` of the frame's bottom side, reaching `EXTRA` of its height more
+/// down past the screen, so the jelly never lifts it off.
+fn tools_body(rest: Rectangle, out: f32) -> Rectangle {
+    Rectangle { y: rest.y + tools_drop(rest, out), height: (1.0 + EXTRA) * rest.height, ..rest }
+}
+
 /// Out to whole dots.
 fn whole(r: Rectangle) -> Rectangle {
     let (x, y) = (r.x.floor(), r.y.floor());
@@ -335,6 +407,29 @@ struct NoticesState {
     look: Option<PartLook>,
 }
 
+/// The tools' part of the state, made when they come and dropped when they go.
+struct ToolsState {
+    /// 0 behind the frame .. 1 out; the open last set going, once the sheet held it.
+    out: Tween,
+    target: Option<bool>,
+    jelly: Jelly,
+    over: bool,
+    closed: bool,
+    look: Option<ToolsLook>,
+}
+
+/// Where the tools are this picture, on the screen: the body, the part shown (inside the
+/// room: it takes the pointer there), their slide down from rest (whole dots), the jelly,
+/// the insides' strength.
+#[derive(Clone, Copy)]
+struct ToolsLook {
+    body: Rectangle,
+    shown: Rectangle,
+    slide: f32,
+    matrix: [f32; 3],
+    alpha: f32,
+}
+
 /// Where the side panel or the pop-ups are this picture, on the screen.
 #[derive(Clone, Copy)]
 struct PartLook {
@@ -383,6 +478,9 @@ struct State {
     picture: Option<Picture>,
     side: Option<SideState>,
     notices: Option<NoticesState>,
+    tools: Option<ToolsState>,
+    /// What the tools hold, as last laid out.
+    tools_size: Size,
 }
 
 impl<Message> Popout<'_, Message> {
@@ -442,13 +540,19 @@ impl<Message> Popout<'_, Message> {
             let still = side.target == Some(part.open) && !side.out.moving(now) && !side.jelly.moving();
             (side_body(live, side.out.value(now), m[2], side.grow), m, part.open, still)
         });
+        // The tools where they are now: their box at rest as tall as what they hold.
+        let tools_rest_now = tools_rest(&s.frame, tools_h(s.tools_size));
+        let tools_now = self.tools.as_ref().zip(s.tools.as_ref()).map(|(part, t)| {
+            let still = t.target == Some(part.open) && !t.out.moving(now) && !t.jelly.moving();
+            (tools_body(tools_rest_now, t.out.value(now)), t.jelly.matrix(), part.open, still)
+        });
 
         // The sheet: what the body needs now (where it would start, while hidden) and,
         // with a target waiting, there too, room for any jelly while anything moves; the
         // side panel's the same, and while open where it rests at its tallest (no menu
         // over it).
         let notices_still = s.notices.as_ref().is_none_or(|n| n.target == notices_want && !n.h.moving(now) && !n.jelly.moving());
-        let still = !pending && !moving(s) && side_now.is_none_or(|(.., still)| still) && notices_still;
+        let still = !pending && !moving(s) && side_now.is_none_or(|(.., still)| still) && notices_still && tools_now.is_none_or(|(.., still)| still);
         // All the way in and staying there, the menu needs none (the side panel may hold
         // the sheet alone).
         let gone = hidden && !self.open;
@@ -466,7 +570,15 @@ impl<Message> Popout<'_, Message> {
             let to = notices_want.filter(|&h| h > 0.0 && n.target != Some(h)).and_then(|h| self.need(notices_body(menu_col, h), blob::REST, true, &shadow));
             [now_body, to]
         });
-        let full = [now_need, goal].into_iter().chain(side_need.into_iter().flatten()).chain(notices_need.into_iter().flatten()).flatten().reduce(|a, b| a.union(&b));
+        // The tools': their body now, and while open where it rests out.
+        let tools_need = tools_now.map(|(body, m, open, still)| [self.need(body, m, !still, &shadow), open.then(|| self.need(tools_body(tools_rest_now, 1.0), blob::REST, true, &shadow)).flatten()]);
+        let full = [now_need, goal]
+            .into_iter()
+            .chain(side_need.into_iter().flatten())
+            .chain(notices_need.into_iter().flatten())
+            .chain(tools_need.into_iter().flatten())
+            .flatten()
+            .reduce(|a, b| a.union(&b));
         let want = self.sheet(full.unwrap_or(Rectangle { x: self.screen.width - 1.0, y: style::BAR, width: 1.0, height: 1.0 }));
         let ask = match s.asked {
             Some(a) if !still => Size::new(a.width.max(want.width), a.height.max(want.height)),
@@ -568,6 +680,15 @@ impl<Message> Popout<'_, Message> {
             n.h.go_with(to, now, if menu_over || side_out { motion::EFFECTS_SLOW } else { motion::SPATIAL });
             n.target = Some(to);
         }
+        // The tools' the same as the side panel's (closing needs no room).
+        if let (Some(part), Some(t)) = (&self.tools, s.tools.as_mut())
+            && t.target != Some(part.open)
+            && (!part.open || holds(want))
+        {
+            t.out.go(if part.open { 1.0 } else { 0.0 }, now);
+            t.target = Some(part.open);
+            shell.publish((part.on_event)(MenuEvent::Out(part.open)));
+        }
         // Faded out on closing: the insides go.
         if s.alive && !self.open && s.alpha.value(now) <= 0.0 && !s.alpha.moving(now) {
             s.alive = false;
@@ -667,6 +788,24 @@ impl<Message> Popout<'_, Message> {
             }
         }
 
+        // The tools this picture: the jelly fed their slide alone, their look, shown (and
+        // taking the pointer) inside the room: the corner's strip under the sheet keeps its
+        // own.
+        let mut tools_panel = None;
+        if let (Some(_), Some(t)) = (&self.tools, s.tools.as_mut()) {
+            let out = t.out.value(now);
+            let slide = tools_drop(tools_rest_now, out);
+            t.jelly.step(Point::new(0.0, slide), now, JELLY_TOOLS);
+            let matrix = t.jelly.matrix();
+            let body = tools_body(tools_rest_now, out);
+            let top = body.y.max(style::BAR);
+            let shown = Rectangle { x: body.x, y: top, width: (room_right - body.x).max(0.0), height: (room_bottom - top).max(0.0) };
+            t.look = Some(ToolsLook { body, shown, slide: slide.round(), matrix, alpha: out.clamp(0.0, 1.0) });
+            if (out > 0.0 || t.out.moving(now) || t.jelly.moving()) && body.height > 0.5 {
+                tools_panel = Some(Panel { bounds: body, radius: style::ROUND_XL, jelly: matrix });
+            }
+        }
+
         // The bodies' picture, one blob: painted again only when something in it changed.
         let panel = Panel { bounds: body, radius: style::ROUND_XL, jelly: matrix };
         let on_sheet = Rectangle { x: s.left, y: style::BAR, width: room.width, height: room.height };
@@ -674,7 +813,7 @@ impl<Message> Popout<'_, Message> {
         let mut panels = Vec::new();
         let mut areas = Vec::new();
         let mut taken = Vec::new();
-        for p in [menu_panel, notices_panel, side_panel].into_iter().flatten() {
+        for p in [menu_panel, notices_panel, side_panel, tools_panel].into_iter().flatten() {
             if let Some(a) = whole(p.reach(&shadow)).intersection(&on_sheet) {
                 panels.push(p);
                 areas.extend(blob::less(a, &taken));
@@ -689,8 +828,11 @@ impl<Message> Popout<'_, Message> {
         // both for it), so it is laid from where that picture starts: never beside what it
         // covers, never over the edge strips under the sheet.
         let side_shown = self.side.as_ref().zip(s.side.as_ref()).filter(|(part, _)| part.open).and_then(|(_, side)| side.look).map(|l| l.shown);
-        let parts: Vec<Rectangle> = [takes.then_some(hit), notices_shown, side_shown].into_iter().flatten().map(whole).filter(|r| r.width > 0.0 && r.height > 0.0).collect();
         let left = self.screen.width - ask.width;
+        let tools_shown = self.tools.as_ref().zip(s.tools.as_ref()).filter(|(part, _)| part.open).and_then(|(_, t)| t.look).map(|l| l.shown);
+        // A menu on the layer over the sheet: all of it (a click off the menu closes it).
+        let whole_sheet = self.menu.then_some(Rectangle { x: left, y: style::BAR, width: ask.width, height: ask.height });
+        let parts: Vec<Rectangle> = [takes.then_some(hit), notices_shown, side_shown, tools_shown, whole_sheet].into_iter().flatten().map(whole).filter(|r| r.width > 0.0 && r.height > 0.0).collect();
         let zones: Vec<Rectangle> = parts.iter().map(|&r| r + Vector::new(-left, -style::BAR)).collect();
         if s.hit.as_ref() != Some(&zones) {
             s.hit = Some(zones.clone());
@@ -728,8 +870,18 @@ impl<Message> Popout<'_, Message> {
             notices_moving = n.target != notices_want || n.h.moving(now) || n.jelly.moving() || page_moving;
             notices_wake = part.page.wake(&*n.page, now);
         }
+        // The tools: closed once all the way in.
+        let mut tools_moving = false;
+        if let (Some(part), Some(t)) = (&self.tools, s.tools.as_mut()) {
+            t.closed &= !part.open;
+            if !part.open && t.out.value(now) <= 0.0 && !t.out.moving(now) && !t.closed {
+                t.closed = true;
+                shell.publish((part.on_event)(MenuEvent::Closed));
+            }
+            tools_moving = t.target != Some(part.open) || t.out.moving(now) || t.jelly.moving();
+        }
         let pages = self.pages.iter().zip(&s.pages).any(|((_, page), state)| page.moving(&**state, now));
-        if pending || moving(s) || pages || side_moving || notices_moving {
+        if pending || moving(s) || pages || side_moving || notices_moving || tools_moving {
             shell.request_redraw();
         } else if let Some(at) = self.pages[s.current].1.wake(&*s.pages[s.current], now).filter(|_| self.open).into_iter().chain(side_wake).chain(notices_wake).min() {
             shell.request_redraw_at(at);
@@ -772,15 +924,17 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
             picture: None,
             side: None,
             notices: None,
+            tools: None,
+            tools_size: Size::ZERO,
         })
     }
 
     fn children(&self) -> Vec<Tree> {
-        vec![Tree::new(&self.over)]
+        vec![Tree::new(&self.over), Tree::new(&self.tools_view)]
     }
 
     fn diff(&self, tree: &mut Tree) {
-        tree.diff_children(&[&self.over]);
+        tree.diff_children(&[&self.over, &self.tools_view]);
     }
 
     fn size(&self) -> Size<Length> {
@@ -831,8 +985,23 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
         let corner = s.side.as_ref().and_then(|d| d.look).map_or(Point::ORIGIN, |l| Point::new(l.content.x - s.left, l.content.y - style::BAR));
         let room = limits.max();
         let rest = Size::new((room.width - corner.x).max(0.0), (room.height - corner.y).max(0.0));
+        // The tools' state comes and goes with them; what they hold is laid out at rest,
+        // its slide only drawn (`draw`).
+        match &self.tools {
+            Some(_) => {
+                s.tools.get_or_insert_with(|| ToolsState { out: Tween::new(0.0, motion::SPATIAL), target: None, jelly: Jelly::default(), over: false, closed: false, look: None });
+            }
+            None => s.tools = None,
+        }
+        let frame = s.frame;
+        let most = Size::new(side::inside(), (column(&frame).height - 2.0 * PAD).max(0.0));
         let over = self.over.as_widget_mut().layout(&mut tree.children[0], renderer, &layout::Limits::new(Size::ZERO, rest));
-        layout::Node::with_children(room, vec![over.move_to(corner)])
+        let tools = self.tools_view.as_widget_mut().layout(&mut tree.children[1], renderer, &layout::Limits::new(Size::ZERO, most));
+        let size = tools.size();
+        tree.state.downcast_mut::<State>().tools_size = size;
+        let at = tools_rest(&frame, tools_h(size));
+        let tools_at = Point::new(at.x + PAD - (self.screen.width - room.width), at.y + PAD - style::BAR);
+        layout::Node::with_children(room, vec![over.move_to(corner), tools.move_to(tools_at)])
     }
 
     fn update(&mut self, tree: &mut Tree, event: &Event, layout: Layout<'_>, cursor: mouse::Cursor, renderer: &Renderer, clipboard: &mut dyn Clipboard, shell: &mut Shell<'_, Message>, viewport: &Rectangle) {
@@ -927,6 +1096,25 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
                 }
             }
         }
+        // The tools: the pointer on their shown part, or on a menu of theirs on the layer
+        // over the sheet; what they hold hears it on their part once they are out, from
+        // the pointer the compositor last told (the sheet's own may be off: `pointer`).
+        let left = s.left;
+        if let (Some(part), Some(t)) = (&self.tools, s.tools.as_mut())
+            && let Some(l) = t.look
+        {
+            let own = part.open && on(l.shown);
+            let on_tools = own || (self.menu && covered);
+            if on_tools != t.over {
+                t.over = on_tools;
+                shell.publish((part.on_event)(MenuEvent::Hover(on_tools)));
+            }
+            let rising = part.open && t.out.moving(now);
+            let at = pointer.filter(|_| own && !rising && !covered).map(|p| p + Vector::new(layout.position().x - left, layout.position().y - style::BAR));
+            let cursor = at.map_or(mouse::Cursor::Unavailable, mouse::Cursor::Available);
+            let child = layout.children().nth(1).expect("tools");
+            self.tools_view.as_widget_mut().update(&mut tree.children[1], event, child, cursor, renderer, clipboard, shell, viewport);
+        }
         // The page shown hears the pointer on the card (or held, wherever it is).
         let inside = busy || (self.open && look.card.intersection(&look.shown).is_some_and(on));
         let content = page_at(look.card, s.sizes[page]);
@@ -979,6 +1167,20 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
                 r.with_layer(shown, |r| part.page.draw_in(&*n.page, r, l.content + o, shown, 1.0, now));
             });
         }
+        // The tools' insides at rest less their slide, cut to what shows, faded and
+        // stretched with the body.
+        if let (Some(_), Some(t)) = (&self.tools, &s.tools)
+            && let Some(l) = t.look
+            && l.alpha > 0.0
+            && l.shown.height > 0.0
+        {
+            let clip = l.shown + o;
+            let slide = Vector::new(0.0, l.slide);
+            let child = layout.children().nth(1).expect("tools");
+            renderer.with_stretch(clip, l.body.center() + o, l.matrix, l.alpha, |r| {
+                r.with_translation(slide, |r| self.tools_view.as_widget().draw(&tree.children[1], r, theme, style, child, cursor, &(clip - slide)));
+            });
+        }
         // The layer over the side panel, never cut to it.
         let all = layout.bounds();
         let over_at = layout.children().next().expect("over");
@@ -1009,16 +1211,24 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
             return on_over;
         }
         let s = tree.state.downcast_ref::<State>();
+        if self.tools.as_ref().is_some_and(|p| p.open) {
+            let on_tools = self.tools_view.as_widget().mouse_interaction(&tree.children[1], layout.children().nth(1).expect("tools"), cursor, viewport, renderer);
+            if on_tools != mouse::Interaction::None {
+                return on_tools;
+            }
+        }
         let menu = s.alive && self.pages[s.current].1.clickable(&*s.pages[s.current]);
         let side = self.side.as_ref().zip(s.side.as_ref()).is_some_and(|(part, side)| part.page.clickable(&*side.page));
         let notices = self.notices.as_ref().zip(s.notices.as_ref()).is_some_and(|(part, n)| part.page.clickable(&*n.page));
         if menu || side || notices { mouse::Interaction::Pointer } else { mouse::Interaction::default() }
     }
 
-    /// The layer over the side panel (a long menu's scroll).
+    /// The layer over the side panel (a long menu's scroll) and the tools (their lists).
     fn operate(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &Renderer, operation: &mut dyn iced::advanced::widget::Operation) {
-
-        self.over.as_widget_mut().operate(&mut tree.children[0], layout.children().next().expect("over"), renderer, operation);
+        let mut children = layout.children();
+        let (over, tools) = (children.next().expect("over"), children.next().expect("tools"));
+        self.over.as_widget_mut().operate(&mut tree.children[0], over, renderer, operation);
+        self.tools_view.as_widget_mut().operate(&mut tree.children[1], tools, renderer, operation);
     }
 }
 
@@ -1067,6 +1277,14 @@ mod tests {
         // Under a menu all over the column: the first card 12 under the menu's card.
         let col = under(column, 1100.0, 200.0, 300.0, 1.0);
         assert_eq!(col.y + PAD - (style::BAR_HANG + 300.0 - PAD), gap);
+        // The tools: at rest against the bottom, hidden a tuck under it, the jelly's room
+        // below the screen.
+        let frame = Frame::read(Size::new(2560.0, 1440.0));
+        let rest = tools_rest(&frame, tools_h(Size::new(side::inside(), 300.0)));
+        assert_eq!((rest.y, rest.height, rest.x + rest.width), (1440.0 - 332.0, 332.0, 2560.0));
+        assert_eq!(tools_body(rest, 1.0).y, rest.y);
+        assert!(tools_body(rest, 1.0).y + tools_body(rest, 1.0).height > 1440.0);
+        assert_eq!(tools_body(rest, 0.0).y, 1440.0 + TUCK);
         // Too many cards for the screen: the box stops at its bottom.
         assert_eq!(notices_body(column, notices_h(5000.0, column)).y + notices_body(column, notices_h(5000.0, column)).height, column.y + column.height);
     }

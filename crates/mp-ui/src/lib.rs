@@ -23,6 +23,7 @@ pub mod drag;
 pub mod drawer;
 pub mod drop;
 pub mod field;
+pub mod grow;
 pub mod icon;
 pub mod keycap;
 pub mod keys;
