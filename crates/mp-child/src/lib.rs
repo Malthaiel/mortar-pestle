@@ -5,8 +5,14 @@
 //! signalfd (mp-player, mp-voice) or a tap (`mp_ui::signals`) passed the hold on: a curl
 //! outlived the player by 20 minutes, its death signal waiting held (2026-11-01), and
 //! mp-voice's pw-record never heard the SIGINT that stops it (2026-11-26).
+//!
+//! And the other side: a program niri starts (a key press, the strip's helpers) has its own
+//! output thrown away (`~/Code/niri/src/utils/spawning.rs`, stdout and stderr to /dev/null),
+//! so it says its lines into a file of its own (`log_to`).
 
+use std::os::fd::AsRawFd;
 use std::os::unix::process::CommandExt;
+use std::path::Path;
 use std::process::Command;
 
 /// `cmd`, set to start with no signal held and to get SIGTERM when the thread that started
@@ -23,6 +29,18 @@ pub fn child(cmd: &mut Command) -> &mut Command {
             Ok(())
         })
     }
+}
+
+/// Everything said on stderr from here on goes into `path`, made afresh (a child started
+/// after says its lines there too).
+#[allow(clippy::disallowed_methods, reason = "the one stderr-to-a-file every app takes (clippy.toml)")]
+pub fn log_to(path: &Path) -> Result<(), String> {
+    let file = std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    // SAFETY: two open fds of ours; the file's own copy closes as `file` drops.
+    if unsafe { libc::dup2(file.as_raw_fd(), libc::STDERR_FILENO) } < 0 {
+        return Err(format!("{}: {}", path.display(), std::io::Error::last_os_error()));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

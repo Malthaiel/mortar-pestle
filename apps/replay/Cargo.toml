@@ -24,6 +24,8 @@ libc.workspace = true
 pulseaudio.workspace = true
 # The strip's calls (save, record, pause, stop) on the session bus: the zbus every app builds.
 zbus = { workspace = true, features = ["service"] }
+# `--log`: what it says into a file, as niri throws a started program's output away.
+mp-child = { path = "../../crates/mp-child" }
 
 [lints]
 workspace = true

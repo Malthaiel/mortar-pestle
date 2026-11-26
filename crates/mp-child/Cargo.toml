@@ -9,7 +9,8 @@ publish = false
 # A program started as a child of ours: no signal held, ended with the thread that started
 # it. The player's, the voice app's and the music box's copies made one (Voice Notes step 1,
 # his pick 2026-11-26). Its own crate, not in mp-ui, so mp-player and mp-voice (no window
-# kit) take it too.
+# kit) take it too. Also `log_to`: a program niri starts says its lines into a file, as
+# niri throws its output away (mp-replay's and mp-voice's, Voice Notes step 2).
 [dependencies]
 libc.workspace = true
 

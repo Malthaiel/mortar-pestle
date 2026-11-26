@@ -272,14 +272,19 @@ impl Bind {
     }
 
     /// Its line in niri's file, or none when it has no key. A lone modifier's action
-    /// goes inside `release { };` (KDL ends a node with children on one line by `;`).
+    /// goes inside `release { };` (KDL ends a node with children on one line by `;`),
+    /// unless the row has its own `press { }` and `release { }` (Voice typing).
     fn line(&self) -> Option<String> {
         let keys = self.keys.as_ref()?;
+        let whole = || Some(format!("    {} {}", keys.niri(), self.rest));
         if !keys.on_release() {
-            return Some(format!("    {} {}", keys.niri(), self.rest));
+            return whole();
         }
         let open = brace(&self.rest)?;
         let (head, action) = self.rest.split_at(open);
+        if action[1..].trim_start().starts_with("press {") {
+            return whole();
+        }
         Some(format!("    {} {head}{{ release {action}; }}", keys.niri()))
     }
 }
@@ -408,8 +413,9 @@ mod tests {
     fn every_line_is_a_named_row() {
         let binds = defaults(DESKTOP);
         // dots' 96 binds before the move, less niri's escape hatch kept there, plus the
-        // left panel's Super+C (Calendar Panel step 2) and Notes' Super+N (M&P Notes step 1).
-        assert_eq!(binds.len(), 97);
+        // left panel's Super+C (Calendar Panel step 2), Notes' Super+N (M&P Notes step 1) and
+        // Voice typing's Super+V (Voice Notes step 2).
+        assert_eq!(binds.len(), 98);
         assert!(binds.iter().all(|b| b.default.is_some() && !b.group.is_empty()));
         let mut names: Vec<&str> = binds.iter().map(|b| b.name.as_str()).collect();
         names.sort_unstable();
@@ -457,5 +463,16 @@ mod tests {
         let niri = niri_file(&binds);
         assert!(niri.contains("    Mod+D hotkey-overlay-title=\"Start menu\" { spawn"));
         assert!(niri.contains("    Alt repeat=false hotkey-overlay-title=\"Overview\" { release { toggle-overview; }; }\n"));
+    }
+
+    #[test]
+    fn a_press_and_release_row_keeps_its_own_two() {
+        let voice = "{ press { spawn \"mp-voice\"; }; release { spawn \"pkill\" \"-USR1\" \"-x\" \"mp-voice\"; }; }";
+        let niri = niri_file(&defaults(DESKTOP));
+        assert!(niri.contains(&format!("    Mod+V repeat=false hotkey-overlay-title=\"Voice typing\" {voice}\n")));
+        // Moved onto a lone modifier, it is not wrapped in a second `release`.
+        let mut binds = defaults(DESKTOP);
+        apply(&mut binds, "Voice typing = Alt\nOverview = none\n");
+        assert!(niri_file(&binds).contains(&format!("    Alt repeat=false hotkey-overlay-title=\"Voice typing\" {voice}\n")));
     }
 }

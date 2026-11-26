@@ -1,15 +1,18 @@
 //! mp-voice: voice typing (Voice Notes plan). The Super + V press starts it and the let go
 //! (SIGUSR1; SIGINT and SIGTERM the same) ends it. It records the mic with pw-record and
 //! loads the picked Moonshine model at the same time, hands the sound to Moonshine's stream
-//! as it comes so the words are worked out while he talks, and after the let go hands the
-//! words on and exits: nothing runs or stays loaded between presses. Plan step 1: the words
-//! go to stderr, with what the run cost.
+//! as it comes so the words are worked out while he talks, and after the let go types the
+//! words into the window that has the keys (`typing`) and exits: nothing runs or stays loaded
+//! between presses.
 //!
 //! `$XDG_RUNTIME_DIR/mp-voice` holds its pid while it runs; a start while one lives exits at
 //! once. Two minutes with no let go ends it as one. With the picked model not on the drive
-//! yet it fetches it instead (a notice before and after) and types nothing.
+//! yet it fetches it instead (a notice before and after) and types nothing. Started by niri
+//! (no terminal), it says what each run cost, never the words, in
+//! `$XDG_STATE_HOME/mp-voice.log`, made afresh each run.
 
 mod moonshine;
+mod typing;
 
 use mp_child::child;
 
@@ -38,6 +41,12 @@ fn main() {
     // (measured 2026-11-26).
     // SAFETY: first thing in main, before any thread starts.
     unsafe { std::env::set_var("MOONSHINE_ORT_SINGLE_THREAD", "1") };
+    // niri throws a started program's output away: off a terminal, it goes to a file. A
+    // failed one leaves the notices.
+    // SAFETY: asks about our own stderr.
+    if unsafe { libc::isatty(libc::STDERR_FILENO) } == 0 {
+        let _ = mp_child::log_to(&xdg("XDG_STATE_HOME", ".local/state").join("mp-voice.log"));
+    }
     let sig = stop_signals();
     let pid = runtime().join("mp-voice");
     if !claim(&pid) {
@@ -171,9 +180,13 @@ fn run(sig: i32) -> Result<(), String> {
     );
     if heard < SHORTEST || words.is_empty() {
         eprintln!("mp-voice: nothing to type");
-    } else {
-        eprintln!("mp-voice: words: {words}");
+        return Ok(());
     }
+    let typing = Instant::now();
+    // A space after, so the next hold's words don't run on.
+    let text = format!("{words} ");
+    typing::type_text(&text)?;
+    eprintln!("mp-voice: typed {} characters in {} ms", text.chars().count(), typing.elapsed().as_millis());
     Ok(())
 }
 

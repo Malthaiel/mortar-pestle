@@ -1841,6 +1841,7 @@ dependencies = [
  "drm",
  "ffmpeg-sys-next",
  "libc",
+ "mp-child",
  "pulseaudio",
  "zbus",
 ]
@@ -1921,6 +1922,9 @@ dependencies = [
  "libc",
  "mp-child",
  "serde_json",
+ "wayland-client",
+ "wayland-protocols-misc",
+ "xkbcommon",
  "zbus",
 ]
 

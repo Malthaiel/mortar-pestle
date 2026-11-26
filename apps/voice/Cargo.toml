@@ -20,8 +20,17 @@ serde_json.workspace = true
 # every app builds.
 zbus = { workspace = true, features = ["service"] }
 
-# pw-record starts with no signal held (the let go's SIGINT reaches it) and ends with us.
+# pw-record starts with no signal held (the let go's SIGINT reaches it) and ends with us;
+# what it says goes into a file when niri starts it (`log_to`).
 mp-child = { path = "../../crates/mp-child" }
+# Typing the words (Voice Notes step 2): niri's virtual keyboard, zwp_virtual_keyboard_v1,
+# over the pure-Rust Wayland link mp-shell builds (no libwayland).
+wayland-client = "0.31.15"
+wayland-protocols-misc = { version = "0.3.12", features = ["client"] }
+
+[dev-dependencies]
+# The tests read our key maps as niri and every app read them: the system's libxkbcommon.
+xkbcommon = { version = "0.8.0", default-features = false }
 
 [lints]
 workspace = true

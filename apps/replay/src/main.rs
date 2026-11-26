@@ -65,18 +65,6 @@ fn args() -> Result<Args, String> {
     Ok(Args { screen: screen.ok_or(usage)?, keep: keep * 1_000_000, save, sound, secs, warm, log })
 }
 
-/// Everything said from here on goes into `path`, made afresh (the `--warm` child, started
-/// after, says its lines there too).
-fn log_to(path: &std::path::Path) -> Result<(), String> {
-    use std::os::fd::AsRawFd;
-    let file = std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    // SAFETY: two open fds of ours; the file's own copy closes as `file` drops.
-    if unsafe { libc::dup2(file.as_raw_fd(), libc::STDERR_FILENO) } < 0 {
-        return Err(format!("{}: {}", path.display(), std::io::Error::last_os_error()));
-    }
-    Ok(())
-}
-
 /// The kept stretch's folder: one per screen in the user's cache (on the drive; never the
 /// runtime folder, which is RAM).
 fn kept_dir(screen: &str) -> PathBuf {
@@ -122,8 +110,9 @@ fn main() {
         std::process::exit(1);
     }
     let ran = args().and_then(|a| {
+        // Made afresh; the `--warm` child, started after, says its lines there too.
         if let Some(path) = &a.log {
-            log_to(path)?;
+            mp_child::log_to(path)?;
         }
         if a.warm { warm(&a.screen) } else { run(&a, sig) }
     });
