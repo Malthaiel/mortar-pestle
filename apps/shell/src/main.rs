@@ -31,6 +31,7 @@ mod category;
 mod clock;
 mod hold;
 mod menu;
+mod morph;
 mod music;
 mod net;
 mod niri;
@@ -41,6 +42,7 @@ mod popups;
 mod record;
 mod recorder;
 mod share;
+mod shapes;
 mod side;
 mod sound;
 mod start;
@@ -1400,7 +1402,7 @@ impl Shell {
     /// A left panel shortcut (his picks 2026-11-26, Left Panel Full Size). Small
     /// (Super+C, Super+A): opens it small on niri's focused screen (the pointer's), held;
     /// shuts it small; shrinks it full. Full (Super+Alt+C, Super+Shift+A): opens it full;
-    /// grows it small; shrinks it full, still open. Either, while it slides away: held
+    /// grows it small; shuts it full, as Esc (his ask 2026-11-26; it shrank it before). Either, while it slides away: held
     /// again (`Hold::press`). Nothing while the calendar is switched off (Calendar Panel
     /// step 6, his pick 2026-11-24).
     fn calendar_key(&mut self, full: bool) -> Task<Message> {
@@ -1408,6 +1410,10 @@ impl Shell {
             return Task::none();
         }
         match &mut self.calendar {
+            Some(p) if p.open() && full && p.full => {
+                p.hold.shut = true;
+                left_keys(p);
+            }
             Some(p) if p.open() && (full || p.full) => p.resize(!p.full),
             Some(p) => {
                 if p.press() {

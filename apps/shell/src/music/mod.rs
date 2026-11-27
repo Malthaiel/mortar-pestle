@@ -23,7 +23,7 @@ mod search;
 mod seek;
 mod sliding;
 mod stats;
-mod wavy;
+pub(crate) mod wavy;
 pub(crate) mod web;
 mod words;
 

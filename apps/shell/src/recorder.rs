@@ -38,13 +38,13 @@ use mp_ui::bar::{self, Bar};
 use mp_ui::icon::{self, Pair};
 use mp_ui::measured::measured;
 use mp_ui::press::{self, Look, Width};
-use mp_ui::style::{BODY, CONTROL, FADED, GAP_1, GAP_2, GAP_3, ICON, ICON_LG, ICON_SM, LINE_TIGHT, ROUND_FULL, ROUND_MEDIUM, ROUND_SMALL, SECTION_GAP, SMALL};
+use mp_ui::style::{BODY, CONTROL, FADED, GAP_1, GAP_2, GAP_3, ICON, ICON_LG, ICON_SM, ICON_XL, LINE_TIGHT, ROUND_FULL, ROUND_MEDIUM, ROUND_SMALL, SECTION_GAP, SMALL};
 use mp_ui::{MEDIUM, card, pic, scroll};
 
 use crate::capture::{self, Shot};
 use crate::colours::Colours;
 use crate::record::{self, Live, Saved};
-use crate::side;
+use crate::{morph, side};
 
 /// A list's rows shown at once (Caelestia's shut list); more scroll.
 const ROWS: f32 = 3.0;
@@ -79,6 +79,8 @@ pub enum Tool {
 pub struct Pictures {
     /// The camcorder; the picture before "Screenshot" (Boxicons' image: his pick 2026-11-06).
     tile: image::Handle,
+    /// The camcorder on the moving shape.
+    record: image::Handle,
     image: image::Handle,
     full: Pair,
     area: Pair,
@@ -111,6 +113,7 @@ impl Pictures {
         let face = |data: &[u8]| Pair::new(data, ICON, c.ink, c.on_accent);
         Self {
             tile: svg(pic!("bx-camcoder"), ICON_LG, c.ink),
+            record: svg(pic!("bx-camcoder"), ICON_XL, c.on_accent),
             image: svg(pic!("bx-image"), ICON_LG, c.ink),
             full: face(pic!("bx-fullscreen")),
             area: face(pic!("bx-square-dashed")),
@@ -153,9 +156,23 @@ pub struct Tools<'a> {
 /// What the tools show now: the recorder box alone, empty (his redesign from scratch,
 /// 2026-11-26: "remove the screenshot section for right now and only show the recorder.
 /// remove everything inside of the recorder"). Its functions come back one by one (the
-/// plan page's list), copied from `full`.
+/// plan page's list), copied from `full`. First back, at its left: the recorder button,
+/// Caelestia's moving lyrics shape with the camcorder on it (`morph`); a click records
+/// the whole screen, the next stops it (his picks); it moves from the click till the
+/// recording ends.
 pub fn view<'a>(t: &Tools<'a>) -> Element<'a, Tool> {
-    card::section(container(space()).padding(GAP_3).width(Length::Fill), &t.colours).width(side::inside()).into()
+    let tool = match t.live {
+        Some(_) => Some(Tool::Stop),
+        None if t.starting => None,
+        None => Some(Tool::Record { region: false }),
+    };
+    // Caelestia's lyrics shape: a fifth of its section's width (`mediaSectionWidth / 5`).
+    let shape = morph::morph(t.live.is_some() || t.starting, (side::inside() / 5.0).round(), t.colours.accent, t.pictures.record.clone());
+    let mut button = mouse_area(shape);
+    if let Some(tool) = tool {
+        button = button.on_press(tool).interaction(mouse::Interaction::Pointer);
+    }
+    card::section(container(button).width(Length::Fill).padding(GAP_3), &t.colours).width(side::inside()).into()
 }
 
 /// The three boxes as built in Right Panel Split step 2 part B (`7a2d29d`), `side::inside()`

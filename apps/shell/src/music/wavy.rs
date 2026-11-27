@@ -254,7 +254,7 @@ fn rounded(x: f32, y: f32, w: f32, h: f32, left: f32, right: f32) -> Option<Path
 }
 
 /// `c` as tiny-skia takes a colour (the cookie's too).
-pub(super) fn skia(c: Color) -> tiny_skia::Color {
+pub(crate) fn skia(c: Color) -> tiny_skia::Color {
     tiny_skia::Color::from_rgba(c.r.clamp(0.0, 1.0), c.g.clamp(0.0, 1.0), c.b.clamp(0.0, 1.0), c.a.clamp(0.0, 1.0)).unwrap_or(tiny_skia::Color::BLACK)
 }
 

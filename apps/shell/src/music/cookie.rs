@@ -14,7 +14,7 @@
 //! slowing to a stop on `motion::SPATIAL` and back up the same way (his picks). No glow
 //! round the cut (his rule: covers stay plain).
 
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::TAU;
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
@@ -60,67 +60,13 @@ static SHAPE: LazyLock<(Vec<(f32, f32)>, Vec<f32>)> = LazyLock::new(|| {
     (outline, table)
 });
 
-/// `star(9, radius 1, inner 0.8, CornerRounding(0.5))`: 18 corners alternating out and in,
-/// each cut round as m3shapes' `RoundedPolygonShape` does with no smoothing (a circle's
-/// arc meeting both sides, its cut shrunk where two cuts would overlap on a side), turned
-/// -90 degrees (a bump at the top) and fitted, centred, into the unit square.
+/// m3shapes' `cookie9Sided` (`shapes::LOADING`'s second: 18 corners alternating out and
+/// in, each cut round, a bump at the top), 25 points round each corner, in the unit square
+/// as Caelestia fits it (`normalized`, by the curves' handles): 3.7% inside the square
+/// (his pick 2026-11-26, Right Panel Split chat 5; fitted by its drawn edge, 7 dots
+/// bigger on the cover, before).
 fn cookie9() -> Vec<(f32, f32)> {
-    let n = 18;
-    let corner: Vec<(f32, f32)> = (0..n)
-        .map(|i| {
-            let (a, r) = (PI / 9.0 * i as f32, if i % 2 == 0 { 1.0 } else { 0.8 });
-            // Turned -90 degrees: (x, y) -> (y, -x).
-            (r * a.sin(), -r * a.cos())
-        })
-        .collect();
-    let sub = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0, a.1 - b.1);
-    let unit = |v: (f32, f32)| {
-        let l = v.0.hypot(v.1);
-        (v.0 / l, v.1 / l)
-    };
-    let at = |i: isize| corner[i.rem_euclid(n as isize) as usize];
-    // Each corner's directions to its neighbours and the cut it would like.
-    let wants: Vec<((f32, f32), (f32, f32), f32)> = (0..n as isize)
-        .map(|i| {
-            let (d1, d2) = (unit(sub(at(i - 1), at(i))), unit(sub(at(i + 1), at(i))));
-            let cos = d1.0 * d2.0 + d1.1 * d2.1;
-            let sin = (1.0 - cos * cos).sqrt();
-            (d1, d2, if sin > 1e-3 { 0.5 * (cos + 1.0) / sin } else { 0.0 })
-        })
-        .collect();
-    // A side's share when its two cuts overlap.
-    let side = |i: isize| {
-        let (a, b) = (i.rem_euclid(n as isize) as usize, (i + 1).rem_euclid(n as isize) as usize);
-        let (len, want) = (sub(corner[b], corner[a]), wants[a].2 + wants[b].2);
-        let len = len.0.hypot(len.1);
-        if want > len { len / want } else { 1.0 }
-    };
-    let mut out = Vec::new();
-    for i in 0..n as isize {
-        let ((d1, d2, want), p) = (wants[i as usize], at(i));
-        let cut = want * side(i - 1).min(side(i));
-        let r = 0.5 * cut / want;
-        let mid = unit((d1.0 + d2.0, d1.1 + d2.1));
-        let c = (p.0 + mid.0 * r.hypot(cut), p.1 + mid.1 * r.hypot(cut));
-        let (a, b) = ((p.0 + d1.0 * cut, p.1 + d1.1 * cut), (p.0 + d2.0 * cut, p.1 + d2.1 * cut));
-        let (a0, mut a1) = ((a.1 - c.1).atan2(a.0 - c.0), (b.1 - c.1).atan2(b.0 - c.0));
-        // The short way round: a fillet is less than half a turn.
-        while a1 - a0 > PI {
-            a1 -= TAU;
-        }
-        while a0 - a1 > PI {
-            a1 += TAU;
-        }
-        for s in 0..=24 {
-            let t = a0 + (a1 - a0) * s as f32 / 24.0;
-            out.push((c.0 + r * t.cos(), c.1 + r * t.sin()));
-        }
-    }
-    let (x0, x1) = out.iter().fold((f32::MAX, f32::MIN), |(lo, hi), p| (lo.min(p.0), hi.max(p.0)));
-    let (y0, y1) = out.iter().fold((f32::MAX, f32::MIN), |(lo, hi), p| (lo.min(p.1), hi.max(p.1)));
-    let s = (x1 - x0).max(y1 - y0);
-    let (ox, oy) = ((s - (x1 - x0)) / 2.0 - x0, (s - (y1 - y0)) / 2.0 - y0);
-    out.into_iter().map(|(x, y)| ((x + ox) / s, (y + oy) / s)).collect()
+    crate::shapes::LOADING[1].points(24)
 }
 
 /// Where the ray from the middle along `d` meets the segment `p`-`q`, if it does.
@@ -325,11 +271,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_cookie_fills_its_square_with_a_bump_on_top() {
+    fn the_cookie_sits_in_its_square_as_caelestias_with_a_bump_on_top() {
         let (outline, table) = &*SHAPE;
         let (y0, x0, x1) = outline.iter().fold((f32::MAX, f32::MAX, f32::MIN), |(y, lo, hi), p| (y.min(p.1), lo.min(p.0), hi.max(p.0)));
-        // Wider than tall (an odd number of bumps), so it fills the square across.
-        assert!(x0.abs() < 1e-3 && (x1 - 1.0).abs() < 1e-3, "{x0} {x1}");
+        // Caelestia's fit: centred across, 3.7% inside the square (its handles reach the
+        // square's sides, not its edge).
+        assert!((x0 - (1.0 - x1)).abs() < 1e-3 && (x1 - x0 - 0.963).abs() < 2e-3, "{x0} {x1}");
         // A bump straight up, its tip the top of the outline.
         let up = table[TABLE * 3 / 4];
         assert!(up >= table[TABLE * 3 / 4 - 1] && up >= table[TABLE * 3 / 4 + 1], "up {up}");
