@@ -177,6 +177,8 @@ struct Shell {
     /// shell runs (Caelestia's `props`).
     tools: Option<Tools>,
     tools_shown: [bool; 2],
+    /// Each corner circle's option at its middle (0 the recorder's, 1 the screenshots').
+    tools_pick: [usize; 2],
     /// The right panel while it shows (Right Panel Split step 3), what it keeps while
     /// shut, the page its Notes tab shows (kept between starts, `right::saved_page`),
     /// voice into that page on (`right::voice_on`), switched on in Settings
@@ -616,6 +618,7 @@ impl Shell {
             popups: Vec::new(),
             tools: None,
             tools_shown: [false; 2],
+            tools_pick: [0; 2],
             right: None,
             right_kept: right::Kept::default(),
             right_page: right::saved_page(),
@@ -1640,6 +1643,7 @@ impl Shell {
                 }
             }
             Tool::Shot(shot) => (p.shot, p.hold.shut) = (Some(shot), true),
+            Tool::Turn(l, n) => self.tools_pick[l] = (self.tools_pick[l] as i32 + n).rem_euclid(recorder::CHOICES as i32) as usize,
             Tool::Swatch(l) => self.tools_shown[l] = !self.tools_shown[l],
             Tool::Open(l, i) | Tool::Folder(l, i) => {
                 if let Some(saved) = p.saved[l].get(i) {
@@ -1973,6 +1977,7 @@ impl Shell {
                 dark: self.colours.dark,
                 saved: &p.saved,
                 shown: self.tools_shown,
+                pick: self.tools_pick,
                 pictures: &p.pictures,
                 colours: self.colours,
             };

@@ -49,6 +49,17 @@ use crate::{morph, side};
 /// A list's rows shown at once (Caelestia's shut list); more scroll.
 const ROWS: f32 = 3.0;
 
+/// The options on each corner's circle, in the wheel's order (his picks 2026-11-26): the
+/// recorder's (the whole screen, an area, Save Clip) and the screenshots' (the whole screen,
+/// an area, a window), each its picture and its shape (`shapes::LOADING`, the six shared
+/// out); the first shows at rest.
+const DIALS: [[(usize, &[u8]); CHOICES]; 2] = [
+    [(0, pic!("bx-camcoder")), (1, pic!("bx-square-dashed")), (2, pic!("bx-repeat"))],
+    [(3, pic!("bx-camera")), (4, pic!("bx-square-dashed")), (5, pic!("bx-window"))],
+];
+/// Options on a circle.
+pub const CHOICES: usize = 3;
+
 /// What a press in the tools asks for.
 #[derive(Debug, Clone)]
 pub enum Tool {
@@ -58,6 +69,9 @@ pub enum Tool {
     Stop,
     /// Save Clip: the instant replay's last stretch.
     Save,
+    /// The wheel on circle `l` (0 the recorder's, 1 the screenshots'): options on, +1 the
+    /// next.
+    Turn(usize, i32),
     /// A gear (0 the recorder's, 1 the screenshots'): its settings menu.
     Gear(usize),
     Shot(Shot),
@@ -79,8 +93,8 @@ pub enum Tool {
 pub struct Pictures {
     /// The camcorder; the picture before "Screenshot" (Boxicons' image: his pick 2026-11-06).
     tile: image::Handle,
-    /// The camcorder on the moving shape.
-    record: image::Handle,
+    /// The circles' pictures (`DIALS`), `on_accent`: at the middle's size and the sides'.
+    dials: [[(image::Handle, image::Handle); CHOICES]; 2],
     image: image::Handle,
     full: Pair,
     area: Pair,
@@ -113,7 +127,7 @@ impl Pictures {
         let face = |data: &[u8]| Pair::new(data, ICON, c.ink, c.on_accent);
         Self {
             tile: svg(pic!("bx-camcoder"), ICON_LG, c.ink),
-            record: svg(pic!("bx-camcoder"), ICON_XL, c.on_accent),
+            dials: DIALS.map(|d| d.map(|(_, data)| (svg(data, ICON_XL, c.on_accent), svg(data, ICON_LG, c.on_accent)))),
             image: svg(pic!("bx-image"), ICON_LG, c.ink),
             full: face(pic!("bx-fullscreen")),
             area: face(pic!("bx-square-dashed")),
@@ -149,6 +163,8 @@ pub struct Tools<'a> {
     /// The two lists' files, and each shown.
     pub saved: &'a [Vec<Saved>; 2],
     pub shown: [bool; 2],
+    /// Each circle's option at its middle, kept while the shell runs.
+    pub pick: [usize; 2],
     pub pictures: &'a Pictures,
     pub colours: Colours,
 }
@@ -156,23 +172,36 @@ pub struct Tools<'a> {
 /// What the tools show now: the recorder box alone, empty (his redesign from scratch,
 /// 2026-11-26: "remove the screenshot section for right now and only show the recorder.
 /// remove everything inside of the recorder"). Its functions come back one by one (the
-/// plan page's list), copied from `full`. First back, at its left: the recorder button,
-/// Caelestia's moving lyrics shape with the camcorder on it (`morph`); a click records
-/// the whole screen, the next stops it (his picks); it moves from the click till the
-/// recording ends.
+/// plan page's list), copied from `full`. Back so far: two of Caelestia's moving lyrics
+/// shapes (`morph::dial`), each growing out of a corner with a circle of options on it the
+/// wheel turns (his asks 2026-11-26): the recorder's top left, a click doing the option at
+/// its middle, then, while the recording runs, the shape turning and the wheel resting,
+/// stopping it; the screenshots' bottom right, a click taking that shot (the tools fold at
+/// once, his pick). The box two rows tall, room right of the one and left of the other
+/// for what comes back.
 pub fn view<'a>(t: &Tools<'a>) -> Element<'a, Tool> {
-    let tool = match t.live {
-        Some(_) => Some(Tool::Stop),
-        None if t.starting => None,
-        None => Some(Tool::Record { region: false }),
+    let live = t.live.is_some() || t.starting;
+    let record = match (t.live, t.pick[0]) {
+        (Some(_), _) => Some(Tool::Stop),
+        _ if t.starting => None,
+        (None, 0) => Some(Tool::Record { region: false }),
+        (None, 1) => Some(Tool::Record { region: true }),
+        (None, _) => t.replay.then_some(Tool::Save),
     };
-    // Caelestia's lyrics shape: a fifth of its section's width (`mediaSectionWidth / 5`).
-    let shape = morph::morph(t.live.is_some() || t.starting, (side::inside() / 5.0).round(), t.colours.accent, t.pictures.record.clone());
-    let mut button = mouse_area(shape);
-    if let Some(tool) = tool {
-        button = button.on_press(tool).interaction(mouse::Interaction::Pointer);
-    }
-    card::section(container(button).width(Length::Fill).padding(GAP_3), &t.colours).width(side::inside()).into()
+    let shot = Some(Tool::Shot([Shot::Screen, Shot::Region, Shot::Window][t.pick[1] % CHOICES]));
+    // Save Clip out of reach while the instant replay is off.
+    let faded = [[false, false, !t.replay], [false; CHOICES]];
+    let dial = |l: usize, corner, live: bool, tool: Option<Tool>| {
+        let choices = DIALS[l].iter().zip(&t.pictures.dials[l]).zip(faded[l]).map(|((&(shape, _), (big, small)), faded)| morph::Choice { shape, big: big.clone(), small: small.clone(), faded }).collect();
+        let turn = (!live).then(|| Box::new(move |n| Tool::Turn(l, n)) as Box<dyn Fn(i32) -> Tool + 'a>);
+        let button = mouse_area(morph::dial(live, corner, t.pick[l], choices, t.colours.accent, turn));
+        match tool {
+            Some(tool) => button.on_press(tool).interaction(mouse::Interaction::Pointer),
+            None => button,
+        }
+    };
+    let rows = column![row![dial(0, morph::Corner::TopLeft, live, record), space::horizontal()], row![space::horizontal(), dial(1, morph::Corner::BottomRight, false, shot)]];
+    card::section(container(rows).width(Length::Fill), &t.colours).width(side::inside()).into()
 }
 
 /// The three boxes as built in Right Panel Split step 2 part B (`7a2d29d`), `side::inside()`
