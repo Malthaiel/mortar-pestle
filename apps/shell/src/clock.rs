@@ -20,18 +20,12 @@ pub fn now() -> Now {
 impl Now {
     /// The hour on a 12-hour clock, and its half of the day.
     pub fn twelve(&self) -> (i32, &'static str) {
-        let h = match self.0.tm_hour % 12 {
-            0 => 12,
-            h => h,
-        };
-        (h, if self.0.tm_hour < 12 { "AM" } else { "PM" })
+        mp_ui::time::twelve(&self.0)
     }
 
-    /// The top bar's clock as the picture shows it (`07:33PM`; his pick 2026-11-08):
-    /// 12-hour, two-digit hours, AM / PM after the minutes.
+    /// The top bar's clock (`07:33PM`): `mp_ui::time::clock`, which voice lines share.
     pub fn time(&self) -> String {
-        let (h, half) = self.twelve();
-        format!("{h:02}:{:02}{half}", self.0.tm_min)
+        mp_ui::time::clock(&self.0)
     }
 
     /// Today as (year, month 0-11, day 1-31).

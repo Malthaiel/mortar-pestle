@@ -92,6 +92,9 @@ pub struct Doc {
     pub notes: Vec<Vec<Block>>,
     /// The page's details (its frontmatter, piece C), in order.
     pub details: Vec<Detail>,
+    /// Each of `blocks`' place in the page's words as given (bytes): the block a click
+    /// turns into its words to type in (his ask 2026-11-26, typing on the page).
+    pub spans: Vec<std::ops::Range<usize>>,
 }
 
 /// A page detail as drawn: its key, its kind, its value.
@@ -152,18 +155,36 @@ struct Reader {
     callouts: usize,
     numbers: HashMap<String, usize>,
     defined: HashMap<String, Vec<Block>>,
+    /// The page-level block being read: its place in the words read (`spans`).
+    at: std::ops::Range<usize>,
 }
 
 /// A page's words read.
 pub fn read(source: &str) -> Doc {
-    let text = uncomment(source);
+    let (text, moved) = uncomment(source);
     let options = Options::ENABLE_TABLES | Options::ENABLE_FOOTNOTES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS | Options::ENABLE_MATH | Options::ENABLE_WIKILINKS;
     let mut r = Reader::default();
-    for event in Parser::new_ext(&text, options) {
+    let mut depth = 0usize;
+    for (event, range) in Parser::new_ext(&text, options).into_offset_iter() {
+        // A page-level block starts (or a rule stands alone): the place its block takes.
+        if depth == 0 && !matches!(event, Event::End(_)) {
+            r.at = range;
+        }
+        match event {
+            Event::Start(_) => depth += 1,
+            Event::End(_) => depth = depth.saturating_sub(1),
+            _ => {}
+        }
         r.event(event);
     }
     r.flush();
     let mut doc = r.doc;
+    // Back to the page's own words, past its hidden comments (an end is the byte after
+    // its last, so a comment right after a block stays out of it).
+    for span in &mut doc.spans {
+        let end = if span.end > span.start { place(&moved, span.end - 1) + 1 } else { place(&moved, span.end) };
+        *span = place(&moved, span.start)..end;
+    }
     let mut notes: Vec<(usize, Vec<Block>)> = r.defined.into_iter().map(|(label, blocks)| (r.numbers.get(&label).copied().unwrap_or(usize::MAX), blocks)).collect();
     notes.sort_by_key(|(n, _)| *n);
     doc.notes = notes.into_iter().map(|(_, b)| b).collect();
@@ -532,7 +553,10 @@ impl Reader {
     fn push(&mut self, block: Block) {
         match self.levels.last_mut() {
             Some(Level::Quote(b) | Level::Item(_, b) | Level::Note(_, b)) => b.push(block),
-            Some(Level::List(..)) | None => self.doc.blocks.push(block),
+            Some(Level::List(..)) | None => {
+                self.doc.blocks.push(block);
+                self.doc.spans.push(self.at.clone());
+            }
         }
     }
 }
@@ -829,19 +853,30 @@ fn tags(line: Line) -> Line {
 
 /// The page with its `%%comments%%` taken out (they may run over lines), outside
 /// fenced code and `inline code`.
-fn uncomment(source: &str) -> std::borrow::Cow<'_, str> {
+fn uncomment(source: &str) -> (std::borrow::Cow<'_, str>, Vec<(usize, usize)>) {
     if !source.contains("%%") {
-        return source.into();
+        return (source.into(), Vec::new());
     }
     let mut out = String::with_capacity(source.len());
+    // Where each run of kept words starts, in `out` and in `source` (`place`).
+    let mut moved: Vec<(usize, usize)> = Vec::new();
+    let keep = |out: &mut String, moved: &mut Vec<(usize, usize)>, at: usize, words: &str| {
+        if moved.last().is_none_or(|&(o, s)| s + (out.len() - o) != at) {
+            moved.push((out.len(), at));
+        }
+        out.push_str(words);
+    };
     let (mut hidden, mut fence) = (false, false);
+    let mut start = 0;
     for line in source.split_inclusive('\n') {
+        let line_at = start;
+        start += line.len();
         let t = line.trim_start();
         if !hidden && (t.starts_with("```") || t.starts_with("~~~")) {
             fence = !fence;
         }
         if fence {
-            out.push_str(line);
+            keep(&mut out, &mut moved, line_at, line);
             continue;
         }
         let mut chars = line.char_indices().peekable();
@@ -855,16 +890,35 @@ fn uncomment(source: &str) -> std::borrow::Cow<'_, str> {
                 continue;
             }
             if !hidden || c == '\n' {
-                out.push(c);
+                keep(&mut out, &mut moved, line_at + i, c.encode_utf8(&mut [0; 4]));
             }
         }
     }
-    out.into()
+    (out.into(), moved)
+}
+
+/// A place in the words read (comments taken out, `uncomment`) as a place in the page's own.
+fn place(moved: &[(usize, usize)], at: usize) -> usize {
+    match moved.partition_point(|&(o, _)| o <= at) {
+        0 => at,
+        i => moved[i - 1].1 + (at - moved[i - 1].0),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_block_knows_its_words_on_the_page() {
+        let page = "# Head\n\n%% hidden %%para one\n\n- a\n- b\n\n---\n";
+        let doc = read(page);
+        assert_eq!(doc.spans.len(), doc.blocks.len());
+        let words: Vec<&str> = doc.spans.iter().map(|s| page[s.clone()].trim_end()).collect();
+        // A hidden comment before a block's words stays out of them: kept on the page,
+        // never touched by typing in the block.
+        assert_eq!(words, ["# Head", "para one", "- a\n- b", "---"]);
+    }
 
     fn runs(b: &Block) -> Vec<(String, Marks, Option<usize>)> {
         let line = match b {

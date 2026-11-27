@@ -24,6 +24,8 @@ zbus = { workspace = true, features = ["service"] }
 # what it says goes into a file when niri starts it (`log_to`).
 mp-child = { path = "../../crates/mp-child" }
 mp-save = { path = "../../crates/mp-save" }
+# A page line's time, as the top bar's clock writes it (the right panel's time button).
+mp-time = { path = "../../crates/mp-time" }
 # Typing the words (Voice Notes step 2): niri's virtual keyboard, zwp_virtual_keyboard_v1,
 # over the pure-Rust Wayland link mp-shell builds (no libwayland).
 wayland-client = "0.31.15"

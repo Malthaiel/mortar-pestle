@@ -3,12 +3,20 @@
 //! fold's glide, the details' heading pointed at, the room the words were measured in.
 //! Notes' own until the shell's right panel drew a page too (Right Panel Split step 3,
 //! 2026-11-26): one copy for every app showing a page.
+//!
+//! Typing on the page (his ask 2026-11-26: "type and delete ... both in this notes panel
+//! and in the main notes app"): a click on a page-level block turns it into its words
+//! (Obsidian's source view, that block only), the rest of the page drawn as it was; each
+//! key saves the page at once (`mp_save`), spliced into its words as they are on the
+//! drive, so a line voice added meanwhile stays. A click on another block, under the last
+//! one, or Esc leaves the words, and the window reads the page again (`Act::Saved`).
 
 use std::collections::HashMap;
 use std::time::Duration;
 
 use iced::Task;
 use iced::time::Instant;
+use iced::widget::text_editor::{self, Content};
 
 use super::{Act, Fold, Look, Page, Spot, doc, fold};
 use crate::colours::Colours;
@@ -28,13 +36,32 @@ pub struct Reading {
     folds: HashMap<Fold, Tween>,
     open: HashMap<Fold, f32>,
     details_over: bool,
+    edit: Option<Edit>,
+}
+
+/// The words being typed in: where they start in the page's words (as on the drive),
+/// how long they stand on the page as drawn (it is read again only on leaving or another
+/// program's change), the words as last saved, the words being typed, and the page as
+/// last saved (its change on the drive is ours: no read needed).
+struct Edit {
+    start: usize,
+    drawn: usize,
+    saved: String,
+    content: Content,
+    whole: String,
+}
+
+/// The words being typed in: one at a time, so one name (its keys asked for on a click).
+pub fn typing() -> iced::widget::Id {
+    iced::widget::Id::new("mp-ui-page-typing")
 }
 
 impl Reading {
     /// What the page is drawn with: the colours, the round tick's check, the code block's
     /// copy picture and its check.
     pub fn look<'a>(&'a self, c: Colours, check: &'a Pair, copy: &'a Pair, copied: &'a Pair) -> Look<'a> {
-        Look { c, check, copy, copied, hover: self.hover, done: self.copied.map(|(at, _)| at), open: &self.open, details_over: self.details_over }
+        let edit = self.edit.as_ref().map(|e| (e.start..e.start + e.drawn, &e.content));
+        Look { c, check, copy, copied, hover: self.hover, done: self.copied.map(|(at, _)| at), open: &self.open, details_over: self.details_over, edit }
     }
 
     /// The page's act on `page`: answered here, or handed back for the window (a link to
@@ -64,9 +91,77 @@ impl Reading {
                 }
                 return (Task::none(), Some(act));
             }
+            Act::Edit(i) => {
+                let Some(span) = page.doc.spans.get(i).cloned() else { return (Task::none(), None) };
+                return self.start(page, span.start, span.end);
+            }
+            Act::EditEnd => {
+                let end = page.source.len();
+                return self.start(page, end, end);
+            }
+            Act::Type(action) => {
+                let Some(e) = self.edit.as_mut() else { return (Task::none(), None) };
+                let edit = action.is_edit();
+                e.content.perform(action);
+                if edit && let Err(why) = save(e, &page.path) {
+                    eprintln!("mp-ui: typing on {}: {why}", page.path.display());
+                    self.edit = None;
+                    return (Task::none(), Some(Act::Saved));
+                }
+            }
+            Act::Leave => {
+                if self.edit.take().is_some() {
+                    return (Task::none(), Some(Act::Saved));
+                }
+            }
+            Act::Saved => {}
             Act::Link(_) | Act::Spot(..) => return (Task::none(), Some(act)),
         }
         (Task::none(), None)
+    }
+
+    /// Typing begins at `start..end` of the page as drawn (a block, or the end): its words
+    /// as on the drive now, the keys asked for, the cursor at their end. Words typed in
+    /// before were saved with each key: the page as drawn is behind the drive by what they
+    /// changed, so a place after them moves on by as much.
+    fn start<M: Send + 'static>(&mut self, page: &Page, mut start: usize, mut end: usize) -> (Task<M>, Option<Act>) {
+        let behind = self.edit.take();
+        if let Some(b) = &behind
+            && start >= b.start + b.drawn
+        {
+            let moved = |at: usize| at - b.drawn + b.saved.len();
+            (start, end) = (moved(start), moved(end));
+        }
+        let disk = std::fs::read_to_string(&page.path).unwrap_or_else(|_| page.source.clone());
+        let (start, end) = (start.min(disk.len()), end.min(disk.len()));
+        // A block's words without the line ends after them.
+        let end = start + disk.get(start..end).unwrap_or_default().trim_end_matches(['\n', '\r']).len();
+        let saved = disk.get(start..end).unwrap_or_default().to_string();
+        let mut content = Content::with_text(&saved);
+        content.perform(text_editor::Action::Move(text_editor::Motion::DocumentEnd));
+        self.edit = Some(Edit { start, drawn: end - start, saved, content, whole: disk });
+        // After other words typed in, the page is read again at once (`reread` then finds
+        // these on it).
+        (iced::widget::operation::focus(typing()), behind.map(|_| Act::Saved))
+    }
+
+    /// The page was read again (`Act::Saved`, or another program changed it): the words
+    /// typed in stand on it as last saved (their length on it now), or, changed from
+    /// elsewhere, typing ends there.
+    pub fn reread(&mut self, page: &Page) {
+        let Some(e) = self.edit.as_mut() else { return };
+        if page.source.get(e.start..e.start + e.saved.len()) == Some(e.saved.as_str()) {
+            e.drawn = e.saved.len();
+            e.whole = page.source.clone();
+        } else {
+            self.edit = None;
+        }
+    }
+
+    /// The page on the drive is as typing last saved it: its change was ours (each key
+    /// saves), so the window need not read it again.
+    pub fn ours(&self, disk: &str) -> bool {
+        self.edit.as_ref().is_some_and(|e| e.whole == disk)
     }
 
     /// Copy `n`'s second is up: its check goes, unless a newer copy took it.
@@ -97,4 +192,60 @@ fn code_text(blocks: &[doc::Block], at: usize) -> Option<String> {
         doc::Block::List { items, .. } => items.iter().find_map(|i| code_text(&i.blocks, at)),
         _ => None,
     })
+}
+
+/// Saves the words typed in: spliced into the page as on the drive now, where they were
+/// last saved. Changed there from elsewhere (not a line added after them), refused.
+fn save(e: &mut Edit, path: &std::path::Path) -> Result<(), String> {
+    let disk = std::fs::read_to_string(path).map_err(|why| why.to_string())?;
+    let end = e.start + e.saved.len();
+    if disk.get(e.start..end) != Some(e.saved.as_str()) {
+        return Err("the page changed there meanwhile".into());
+    }
+    let words = e.content.text();
+    // A new block at the end of the words before it: a blank line between.
+    let gap = if e.saved.is_empty() && e.start == disk.len() && !disk.is_empty() && !words.is_empty() {
+        if disk.ends_with("\n\n") { "" } else if disk.ends_with('\n') { "\n" } else { "\n\n" }
+    } else {
+        ""
+    };
+    let whole = format!("{}{gap}{words}{}", &disk[..e.start], &disk[end..]);
+    mp_save::save(path, &whole).map_err(|why| why.to_string())?;
+    e.start += gap.len();
+    e.saved = words;
+    e.whole = whole;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn edit(start: usize, saved: &str) -> Edit {
+        Edit { start, drawn: saved.len(), saved: saved.into(), content: Content::with_text(saved), whole: String::new() }
+    }
+
+    #[test]
+    fn typing_splices_into_the_page_as_on_the_drive() {
+        let dir = std::env::temp_dir().join(format!("mp-ui-typing-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("p.md");
+        mp_save::save(&path, "# A\n\nold words\n\nlast\n").unwrap();
+        // A block typed in: its words changed, a line added at the end meanwhile kept.
+        let mut e = edit(5, "old words");
+        mp_save::save(&path, "# A\n\nold words\n\nlast\nvoice\n").unwrap();
+        e.content = Content::with_text("new\nwords");
+        save(&mut e, &path).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "# A\n\nnew\nwords\n\nlast\nvoice\n");
+        // Changed there from elsewhere: refused, the page as it is.
+        mp_save::save(&path, "# A\n\nother\n").unwrap();
+        assert!(save(&mut e, &path).is_err());
+        // A new block at the end: a blank line before it.
+        let mut e = edit(11, "");
+        e.content = Content::with_text("more");
+        save(&mut e, &path).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "# A\n\nother\n\nmore");
+        assert_eq!(e.start, 12);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

@@ -15,6 +15,11 @@
 //! `mp-voice --models` lists the sizes, `mp-voice --pick <word>` saves the pick and fetches
 //! it when it isn't on the drive. Voice typing switched off there (`voice-off`), a start
 //! ends at once.
+//!
+//! The right panel's Notes top row sets two more (his asks 2026-11-26): `voice-stamp`
+//! (the time button lit) puts the time, as the top bar's clock writes it, in bold before
+//! each page line; `voice-words` names a dictionary page, whose words (one a line) the
+//! model leans toward on every hold, typed or into the page (Moonshine's `keyterms`).
 
 mod moonshine;
 mod typing;
@@ -224,7 +229,12 @@ fn run(sig: i32) -> Result<(), String> {
     // are worked out once he pauses, not again with every new piece: on his clips about half
     // the processor (small, 30 s: 4.2 s instead of 7.7), the same words, at most ~0.1 s more
     // wait on a short phrase (his pick 2026-11-26).
-    let stream = moonshine::Stream::open(&dir, arch, &[("decode_incomplete_lines", "false")])?;
+    let words = dictionary();
+    let mut options = vec![("decode_incomplete_lines", "false")];
+    if !words.is_empty() {
+        options.push(("keyterms", &words));
+    }
+    let stream = moonshine::Stream::open(&dir, arch, &options)?;
     let loaded = start.elapsed();
     let mut heard = 0;
     while let Ok(piece) = rx.recv() {
@@ -250,8 +260,9 @@ fn run(sig: i32) -> Result<(), String> {
     let wait = at.elapsed();
     let (peak, cpu) = usage();
     eprintln!(
-        "mp-voice: {size}: {:.1} s heard, loaded in {} ms, words {} ms after the let go, peak RAM {peak} MB, processor {cpu:.2} s",
+        "mp-voice: {size}: {:.1} s heard, {} dictionary words, loaded in {} ms, words {} ms after the let go, peak RAM {peak} MB, processor {cpu:.2} s",
         heard as f32 / moonshine::RATE as f32,
+        if words.is_empty() { 0 } else { words.split(',').count() },
         loaded.as_millis(),
         wait.as_millis()
     );
@@ -266,7 +277,8 @@ fn run(sig: i32) -> Result<(), String> {
         let page = PathBuf::from(page.trim_end());
         match fs::read(&page) {
             Ok(mut all) => {
-                all.extend(page_line(&all, &words));
+                let stamp = config().join("voice-stamp").exists().then(|| mp_time::clock(&mp_time::now()));
+                all.extend(page_line(&all, &words, stamp.as_deref()));
                 mp_save::save(&page, &all).map_err(|e| format!("{}: {e}", page.display()))?;
                 eprintln!("mp-voice: added a line to the page");
                 return Ok(());
@@ -285,10 +297,52 @@ fn run(sig: i32) -> Result<(), String> {
 }
 
 
-/// What a hold adds to a page `all`: its words on a line of their own, ending the file.
-fn page_line(all: &[u8], words: &str) -> Vec<u8> {
+/// What a hold adds to a page `all`: its words on a line of their own, ending the file,
+/// after the time in bold when `stamp` holds one (`**09:21PM** words`, his pick).
+fn page_line(all: &[u8], words: &str, stamp: Option<&str>) -> Vec<u8> {
     let start = if all.is_empty() || all.ends_with(b"\n") { "" } else { "\n" };
-    format!("{start}{words}\n").into_bytes()
+    let stamp = stamp.map(|t| format!("**{t}** ")).unwrap_or_default();
+    format!("{start}{stamp}{words}\n").into_bytes()
+}
+
+/// The dictionary picked in the right panel (`voice-words` names its page), as Moonshine's
+/// `keyterms` want it: its words, one a line, joined by commas; empty with none picked.
+fn dictionary() -> String {
+    let Ok(page) = fs::read_to_string(config().join("voice-words")) else { return String::new() };
+    match fs::read_to_string(page.trim_end()) {
+        Ok(text) => terms(&text),
+        Err(e) => {
+            eprintln!("mp-voice: dictionary {}: {e}", page.trim_end());
+            String::new()
+        }
+    }
+}
+
+/// A dictionary page's words: one a line, a list's mark (`- `, `* `, `1. `, a tick) taken
+/// off, headings, the frontmatter and empty lines skipped; a comma splits a line in two
+/// (the comma is how the terms are told apart).
+fn terms(page: &str) -> String {
+    let mut lines = page.lines().peekable();
+    if lines.peek().is_some_and(|l| l.trim_end() == "---") {
+        lines.next();
+        lines.by_ref().find(|l| l.trim_end() == "---");
+    }
+    let mut out: Vec<&str> = Vec::new();
+    for line in lines {
+        let mut l = line.trim();
+        if l.starts_with('#') {
+            continue;
+        }
+        l = l.strip_prefix(['-', '*', '+']).map_or(l, str::trim_start);
+        if let Some((_, rest)) = l.split_once(". ").filter(|(n, _)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())) {
+            l = rest.trim_start();
+        }
+        for tick in ["[ ] ", "[x] ", "[X] "] {
+            l = l.strip_prefix(tick).unwrap_or(l);
+        }
+        out.extend(l.split(',').map(str::trim).filter(|t| !t.is_empty()));
+    }
+    out.join(",")
 }
 
 /// Reads pw-record's sound (little-endian floats) and sends it on in pieces as it comes.
@@ -402,9 +456,16 @@ fn usage() -> (i64, f64) {
 mod tests {
     #[test]
     fn a_hold_is_a_line_at_the_page_end() {
-        assert_eq!(super::page_line(b"", "hi"), b"hi\n");
-        assert_eq!(super::page_line(b"# Page\n", "hi"), b"hi\n");
-        assert_eq!(super::page_line(b"# Page", "hi"), b"\nhi\n");
+        assert_eq!(super::page_line(b"", "hi", None), b"hi\n");
+        assert_eq!(super::page_line(b"# Page\n", "hi", None), b"hi\n");
+        assert_eq!(super::page_line(b"# Page", "hi", None), b"\nhi\n");
+        assert_eq!(super::page_line(b"", "hi", Some("09:21PM")), b"**09:21PM** hi\n");
+    }
+
+    #[test]
+    fn a_dictionary_page_is_its_words() {
+        let page = "---\ntags: words\n---\n# Deadlock\n\n- Lady Geist\n* Mo & Krill\n1. McGinnis\n- [ ] Vindicta\nHaze, Ivy\n";
+        assert_eq!(super::terms(page), "Lady Geist,Mo & Krill,McGinnis,Vindicta,Haze,Ivy");
     }
 
     use super::*;

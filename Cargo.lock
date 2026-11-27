@@ -1907,6 +1907,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "mp-time"
+version = "0.1.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "mp-ui"
 version = "0.1.0"
 dependencies = [
@@ -1914,6 +1921,7 @@ dependencies = [
  "image",
  "libc",
  "mp-save",
+ "mp-time",
  "pulldown-cmark",
  "resvg",
  "serde_json",
@@ -1927,6 +1935,7 @@ dependencies = [
  "libc",
  "mp-child",
  "mp-save",
+ "mp-time",
  "serde_json",
  "wayland-client",
  "wayland-protocols-misc",

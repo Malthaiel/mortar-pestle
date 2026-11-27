@@ -11,20 +11,27 @@
 //! changes; its links open in Notes, web ones in the browser. Its top row: the page's name,
 //! the voice button (Voice Notes step 5: while on, `mp-voice` adds each hold's words to the
 //! page's end instead of typing them; greyed with no page, his pick) and Pick a Page (the
-//! desktop's Open window). No page yet: the top row alone (his pick).
+//! desktop's Open window). No page yet: the top row alone (his pick). Two more before the
+//! voice button (his asks 2026-11-26): the time button (lit: each voice line on the page
+//! starts with the time in bold, as the top bar's clock writes it; `voice-stamp`, greyed
+//! with no page) and the dictionary button (lit while one is picked), its menu None, the
+//! dictionaries added, Add a Dictionary (the Open window): a dictionary is a page of words,
+//! one a line, that the voice model leans toward on every hold (`voice-words`, read by
+//! `mp-voice`).
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use iced::widget::{Id, column, container, image, row, space, text};
-use iced::{Alignment, Element, Length, Task, Vector};
+use iced::{Alignment, Element, Length, Point, Rectangle, Size, Task, Vector};
 use mp_ui::colours::{self, Colours};
 use mp_ui::icon::Pair;
 use mp_ui::page::links::{Dest, Index};
 use mp_ui::page::reading::Reading;
 use mp_ui::page::{self, Act, Kind, Page, vault};
-use mp_ui::style::{BODY, CONTROL, GAP_2, GAP_3, GAP_4, ICON, LINE_TIGHT, SECTION_GAP};
-use mp_ui::{MEDIUM, ask, card, pic, scroll, slide, tabs};
+use mp_ui::measured::measured;
+use mp_ui::style::{BODY, CONTROL, GAP_1, GAP_2, GAP_3, GAP_4, ICON, LINE_TIGHT, SECTION_GAP};
+use mp_ui::{MEDIUM, ask, card, drop, pic, scroll, slide, tabs};
 use serde_json::json;
 
 use crate::{hold, niri, side};
@@ -37,6 +44,17 @@ pub enum Msg {
     Picked(Option<PathBuf>),
     /// The voice button.
     Voice,
+    /// The time button.
+    Stamp,
+    /// The dictionary button (its menu shown or hidden), where it was laid out, a pick in
+    /// its menu (`None`: no dictionary), Add a Dictionary and the Open window's answer, a
+    /// click off the menu.
+    Words,
+    WordsAt(Rectangle),
+    PickWords(Option<usize>),
+    AddWords,
+    AddedWords(Option<PathBuf>),
+    WordsShut,
     Page(Act),
     CopyDone(u64),
     Frame(iced::time::Instant),
@@ -50,6 +68,10 @@ pub enum Msg {
 pub struct Pictures {
     tabs: [Pair; 2],
     mic: Pair,
+    clock: Pair,
+    book: Pair,
+    /// The dictionary menu's check on its pick.
+    picked: Pair,
     tick: Pair,
     copy: Pair,
     copied: Pair,
@@ -61,6 +83,9 @@ impl Pictures {
         Self {
             tabs: [tab(pic!("bx-file-detail")), tab(pic!("bx-globe"))],
             mic: Pair::new(pic!("bx-microphone"), ICON, c.ink, c.on_accent),
+            clock: Pair::new(pic!("bx-clock"), ICON, c.ink, c.on_accent),
+            book: Pair::new(pic!("bx-book"), ICON, c.ink, c.on_accent),
+            picked: Pair::new(pic!("bx-check"), ICON, c.ink, c.ink),
             tick: Pair::new(pic!("bx-check"), ICON, c.on_accent, c.on_accent),
             copy: Pair::new(pic!("bx-copy"), ICON, c.muted, c.ink),
             copied: Pair::new(pic!("bx-check"), ICON, c.safe, c.safe),
@@ -105,6 +130,14 @@ pub struct Panel {
     pub reading: Reading,
     /// The lists' spots to put back on its first layout.
     pub back: Vec<(Id, Vector)>,
+    /// The time button lit (`voice-stamp` there).
+    stamp: bool,
+    /// The dictionaries added (their pages, names), the one picked, its menu showing and
+    /// where its button was laid out (the menu opens under it, on the sheet's top layer).
+    dictionaries: Vec<(PathBuf, String)>,
+    words: Option<PathBuf>,
+    pub words_menu: bool,
+    words_at: Rectangle,
 }
 
 impl Panel {
@@ -122,6 +155,11 @@ impl Panel {
             shown,
             reading: Reading::default(),
             back: kept.spots.clone(),
+            stamp: stamp_file().exists(),
+            dictionaries: dictionaries(),
+            words: std::fs::read_to_string(words_file()).ok().map(|t| PathBuf::from(t.trim_end())).filter(|p| p.is_file()),
+            words_menu: false,
+            words_at: Rectangle::default(),
         }
     }
 
@@ -160,22 +198,68 @@ impl Panel {
                 *voice = !*voice && page.is_some();
                 set_voice(page.as_deref().filter(|_| *voice));
             }
+            Msg::Stamp => {
+                self.stamp = !self.stamp;
+                set_file(&stamp_file(), self.stamp.then_some(""));
+            }
+            Msg::Words => self.words_menu = !self.words_menu,
+            Msg::WordsAt(r) => self.words_at = r,
+            Msg::WordsShut => self.words_menu = false,
+            Msg::PickWords(i) => {
+                self.words_menu = false;
+                self.words = i.and_then(|i| self.dictionaries.get(i)).map(|d| d.0.clone());
+                set_file(&words_file(), self.words.as_ref().map(|p| p.to_string_lossy().into_owned()).as_deref());
+            }
+            Msg::AddWords => {
+                self.words_menu = false;
+                self.picking = true;
+                return mp_ui::off(|| mp_ui::portal::open("Add a Dictionary", Some(("Pages", &["text/markdown", "text/plain"])), false).into_iter().next(), |p| Msg::AddedWords(p.flatten()));
+            }
+            Msg::AddedWords(added) => {
+                self.picking = false;
+                if let Some(p) = added {
+                    if !self.dictionaries.iter().any(|d| d.0 == p) {
+                        self.dictionaries.push((p.clone(), name(&p)));
+                        let list: String = self.dictionaries.iter().map(|d| format!("{}\n", d.0.display())).collect();
+                        if let Err(e) = mp_save::save(dictionaries_file(), list) {
+                            eprintln!("mp-shell: dictionaries: {e}");
+                        }
+                    }
+                    set_file(&words_file(), Some(&p.to_string_lossy()));
+                    self.words = Some(p);
+                }
+            }
             Msg::Page(act) => {
                 let Shown::Page(p, _) = &mut self.shown else { return Task::none() };
                 let (task, left) = self.reading.act(act, p, Msg::CopyDone);
-                if let Some(Act::Link(link)) = left {
-                    follow(p.dests.get(link), page.as_deref());
+                match left {
+                    Some(Act::Link(link)) => follow(p.dests.get(link), page.as_deref()),
+                    // Typing on it saved it: read again, the words typed in found on it.
+                    Some(Act::Saved) => {
+                        if let Some(path) = page.as_deref() {
+                            self.shown = read(path);
+                            if let Shown::Page(p, _) = &self.shown {
+                                self.reading.reread(p);
+                            }
+                        }
+                    }
+                    _ => {}
                 }
                 return task;
             }
             Msg::CopyDone(n) => self.reading.copy_done(n),
             Msg::Frame(now) => self.reading.frame(now),
-            // Read again only when its file did change (the folder holds others).
+            // Read again only when its file did change (the folder holds others), and not
+            // by a key typed on it (each saves; it is read again when typing ends).
             Msg::Changed => {
                 if let Some(p) = page.as_deref() {
                     let stamp = if let Shown::Page(_, s) = &self.shown { *s } else { None };
-                    if stamp.is_none() || modified(p) != stamp {
+                    let ours = std::fs::read_to_string(p).is_ok_and(|disk| self.reading.ours(&disk));
+                    if (stamp.is_none() || modified(p) != stamp) && !ours {
                         self.shown = read(p);
+                        if let Shown::Page(p, _) = &self.shown {
+                            self.reading.reread(p);
+                        }
                     }
                 }
             }
@@ -221,6 +305,43 @@ fn set_voice(page: Option<&Path>) {
     };
     if let Err(e) = done {
         eprintln!("mp-shell: voice page: {e}");
+    }
+}
+
+/// mp-voice's: there, each voice line on the page starts with the time.
+fn stamp_file() -> PathBuf {
+    colours::config_dir().join("mp-ui/voice-stamp")
+}
+
+/// mp-voice's: the dictionary picked, its page's path.
+fn words_file() -> PathBuf {
+    colours::config_dir().join("mp-ui/voice-words")
+}
+
+/// The dictionaries added, one page's path a line.
+fn dictionaries_file() -> PathBuf {
+    colours::config_dir().join("mp-shell/dictionaries")
+}
+
+/// The dictionaries added whose pages are still there, with their names.
+fn dictionaries() -> Vec<(PathBuf, String)> {
+    let list = std::fs::read_to_string(dictionaries_file()).unwrap_or_default();
+    list.lines().map(PathBuf::from).filter(|p| p.is_file()).map(|p| (p.clone(), name(&p))).collect()
+}
+
+/// A page's name: its file's, less `.md`.
+fn name(page: &Path) -> String {
+    page.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// A setting file of mp-voice's made with `words`, or gone with `None`.
+fn set_file(path: &Path, words: Option<&str>) {
+    let done = match words {
+        Some(w) => mp_save::save(path, w),
+        None => std::fs::remove_file(path).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) }),
+    };
+    if let Err(e) = done {
+        eprintln!("mp-shell: {}: {e}", path.display());
     }
 }
 
@@ -275,11 +396,16 @@ fn notes<'a>(p: &'a Panel, page: Option<&'a Path>, voice: bool, c: Colours) -> E
     let pictures = &p.pictures;
     let name = page.and_then(Path::file_stem).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let name = text(name).size(BODY).font(MEDIUM).line_height(LINE_TIGHT).color(c.ink).wrapping(text::Wrapping::None);
-    let on = voice && page.is_some();
-    let (face, ink) = if on { (c.accent, c.on_accent) } else { (c.wash, c.ink) };
-    let mic = ask::press(image(pictures.mic.get(on)).width(ICON as f32).height(ICON as f32), CONTROL, GAP_2, face, ink, page.map(|_| Msg::Voice));
+    // A picture button, `accent` while `on`; `None` greys it.
+    let button = |picture: &Pair, on: bool, msg: Option<Msg>| {
+        let (face, ink) = if on { (c.accent, c.on_accent) } else { (c.wash, c.ink) };
+        ask::press(image(picture.get(on)).width(ICON as f32).height(ICON as f32), CONTROL, GAP_2, face, ink, msg)
+    };
+    let stamp = button(&pictures.clock, p.stamp && page.is_some(), page.map(|_| Msg::Stamp));
+    let book = measured(button(&pictures.book, p.words.is_some(), Some(Msg::Words)), Msg::WordsAt);
+    let mic = button(&pictures.mic, voice && page.is_some(), page.map(|_| Msg::Voice));
     let pick = ask::choice("Pick a Page", c.wash, c.ink, Some(Msg::Pick));
-    let top = row![container(name).width(Length::Fill).clip(true), mic, pick].spacing(GAP_2).align_y(Alignment::Center);
+    let top = row![container(name).width(Length::Fill).clip(true), stamp, book, mic, pick].spacing(GAP_2).align_y(Alignment::Center);
     let body: Element<'a, Msg> = match &p.shown {
         Shown::Nothing => space().into(),
         Shown::Page(page, _) => {
@@ -289,4 +415,17 @@ fn notes<'a>(p: &'a Panel, page: Option<&'a Path>, voice: bool, c: Colours) -> E
         Shown::Unread(why) => container(text(why.as_str()).size(BODY).color(c.muted)).center(Length::Fill).into(),
     };
     card::section(container(column![top, body].spacing(GAP_3)).padding(GAP_4).width(Length::Fill).height(Length::Fill), &c).into()
+}
+
+/// The dictionary menu, on the sheet's top layer (`Popout::over`), under its button and
+/// flush with its right side, inside the panel (the pointer on it holds the panel):
+/// None, each dictionary, Add a Dictionary. `room` is the sheet's.
+pub fn menu<'a>(p: &'a Panel, room: Size, c: Colours) -> Element<'a, Msg> {
+    let plain = |label: &'a str, picked: bool, pick: Msg| drop::Item::Plain(drop::Plain { label, picked, pick });
+    let mut rows = vec![plain("None", p.words.is_none(), Msg::PickWords(None))];
+    rows.extend(p.dictionaries.iter().enumerate().map(|(i, d)| plain(d.1.as_str(), p.words.as_ref() == Some(&d.0), Msg::PickWords(Some(i)))));
+    rows.push(plain("Add a Dictionary", false, Msg::AddWords));
+    let r = p.words_at;
+    let at = Point::new(r.x + r.width - drop::width(&rows), r.y + r.height + GAP_1);
+    drop::layer(rows, Some(&p.pictures.picked), c, at, room, Msg::WordsShut)
 }

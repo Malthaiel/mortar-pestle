@@ -443,6 +443,12 @@ impl Notes {
                 }
             }
             Message::Changed => {
+                // A key typed on the page saved it (each does): nothing else to read. It is
+                // read again when typing ends.
+                // shortcut: another change in the vault in that same moment waits for the next one.
+                if self.page.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).is_some_and(|disk| self.reading.ours(&disk)) {
+                    return Task::none();
+                }
                 if let Some(root) = self.root.clone() {
                     let open = std::mem::take(&mut self.open);
                     self.set_root(root);
@@ -450,6 +456,9 @@ impl Notes {
                 }
                 if let Some(page) = self.page.clone() {
                     self.shown = self.read(&page);
+                    if let Shown::Page(p) = &self.shown {
+                        self.reading.reread(p);
+                    }
                 }
             }
             Message::Page(act) => {
@@ -457,6 +466,15 @@ impl Notes {
                 let (task, left) = self.reading.act(act, p, Message::CopyDone);
                 match left {
                     Some(Act::Link(link)) => return Task::batch([task, self.follow(link)]),
+                    // Typing on it saved it: read again, the words typed in found on it.
+                    Some(Act::Saved) => {
+                        if let Some(page) = self.page.clone() {
+                            self.shown = self.read(&page);
+                            if let Shown::Page(p) = &self.shown {
+                                self.reading.reread(p);
+                            }
+                        }
+                    }
                     Some(Act::Spot(spot, r)) => {
                         self.spots.insert(spot, r.y);
                     }

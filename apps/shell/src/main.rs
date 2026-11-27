@@ -1955,7 +1955,11 @@ impl Shell {
             // The right panel on its screen's sheet, out of the frame's right side between
             // the bell's menu and the tools (Right Panel Split step 3).
             let popout = match self.right.as_ref().filter(|p| p.output == s.output()) {
-                Some(p) => popout.side(right::view(p, self.right_page.as_deref(), self.voice_page, *c).map(Message::Right), self.right_open(p), Message::RightPanel),
+                Some(p) => {
+                    let popout = popout.side(right::view(p, self.right_page.as_deref(), self.voice_page, *c).map(Message::Right), self.right_open(p), Message::RightPanel);
+                    // Its dictionary menu on the sheet's top layer (`Popout::over`).
+                    if p.words_menu && self.right_open(p) { popout.over(right::menu(p, Size::new(s.sheet_width, s.hole()), *c).map(Message::Right)) } else { popout }
+                }
                 None => popout,
             };
             // The tools on their screen's sheet, out of the bottom-right corner (Right Panel

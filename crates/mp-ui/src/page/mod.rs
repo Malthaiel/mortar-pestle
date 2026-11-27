@@ -11,12 +11,13 @@
 //! through (Obsidian's), lines `hairline`.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::ops::Range;
+use std::path::{Path, PathBuf};
 
 use iced::advanced::text::Paragraph as _;
 use iced::font::{Family, Style, Weight};
 use iced::widget::text::{Span, Wrapping};
-use iced::widget::{Column, column, container, image, mouse_area, row, space, stack, text};
+use iced::widget::{Column, column, container, image, mouse_area, row, space, stack, text, text_editor};
 use iced::{Alignment, Color, Element, Font, Length, Padding, Pixels, Rectangle, Renderer, Size, border, mouse};
 use crate::colours::Colours;
 use crate::icon::Pair;
@@ -85,6 +86,8 @@ const NAME_PICTURE_GAP: f32 = 8.0;
 const LINK_PICTURE_GAP: f32 = 4.0;
 /// Obsidian's code and tag size, of the words round them (`--font-smaller`).
 const SMALLER: f32 = 0.875;
+/// The room under a page's last block a click writes in (a new block at its end).
+const END_ROOM: f32 = 96.0;
 /// A missing link's strength (`--link-unresolved-opacity`).
 const MISSING: f32 = 0.7;
 /// Obsidian's step in for a list (`li` margin 3ch: three of its Inter noughts, its
@@ -190,6 +193,15 @@ pub enum Act {
     Fold(Fold, bool),
     /// The pointer onto (or off) the page details' heading.
     DetailsOver(bool),
+    /// Typing on the page (his ask 2026-11-26): a page-level block clicked (its words to
+    /// type in), the room under the last one clicked (a new block at the end), a key in
+    /// the words, Esc; `Saved`, handed back to the window: the page changed on the drive,
+    /// read it again (`reading::Reading::reread` after).
+    Edit(usize),
+    EditEnd,
+    Type(text_editor::Action),
+    Leave,
+    Saved,
 }
 
 /// What folds on a page (piece C): its details box, a callout by its count.
@@ -222,10 +234,16 @@ pub struct Look<'a> {
     pub open: &'a HashMap<Fold, f32>,
     /// The pointer on the details' heading (its fold arrow shows).
     pub details_over: bool,
+    /// The words being typed in, and where on the page they stand (in its words as read):
+    /// the blocks there are drawn as these words.
+    pub edit: Option<(Range<usize>, &'a text_editor::Content)>,
 }
 
 pub struct Page {
     pub title: String,
+    /// The page's file and its words as read (typing on it splices them).
+    pub path: PathBuf,
+    pub source: String,
     /// The picture picked for the page (`icons::Picks`), and for each link's page.
     picture: Option<char>,
     link_pictures: HashMap<usize, char>,
@@ -251,7 +269,7 @@ impl Page {
         let title = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         let dests = index.dests(&doc.links, path);
         let link_pictures = dests.iter().enumerate().filter_map(|(i, d)| if let Dest::File(p, _) = d { Some((i, picks.letter(p)?)) } else { None }).collect();
-        let mut page = Self { title, picture: picks.letter(path), link_pictures, dests, doc, pictures: HashMap::new(), columns: Default::default(), room, cuts: Default::default() };
+        let mut page = Self { title, path: path.to_path_buf(), source: source.to_string(), picture: picks.letter(path), link_pictures, dests, doc, pictures: HashMap::new(), columns: Default::default(), room, cuts: Default::default() };
         page.found();
         page
     }
@@ -305,7 +323,7 @@ impl Page {
         if !self.doc.details.is_empty() {
             page = page.push(self.details(l));
         }
-        page = page.push(self.blocks(&self.doc.blocks, self.room, l, false, Inside::default()));
+        page = page.push(self.blocks(&self.doc.blocks, self.room, l, false, Inside { top: true, ..Inside::default() }));
         if !self.doc.notes.is_empty() {
             let notes = Column::with_children(self.doc.notes.iter().enumerate().map(|(n, blocks)| {
                 let number = container(text(format!("{}.", n + 1)).size(TITLE).line_height(Pixels(high(TITLE, WORDS))).color(c.faint)).width((TITLE * STEP).round()).padding(Padding::default().right(GAP_2)).align_x(Alignment::End);
@@ -313,7 +331,10 @@ impl Page {
             }));
             page = page.push(container(column![rule(c), notes].spacing(GAP_4)).padding(Padding::default().top(GAP_4)));
         }
-        measured(container(page.padding(Padding::default().bottom(GAP_4 * 2.0))).max_width(LINE_WIDTH).width(Length::Fill), |r| Act::Spot(Spot::Top, r)).into()
+        // Under the last block, room a click writes a new one in (Obsidian's page ends in
+        // room to click under it).
+        let end = mouse_area(space().width(Length::Fill).height(END_ROOM)).on_press(Act::EditEnd).interaction(mouse::Interaction::Text);
+        measured(container(page.push(end)).max_width(LINE_WIDTH).width(Length::Fill), |r| Act::Spot(Spot::Top, r)).into()
     }
 
     /// Blocks one under another, 16 apart (2.5 times that over a heading after words);
@@ -321,7 +342,24 @@ impl Page {
     fn blocks<'a>(&'a self, blocks: &'a [Block], room: f32, l: &Look<'a>, done: bool, inside: Inside) -> Element<'a, Act> {
         let mut out = Column::new();
         let mut before: Option<&Block> = None;
-        for b in blocks {
+        // The page's own blocks: the one typed in drawn as its words (once, over all the
+        // blocks its words now span), each other one a click away from it.
+        let mut typed = false;
+        for (i, b) in blocks.iter().enumerate() {
+            let span = self.doc.spans.get(i).cloned().unwrap_or_default();
+            if let Some((at, content)) = l.edit.clone().filter(|_| inside.top)
+                && (span.start < at.end && at.start < span.end || at.is_empty() && span.start >= at.start)
+            {
+                if !typed {
+                    let gap = if before.is_some() { GAP_4 } else { 0.0 };
+                    out = out.push(container(self.typing(content, room, l)).padding(Padding::default().top(gap)));
+                    typed = true;
+                }
+                if !at.is_empty() {
+                    before = Some(b);
+                    continue;
+                }
+            }
             let gap = match (before, b) {
                 (None, _) => 0.0,
                 (Some(Block::Para(_) | Block::Code { .. } | Block::Table { .. } | Block::List { .. }), Block::Heading { .. }) => GAP_4 * 2.5,
@@ -331,10 +369,32 @@ impl Page {
                 _ if inside.item => 0.0,
                 _ => GAP_4,
             };
-            out = out.push(container(self.block(b, room, l, done, inside)).padding(Padding::default().top(gap)));
+            let drawn = self.block(b, room, l, done, Inside { top: false, ..inside });
+            let drawn: Element<'a, Act> = if inside.top { mouse_area(drawn).on_press(Act::Edit(i)).interaction(mouse::Interaction::Text).into() } else { drawn };
+            out = out.push(container(drawn).padding(Padding::default().top(gap)));
             before = Some(b);
         }
+        if let Some((_, content)) = l.edit.clone().filter(|_| inside.top && !typed) {
+            let gap = if before.is_some() { GAP_4 } else { 0.0 };
+            out = out.push(container(self.typing(content, room, l)).padding(Padding::default().top(gap)));
+        }
         out.into()
+    }
+
+    /// The words being typed in, in the page's words' size and lines (Obsidian's source
+    /// view of that block); Esc leaves them.
+    fn typing<'a>(&'a self, content: &'a text_editor::Content, room: f32, l: &Look<'a>) -> Element<'a, Act> {
+        crate::field::area("", content, &l.c)
+            .id(reading::typing())
+            .size(TITLE)
+            .line_height(Pixels(high(TITLE, WORDS)))
+            .width(room)
+            .on_action(Act::Type)
+            .key_binding(|key| match key.key {
+                iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape) => Some(text_editor::Binding::Custom(Act::Leave)),
+                _ => text_editor::Binding::from_key_press(key),
+            })
+            .into()
     }
 
     fn block<'a>(&'a self, b: &'a Block, room: f32, l: &Look<'a>, done: bool, inside: Inside) -> Element<'a, Act> {
@@ -607,7 +667,7 @@ impl Page {
         let c = l.c;
         let numbered = start.is_some();
         let step = if (numbered && inside.numbers) || (!numbered && inside.bullets) { (TITLE * NEST).round() } else { (TITLE * STEP).round() };
-        let within = Inside { item: true, bullets: inside.bullets || !numbered, numbers: inside.numbers || numbered, callout: inside.callout };
+        let within = Inside { item: true, bullets: inside.bullets || !numbered, numbers: inside.numbers || numbered, callout: inside.callout, top: false };
         let line = high(TITLE, WORDS);
         let bullet = (BULLET * TITLE).round();
         // Each item's room over and under, adding up on whole pixels as Obsidian's does.
@@ -701,6 +761,8 @@ struct Inside {
     numbers: bool,
     /// Inside a callout's blocks.
     callout: bool,
+    /// The page's own blocks (typing on the page reaches these).
+    top: bool,
 }
 
 /// A line's height on whole pixels. Every block's height is whole, so each line, face

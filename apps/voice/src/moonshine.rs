@@ -189,6 +189,20 @@ mod tests {
         assert_eq!(super::tidy("or, however it goes,, I forget. Um,, The"), "or, however it goes, I forget. Um, The");
     }
 
+    /// The dictionary's words reach the model: it takes `keyterms` on our streaming sizes
+    /// (it refuses them on the others). Needs a model on the drive; skipped without one.
+    #[test]
+    fn a_model_takes_a_dictionary() {
+        let dir = std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/share/mp-voice/tiny");
+        if !dir.is_dir() {
+            eprintln!("no tiny model on the drive: skipped");
+            return;
+        }
+        let stream = super::Stream::open(&dir, 2, &[("decode_incomplete_lines", "false"), ("keyterms", "Lady Geist,Mo & Krill,McGinnis")]).unwrap();
+        stream.add(&[0.0; super::RATE as usize]).unwrap();
+        assert_eq!(stream.finish().unwrap(), "");
+    }
+
     #[test]
     fn the_library_lists_a_models_files() {
         let files = super::files(4).unwrap();
