@@ -262,8 +262,9 @@ struct Settings {
     /// The Display page's screens and saved pick, read each time it is picked.
     screens: Vec<Screen>,
     main: Option<String>,
-    /// The Panels page's Calendar switch, read each time it is picked.
+    /// The Panels page's Calendar and Right panel switches, read each time it is picked.
     calendar: bool,
+    right: bool,
     wall: wallpaper::Page,
     /// The Appearance page's knot pick (true = TikTok), read each time it is picked.
     knot: bool,
@@ -278,8 +279,9 @@ struct Settings {
 enum Message {
     /// A main screen picked by plug name; `None` = Fastest.
     MainScreen(Option<String>),
-    /// The Calendar switched on or off (the Panels page).
+    /// The Calendar or the right panel switched on or off (the Panels page).
     Calendar(bool),
+    Right(bool),
     /// The knot's colours picked (the Appearance page): true = TikTok.
     Knot(bool),
     /// Voice typing switched on or off, a model size picked (its word), mp-voice's answer,
@@ -336,6 +338,7 @@ impl Settings {
             screens: Vec::new(),
             main: None,
             calendar: parts::on(parts::CALENDAR),
+            right: parts::on(parts::RIGHT),
             wall: wallpaper::Page::default(),
             knot: knot_tiktok(),
             voice: parts::on(parts::VOICE),
@@ -367,6 +370,13 @@ impl Settings {
                     tap();
                 }
                 Err(e) => eprintln!("mp-settings: saving the calendar switch: {e}"),
+            },
+            Message::Right(on) => match parts::set(parts::RIGHT, on) {
+                Ok(()) => {
+                    self.right = on;
+                    tap();
+                }
+                Err(e) => eprintln!("mp-settings: saving the right panel switch: {e}"),
             },
             Message::Knot(tiktok) if tiktok != self.knot => match save_knot(tiktok) {
                 Ok(()) => self.knot = tiktok,
@@ -405,6 +415,7 @@ impl Settings {
                 }
                 if tab == Tab::Panels {
                     self.calendar = parts::on(parts::CALENDAR);
+                    self.right = parts::on(parts::RIGHT);
                 }
                 if tab == Tab::Voice {
                     self.voice = parts::on(parts::VOICE);
@@ -691,12 +702,14 @@ impl Settings {
     }
 
     /// The Panels page: its title, then a row for each part of the desktop a switch takes
-    /// off (`mp_ui::parts`): the Calendar (Calendar Panel step 6), the default switch on
-    /// the right.
+    /// off (`mp_ui::parts`): the Calendar (Calendar Panel step 6), the right panel (Right
+    /// Panel Split step 3), the default switch on the right, the rows joined.
     fn panels(&self) -> Element<'_, Message> {
         let c = &self.colours;
         let calendar = self.setting("Calendar", "The left panel, Super+C and reminders", switch::toggle(self.calendar, c, Message::Calendar(!self.calendar)));
-        column![text("Panels").size(HEADER).line_height(LINE_TIGHT).color(c.ink), self.joined(calendar, 0, 1, None)].spacing(GAP_2).into()
+        let right = self.setting("Right panel", "Notes and the browser, from the right edge", switch::toggle(self.right, c, Message::Right(!self.right)));
+        let rows = column![self.joined(calendar, 0, 2, None), self.joined(right, 1, 2, None)].spacing(GAP_JOIN);
+        column![text("Panels").size(HEADER).line_height(LINE_TIGHT).color(c.ink), rows].spacing(GAP_2).into()
     }
 
     /// The Voice page: voice typing on / off (`mp_ui::parts`), then the model sizes as

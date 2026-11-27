@@ -13,6 +13,9 @@ pub const CALENDAR: &str = "calendar";
 /// Voice typing (Settings' Voice page): off, Super+V leaves niri's file and `mp-voice` ends
 /// at once (it reads `voice-off` itself: it has no window kit, so no mp-ui).
 pub const VOICE: &str = "voice";
+/// The right panel (Right Panel Split step 3): off, its band opens nothing and one showing
+/// shuts.
+pub const RIGHT: &str = "right-panel";
 
 fn file(part: &str) -> PathBuf {
     crate::colours::config_dir().join(format!("mp-ui/{part}-off"))

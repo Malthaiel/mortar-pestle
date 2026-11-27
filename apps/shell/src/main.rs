@@ -41,6 +41,7 @@ mod popout;
 mod popups;
 mod record;
 mod recorder;
+mod right;
 mod share;
 mod shapes;
 mod side;
@@ -176,6 +177,16 @@ struct Shell {
     /// shell runs (Caelestia's `props`).
     tools: Option<Tools>,
     tools_shown: [bool; 2],
+    /// The right panel while it shows (Right Panel Split step 3), what it keeps while
+    /// shut, the page its Notes tab shows (kept between starts, `right::saved_page`),
+    /// voice into that page on (`right::voice_on`), switched on in Settings
+    /// (`mp_ui::parts::RIGHT`), and the page's fonts loaded (on its first open).
+    right: Option<right::Panel>,
+    right_kept: right::Kept,
+    right_page: Option<std::path::PathBuf>,
+    voice_page: bool,
+    right_on: bool,
+    page_fonts: bool,
     /// The bell's list while a sheet shows (`notices_list::Data`, `bell_sync`), whether
     /// it shows (`notices::panel`), and where it was as it last shut, for the next open
     /// (the reopen-as-shut rule, his pick 2026-11-23): the list tells it each layout, as
@@ -192,6 +203,7 @@ struct Shell {
     /// way, his pick 2026-11-24).
     calendar_to: Option<String>,
     tools_to: Option<String>,
+    right_to: Option<String>,
     /// The calendar's saved file, read at start and again on each open if it changed.
     calendar_file: calendar::Store,
     /// Where the calendar's reminders have got to.
@@ -481,6 +493,11 @@ enum Message {
     /// press in them.
     Tools(MenuEvent),
     Tool(recorder::Tool),
+    /// The right panel's own word on the sheet (hover, out, closed), a press in it, and
+    /// its lists' spots read as it shut.
+    RightPanel(MenuEvent),
+    Right(right::Msg),
+    RightShut(Vec<(iced::widget::Id, iced::Vector)>),
     /// The left panel's own (its sheet, `mp_ui::drawer`), a day picked in it, Super+C.
     Left(mp_ui::drawer::Event),
     Cal(calendar::Act),
@@ -599,6 +616,12 @@ impl Shell {
             popups: Vec::new(),
             tools: None,
             tools_shown: [false; 2],
+            right: None,
+            right_kept: right::Kept::default(),
+            right_page: right::saved_page(),
+            voice_page: right::voice_on(),
+            right_on: mp_ui::parts::on(mp_ui::parts::RIGHT),
+            page_fonts: false,
             bell: None,
             bell_shows: false,
             bell_kept: Default::default(),
@@ -606,6 +629,7 @@ impl Shell {
             calendar_kept: calendar::Kept::default(),
             calendar_to: None,
             tools_to: None,
+            right_to: None,
             calendar_file: calendar::load(),
             reminded: calendar::Reminded::new(),
             calendar_on: mp_ui::parts::on(mp_ui::parts::CALENDAR),
@@ -621,7 +645,7 @@ impl Shell {
     fn subscription(&self) -> Subscription<Message> {
         // While the Start menu shows: a click on the shell's own surfaces closes it (a
         // click on a window never reaches it, see `open_start`).
-        let popped = self.tools.is_some() || self.calendar.is_some() || self.screens.values().any(|s| s.menu.is_some() && s.opened);
+        let popped = self.tools.is_some() || self.right.is_some() || self.calendar.is_some() || self.screens.values().any(|s| s.menu.is_some() && s.opened);
         let clicks = self.start.is_some().then(|| {
             iced::event::listen_with(|event, _, id| match event {
                 iced::Event::Mouse(mouse::Event::ButtonPressed(_)) => Some(Message::Clicked(id)),
@@ -696,6 +720,10 @@ impl Shell {
             left.unwrap_or_else(Subscription::none),
             pop.unwrap_or_else(Subscription::none),
             self.capture.ticks().map(|()| Message::CaptureTick),
+            // While the right panel shows: its page's folder watched (the page read again
+            // when it changes: voice words added, edits in Notes), frames while a fold moves.
+            self.right.as_ref().zip(self.right_page.as_ref()).map_or_else(Subscription::none, |(_, page)| mp_ui::watch::changes(page.clone(), right::folder(page)).map(|_| Message::Right(right::Msg::Changed))),
+            if self.right.as_ref().is_some_and(|p| p.reading.moving(iced::time::Instant::now())) { iced::window::frames().map(|now| Message::Right(right::Msg::Frame(now))) } else { Subscription::none() },
             music::bus::calls().map(Message::MusicCall),
             self.music.as_ref().map_or_else(Subscription::none, music::Music::subscription),
             self.shell_events.listen().filter_map(|event| match event {
@@ -737,7 +765,7 @@ impl Shell {
             } else if left {
                 self.calendar.iter_mut().for_each(|p| p.hold.shut = true);
             } else {
-                self.tools.iter_mut().for_each(|p| p.hold.shut = true);
+                self.right.iter_mut().for_each(|p| p.hold.shut = true);
             }
         }
         Task::batch([task, shut])
@@ -762,21 +790,18 @@ impl Shell {
     /// none: niri's active one).
     fn opened(&self) -> (Option<Option<String>>, Option<String>, Option<String>) {
         let music = self.music.as_ref().filter(|m| m.open()).map(|m| m.screen().map(str::to_string));
-        (music, self.tools.as_ref().filter(|p| p.open()).map(|p| p.output.clone()), self.calendar.as_ref().filter(|p| p.open()).map(|p| p.output.clone()))
+        (music, self.right.as_ref().filter(|p| self.right_open(p)).map(|p| p.output.clone()), self.calendar.as_ref().filter(|p| p.open()).map(|p| p.output.clone()))
     }
 
-    /// Whether the music box and the left panel (`left`) overlap on screen `output`, each
-    /// where its own code places it. The tools sit at the screen's bottom, under the box:
-    /// they never meet it (step 3's right panel, its column, comes back here).
+    /// Whether the music box and the left (`left`) or right panel overlap on screen
+    /// `output`, each where its own code places it. The tools sit at the screen's bottom,
+    /// under the box: they never meet it.
     fn crowded(&self, output: &str, left: bool) -> bool {
-        if !left {
-            return false;
-        }
         let Some(s) = self.screens.values().find(|s| s.output() == output) else { return false };
         let screen = s.size();
         let frame = mp_ui::blob::Frame::read(screen);
         let left_rest = || self.calendar.as_ref().filter(|p| p.output == output).map_or_else(|| calendar::column(&frame), |p| calendar::rest(p, &frame));
-        let (b, c) = (mp_ui::drawer::rest(screen.width, music::size()), left_rest());
+        let (b, c) = (mp_ui::drawer::rest(screen.width, music::size()), if left { left_rest() } else { popout::column(&frame) });
         b.x < c.x + c.width && c.x < b.x + b.width
     }
 
@@ -840,8 +865,9 @@ impl Shell {
             }
             Message::ScreenRemoved(output) => {
                 if let Some(s) = self.screens.remove(&output) {
-                    // Its tools go with its sheet.
+                    // Its tools and right panel go with its sheet.
                     self.tools.take_if(|p| p.output == s.output());
+                    self.right.take_if(|p| p.output == s.output());
                     let left = self.calendar.take_if(|p| p.output == s.output()).map(|p| {
                         let id = p.id;
                         self.calendar_kept = p.kept();
@@ -896,6 +922,12 @@ impl Shell {
             Message::MusicHover(id, on) => return self.music_hover(id, on),
             Message::Menu(id, event) if self.start.as_ref().is_some_and(|s| s.id == id) => return self.start_event(event),
             Message::Tools(event) => return self.tools_event(event),
+            Message::RightPanel(event) => return self.right_event(event),
+            Message::Right(msg) => {
+                let Some(p) = &mut self.right else { return Task::none() };
+                return p.update(msg, &mut self.right_page, &mut self.voice_page).map(Message::Right);
+            }
+            Message::RightShut(spots) => return self.right_shut(spots),
             Message::Tool(tool) => return self.tool(tool),
             Message::NoticeBox(id, event) => return self.notices_event(id, event),
             Message::Left(event) => return self.left_event(event),
@@ -915,7 +947,11 @@ impl Shell {
                 return self.show_notices(None);
             }
             Message::Zone(id, on) if self.screens.values().any(|s| s.calendar_zone == id) => return self.left_hover(id, on),
-            Message::Zone(id, on) => return self.tools_hover(id, on),
+            Message::Zone(id, on) if self.screens.values().any(|s| s.side_zone == id) => return self.right_hover(id, on),
+            Message::Zone(id, on) => {
+                // The tools' corner holds the right panel over it too (`Panel::open`).
+                return self.tools_hover(id, on);
+            }
             Message::MusicCall(call) => return self.music_call(call),
             Message::Music(m) => return self.music.as_mut().map_or_else(Task::none, |music| music.update(m)),
             Message::Menu(id, event) => return self.menu_event(id, event),
@@ -959,6 +995,15 @@ impl Shell {
                 }
                 if let Some(p) = &mut self.tools {
                     p.pictures = recorder::Pictures::new(&self.colours);
+                }
+                if let Some(p) = &mut self.right {
+                    p.pictures = right::Pictures::new(&self.colours);
+                }
+                // Switched off in Settings: a right panel showing shuts.
+                self.right_on = mp_ui::parts::on(mp_ui::parts::RIGHT);
+                if !self.right_on {
+                    self.right_to = None;
+                    self.right.iter_mut().for_each(|p| p.hold.shut = true);
                 }
                 if let Some(d) = &mut self.bell {
                     d.pictures = notices_list::Pictures::new(&self.colours);
@@ -1045,9 +1090,11 @@ impl Shell {
     fn hover(&mut self, id: Id) -> Task<Message> {
         let Some(strip) = self.screens.values().find(|s| s.strip == id || s.menu == Some(id)).map(|s| s.strip) else { return Task::none() };
         let bar = self.bar_over == Some(strip);
-        // shortcut: the right edge strip held a right-side menu while a side panel opened
-        // under it (his ask 2026-11-21); the tools join nothing, so none does till step 3's
-        // right panel brings it back.
+        // The pointer gone on from a menu still out to the right panel's band there: the
+        // menu stays (his ask 2026-11-21: the panel opens under it). Onto the panel itself
+        // it goes (his ask 2026-11-22).
+        let output = self.screens.values().find(|s| s.strip == strip).map(|s| s.output().to_string());
+        let side = self.right.as_ref().is_some_and(|p| Some(&p.output) == output.as_ref() && !p.hold.shut && p.hold.on_edge());
         let Some(s) = self.screen(id) else { return Task::none() };
         let on = s.buttons.iter().find(|(_, b)| b.over).map(|(p, _)| *p);
         if let Some(pop) = on {
@@ -1057,7 +1104,7 @@ impl Shell {
             // and menu (Right Panel Split step 1, his pick 5: the pin still holds it).
             s.shown = Pop::Bell;
         }
-        s.opened = on.is_some() || s.menu_over || s.pinned;
+        s.opened = on.is_some() || s.menu_over || s.pinned || (side && !s.menu_in);
         if !s.opened {
             return Task::none();
         }
@@ -1068,7 +1115,7 @@ impl Shell {
     /// Screen `output`'s sheet goes once nothing is on it: the bar's menu all the way in,
     /// no tools and no pop-ups there.
     fn close_sheet(&mut self, output: &str) -> Task<Message> {
-        let side = self.tools.as_ref().is_some_and(|p| p.output == output);
+        let side = self.tools.as_ref().is_some_and(|p| p.output == output) || self.right.as_ref().is_some_and(|p| p.output == output);
         let Some(s) = self.screens.values_mut().find(|s| s.output() == output) else { return Task::none() };
         if side || s.opened || !s.menu_in || !s.notices_in {
             return Task::none();
@@ -1082,7 +1129,7 @@ impl Shell {
     /// go otherwise.
     fn sheet_keys(&self, output: &str) -> Task<Message> {
         let Some(s) = self.screens.values().find(|s| s.output() == output) else { return Task::none() };
-        let side = self.tools.as_ref().is_some_and(|p| p.output == output && p.hold.keys());
+        let side = self.tools.as_ref().is_some_and(|p| p.output == output && p.hold.keys()) || self.right.as_ref().is_some_and(|p| p.output == output && p.hold.keys());
         s.menu.map_or_else(Task::none, |id| keys(id, s.menu_over || side || self.bar_over == Some(s.strip)))
     }
 
@@ -1126,6 +1173,9 @@ impl Shell {
         if let Some(p) = self.tools.as_mut().filter(|p| p.output == output) {
             (p.hold.shut, p.menu) = (true, None);
         }
+        if let Some(p) = self.right.as_mut().filter(|p| p.output == output) {
+            p.hold.shut = true;
+        }
         // Shut under a resting pointer: the window there takes the keys (the sheet is
         // pinned to the screen's right edge, its top on the bar's edge).
         let width = s.sheet_width;
@@ -1159,6 +1209,10 @@ impl Shell {
             MenuEvent::Hover(on) => {
                 s.menu_over = on;
                 let output = s.output().to_string();
+                // The pointer on the bar's menu holds the right panel under it, as the bar does.
+                if let Some(p) = self.right.as_mut().filter(|p| p.output == output) {
+                    p.menu = on && !p.leaving;
+                }
                 return Task::batch([self.sheet_keys(&output), self.hover(id)]);
             }
             MenuEvent::Closed if !s.opened => {
@@ -1612,6 +1666,99 @@ impl Shell {
         Task::none()
     }
 
+    /// Whether the right panel `p` shows: its own rule, the pointer on the tools or their
+    /// corner under it holding it too (Caelestia's `inSidebarArea`).
+    fn right_open(&self, p: &right::Panel) -> bool {
+        p.open(self.tools.as_ref().is_some_and(|t| t.output == p.output && t.hold.keys()))
+    }
+
+    /// The pointer came onto or left the right band's zone: the right panel opens there when
+    /// none shows (switched on in Settings) and holds while it is there; one on another
+    /// screen moves here, as the tools do (`tools_hover`, `right_shut`).
+    fn right_hover(&mut self, id: Id, on: bool) -> Task<Message> {
+        let Some(s) = self.screens.values().find(|s| s.side_zone == id) else { return Task::none() };
+        let (hole, name, strip) = (s.hole(), s.output().to_string(), s.strip);
+        let opened = match &mut self.right {
+            Some(p) if p.output == name => {
+                p.hold.edge(on);
+                self.sheet_keys(&name)
+            }
+            Some(p) if on && hole > 0.0 => {
+                p.hold.shut = true;
+                self.right_to = Some(name);
+                Task::none()
+            }
+            // Off this zone again before it moved here: it only goes.
+            Some(_) => {
+                self.right_to.take_if(|o| *o == name);
+                Task::none()
+            }
+            None if on && hole > 0.0 && self.right_on => self.open_right(name),
+            None => Task::none(),
+        };
+        // The bar's menu there stays while the pointer is on it.
+        Task::batch([opened, self.hover(strip)])
+    }
+
+    /// The right panel, opened from its band on screen `name`: its page read, on its
+    /// screen's sheet (made now when the bar's menu has none); the page's fonts loaded
+    /// on its first open (356 KB, `page::FONTS`).
+    fn open_right(&mut self, name: String) -> Task<Message> {
+        let bar = self.bar_over.is_some_and(|b| self.screens.values().any(|s| s.strip == b && s.output() == name));
+        let menu = self.screens.values().any(|s| s.output() == name && s.menu_over);
+        self.right = Some(right::Panel::new(name.clone(), bar, menu, &self.right_kept, self.right_page.as_deref(), &self.colours));
+        let fonts = if std::mem::replace(&mut self.page_fonts, true) { Task::none() } else { Task::batch(mp_ui::page::FONTS.map(|f| iced::font::load(f).discard())) };
+        let Some(s) = self.screens.values_mut().find(|s| s.output() == name) else { return fonts };
+        if s.menu.is_none() {
+            return Task::batch([fonts, sheet(s, bar)]);
+        }
+        Task::batch([fonts, self.sheet_keys(&name)])
+    }
+
+    /// The right panel's own word on the sheet: the pointer on it, its slide's way, gone
+    /// in (its lists' spots read off it first, then `right_shut`).
+    fn right_event(&mut self, event: MenuEvent) -> Task<Message> {
+        let open = self.right.as_ref().is_some_and(|p| self.right_open(p));
+        let Some(p) = &mut self.right else { return Task::none() };
+        match event {
+            MenuEvent::Hover(on) => {
+                p.hold.hover(on);
+                let output = p.output.clone();
+                let strip = self.screens.values().find(|s| s.output() == output).map(|s| s.strip);
+                return Task::batch([self.sheet_keys(&output), strip.map_or_else(Task::none, |id| self.hover(id))]);
+            }
+            MenuEvent::Dismiss => p.hold.shut = true,
+            // On its way out, it has been laid out: its lists back where they were as it
+            // shut.
+            MenuEvent::Out(out) => {
+                p.leaving = !out;
+                if out {
+                    return mp_ui::scroll::back(&std::mem::take(&mut p.back));
+                }
+            }
+            // Gone in: what it keeps read off it while it still shows (a read sent as it
+            // was dropped found nothing: the left panel's find, 2026-11-23).
+            MenuEvent::Closed if !open => return mp_ui::scroll::spots(vec![right::list()]).map(Message::RightShut),
+            _ => {}
+        }
+        Task::none()
+    }
+
+    /// The right panel all the way in, its spots read: kept for the next open (the tab,
+    /// the spots) and dropped, unless it opened again meanwhile (then a move is off too).
+    /// On its way to another screen (`right_hover`), it opens there.
+    fn right_shut(&mut self, spots: Vec<(iced::widget::Id, iced::Vector)>) -> Task<Message> {
+        let open = self.right.as_ref().is_some_and(|p| self.right_open(p));
+        let Some(p) = self.right.take_if(|_| !open) else {
+            self.right_to = None;
+            return Task::none();
+        };
+        self.right_kept = right::Kept { tab: p.tab, spots };
+        let close = self.close_sheet(&p.output);
+        let moved = self.right_to.take().map_or_else(Task::none, |name| self.open_right(name));
+        Task::batch([close, moved])
+    }
+
     /// The tools gone in: dropped, unless they opened again meanwhile (then a move to
     /// another screen is off too). On their way to another screen (`tools_hover`), they
     /// open there.
@@ -1647,8 +1794,12 @@ impl Shell {
     /// Strips; not the notices, which come by themselves, his pick). The music box answers
     /// to its own button only since Caelestia Menus step 2 (`music_hover`).
     fn bar_held(&mut self, strip: Id) -> Task<Message> {
+        let on = self.bar_over == Some(strip);
         let Some(s) = self.screens.values().find(|s| s.strip == strip) else { return Task::none() };
         let output = s.output().to_string();
+        if let Some(p) = self.right.as_mut().filter(|p| p.output == output) {
+            p.bar = on && !p.leaving;
+        }
         self.sheet_keys(&output)
     }
 
@@ -1801,6 +1952,12 @@ impl Shell {
             // (Caelestia Menus step 4).
             let cards = popups::Popups { cards: &self.popups, colours: *c, pictures: &self.pictures.notices };
             let popout = popout::Popout::new(pages, current, s.opened, s.size(), *c, move |e| Message::Menu(id, e)).notices(Box::new(cards), move |e| Message::NoticeBox(id, e));
+            // The right panel on its screen's sheet, out of the frame's right side between
+            // the bell's menu and the tools (Right Panel Split step 3).
+            let popout = match self.right.as_ref().filter(|p| p.output == s.output()) {
+                Some(p) => popout.side(right::view(p, self.right_page.as_deref(), self.voice_page, *c).map(Message::Right), self.right_open(p), Message::RightPanel),
+                None => popout,
+            };
             // The tools on their screen's sheet, out of the bottom-right corner (Right Panel
             // Split step 2); their clock re-drawn with each `CaptureTick`.
             let Some(p) = self.tools.as_ref().filter(|p| p.output == s.output()) else { return popout.into() };

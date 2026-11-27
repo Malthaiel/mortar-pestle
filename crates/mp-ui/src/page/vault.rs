@@ -1,15 +1,16 @@
 //! A vault's folders and pages as Obsidian's side list shows them: folders first, then
-//! the files, each A to Z as people count (`mp_ui::sort::natural`); `.md` pages (shown
+//! the files, each A to Z as people count (`crate::sort::natural`); `.md` pages (shown
 //! without their end), pictures and PDFs; dot-folders (`.obsidian`, `.trash`) and every
 //! other file left out. The list of vaults: `~/.config/mp-notes/vaults`, one folder a
-//! line (nothing personal in the code).
+//! line (nothing personal in the code). Moved here from Notes (Right Panel Split step 3,
+//! 2026-11-26): the shell's right panel finds a page's vault and its links the same way.
 
 use std::collections::HashSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-/// What a file is (moved into `mp_ui::page` with the page, Voice Notes step 4).
-pub use mp_ui::page::{Kind, kind};
+/// What a file is.
+pub use super::{Kind, kind};
 
 pub struct Entry {
     pub path: PathBuf,
@@ -61,7 +62,7 @@ fn walk(folder: &Path, depth: usize, out: &mut Vec<Entry>, seen: &mut HashSet<Pa
             Some((name.to_lowercase(), Entry { name: shown(&name, kind), path, depth, kind }))
         })
         .collect();
-    here.sort_by(|(a, x), (b, y)| (y.kind == Kind::Folder).cmp(&(x.kind == Kind::Folder)).then_with(|| mp_ui::sort::natural(a, b)));
+    here.sort_by(|(a, x), (b, y)| (y.kind == Kind::Folder).cmp(&(x.kind == Kind::Folder)).then_with(|| crate::sort::natural(a, b)));
     for (_, e) in here {
         let sub = (e.kind == Kind::Folder).then(|| e.path.clone());
         out.push(e);
@@ -77,12 +78,17 @@ pub fn folders(root: &Path, tree: &[Entry]) -> Vec<PathBuf> {
 }
 
 fn list_file() -> PathBuf {
-    mp_ui::colours::config_dir().join("mp-notes/vaults")
+    crate::colours::config_dir().join("mp-notes/vaults")
 }
 
 /// The vaults, in the list's order.
 pub fn vaults() -> Vec<PathBuf> {
     std::fs::read_to_string(list_file()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(PathBuf::from).collect()).unwrap_or_default()
+}
+
+/// The vault holding `path` (the deepest, for one inside another), else its own folder.
+pub fn root(vaults: &[PathBuf], path: &Path) -> Option<PathBuf> {
+    vaults.iter().filter(|v| path.starts_with(v)).max_by_key(|v| v.as_os_str().len()).cloned().or_else(|| path.parent().map(Path::to_path_buf))
 }
 
 /// A new vault at the list's end.

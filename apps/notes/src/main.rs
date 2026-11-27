@@ -8,7 +8,6 @@
 //! One window; a second start hands its file over (`bus`).
 
 mod bus;
-mod tree;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -24,11 +23,13 @@ use mp_ui::measured::measured;
 use mp_ui::pill::{self, Highlight};
 use mp_ui::seam::{self, Seam};
 use mp_ui::style::{BODY, GAP_1, GAP_2, GAP_3, GAP_4, ICON, ICON_SM, LINE_TIGHT, ROUND_MEDIUM};
-use mp_ui::page::{self, doc, fold, icons, links};
+use mp_ui::page::{self, doc, icons, links};
 use mp_ui::{FONT_TTF, MEDIUM, ask, pic, scroll, search};
 
 use links::{Dest, Index};
-use page::{Act, Fold, Look, Page, Spot};
+use page::reading::Reading;
+use page::{Act, Page, Spot};
+use mp_ui::page::vault as tree;
 use tree::{Entry, Kind};
 
 /// The window's name to niri.
@@ -39,8 +40,6 @@ const APP_ID: &str = "mp-notes";
 const SIDE: f32 = 300.0;
 const SIDE_MIN: f32 = 200.0;
 const SIDE_MOST: f32 = 0.8;
-/// Obsidian's copy button shows its check this long (`setTimeout(..., 1e3)`).
-const COPIED: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// Obsidian's prompt, which Iconize's picker is: 700 wide, at most four fifths of the
 /// window, at most 70% of it high (`--prompt-width`, `--prompt-max-width`,
@@ -161,20 +160,14 @@ struct Notes {
     spots: HashMap<Spot, f32>,
     /// Where to scroll once the place is measured.
     jump: Option<Jump>,
-    /// The code block under the pointer; the one just copied (and which copy).
-    code_in: Option<usize>,
-    copied: Option<(usize, u64)>,
-    copies: u64,
+    /// The page's code blocks pointed at and copied, its folds, its details' heading
+    /// (`page::reading`, shared with the shell's right panel).
+    reading: Reading,
     /// The pictures picked for folders and files.
     picks: icons::Picks,
     /// The right-click menu's folder or file, and where it opened.
     context: Option<(PathBuf, Point)>,
     picker: Option<Picker>,
-    /// Each fold pressed on the page (piece C) moving open or shut, and how open each
-    /// is at the last frame (what the page draws); the pointer on the details' heading.
-    folds: HashMap<Fold, mp_ui::motion::Tween>,
-    unfolded: HashMap<Fold, f32>,
-    details_over: bool,
 }
 
 /// The picture picker for `path` (Iconize's: Obsidian's prompt holding a grid of tiles).
@@ -278,15 +271,10 @@ impl Notes {
             index: Index::default(),
             spots: HashMap::new(),
             jump: None,
-            code_in: None,
-            copied: None,
-            copies: 0,
+            reading: Reading::default(),
             picks: icons::Picks::load(),
             context: None,
             picker: None,
-            folds: HashMap::new(),
-            unfolded: HashMap::new(),
-            details_over: false,
         };
         match start {
             Some(p) => notes.go(p, true),
@@ -316,8 +304,7 @@ impl Notes {
             return;
         }
         // The vault holding it (the deepest, for one inside another), else its own folder.
-        let root = self.vaults.iter().filter(|v| path.starts_with(v)).max_by_key(|v| v.as_os_str().len()).cloned().or_else(|| path.parent().map(Path::to_path_buf));
-        if let Some(root) = root
+        if let Some(root) = tree::root(&self.vaults, &path)
             && self.root.as_ref() != Some(&root)
         {
             self.set_root(root);
@@ -333,9 +320,7 @@ impl Notes {
         self.shown = self.read(&path);
         self.page = Some(path);
         self.spots.clear();
-        self.folds.clear();
-        self.unfolded.clear();
-        self.details_over = false;
+        self.reading = Reading::default();
         self.jump = Some(Jump::Top);
     }
 
@@ -467,42 +452,20 @@ impl Notes {
                     self.shown = self.read(&page);
                 }
             }
-            Message::Page(Act::Link(link)) => return self.follow(link),
-            Message::Page(Act::CodeIn(at)) => self.code_in = at,
-            Message::Page(Act::DetailsOver(over)) => self.details_over = over,
-            Message::Page(Act::Fold(f, was_open)) => {
-                let now = iced::time::Instant::now();
-                let (to, motion) = if was_open { (0.0, fold::SHUT) } else { (1.0, fold::OPEN) };
-                let t = self.folds.entry(f).or_insert_with(|| mp_ui::motion::Tween::new(if was_open { 1.0 } else { 0.0 }, motion));
-                t.go_with(to, now, motion);
-                self.unfolded.insert(f, t.value(now));
-            }
-            Message::Frame(now) => {
-                for (f, t) in &self.folds {
-                    self.unfolded.insert(*f, t.value(now));
+            Message::Page(act) => {
+                let Shown::Page(p) = &mut self.shown else { return Task::none() };
+                let (task, left) = self.reading.act(act, p, Message::CopyDone);
+                match left {
+                    Some(Act::Link(link)) => return Task::batch([task, self.follow(link)]),
+                    Some(Act::Spot(spot, r)) => {
+                        self.spots.insert(spot, r.y);
+                    }
+                    _ => {}
                 }
+                return task;
             }
-            Message::Page(Act::Copy(at)) => {
-                let Shown::Page(p) = &self.shown else { return Task::none() };
-                let words = code_text(&p.doc.blocks, at).unwrap_or_default();
-                self.copies += 1;
-                self.copied = Some((at, self.copies));
-                let n = self.copies;
-                return Task::batch([iced::clipboard::write(words), mp_ui::off(move || std::thread::sleep(COPIED), move |_| Message::CopyDone(n))]);
-            }
-            Message::CopyDone(n) => {
-                if self.copied.is_some_and(|(_, c)| c == n) {
-                    self.copied = None;
-                }
-            }
-            Message::Page(Act::Spot(spot, r)) => {
-                self.spots.insert(spot, r.y);
-                if let (Spot::Top, Shown::Page(p)) = (spot, &mut self.shown)
-                    && (p.room - r.width).abs() >= 1.0
-                {
-                    p.room = r.width;
-                }
-            }
+            Message::Frame(now) => self.reading.frame(now),
+            Message::CopyDone(n) => self.reading.copy_done(n),
             Message::Colours => {
                 self.colours = colours::load();
                 self.pictures = Pictures::new(&self.colours);
@@ -662,7 +625,7 @@ impl Notes {
             all.push(mp_ui::watch::changes((), tree::folders(root, &self.tree)).map(|()| Message::Changed));
         }
         // Frames only while a fold moves, and one past its end so it lands there.
-        if self.folds.iter().any(|(f, t)| t.moving(iced::time::Instant::now()) || self.unfolded.get(f) != Some(&t.value(iced::time::Instant::now()))) {
+        if self.reading.moving(iced::time::Instant::now()) {
             all.push(window::frames().map(Message::Frame));
         }
         Subscription::batch(all)
@@ -894,7 +857,7 @@ impl Notes {
         match &self.shown {
             Shown::Nothing => space().into(),
             Shown::Page(p) => {
-                let look = Look { c, check: &self.pictures.tick, copy: &self.pictures.copy, copied: &self.pictures.copied, hover: self.code_in, done: self.copied.map(|(at, _)| at), open: &self.unfolded, details_over: self.details_over };
+                let look = self.reading.look(c, &self.pictures.tick, &self.pictures.copy, &self.pictures.copied);
                 let drawn = container(p.view(&look).map(Message::Page)).padding([0.0, GAP_4]).width(Length::Fill).align_x(Alignment::Center);
                 scroll::list(drawn, c).id(page_id()).height(Length::Fill).into()
             }
@@ -902,16 +865,6 @@ impl Notes {
             Shown::Unread(why) => container(text(why.as_str()).size(BODY).color(c.muted)).center(Length::Fill).into(),
         }
     }
-}
-
-/// The words of the page's code block `at` (counted as `doc` counts them).
-fn code_text(blocks: &[doc::Block], at: usize) -> Option<String> {
-    blocks.iter().find_map(|b| match b {
-        doc::Block::Code { text, at: a } if *a == at => Some(text.clone()),
-        doc::Block::Quote(inner) | doc::Block::Callout { blocks: inner, .. } => code_text(inner, at),
-        doc::Block::List { items, .. } => items.iter().find_map(|i| code_text(&i.blocks, at)),
-        _ => None,
-    })
 }
 
 /// Keys the window didn't take, the mouse's back / forward buttons, and where the

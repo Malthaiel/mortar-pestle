@@ -259,6 +259,23 @@ fn run(sig: i32) -> Result<(), String> {
         eprintln!("mp-voice: nothing to type");
         return Ok(());
     }
+    // Voice into the page (the right panel's voice button, Voice Notes step 5): while
+    // `voice-page` holds a page (the shell writes it), each hold is a new line at that
+    // page's end instead of typing; the page gone, typed as usual, with a notice.
+    if let Ok(page) = fs::read_to_string(config().join("voice-page")) {
+        let page = PathBuf::from(page.trim_end());
+        match fs::read(&page) {
+            Ok(mut all) => {
+                all.extend(page_line(&all, &words));
+                mp_save::save(&page, &all).map_err(|e| format!("{}: {e}", page.display()))?;
+                eprintln!("mp-voice: added a line to the page");
+                return Ok(());
+            }
+            Err(e) => {
+                notice(0, "Voice page not found", &format!("{}: {e}. Typed instead.", page.display()));
+            }
+        }
+    }
     let typing = Instant::now();
     // A space after, so the next hold's words don't run on.
     let text = format!("{words} ");
@@ -267,6 +284,12 @@ fn run(sig: i32) -> Result<(), String> {
     Ok(())
 }
 
+
+/// What a hold adds to a page `all`: its words on a line of their own, ending the file.
+fn page_line(all: &[u8], words: &str) -> Vec<u8> {
+    let start = if all.is_empty() || all.ends_with(b"\n") { "" } else { "\n" };
+    format!("{start}{words}\n").into_bytes()
+}
 
 /// Reads pw-record's sound (little-endian floats) and sends it on in pieces as it comes.
 fn listen(mut sound: impl Read, tx: &mpsc::Sender<Vec<f32>>) {
@@ -377,6 +400,13 @@ fn usage() -> (i64, f64) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_hold_is_a_line_at_the_page_end() {
+        assert_eq!(super::page_line(b"", "hi"), b"hi\n");
+        assert_eq!(super::page_line(b"# Page\n", "hi"), b"hi\n");
+        assert_eq!(super::page_line(b"# Page", "hi"), b"\nhi\n");
+    }
+
     use super::*;
 
     #[test]

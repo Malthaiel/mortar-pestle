@@ -32,6 +32,8 @@ pub mod fold;
 pub mod icons;
 pub mod links;
 pub mod props;
+pub mod reading;
+pub mod vault;
 
 /// Rubik's own slanted letters, trimmed to the Latin ones (`assets/README.md`).
 pub const ITALIC_TTF: &[u8] = include_bytes!("../../assets/RubikItalic.ttf");
