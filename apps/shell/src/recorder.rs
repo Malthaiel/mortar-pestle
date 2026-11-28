@@ -154,7 +154,7 @@ pub struct Tools<'a> {
     /// recording waiting for its turn and flash; the middle of its screen on the sheet
     /// (where it turns to).
     pub mode: usize,
-    pub shot: bool,
+    pub after: Option<capture::Kind>,
     pub middle: Point,
     pub pictures: &'a Pictures,
     pub colours: Colours,
@@ -163,8 +163,10 @@ pub struct Tools<'a> {
 /// What the tools show now: the camera (his redesign 2026-11-27, `camera.rs`), the box's
 /// earlier functions coming back through its parts (the plan page's list): the dial picks
 /// Whole Screen / Area / Window, the shutter takes that shot (the camera turns to the
-/// middle, its flash pops out and back, then the tools fold, then niri takes it), the
-/// record button starts a recording of it the same way (the camera in neither) and stops
+/// middle, its flash pops out and back, then the tools fold, then niri takes it; a
+/// whole screen with the pointer still on the camera at once, niri leaving it out), the
+/// record button starts a recording of it the same way, its flash staying out while it
+/// runs (the camera in neither, unless the pointer is still on it: it stays) and stops
 /// it, RING FUNC.'s button saves a clip, SET pauses. Out of reach (faded):
 /// Save Clip while the replay is off, a recording of a window (the recorder films a screen
 /// or an area), SET but while recording, the mode while one runs; play and menu until
@@ -190,10 +192,11 @@ pub fn view<'a>(t: &Tools<'a>) -> Element<'a, Tool> {
     if busy {
         off.extend([Part::Dial, Part::Left, Part::Right]);
     }
-    if t.shot {
+    let (wait, film) = (t.after.is_some(), matches!(t.after, Some(capture::Kind::Record { .. })));
+    if wait {
         off.extend([Part::Shutter, Part::Record]);
     }
-    let look = camera::Look { mode, screen, aim: busy || t.shot, wait: t.shot, locked: busy, off, lamp: live, middle: t.middle, accent: t.colours.accent, on_accent: t.colours.on_accent };
+    let look = camera::Look { mode, screen, aim: busy || wait, wait, flash: busy || film, locked: busy, off, lamp: live, middle: t.middle, accent: t.colours.accent, on_accent: t.colours.on_accent };
     camera::camera(look, side::inside(), move |out| match out {
         Out::Press(Part::Shutter) => Some(Tool::Shot([Shot::Screen, Shot::Region, Shot::Window][mode])),
         Out::Press(Part::Record) if live => Some(Tool::Stop),

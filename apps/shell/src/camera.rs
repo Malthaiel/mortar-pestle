@@ -1,8 +1,9 @@
 //! The camera (Right Panel Split step 2, his redesign 2026-11-27): the tools out of the
 //! bottom-right corner drawn as the back of a Canon PowerShot G7 X Mark II (his photos;
 //! Canon's 105.5 x 60.9 x 42.2 mm; the parts placed off his back photo), simplified like a
-//! big filled Boxicon: the body `accent`, its details `on_accent` (his pick), the sides of
-//! each a shade darker so a turn reads.
+//! big filled Boxicon: the body `accent`, its details `on_accent` (his pick), each part one
+//! flat colour, sides and all (his ask 2026-11-28: "remove [the shadows] ... this is a
+//! cartoon/icon looking camera after all"; the sides were a shade darker before).
 //!
 //! His words: "instead of it being a grow out menu i want it to be a new camera we create
 //! ... the view to be at the backside controls ... taking screenshots and recording (all
@@ -23,9 +24,14 @@
 //! back to show its top (`TIP`; a tip trailing the pointer's height and one on its bottom
 //! edge were tried 2026-11-27 and put back, his word); a recording or a shot waiting turns its lens up
 //! and left toward the middle of the screen (`AIM`), the way read off where it was laid
-//! out each picture. Each such turn ends with its flash popping out of its top and back
-//! in (his photo with it up); a wait is told only then (`Out::Aimed`), the tools fold and
-//! niri takes the shot or the recording starts (his picks: the camera in neither). A held
+//! out each picture. Each such turn ends with its flash popping out of its top (his photo
+//! with it up) and, for a shot, back in; for a recording it stays up till the recording
+//! ends, then goes in before the camera turns back (his ask 2026-11-28). A wait is told
+//! only then (`Out::Aimed`): the tools fold and niri takes the shot or the recording starts
+//! (his picks: the camera in neither; with the pointer still on the camera a recording
+//! starts with it there and a whole-screen shot is taken with it up, niri's layer rule
+//! leaving it out, his asks 2026-11-28). The flash's slot is drawn on the top, a hole
+//! while it is up. A held
 //! button sinks into the body and acts on release over itself. It redraws only while
 //! something moves.
 
@@ -94,21 +100,27 @@ const SINK: f32 = 0.7;
 /// shutter), in mm.
 const TOP_STRIP: f32 = 6.0;
 const TOP_REACH: f32 = 6.0;
-/// The flash (mm, seen from the back; off his photo with it up, about 6 dots a mm): its
-/// head's left and right, how tall, how deep from the front, how high it stands over the
-/// top when up, its corners; its two arms' left and right, and their front and back.
+/// The flash (mm, seen from the back; off his photos at about 6 dots a mm: 7 from the
+/// front with it up, 3 from our turned camera's angle with it up, 4 folded down): its
+/// lid's left and right, how deep from the front (about 0.8 of the top's depth on photo 4,
+/// less the front edge's bevel ours lacks), its corners seen from above and how thick; the
+/// box under the lid, in from the lid's sides and back; the head's height and how high its
+/// bottom stands over the top when up (photo 3: 7 and 7); the hinge block under the head's
+/// middle, its left and right (photo 3: 0.44 of the head wide), its front and back (a
+/// guess: the photos hide it). Before (2026-11-28, his look: "doesnt look as good as i
+/// want"): one head slab pushed out of the front, on a dark hinge or two pink posts.
 const FLASH: [f32; 2] = [7.0, 40.0];
-const FLASH_TALL: f32 = 6.5;
-const FLASH_DEEP: f32 = 10.0;
-const FLASH_UP: f32 = 5.5;
-const FLASH_CORNER: f32 = 1.5;
-const ARMS: [[f32; 2]; 2] = [[12.5, 16.5], [27.0, 31.0]];
-const ARM_DEEP: [f32; 2] = [3.0, 7.0];
+const FLASH_DEEP: f32 = 18.0;
+const LID_CORNER: f32 = 2.0;
+const LID: f32 = 1.5;
+const HOUSING_IN: [f32; 2] = [1.0, 3.0];
+const FLASH_TALL: f32 = 7.0;
+const FLASH_UP: f32 = 7.0;
+const HINGE: [f32; 2] = [16.0, 31.0];
+const HINGE_DEEP: [f32; 2] = [6.0, 14.0];
 /// Radians it tips back to show its top, and its lens turns toward the middle (tuned live).
 const TIP: f32 = PI / 3.0;
 const AIM: f32 = PI / 4.0;
-/// The dark side of a face: its colour this far to black (tuned live).
-const SHADE: f32 = 0.3;
 
 /// Its pictures (Boxicons, `accent`), by these places in `ICONS`.
 const ICONS: [&[u8]; 9] = [pic!("bx-repeat"), pic!("bx-play"), pic!("bx-cog"), pic!("bx-pause"), pic!("bx-chevron-left"), pic!("bx-chevron-right"), pic!("bx-fullscreen"), pic!("bx-square-dashed"), pic!("bx-window")];
@@ -167,6 +179,8 @@ pub struct Look {
     pub aim: bool,
     /// A shot or a recording waits for the turn and the flash (`Out::Aimed` once done).
     pub wait: bool,
+    /// The flash stays up: a recording runs or waits to start.
+    pub flash: bool,
     /// The dial and the ring's arrows rest (a recording runs).
     pub locked: bool,
     /// Parts out of reach: faded, no press.
@@ -364,20 +378,24 @@ impl Prism {
             .collect()
     }
 
-    /// Its sides in `side`, then its cap in `cap` when it shows (its base in `side` when
-    /// that does instead); whether the cap shows.
-    fn draw(&self, px: &mut Pixmap, pose: &Pose, side: Color, cap: Color) -> bool {
-        let quads = self.sides(pose);
-        fill(px, quads.iter().map(|q| q.as_slice()), side, Transform::identity());
+    /// Its faces toward the viewer on the picture: its sides, then its cap (its base when
+    /// that shows instead); whether the cap shows.
+    fn faces(&self, pose: &Pose) -> (Vec<Vec<P>>, bool) {
         let n = self.plane.n();
-        if pose.faces(n) {
-            fill(px, [self.outline.as_slice()], cap, pose.face(self.cap()));
-            return true;
+        let cap = pose.faces(n);
+        let mut faces: Vec<Vec<P>> = self.sides(pose).into_iter().map(Vec::from).collect();
+        if cap || pose.faces(times(n, -1.0)) {
+            let face = if cap { self.cap() } else { self.plane };
+            faces.push(self.outline.iter().map(|&q| pose.at(face.at(q))).collect());
         }
-        if pose.faces(times(n, -1.0)) {
-            fill(px, [self.outline.as_slice()], side, pose.face(self.plane));
-        }
-        false
+        (faces, cap)
+    }
+
+    /// Drawn whole in `colour` (`solid`); whether its cap shows.
+    fn draw(&self, px: &mut Pixmap, pose: &Pose, colour: Color) -> bool {
+        let (faces, cap) = self.faces(pose);
+        solid(px, faces, colour);
+        cap
     }
 
     /// The point `p` of the picture on it.
@@ -432,8 +450,27 @@ fn raster(data: &[u8], size: u32, colour: Color) -> Option<Pixmap> {
     Pixmap::from_vec(bytes, IntSize::from_wh(width, height)?)
 }
 
-fn shade(c: Color) -> Color {
-    mp_ui::paint::mix(c, Color { a: c.a, ..Color::BLACK }, SHADE)
+/// Faces of one colour (a solid's, or several touching solids') in ONE fill: two fills
+/// meeting at an edge leave a light seam there (his photo 2026-11-28, each button's side
+/// and top). Each face turned the same way round on the picture first, so where faces
+/// overlap their windings add and never cancel into a hole.
+fn solid(px: &mut Pixmap, mut faces: Vec<Vec<P>>, colour: Color) {
+    for face in &mut faces {
+        let twice_area: f32 = face.iter().zip(face.iter().cycle().skip(1)).map(|(a, b)| a.0 * b.1 - b.0 * a.1).sum();
+        if twice_area < 0.0 {
+            face.reverse();
+        }
+    }
+    fill(px, faces.iter().map(Vec::as_slice), colour, Transform::identity());
+}
+
+/// Lines 1 wide (the rulebook's hairline) in `colour`, already on the picture.
+fn stroke(px: &mut Pixmap, lines: PathBuilder, colour: Color) {
+    if let Some(path) = lines.finish() {
+        let mut paint = Paint { anti_alias: true, ..Paint::default() };
+        paint.set_color(skia(colour));
+        px.stroke_path(&path, &paint, &Stroke { width: 1.0, ..Stroke::default() }, Transform::identity(), None);
+    }
 }
 
 fn hash(v: impl Hash) -> u64 {
@@ -468,18 +505,26 @@ fn lens() -> [Prism; 2] {
     LENS_PARTS.map(|(r, h)| Prism::disc(front(), LENS, r, h))
 }
 
-/// What shows of the flash `lift` of the way up (0: in, flush with the top, none of it):
-/// the head pushed out of the front to its depth, rising out of the top, then the arms
-/// under it once it is clear of the top.
+/// The flash's lid seen from above, in the top's mm (from its front left): also its slot.
+fn lid() -> Vec<P> {
+    rounded([FLASH[0], 0.0, FLASH[1], FLASH_DEEP], LID_CORNER)
+}
+
+/// What shows of the flash `lift` of the way up (0: in, its lid flush with the top, none
+/// of it): the hinge block, the box under the lid, the lid, each only where it is over the
+/// top (the rest is still in the body).
 fn flash(lift: f32) -> Vec<Prism> {
-    let cap = lift * (FLASH_UP + FLASH_TALL);
-    if cap <= 0.0 {
-        return Vec::new();
-    }
-    let base = (cap - FLASH_TALL).max(0.0);
-    let head = Prism { plane: inside_front(), outline: rounded([FLASH[0], -cap, FLASH[1], -base], FLASH_CORNER.min((cap - base) / 2.0)), h: FLASH_DEEP };
-    let arms = ARMS.map(|[l, r]| Prism { plane: inside_front().up(ARM_DEEP[0]), outline: vec![(l, -base), (r, -base), (r, 0.0), (l, 0.0)], h: ARM_DEEP[1] - ARM_DEEP[0] });
-    if base > 0.0 { arms.into_iter().chain([head]).collect() } else { vec![head] }
+    let rise = lift * (FLASH_UP + FLASH_TALL);
+    let ([l, r], [side, back], [hl, hr]) = (FLASH, HOUSING_IN, HINGE);
+    let hinge = rounded([hl, HINGE_DEEP[0], hr, HINGE_DEEP[1]], 0.5);
+    let housing = rounded([l + side, 0.0, r - side, FLASH_DEEP - back], LID_CORNER);
+    [(hinge, 0.0, rise - FLASH_TALL), (housing, rise - FLASH_TALL, rise - LID), (lid(), rise - LID, rise)]
+        .into_iter()
+        .filter_map(|(outline, low, high)| {
+            let low = low.max(0.0);
+            (high > low).then(|| Prism { plane: top().up(low), outline, h: high - low })
+        })
+        .collect()
 }
 
 /// The part under `p` (the ring split at its middle).
@@ -573,8 +618,10 @@ struct Art {
 }
 
 /// The flash's order (his ask 2026-11-27: "1. camera tilts 2. flash comes out after 3.
-/// goes away", a shot and a recording alike): owed by each start of a turn or a wait, out
-/// once the turn has ended, back in once out.
+/// goes away", a shot and a recording alike; 2026-11-28: "the flash should stay open
+/// during recording"): owed by each start of a turn or a wait, out once the turn has
+/// ended; then in, or held out while a recording runs or waits (`stay`) and in once it
+/// ends.
 struct Flash {
     /// Its way up (0 in, 1 out).
     up: Tween,
@@ -586,13 +633,15 @@ struct Flash {
 }
 
 impl Flash {
-    fn new(aim: bool, wait: bool) -> Self {
-        Self { up: Tween::new(0.0, SPATIAL_FAST), due: false, out: false, was: (aim, wait) }
+    /// Out already when opened on a recording.
+    fn new(aim: bool, wait: bool, stay: bool) -> Self {
+        Self { up: Tween::new(if aim && stay { 1.0 } else { 0.0 }, SPATIAL_FAST), due: false, out: false, was: (aim, wait) }
     }
 
     /// A picture's step, turned to the middle (`aim`, still `turning`), a shot or a
-    /// recording waiting: true once nothing is owed and it is back in.
-    fn step(&mut self, aim: bool, wait: bool, turning: bool, now: Instant) -> bool {
+    /// recording waiting, the flash held out: true once nothing is owed and it rests
+    /// where it is held (out for a recording, in for a shot).
+    fn step(&mut self, aim: bool, wait: bool, stay: bool, turning: bool, now: Instant) -> bool {
         self.due = (self.due || (aim && !self.was.0) || (wait && !self.was.1)) && aim;
         self.was = (aim, wait);
         if self.due && !turning {
@@ -601,9 +650,16 @@ impl Flash {
         }
         if self.out && !self.up.moving(now) {
             self.out = false;
-            self.up.go(0.0, now);
+        }
+        if !self.due && !self.out {
+            self.up.go(if stay && aim { 1.0 } else { 0.0 }, now);
         }
         !self.due && !self.out && !self.up.moving(now)
+    }
+
+    /// Out or on its way: the camera turns back only once it is in.
+    fn showing(&self, now: Instant) -> bool {
+        self.up.moving(now) || self.up.value(now) > 0.0
     }
 }
 
@@ -649,7 +705,7 @@ impl<M> Widget<M, Theme, Renderer> for Camera<'_, M> {
             aim: Tween::new(aimed, SPATIAL),
             dial: Tween::new(mode as f32, SPATIAL),
             sink: Tween::new(0.0, EFFECTS),
-            flash: Flash::new(self.look.aim, self.look.wait),
+            flash: Flash::new(self.look.aim, self.look.wait, self.look.flash),
             mode,
             goal: mode as f32,
             top: false,
@@ -750,8 +806,9 @@ impl<M> Camera<'_, M> {
         let way = ((l.middle.x - b.x - self.fit.o.0).min(0.0), (l.middle.y - b.y - self.fit.o.1).min(0.0));
         st.way = if way.0.hypot(way.1) < 1.0 { (-1.0, -1.0) } else { way };
         st.tip.go(if st.top && !l.aim { 1.0 } else { 0.0 }, now);
-        st.aim.go(if l.aim { 1.0 } else { 0.0 }, now);
-        let flashed = st.flash.step(l.aim, l.wait, st.aim.moving(now), now);
+        // Back from the middle only once the flash is in: the way out, backwards.
+        st.aim.go(if l.aim || st.flash.showing(now) { 1.0 } else { 0.0 }, now);
+        let flashed = st.flash.step(l.aim, l.wait, l.flash, st.aim.moving(now), now);
         if l.mode != st.mode {
             // The short way round the dial.
             let n = MODES.len() as i32;
@@ -768,18 +825,7 @@ impl<M> Camera<'_, M> {
             }
         }
         let s = self.fit.s;
-        let colours = hash((l.accent.into_rgba8(), l.on_accent.into_rgba8(), s.to_bits()));
-        if st.art.as_ref().is_none_or(|a| a.key != colours) {
-            let icons = ICONS.iter().filter_map(|data| raster(data, ICON, l.accent)).collect();
-            let modes = ICONS[MODE_PICTURES..].iter().filter_map(|data| raster(data, ICON_XL, l.accent)).collect();
-            st.art = Some(Art { key: colours, icons, modes, screen: None });
-        }
-        if let Some(art) = &mut st.art {
-            let words = hash((&l.screen, l.mode));
-            if art.screen.as_ref().is_none_or(|(k, _)| *k != words) {
-                art.screen = screen(&l.screen, l.mode, s, art, l.accent).map(|pm| (words, pm));
-            }
-        }
+        let colours = art(&mut st.art, l, s);
         let pose = Pose::new(st.tip.value(now) * TIP, st.aim.value(now) * AIM, st.way, s, self.fit.o);
         st.pose = Some(pose);
         let sink = st.sink.value(now);
@@ -801,17 +847,16 @@ impl<M> Camera<'_, M> {
         let Some(art) = &st.art else { return Arc::from(Vec::new()) };
         let l = &self.look;
         let (body_colour, detail) = (l.accent, l.on_accent);
-        let (body_side, detail_side) = (shade(body_colour), shade(detail));
         let faded = |part: Part| if l.off.contains(&part) { FADED } else { 1.0 };
-        let s = pose.s;
+        let (s, lift) = (pose.s, st.flash.up.value(now));
 
         // The lens first: behind the body unless a turn shows it.
         for (i, lens) in lens().iter().enumerate() {
-            if lens.draw(&mut px, pose, body_side, body_colour) && i == 1 {
+            if lens.draw(&mut px, pose, body_colour) && i == 1 {
                 fill(&mut px, [circle(LENS, 10.0).as_slice()], detail, pose.face(lens.cap()));
             }
         }
-        body().draw(&mut px, pose, body_side, body_colour);
+        body().draw(&mut px, pose, body_colour);
 
         // The back: the screen and its words, the lamp.
         if pose.faces(back().n()) {
@@ -821,13 +866,15 @@ impl<M> Camera<'_, M> {
                 let middle = ((SCREEN[0] + SCREEN[2]) / 2.0, (SCREEN[1] + SCREEN[3]) / 2.0);
                 picture(&mut px, pm, at, middle, s, 0.0, 1.0);
             }
-            fill(&mut px, [circle(LAMP, LAMP_R).as_slice()], if l.lamp { detail } else { body_side }, at);
+            if l.lamp {
+                fill(&mut px, [circle(LAMP, LAMP_R).as_slice()], detail, at);
+            }
         }
 
         // The ring (its arrows while the mode can change), SET, the four buttons.
         let sunk = |part: Part| if st.sunk == Some(part) { sink } else { 0.0 };
         let ring = prism(Part::Left, 0.0);
-        if ring.draw(&mut px, pose, detail_side, detail) {
+        if ring.draw(&mut px, pose, detail) {
             let at = pose.face(ring.cap());
             fill(&mut px, [circle(RING, SET_R + 0.9).as_slice()], body_colour, at);
             if !l.locked {
@@ -837,14 +884,14 @@ impl<M> Camera<'_, M> {
             }
         }
         let set = prism(Part::Set, sunk(Part::Set));
-        if set.draw(&mut px, pose, detail_side, detail)
+        if set.draw(&mut px, pose, detail)
             && let Screen::Live { paused, .. } = l.screen
         {
             picture(&mut px, &art.icons[if paused { PLAY_PICTURE } else { PAUSE }], pose.face(set.cap()), RING, s, 0.0, 1.0);
         }
         for (part, at, icon) in [(Part::Func, FUNC, Some(REPEAT)), (Part::Record, RECORD, None), (Part::Play, PLAY, Some(PLAY_PICTURE)), (Part::Menu, MENU, Some(COG))] {
             let button = prism(part, sunk(part));
-            if !button.draw(&mut px, pose, detail_side, detail) {
+            if !button.draw(&mut px, pose, detail) {
                 continue;
             }
             let face = pose.face(button.cap());
@@ -856,9 +903,9 @@ impl<M> Camera<'_, M> {
 
         // On top: the shutter, the dial (its ridges turning with it, the modes' pictures
         // round its top, the picked one at the mark by its back edge).
-        prism(Part::Shutter, sunk(Part::Shutter)).draw(&mut px, pose, detail_side, detail);
+        prism(Part::Shutter, sunk(Part::Shutter)).draw(&mut px, pose, detail);
         let dial = prism(Part::Dial, 0.0);
-        let shows = dial.draw(&mut px, pose, detail_side, detail);
+        let shows = dial.draw(&mut px, pose, detail);
         let place = st.dial.value(now);
         let turned = -place * 2.0 * PI / MODES.len() as f32;
         let (base, cap) = (dial.plane, dial.cap());
@@ -873,11 +920,8 @@ impl<M> Camera<'_, M> {
                 ridges.line_to(x1, y1);
             }
         }
-        if let Some(ridges) = ridges.finish() {
-            let mut paint = Paint { anti_alias: true, ..Paint::default() };
-            paint.set_color(skia(shade(detail_side)));
-            px.stroke_path(&ridges, &paint, &Stroke { width: 1.0, ..Stroke::default() }, Transform::identity(), None);
-        }
+        // Cut in the body's colour, as its pictures (a darker shade read as a shadow).
+        stroke(&mut px, ridges, body_colour);
         if shows {
             let at = pose.face(cap);
             for (i, pm) in art.icons[MODE_PICTURES..].iter().enumerate() {
@@ -888,15 +932,54 @@ impl<M> Camera<'_, M> {
         }
         if pose.faces(top().n()) {
             fill(&mut px, [circle((DIAL.0, D - 0.8), 0.5).as_slice()], detail, pose.face(top()));
+            // The flash's slot in the top, from its front edge (his ask 2026-11-28): its
+            // outline while the flash is in (open along the front edge, the body's own
+            // edge there), a hole once it rises out of it.
+            let slot = lid();
+            if lift > 0.0 {
+                fill(&mut px, [slot.as_slice()], detail, pose.face(top()));
+            } else {
+                let mut lines = PathBuilder::new();
+                for (k, (x, y)) in slot.iter().map(|&q| pose.at(top().at(q))).enumerate() {
+                    if k == 0 { lines.move_to(x, y) } else { lines.line_to(x, y) }
+                }
+                stroke(&mut px, lines, detail);
+            }
         }
-        // The flash on top, the body's colours: its arms shaded, then its head.
-        let parts = flash(st.flash.up.value(now));
-        let head = parts.len().saturating_sub(1);
-        for (i, part) in parts.iter().enumerate() {
-            part.draw(&mut px, pose, body_side, if i == head { body_colour } else { body_side });
+        // The flash on top, over its slot, the body's colour (its hinge too: light against
+        // the dark slot, as on his photo 3), back to front, each with a dark rim where it
+        // lies over the one before (a cut between parts, as the dial's ridges): the lid's
+        // lip, the hinge's joint.
+        for part in flash(lift) {
+            let (faces, _) = part.faces(pose);
+            if let Some(path) = path(faces.iter().map(Vec::as_slice)) {
+                let mut paint = Paint { anti_alias: true, ..Paint::default() };
+                paint.set_color(skia(detail));
+                // 2 wide on the edges: the fill over it leaves the outer 1.
+                px.stroke_path(&path, &paint, &Stroke { width: 2.0, ..Stroke::default() }, Transform::identity(), None);
+            }
+            solid(&mut px, faces, body_colour);
         }
         px.pixels().iter().map(|p| (p.alpha() as u32) << 24 | (p.red() as u32) << 16 | (p.green() as u32) << 8 | p.blue() as u32).collect()
     }
+}
+
+/// Its pictures for `l`'s colours at `s` dots a mm, and the screen's words, made again
+/// only when they change; the colours' key.
+fn art(art: &mut Option<Art>, l: &Look, s: f32) -> u64 {
+    let colours = hash((l.accent.into_rgba8(), l.on_accent.into_rgba8(), s.to_bits()));
+    if art.as_ref().is_none_or(|a| a.key != colours) {
+        let icons = ICONS.iter().filter_map(|data| raster(data, ICON, l.accent)).collect();
+        let modes = ICONS[MODE_PICTURES..].iter().filter_map(|data| raster(data, ICON_XL, l.accent)).collect();
+        *art = Some(Art { key: colours, icons, modes, screen: None });
+    }
+    if let Some(art) = art {
+        let words = hash((&l.screen, l.mode));
+        if art.screen.as_ref().is_none_or(|(k, _)| *k != words) {
+            art.screen = screen(&l.screen, l.mode, s, art, l.accent).map(|pm| (words, pm));
+        }
+    }
+    colours
 }
 
 /// The screen's insides at `s` dots a mm, `accent` on its face: the mode's picture, name
@@ -1032,27 +1115,56 @@ mod tests {
         assert!(on_top(&pose, on((DIAL.0, -2.0))) && on_top(&pose, on((40.0, 3.0))) && !on_top(&pose, on((40.0, 30.0))));
     }
 
+    /// The camera drawn by its own paint, its flash up, into PNGs (premultiplied) to set
+    /// beside his Canon photos: a flash up on screen needs his click on the shutter.
+    #[test]
+    #[ignore = "MP_CAMERA_PHOTOS=<folder> cargo test --release -p mp-shell photos -- --ignored"]
+    fn photos() {
+        let dir = std::env::var("MP_CAMERA_PHOTOS").expect("MP_CAMERA_PHOTOS: a folder");
+        let look = Look { mode: 0, screen: Screen::Mode("Ready"), aim: true, wait: false, flash: true, locked: false, off: Vec::new(), lamp: true, middle: Point::ORIGIN, accent: Color::from_rgb8(0xf8, 0xb6, 0xb5), on_accent: Color::from_rgb8(0x61, 0x33, 0x33) };
+        let camera = Camera { look, fit: fit(398.0), width: 398.0, on: Box::new(|_| None::<()>) };
+        let mut tree = Widget::<(), Theme, Renderer>::state(&camera);
+        let st = tree.downcast_mut::<State>();
+        art(&mut st.art, &camera.look, camera.fit.s);
+        let (now, w, h) = (Instant::now() + Duration::from_secs(1), 398, camera.fit.h as u32);
+        // The way to the middle of the smaller screen from its corner.
+        for (name, tipped, aimed) in [("rest", 0.0, 0.0), ("aimed", 0.0, AIM), ("tipped", TIP, 0.0), ("both", TIP, AIM)] {
+            let pose = Pose::new(tipped, aimed, (-760.0, -410.0), camera.fit.s, camera.fit.o);
+            let rgba: Vec<u8> = camera.paint(st, &pose, 0.0, now, w, h).iter().flat_map(|p| p.to_be_bytes()).collect::<Vec<_>>().chunks(4).flat_map(|p| [p[1], p[2], p[3], p[0]]).collect();
+            ::image::save_buffer(format!("{dir}/{name}.png"), &rgba, w, h, ::image::ExtendedColorType::Rgba8).expect("a PNG");
+        }
+    }
+
     #[test]
     fn the_flash_waits_for_the_turn_then_goes_out_and_back() {
         // A second on: a new `Tween` counts as moving for its length from when it is made.
         let t0 = Instant::now() + Duration::from_secs(1);
         let ms = |k: u64| t0 + Duration::from_millis(k);
-        let mut f = Flash::new(false, false);
-        assert!(f.step(false, false, false, t0), "nothing owed at rest");
+        let mut f = Flash::new(false, false, false);
+        assert!(f.step(false, false, false, false, t0), "nothing owed at rest");
         // A shot: the turn starts; the flash waits for it.
-        assert!(!f.step(true, true, true, ms(10)));
-        assert!(!f.step(true, true, true, ms(400)) && f.up.value(ms(400)) == 0.0, "not out while turning");
+        assert!(!f.step(true, true, false, true, ms(10)));
+        assert!(!f.step(true, true, false, true, ms(400)) && f.up.value(ms(400)) == 0.0, "not out while turning");
         // The turn ends: out, then back in, then done.
-        assert!(!f.step(true, true, false, ms(500)));
+        assert!(!f.step(true, true, false, false, ms(500)));
         assert!(f.up.value(ms(700)) > 0.5);
-        assert!(!f.step(true, true, false, ms(860)), "going back in");
-        assert!(f.step(true, true, false, ms(1220)), "done once in");
-        // A shot while a recording runs (already turned): out at once.
-        let mut f = Flash::new(true, false);
-        assert!(!f.step(true, true, false, t0) && f.out);
+        assert!(!f.step(true, true, false, false, ms(860)), "going back in");
+        assert!(f.step(true, true, false, false, ms(1220)), "done once in");
+        // A recording: out once turned, done once out, held out while it runs (his ask
+        // 2026-11-28), in on the stop, and only then may the camera turn back.
+        let mut f = Flash::new(false, false, false);
+        f.step(true, true, true, true, ms(10));
+        assert!(!f.step(true, true, true, false, ms(500)));
+        assert!(f.step(true, true, true, false, ms(860)), "done once out");
+        assert!(f.step(true, false, true, false, ms(2000)) && f.up.value(ms(2000)) == 1.0, "held out");
+        assert!(!f.step(false, false, false, false, ms(3000)) && f.showing(ms(3000)), "going in");
+        assert!(f.step(false, false, false, false, ms(3360)) && !f.showing(ms(3360)), "in");
+        // Opened on a running recording: out already; a shot then waits for nothing.
+        let mut f = Flash::new(true, false, true);
+        assert!(f.up.value(t0) == 1.0 && f.step(true, true, true, false, t0));
         // Turned back (stopped) before it came out: nothing owed.
-        let mut f = Flash::new(false, false);
-        f.step(true, false, true, t0);
-        assert!(f.step(false, false, true, ms(100)));
+        let mut f = Flash::new(false, false, false);
+        f.step(true, false, false, true, t0);
+        assert!(f.step(false, false, false, true, ms(100)));
     }
 }

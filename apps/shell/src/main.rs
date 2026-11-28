@@ -271,7 +271,9 @@ struct Tools {
     /// niri's name for their screen.
     output: String,
     /// A screenshot or a recording pressed: run once the tools are gone, so the camera
-    /// is in neither (his ask 2026-11-27: a recording waits "just like the screenshots").
+    /// is in neither (his ask 2026-11-27: a recording waits "just like the screenshots");
+    /// a recording or a whole-screen shot with the pointer still on the camera runs at once
+    /// (`Tool::Aimed`).
     after: Option<capture::Kind>,
     /// The gear whose menu shows (0 the recorder's, 1 the screenshots'), and where each
     /// gear's row was laid out on the sheet (its menu opens under it).
@@ -282,8 +284,11 @@ struct Tools {
 }
 
 impl Tools {
+    /// A shot or a recording waiting holds them till the camera has turned and flashed
+    /// (his ask 2026-11-28: "make it so the animations always play out fully even if the
+    /// mouse leaves"); its `Aimed` shuts them.
     fn open(&self) -> bool {
-        self.hold.open(false)
+        self.hold.open(self.after.is_some())
     }
 }
 
@@ -1646,8 +1651,19 @@ impl Shell {
             // tools fold once it has (`Aimed`), then the shot or the recording starts.
             Tool::Shot(shot) => p.after = Some(capture::Kind::Shot(shot)),
             Tool::Record { region } => p.after = Some(capture::Kind::Record { region }),
-            Tool::Aimed if p.after.is_some() => p.hold.shut = true,
-            Tool::Aimed => {}
+            // With the pointer still on the camera (or its corner), a recording or a
+            // whole-screen shot runs at once and the camera stays (his asks 2026-11-28).
+            // niri leaves the menus' layers out of a whole-screen shot (dots' layer rule
+            // `block-out-from "screen-capture" kind="hide"`); its area picker saves the
+            // screen as shown, so that one still folds first.
+            Tool::Aimed => match p.after {
+                Some(kind @ (capture::Kind::Record { .. } | capture::Kind::Shot(capture::Shot::Screen))) if p.hold.open(false) => {
+                    p.after = None;
+                    return Task::done(Message::CaptureRun(kind, output, None));
+                }
+                Some(_) => p.hold.shut = true,
+                None => {}
+            },
             Tool::Mode(n) => self.tools_mode = (self.tools_mode as i32 + n).rem_euclid(camera::MODES.len() as i32) as usize,
             Tool::Swatch(l) => self.tools_shown[l] = !self.tools_shown[l],
             Tool::Open(l, i) | Tool::Folder(l, i) => {
@@ -1984,7 +2000,7 @@ impl Shell {
                 saved: &p.saved,
                 shown: self.tools_shown,
                 mode: self.tools_mode,
-                shot: p.after.is_some(),
+                after: p.after,
                 // The middle of the screen on the sheet (its top right is under the bar).
                 middle: iced::Point::new(s.sheet_width - s.size().width / 2.0, s.size().height / 2.0 - style::BAR),
                 pictures: &p.pictures,
