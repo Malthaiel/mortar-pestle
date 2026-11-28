@@ -108,6 +108,9 @@
 //!   `PAD` in, fading with `out`, cut at the frame; they hear the pointer only once out.
 //! - Its body reaches a fifth of its height more down past the screen (the menu's
 //!   `EXTRA` the other way), so the jelly never lifts it off.
+//! - Since the camera (2026-11-27, his ask) the body is not painted: only its insides
+//!   rise out of the corner. Its place still sizes the sheet, holds them, cuts the side
+//!   panel's bottom off over them and takes the pointer.
 //! - The jelly: `deformAmount` 0.15 (no sidebar showing), fed the slide alone (the left
 //!   panel's way: a list gliding open moves the body's middle too).
 
@@ -825,8 +828,10 @@ impl<Message> Popout<'_, Message> {
 
         // The tools this picture: the jelly fed their slide alone, their look, shown (and
         // taking the pointer) inside the room: the corner's strip under the sheet keeps its
-        // own.
-        let mut tools_panel = None;
+        // own. No body is painted for them: only what they hold (the camera) rises out of
+        // the corner (his ask 2026-11-27: "i dont want it to be inside of a panel - just
+        // the camera itself comes up"); the body's place still holds them and reaches down
+        // to the corner's strip, so the pointer never crosses a gap on its way up.
         if let (Some(_), Some(t)) = (&self.tools, s.tools.as_mut()) {
             let out = t.out.value(now);
             let slide = tools_drop(tools_rest_now, out);
@@ -836,9 +841,6 @@ impl<Message> Popout<'_, Message> {
             let top = body.y.max(style::BAR);
             let shown = Rectangle { x: body.x, y: top, width: (room_right - body.x).max(0.0), height: (room_bottom - top).max(0.0) };
             t.look = Some(ToolsLook { body, shown, slide: slide.round(), matrix, alpha: out.clamp(0.0, 1.0) });
-            if (out > 0.0 || t.out.moving(now) || t.jelly.moving()) && body.height > 0.5 {
-                tools_panel = Some(Panel { bounds: body, radius: style::ROUND_XL, jelly: matrix });
-            }
         }
 
         // The bodies' picture, one blob: painted again only when something in it changed.
@@ -848,7 +850,7 @@ impl<Message> Popout<'_, Message> {
         let mut panels = Vec::new();
         let mut areas = Vec::new();
         let mut taken = Vec::new();
-        for p in [menu_panel, notices_panel, side_panel, tools_panel].into_iter().flatten() {
+        for p in [menu_panel, notices_panel, side_panel].into_iter().flatten() {
             if let Some(a) = whole(p.reach(&shadow)).intersection(&on_sheet) {
                 panels.push(p);
                 areas.extend(blob::less(a, &taken));

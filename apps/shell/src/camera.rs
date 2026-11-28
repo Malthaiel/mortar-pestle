@@ -20,11 +20,14 @@
 //! are prisms: an outline pushed out of a face, its sides the strips facing the viewer.
 //!
 //! Its turns (his asks): the pointer on the top strip (the dial and the shutter) tips it
-//! back to show its top (`TIP`); a recording, a start awaited or a shot waiting turns its
-//! lens up and left toward the middle of the screen (`AIM`), the way read off where it was
-//! laid out each picture. A shot waits for that turn (`Out::Aimed`), then the tools fold
-//! and niri takes it (his pick: the camera not in the picture). A held button sinks into
-//! the body and acts on release over itself. It redraws only while something moves.
+//! back to show its top (`TIP`; a tip trailing the pointer's height and one on its bottom
+//! edge were tried 2026-11-27 and put back, his word); a recording or a shot waiting turns its lens up
+//! and left toward the middle of the screen (`AIM`), the way read off where it was laid
+//! out each picture. Each such turn ends with its flash popping out of its top and back
+//! in (his photo with it up); a wait is told only then (`Out::Aimed`), the tools fold and
+//! niri takes the shot or the recording starts (his picks: the camera in neither). A held
+//! button sinks into the body and acts on release over itself. It redraws only while
+//! something moves.
 
 use std::f32::consts::PI;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -37,7 +40,7 @@ use iced::advanced::widget::{Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
 use iced::time::Instant;
 use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, window};
-use mp_ui::motion::{EFFECTS, SPATIAL, Tween};
+use mp_ui::motion::{EFFECTS, Motion, SPATIAL, SPATIAL_FAST, Tween};
 use mp_ui::style::{FADED, GAP_1, GAP_2, HEADER, ICON, ICON_XL, LINE_TIGHT, SMALL, TITLE};
 use mp_ui::turned::{self, Flat};
 use mp_ui::{MEDIUM, icon, pic, scroll};
@@ -45,10 +48,13 @@ use tiny_skia::{FillRule, FilterQuality, IntSize, Paint, PathBuilder, Pixmap, Pi
 
 use crate::music::wavy::skia;
 
-/// The body in mm, wide, tall and deep (Canon's), its corners round.
+/// The body in mm, wide, tall and deep, its corners round: Canon's width and height, and
+/// its 42.2 deep less the lens (`LENS_PARTS`), as Canon's depth is the whole camera, back
+/// to the lens's front (his catch 2026-11-27: the body alone 42.2 deep, the lens on it,
+/// looked twice as thick from above).
 const W: f32 = 105.5;
 const H: f32 = 60.9;
-const D: f32 = 42.2;
+const D: f32 = 42.2 - LENS_PARTS[0].1 - LENS_PARTS[1].1;
 const CORNER: f32 = 6.0;
 /// The screen on the back: left, top, right, bottom (mm from the back's top left).
 const SCREEN: [f32; 4] = [3.0, 6.0, 80.0, 57.0];
@@ -88,6 +94,16 @@ const SINK: f32 = 0.7;
 /// shutter), in mm.
 const TOP_STRIP: f32 = 6.0;
 const TOP_REACH: f32 = 6.0;
+/// The flash (mm, seen from the back; off his photo with it up, about 6 dots a mm): its
+/// head's left and right, how tall, how deep from the front, how high it stands over the
+/// top when up, its corners; its two arms' left and right, and their front and back.
+const FLASH: [f32; 2] = [7.0, 40.0];
+const FLASH_TALL: f32 = 6.5;
+const FLASH_DEEP: f32 = 10.0;
+const FLASH_UP: f32 = 5.5;
+const FLASH_CORNER: f32 = 1.5;
+const ARMS: [[f32; 2]; 2] = [[12.5, 16.5], [27.0, 31.0]];
+const ARM_DEEP: [f32; 2] = [3.0, 7.0];
 /// Radians it tips back to show its top, and its lens turns toward the middle (tuned live).
 const TIP: f32 = PI / 3.0;
 const AIM: f32 = PI / 4.0;
@@ -138,7 +154,7 @@ pub enum Out {
     Press(Part),
     /// The wheel on the dial or the ring: notches, +1 the next mode.
     Turn(i32),
-    /// Turned to the middle while a shot waits.
+    /// Turned to the middle, its flash out and back in, while a shot or a recording waits.
     Aimed,
 }
 
@@ -149,7 +165,7 @@ pub struct Look {
     pub screen: Screen,
     /// Turned toward the middle: a recording, a start awaited, a shot waiting.
     pub aim: bool,
-    /// A shot waits for the turn (`Out::Aimed` once it is done).
+    /// A shot or a recording waits for the turn and the flash (`Out::Aimed` once done).
     pub wait: bool,
     /// The dial and the ring's arrows rest (a recording runs).
     pub locked: bool,
@@ -452,6 +468,20 @@ fn lens() -> [Prism; 2] {
     LENS_PARTS.map(|(r, h)| Prism::disc(front(), LENS, r, h))
 }
 
+/// What shows of the flash `lift` of the way up (0: in, flush with the top, none of it):
+/// the head pushed out of the front to its depth, rising out of the top, then the arms
+/// under it once it is clear of the top.
+fn flash(lift: f32) -> Vec<Prism> {
+    let cap = lift * (FLASH_UP + FLASH_TALL);
+    if cap <= 0.0 {
+        return Vec::new();
+    }
+    let base = (cap - FLASH_TALL).max(0.0);
+    let head = Prism { plane: inside_front(), outline: rounded([FLASH[0], -cap, FLASH[1], -base], FLASH_CORNER.min((cap - base) / 2.0)), h: FLASH_DEEP };
+    let arms = ARMS.map(|[l, r]| Prism { plane: inside_front().up(ARM_DEEP[0]), outline: vec![(l, -base), (r, -base), (r, 0.0), (l, 0.0)], h: ARM_DEEP[1] - ARM_DEEP[0] });
+    if base > 0.0 { arms.into_iter().chain([head]).collect() } else { vec![head] }
+}
+
 /// The part under `p` (the ring split at its middle).
 fn hit(pose: &Pose, p: P) -> Option<Part> {
     let part = PARTS.into_iter().find(|&part| prism(part, 0.0).covers(pose, p))?;
@@ -470,12 +500,21 @@ fn on_top(pose: &Pose, p: P) -> bool {
     strip || (pose.faces(top().n()) && inside(&face, p))
 }
 
-/// How far past its end a `SPATIAL` move goes, as a share of the move.
-fn overshoot() -> f32 {
+/// How far past its end a move on `motion` goes, as a share of the move.
+fn overshoot(motion: Motion) -> f32 {
     let start = Instant::now();
-    let mut t = Tween::new(0.0, SPATIAL);
+    let mut t = Tween::new(0.0, motion);
     t.go(1.0, start);
     (0..=50).map(|k| t.value(start + Duration::from_millis(k * 10))).fold(1.0, f32::max)
+}
+
+/// Every shape at its furthest out: the flash up, past it by its curve's overshoot.
+fn whole() -> Vec<Prism> {
+    let mut shapes = vec![body()];
+    shapes.extend(lens());
+    shapes.extend(PARTS.map(|part| prism(part, 0.0)));
+    shapes.extend(flash(overshoot(SPATIAL_FAST)));
+    shapes
 }
 
 /// The room its turns take, in mm from its middle: every point of it through every pose
@@ -483,12 +522,9 @@ fn overshoot() -> f32 {
 /// every way into the top-left quarter: from a bottom-right corner the middle is always
 /// there): left, top, right, bottom.
 static ROOM: LazyLock<[f32; 4]> = LazyLock::new(|| {
-    let mut shapes = vec![body()];
-    shapes.extend(lens());
-    shapes.extend(PARTS.map(|part| prism(part, 0.0)));
-    let points: Vec<V> = shapes.iter().flat_map(Prism::ends).collect();
+    let points: Vec<V> = whole().iter().flat_map(Prism::ends).collect();
     let mut poses = Vec::new();
-    for k in [1.0, overshoot()] {
+    for k in [1.0, overshoot(SPATIAL)] {
         poses.extend([(0.0, 0.0, (-1.0, -1.0)), (k * TIP, 0.0, (-1.0, -1.0))]);
         for step in 0..=6 {
             let a = PI + step as f32 * PI / 12.0;
@@ -536,6 +572,41 @@ struct Art {
     screen: Option<(u64, Pixmap)>,
 }
 
+/// The flash's order (his ask 2026-11-27: "1. camera tilts 2. flash comes out after 3.
+/// goes away", a shot and a recording alike): owed by each start of a turn or a wait, out
+/// once the turn has ended, back in once out.
+struct Flash {
+    /// Its way up (0 in, 1 out).
+    up: Tween,
+    /// Owed (it pops out once the turn ends), out on its way up, and the turn and wait
+    /// last seen (their starts owe one).
+    due: bool,
+    out: bool,
+    was: (bool, bool),
+}
+
+impl Flash {
+    fn new(aim: bool, wait: bool) -> Self {
+        Self { up: Tween::new(0.0, SPATIAL_FAST), due: false, out: false, was: (aim, wait) }
+    }
+
+    /// A picture's step, turned to the middle (`aim`, still `turning`), a shot or a
+    /// recording waiting: true once nothing is owed and it is back in.
+    fn step(&mut self, aim: bool, wait: bool, turning: bool, now: Instant) -> bool {
+        self.due = (self.due || (aim && !self.was.0) || (wait && !self.was.1)) && aim;
+        self.was = (aim, wait);
+        if self.due && !turning {
+            (self.due, self.out) = (false, true);
+            self.up.go(1.0, now);
+        }
+        if self.out && !self.up.moving(now) {
+            self.out = false;
+            self.up.go(0.0, now);
+        }
+        !self.due && !self.out && !self.up.moving(now)
+    }
+}
+
 struct State {
     /// Tipped back (0 to 1 of `TIP`), turned to the middle (of `AIM`), the dial's place in
     /// modes (not wrapped round), a held button's way in.
@@ -543,6 +614,7 @@ struct State {
     aim: Tween,
     dial: Tween,
     sink: Tween,
+    flash: Flash,
     /// The mode last seen, and the dial's goal.
     mode: usize,
     goal: f32,
@@ -577,6 +649,7 @@ impl<M> Widget<M, Theme, Renderer> for Camera<'_, M> {
             aim: Tween::new(aimed, SPATIAL),
             dial: Tween::new(mode as f32, SPATIAL),
             sink: Tween::new(0.0, EFFECTS),
+            flash: Flash::new(self.look.aim, self.look.wait),
             mode,
             goal: mode as f32,
             top: false,
@@ -678,6 +751,7 @@ impl<M> Camera<'_, M> {
         st.way = if way.0.hypot(way.1) < 1.0 { (-1.0, -1.0) } else { way };
         st.tip.go(if st.top && !l.aim { 1.0 } else { 0.0 }, now);
         st.aim.go(if l.aim { 1.0 } else { 0.0 }, now);
+        let flashed = st.flash.step(l.aim, l.wait, st.aim.moving(now), now);
         if l.mode != st.mode {
             // The short way round the dial.
             let n = MODES.len() as i32;
@@ -687,7 +761,7 @@ impl<M> Camera<'_, M> {
         }
         if !l.wait {
             st.told = false;
-        } else if !st.told && !st.aim.moving(now) {
+        } else if !st.told && flashed && !st.aim.moving(now) {
             st.told = true;
             if let Some(m) = (self.on)(Out::Aimed) {
                 shell.publish(m);
@@ -710,13 +784,13 @@ impl<M> Camera<'_, M> {
         st.pose = Some(pose);
         let sink = st.sink.value(now);
         let (w, h) = (b.width.round().max(1.0) as u32, b.height.round().max(1.0) as u32);
-        let key = hash(([pose.m.as_flattened(), &[st.dial.value(now), sink]].concat().iter().map(|v| v.to_bits()).collect::<Vec<_>>(), st.sunk, l.mode, &l.screen, &l.off, l.lamp, l.locked, colours, (w, h)));
+        let key = hash(([pose.m.as_flattened(), &[st.dial.value(now), sink, st.flash.up.value(now)]].concat().iter().map(|v| v.to_bits()).collect::<Vec<_>>(), st.sunk, l.mode, &l.screen, &l.off, l.lamp, l.locked, colours, (w, h)));
         if key != st.drawn {
             st.drawn = key;
             let picture = self.paint(st, &pose, sink, now, w, h);
             st.picture = Some(picture);
         }
-        if st.tip.moving(now) || st.aim.moving(now) || st.dial.moving(now) || st.sink.moving(now) {
+        if st.tip.moving(now) || st.aim.moving(now) || st.dial.moving(now) || st.sink.moving(now) || st.flash.up.moving(now) {
             shell.request_redraw();
         }
     }
@@ -814,6 +888,12 @@ impl<M> Camera<'_, M> {
         }
         if pose.faces(top().n()) {
             fill(&mut px, [circle((DIAL.0, D - 0.8), 0.5).as_slice()], detail, pose.face(top()));
+        }
+        // The flash on top, the body's colours: its arms shaded, then its head.
+        let parts = flash(st.flash.up.value(now));
+        let head = parts.len().saturating_sub(1);
+        for (i, part) in parts.iter().enumerate() {
+            part.draw(&mut px, pose, body_side, if i == head { body_colour } else { body_side });
         }
         px.pixels().iter().map(|p| (p.alpha() as u32) << 24 | (p.red() as u32) << 16 | (p.green() as u32) << 8 | p.blue() as u32).collect()
     }
@@ -914,9 +994,7 @@ mod tests {
     #[test]
     fn every_turn_fits_its_room() {
         let f = fit(398.0);
-        let mut shapes = vec![body()];
-        shapes.extend(lens());
-        shapes.extend(PARTS.map(|part| prism(part, 0.0)));
+        let shapes = whole();
         for (t, a) in [(0.0, 0.0), (TIP, 0.0), (0.0, AIM), (TIP, AIM)] {
             for way in [(-1.0, 0.0), (-1.0, -1.0), (0.0, -1.0), (-3440.0, -1300.0)] {
                 let pose = Pose::new(t, a, way, f.s, f.o);
@@ -930,6 +1008,11 @@ mod tests {
         let pose = Pose::new(0.0, 0.0, (-1.0, -1.0), f.s, f.o);
         let corner = pose.at(back().at((W, H)));
         assert!(corner.0 > 398.0 * 0.7 && corner.1 > f.h * 0.7, "{corner:?}");
+        // At rest as far from its room's right as from its bottom, so from the frame's two
+        // edges in the corner (his ask 2026-11-27: "make the gap even"). A tuned turn that
+        // breaks this needs the room shared out again.
+        let (right, bottom) = shapes.iter().flat_map(Prism::ends).map(|p| pose.at(p)).fold((0.0f32, 0.0f32), |(r, b), (x, y)| (r.max(x), b.max(y)));
+        assert!(((398.0 - right) - (f.h - bottom)).abs() < 1.0, "right spare {} bottom spare {}", 398.0 - right, f.h - bottom);
     }
 
     #[test]
@@ -947,5 +1030,29 @@ mod tests {
         assert_eq!(hit(&pose, on((DIAL.0, -2.0))), Some(Part::Dial));
         assert_eq!(hit(&pose, on((SHUTTER.0, -1.5))), Some(Part::Shutter));
         assert!(on_top(&pose, on((DIAL.0, -2.0))) && on_top(&pose, on((40.0, 3.0))) && !on_top(&pose, on((40.0, 30.0))));
+    }
+
+    #[test]
+    fn the_flash_waits_for_the_turn_then_goes_out_and_back() {
+        // A second on: a new `Tween` counts as moving for its length from when it is made.
+        let t0 = Instant::now() + Duration::from_secs(1);
+        let ms = |k: u64| t0 + Duration::from_millis(k);
+        let mut f = Flash::new(false, false);
+        assert!(f.step(false, false, false, t0), "nothing owed at rest");
+        // A shot: the turn starts; the flash waits for it.
+        assert!(!f.step(true, true, true, ms(10)));
+        assert!(!f.step(true, true, true, ms(400)) && f.up.value(ms(400)) == 0.0, "not out while turning");
+        // The turn ends: out, then back in, then done.
+        assert!(!f.step(true, true, false, ms(500)));
+        assert!(f.up.value(ms(700)) > 0.5);
+        assert!(!f.step(true, true, false, ms(860)), "going back in");
+        assert!(f.step(true, true, false, ms(1220)), "done once in");
+        // A shot while a recording runs (already turned): out at once.
+        let mut f = Flash::new(true, false);
+        assert!(!f.step(true, true, false, t0) && f.out);
+        // Turned back (stopped) before it came out: nothing owed.
+        let mut f = Flash::new(false, false);
+        f.step(true, false, true, t0);
+        assert!(f.step(false, false, true, ms(100)));
     }
 }

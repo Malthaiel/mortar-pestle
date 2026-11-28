@@ -150,8 +150,9 @@ pub struct Tools<'a> {
     /// The two lists' files, and each shown.
     pub saved: &'a [Vec<Saved>; 2],
     pub shown: [bool; 2],
-    /// The camera's mode (`camera::MODES`), kept while the shell runs; a shot waiting for
-    /// its turn; the middle of its screen on the sheet (where it turns to).
+    /// The camera's mode (`camera::MODES`), kept while the shell runs; a shot or a
+    /// recording waiting for its turn and flash; the middle of its screen on the sheet
+    /// (where it turns to).
     pub mode: usize,
     pub shot: bool,
     pub middle: Point,
@@ -162,8 +163,9 @@ pub struct Tools<'a> {
 /// What the tools show now: the camera (his redesign 2026-11-27, `camera.rs`), the box's
 /// earlier functions coming back through its parts (the plan page's list): the dial picks
 /// Whole Screen / Area / Window, the shutter takes that shot (the camera turns to the
-/// middle, then the tools fold, then niri takes it), the record button starts and stops a
-/// recording of it, RING FUNC.'s button saves a clip, SET pauses. Out of reach (faded):
+/// middle, its flash pops out and back, then the tools fold, then niri takes it), the
+/// record button starts a recording of it the same way (the camera in neither) and stops
+/// it, RING FUNC.'s button saves a clip, SET pauses. Out of reach (faded):
 /// Save Clip while the replay is off, a recording of a window (the recorder films a screen
 /// or an area), SET but while recording, the mode while one runs; play and menu until
 /// their plan steps (looking back, settings on the screen).
@@ -189,7 +191,7 @@ pub fn view<'a>(t: &Tools<'a>) -> Element<'a, Tool> {
         off.extend([Part::Dial, Part::Left, Part::Right]);
     }
     if t.shot {
-        off.push(Part::Shutter);
+        off.extend([Part::Shutter, Part::Record]);
     }
     let look = camera::Look { mode, screen, aim: busy || t.shot, wait: t.shot, locked: busy, off, lamp: live, middle: t.middle, accent: t.colours.accent, on_accent: t.colours.on_accent };
     camera::camera(look, side::inside(), move |out| match out {

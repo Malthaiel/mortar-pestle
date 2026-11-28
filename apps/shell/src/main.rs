@@ -270,8 +270,9 @@ struct Tools {
     pictures: recorder::Pictures,
     /// niri's name for their screen.
     output: String,
-    /// A screenshot button pressed: taken once the tools are gone.
-    shot: Option<capture::Shot>,
+    /// A screenshot or a recording pressed: run once the tools are gone, so the camera
+    /// is in neither (his ask 2026-11-27: a recording waits "just like the screenshots").
+    after: Option<capture::Kind>,
     /// The gear whose menu shows (0 the recorder's, 1 the screenshots'), and where each
     /// gear's row was laid out on the sheet (its menu opens under it).
     menu: Option<usize>,
@@ -1599,7 +1600,7 @@ impl Shell {
     fn open_tools(&mut self, name: String) -> Task<Message> {
         let bar = self.bar_over.is_some_and(|b| self.screens.values().any(|s| s.strip == b && s.output() == name));
         let pictures = recorder::Pictures::new(&self.colours);
-        self.tools = Some(Tools { hold: hold::Hold::new(false, true), pictures, output: name.clone(), shot: None, menu: None, rows: [Rectangle::default(); 2], saved: [record::saved(), record::shots()] });
+        self.tools = Some(Tools { hold: hold::Hold::new(false, true), pictures, output: name.clone(), after: None, menu: None, rows: [Rectangle::default(); 2], saved: [record::saved(), record::shots()] });
         let Some(s) = self.screens.values_mut().find(|s| s.output() == name) else { return Task::none() };
         if s.menu.is_none() {
             return sheet(s, bar);
@@ -1632,7 +1633,6 @@ impl Shell {
         let Some(p) = &mut self.tools else { return Task::none() };
         let (output, c) = (p.output.clone(), &self.colours);
         match tool {
-            Tool::Record { region } => self.capture.act(capture::Kind::Record { region }, &output, None, c),
             Tool::Pause => self.capture.act(capture::Kind::Pause, &output, None, c),
             Tool::Stop => self.capture.act(capture::Kind::Stop, &output, None, c),
             Tool::Save => self.capture.act(capture::Kind::Replay, &output, None, c),
@@ -1642,9 +1642,11 @@ impl Shell {
                     self.capture.read_screens();
                 }
             }
-            // The camera turns to the middle first; the tools fold once it has (`Aimed`).
-            Tool::Shot(shot) => p.shot = Some(shot),
-            Tool::Aimed if p.shot.is_some() => p.hold.shut = true,
+            // The camera turns to the middle and its flash pops out and back first; the
+            // tools fold once it has (`Aimed`), then the shot or the recording starts.
+            Tool::Shot(shot) => p.after = Some(capture::Kind::Shot(shot)),
+            Tool::Record { region } => p.after = Some(capture::Kind::Record { region }),
+            Tool::Aimed if p.after.is_some() => p.hold.shut = true,
             Tool::Aimed => {}
             Tool::Mode(n) => self.tools_mode = (self.tools_mode as i32 + n).rem_euclid(camera::MODES.len() as i32) as usize,
             Tool::Swatch(l) => self.tools_shown[l] = !self.tools_shown[l],
@@ -1775,14 +1777,15 @@ impl Shell {
             return Task::none();
         };
         let close = self.close_sheet(&p.output);
-        // niri's shot once they are all the way in and their sheet asked away when nothing
-        // else is on it (the window shot: niri's focused one, as the tools never take it).
-        let Some(shot) = p.shot else {
+        // niri's shot (or the recording) once they are all the way in and their sheet asked
+        // away when nothing else is on it (the window shot: niri's focused one, as the tools
+        // never take it).
+        let Some(kind) = p.after else {
             let moved = self.tools_to.take().map_or_else(Task::none, |name| self.open_tools(name));
             return Task::batch([close, moved]);
         };
         self.tools_to = None;
-        close.chain(Task::done(Message::CaptureRun(capture::Kind::Shot(shot), p.output, None)))
+        close.chain(Task::done(Message::CaptureRun(kind, p.output, None)))
     }
 
     /// A gear's settings menu: a pick sets it and shuts the menu (Caelestia's), as a click
@@ -1981,7 +1984,7 @@ impl Shell {
                 saved: &p.saved,
                 shown: self.tools_shown,
                 mode: self.tools_mode,
-                shot: p.shot.is_some(),
+                shot: p.after.is_some(),
                 // The middle of the screen on the sheet (its top right is under the bar).
                 middle: iced::Point::new(s.sheet_width - s.size().width / 2.0, s.size().height / 2.0 - style::BAR),
                 pictures: &p.pictures,
