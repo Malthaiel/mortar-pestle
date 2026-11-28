@@ -33,32 +33,21 @@
 //! Windows box: no red.
 
 use iced::widget::{column, container, image, mouse_area, row, space, text};
-use iced::{Alignment, Color, Element, Length, Rectangle, mouse};
+use iced::{Alignment, Color, Element, Length, Point, Rectangle, mouse};
 use mp_ui::bar::{self, Bar};
 use mp_ui::icon::{self, Pair};
 use mp_ui::measured::measured;
 use mp_ui::press::{self, Look, Width};
-use mp_ui::style::{BODY, CONTROL, FADED, GAP_1, GAP_2, GAP_3, ICON, ICON_LG, ICON_SM, ICON_XL, LINE_TIGHT, ROUND_FULL, ROUND_MEDIUM, ROUND_SMALL, SECTION_GAP, SMALL};
+use mp_ui::style::{BODY, CONTROL, FADED, GAP_1, GAP_2, GAP_3, ICON, ICON_LG, ICON_SM, LINE_TIGHT, ROUND_FULL, ROUND_MEDIUM, ROUND_SMALL, SECTION_GAP, SMALL};
 use mp_ui::{MEDIUM, card, pic, scroll};
 
 use crate::capture::{self, Shot};
 use crate::colours::Colours;
 use crate::record::{self, Live, Saved};
-use crate::{morph, side};
+use crate::{camera, side};
 
 /// A list's rows shown at once (Caelestia's shut list); more scroll.
 const ROWS: f32 = 3.0;
-
-/// The options on each corner's circle, in the wheel's order (his picks 2026-11-26): the
-/// recorder's (the whole screen, an area, Save Clip) and the screenshots' (the whole screen,
-/// an area, a window), each its picture and its shape (`shapes::LOADING`, the six shared
-/// out); the first shows at rest.
-const DIALS: [[(usize, &[u8]); CHOICES]; 2] = [
-    [(0, pic!("bx-camcoder")), (1, pic!("bx-square-dashed")), (2, pic!("bx-repeat"))],
-    [(3, pic!("bx-camera")), (4, pic!("bx-square-dashed")), (5, pic!("bx-window"))],
-];
-/// Options on a circle.
-pub const CHOICES: usize = 3;
 
 /// What a press in the tools asks for.
 #[derive(Debug, Clone)]
@@ -69,9 +58,10 @@ pub enum Tool {
     Stop,
     /// Save Clip: the instant replay's last stretch.
     Save,
-    /// The wheel on circle `l` (0 the recorder's, 1 the screenshots'): options on, +1 the
-    /// next.
-    Turn(usize, i32),
+    /// The camera's mode dial turned: modes on, +1 the next (`camera::MODES`).
+    Mode(i32),
+    /// The camera turned to the middle while a shot waits: the tools fold, then the shot.
+    Aimed,
     /// A gear (0 the recorder's, 1 the screenshots'): its settings menu.
     Gear(usize),
     Shot(Shot),
@@ -93,8 +83,6 @@ pub enum Tool {
 pub struct Pictures {
     /// The camcorder; the picture before "Screenshot" (Boxicons' image: his pick 2026-11-06).
     tile: image::Handle,
-    /// The circles' pictures (`DIALS`), `on_accent`: at the middle's size and the sides'.
-    dials: [[(image::Handle, image::Handle); CHOICES]; 2],
     image: image::Handle,
     full: Pair,
     area: Pair,
@@ -127,7 +115,6 @@ impl Pictures {
         let face = |data: &[u8]| Pair::new(data, ICON, c.ink, c.on_accent);
         Self {
             tile: svg(pic!("bx-camcoder"), ICON_LG, c.ink),
-            dials: DIALS.map(|d| d.map(|(_, data)| (svg(data, ICON_XL, c.on_accent), svg(data, ICON_LG, c.on_accent)))),
             image: svg(pic!("bx-image"), ICON_LG, c.ink),
             full: face(pic!("bx-fullscreen")),
             area: face(pic!("bx-square-dashed")),
@@ -163,45 +150,60 @@ pub struct Tools<'a> {
     /// The two lists' files, and each shown.
     pub saved: &'a [Vec<Saved>; 2],
     pub shown: [bool; 2],
-    /// Each circle's option at its middle, kept while the shell runs.
-    pub pick: [usize; 2],
+    /// The camera's mode (`camera::MODES`), kept while the shell runs; a shot waiting for
+    /// its turn; the middle of its screen on the sheet (where it turns to).
+    pub mode: usize,
+    pub shot: bool,
+    pub middle: Point,
     pub pictures: &'a Pictures,
     pub colours: Colours,
 }
 
-/// What the tools show now: the recorder box alone, empty (his redesign from scratch,
-/// 2026-11-26: "remove the screenshot section for right now and only show the recorder.
-/// remove everything inside of the recorder"). Its functions come back one by one (the
-/// plan page's list), copied from `full`. Back so far: two of Caelestia's moving lyrics
-/// shapes (`morph::dial`), each growing out of a corner with a circle of options on it the
-/// wheel turns (his asks 2026-11-26): the recorder's top left, a click doing the option at
-/// its middle, then, while the recording runs, the shape turning and the wheel resting,
-/// stopping it; the screenshots' bottom right, a click taking that shot (the tools fold at
-/// once, his pick). The box two rows tall, room right of the one and left of the other
-/// for what comes back.
+/// What the tools show now: the camera (his redesign 2026-11-27, `camera.rs`), the box's
+/// earlier functions coming back through its parts (the plan page's list): the dial picks
+/// Whole Screen / Area / Window, the shutter takes that shot (the camera turns to the
+/// middle, then the tools fold, then niri takes it), the record button starts and stops a
+/// recording of it, RING FUNC.'s button saves a clip, SET pauses. Out of reach (faded):
+/// Save Clip while the replay is off, a recording of a window (the recorder films a screen
+/// or an area), SET but while recording, the mode while one runs; play and menu until
+/// their plan steps (looking back, settings on the screen).
 pub fn view<'a>(t: &Tools<'a>) -> Element<'a, Tool> {
-    let live = t.live.is_some() || t.starting;
-    let record = match (t.live, t.pick[0]) {
-        (Some(_), _) => Some(Tool::Stop),
-        _ if t.starting => None,
-        (None, 0) => Some(Tool::Record { region: false }),
-        (None, 1) => Some(Tool::Record { region: true }),
-        (None, _) => t.replay.then_some(Tool::Save),
+    use camera::{Out, Part, Screen};
+    let mode = t.mode % camera::MODES.len();
+    let (live, busy) = (t.live.is_some(), t.live.is_some() || t.starting);
+    let screen = match t.live {
+        Some(l) => Screen::Live { time: record::clock(l.filmed(record::now_ms())), paused: l.paused() },
+        None => Screen::Mode(if t.starting { "Starting" } else { "Ready" }),
     };
-    let shot = Some(Tool::Shot([Shot::Screen, Shot::Region, Shot::Window][t.pick[1] % CHOICES]));
-    // Save Clip out of reach while the instant replay is off.
-    let faded = [[false, false, !t.replay], [false; CHOICES]];
-    let dial = |l: usize, corner, live: bool, tool: Option<Tool>| {
-        let choices = DIALS[l].iter().zip(&t.pictures.dials[l]).zip(faded[l]).map(|((&(shape, _), (big, small)), faded)| morph::Choice { shape, big: big.clone(), small: small.clone(), faded }).collect();
-        let turn = (!live).then(|| Box::new(move |n| Tool::Turn(l, n)) as Box<dyn Fn(i32) -> Tool + 'a>);
-        let button = mouse_area(morph::dial(live, corner, t.pick[l], choices, t.colours.accent, turn));
-        match tool {
-            Some(tool) => button.on_press(tool).interaction(mouse::Interaction::Pointer),
-            None => button,
-        }
-    };
-    let rows = column![row![dial(0, morph::Corner::TopLeft, live, record), space::horizontal()], row![space::horizontal(), dial(1, morph::Corner::BottomRight, false, shot)]];
-    card::section(container(rows).width(Length::Fill), &t.colours).width(side::inside()).into()
+    let mut off = vec![Part::Play, Part::Menu];
+    if !t.replay {
+        off.push(Part::Func);
+    }
+    if t.starting || (!live && mode == 2) {
+        off.push(Part::Record);
+    }
+    if !live {
+        off.push(Part::Set);
+    }
+    if busy {
+        off.extend([Part::Dial, Part::Left, Part::Right]);
+    }
+    if t.shot {
+        off.push(Part::Shutter);
+    }
+    let look = camera::Look { mode, screen, aim: busy || t.shot, wait: t.shot, locked: busy, off, lamp: live, middle: t.middle, accent: t.colours.accent, on_accent: t.colours.on_accent };
+    camera::camera(look, side::inside(), move |out| match out {
+        Out::Press(Part::Shutter) => Some(Tool::Shot([Shot::Screen, Shot::Region, Shot::Window][mode])),
+        Out::Press(Part::Record) if live => Some(Tool::Stop),
+        Out::Press(Part::Record) => Some(Tool::Record { region: mode == 1 }),
+        Out::Press(Part::Func) => Some(Tool::Save),
+        Out::Press(Part::Set) => Some(Tool::Pause),
+        Out::Press(Part::Left) => Some(Tool::Mode(-1)),
+        Out::Press(Part::Right | Part::Dial) => Some(Tool::Mode(1)),
+        Out::Press(Part::Play | Part::Menu) => None,
+        Out::Turn(n) => Some(Tool::Mode(n)),
+        Out::Aimed => Some(Tool::Aimed),
+    })
 }
 
 /// The three boxes as built in Right Panel Split step 2 part B (`7a2d29d`), `side::inside()`

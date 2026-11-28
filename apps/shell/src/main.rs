@@ -26,12 +26,12 @@ mod audio;
 mod bluetooth;
 mod bluetooth_menu;
 mod calendar;
+mod camera;
 mod capture;
 mod category;
 mod clock;
 mod hold;
 mod menu;
-mod morph;
 mod music;
 mod net;
 mod niri;
@@ -177,8 +177,8 @@ struct Shell {
     /// shell runs (Caelestia's `props`).
     tools: Option<Tools>,
     tools_shown: [bool; 2],
-    /// Each corner circle's option at its middle (0 the recorder's, 1 the screenshots').
-    tools_pick: [usize; 2],
+    /// The camera's mode dial (`camera::MODES`), kept while the shell runs.
+    tools_mode: usize,
     /// The right panel while it shows (Right Panel Split step 3), what it keeps while
     /// shut, the page its Notes tab shows (kept between starts, `right::saved_page`),
     /// voice into that page on (`right::voice_on`), switched on in Settings
@@ -618,7 +618,7 @@ impl Shell {
             popups: Vec::new(),
             tools: None,
             tools_shown: [false; 2],
-            tools_pick: [0; 2],
+            tools_mode: 0,
             right: None,
             right_kept: right::Kept::default(),
             right_page: right::saved_page(),
@@ -1642,8 +1642,11 @@ impl Shell {
                     self.capture.read_screens();
                 }
             }
-            Tool::Shot(shot) => (p.shot, p.hold.shut) = (Some(shot), true),
-            Tool::Turn(l, n) => self.tools_pick[l] = (self.tools_pick[l] as i32 + n).rem_euclid(recorder::CHOICES as i32) as usize,
+            // The camera turns to the middle first; the tools fold once it has (`Aimed`).
+            Tool::Shot(shot) => p.shot = Some(shot),
+            Tool::Aimed if p.shot.is_some() => p.hold.shut = true,
+            Tool::Aimed => {}
+            Tool::Mode(n) => self.tools_mode = (self.tools_mode as i32 + n).rem_euclid(camera::MODES.len() as i32) as usize,
             Tool::Swatch(l) => self.tools_shown[l] = !self.tools_shown[l],
             Tool::Open(l, i) | Tool::Folder(l, i) => {
                 if let Some(saved) = p.saved[l].get(i) {
@@ -1977,7 +1980,10 @@ impl Shell {
                 dark: self.colours.dark,
                 saved: &p.saved,
                 shown: self.tools_shown,
-                pick: self.tools_pick,
+                mode: self.tools_mode,
+                shot: p.shot.is_some(),
+                // The middle of the screen on the sheet (its top right is under the bar).
+                middle: iced::Point::new(s.sheet_width - s.size().width / 2.0, s.size().height / 2.0 - style::BAR),
                 pictures: &p.pictures,
                 colours: self.colours,
             };

@@ -63,6 +63,12 @@ impl Flat {
         });
     }
 
+    /// The picture as written (not turned), premultiplied RGBA bytes row by row: for a part
+    /// that paints the words itself, turned any way (the shell's camera screen).
+    pub fn premultiplied(&self) -> Vec<u8> {
+        self.px.iter().flat_map(|px| px.map(|c| (c * 255.0).round().clamp(0.0, 255.0) as u8)).collect()
+    }
+
     /// The picture turned a quarter turn clockwise: a line's left end goes to the top.
     /// Drawn at whole pixels it stays sharp.
     pub fn turned(&self) -> image::Handle {
