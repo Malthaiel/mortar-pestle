@@ -711,7 +711,12 @@ impl Engine {
 }
 
 /// M&P: a dot picture (`Renderer::draw_pixels`) drawn as is, its top left on the
-/// nearest whole dot.
+/// nearest whole dot, over only the part inside `clip_bounds`, under the mask
+/// where it pokes out of them. Blended here, not by `draw_pixmap`: that one
+/// runs tiny-skia's float pipeline over the WHOLE picture ("TODO: partially
+/// clipped") and lets the mask drop the rest; a full-size panel's ring on the
+/// big screen (4 pictures, 4 patches) took 3.7 ms a picture, 0.5 this way, every
+/// dot the same (measured offline 2026-11-29; test below).
 pub fn draw_dots(
     dots: &crate::layer::Dots,
     transformation: Transformation,
@@ -726,26 +731,46 @@ pub fn draw_dots(
     }
 
     let height = dots.data.len() as u32 / dots.width;
+    let (x, y) = (physical_bounds.x.round() as i32, physical_bounds.y.round() as i32);
+    let (w, h) = (pixels.width(), pixels.height());
+    let (l, t) = (clip_bounds.x.floor() as i32, clip_bounds.y.floor() as i32);
+    let (r, b) = ((clip_bounds.x + clip_bounds.width).ceil() as i32, (clip_bounds.y + clip_bounds.height).ceil() as i32);
 
-    let Some(picture) = tiny_skia::PixmapRef::from_bytes(
-        bytemuck::cast_slice(&dots.data[..(dots.width * height) as usize]),
-        dots.width,
-        height,
-    ) else {
+    let Some(part) = tiny_skia::IntRect::from_xywh(x, y, dots.width, height)
+        .and_then(|p| p.intersect(&tiny_skia::IntRect::from_ltrb(l, t, r, b)?))
+        .and_then(|p| p.intersect(&tiny_skia::IntRect::from_xywh(0, 0, w, h)?))
+    else {
         return;
     };
 
-    let clip_mask = (!physical_bounds.is_within(&clip_bounds))
-        .then_some(clip_mask as &_);
+    let mask = (!physical_bounds.is_within(&clip_bounds)).then_some(clip_mask.data());
+    let dst: &mut [u32] = bytemuck::cast_slice_mut(pixels.data_mut());
+    let (left, n) = (part.left() as usize, part.width() as usize);
 
-    pixels.draw_pixmap(
-        physical_bounds.x.round() as i32,
-        physical_bounds.y.round() as i32,
-        picture,
-        &tiny_skia::PixmapPaint::default(),
-        tiny_skia::Transform::identity(),
-        clip_mask,
-    );
+    for row in part.top()..part.bottom() {
+        let at = row as usize * w as usize + left;
+        let from = (row - y) as usize * dots.width as usize + (part.left() - x) as usize;
+        let (to, src) = (&mut dst[at..at + n], &dots.data[from..from + n]);
+
+        match mask {
+            // A mask filled without smoothing holds only 0 and 255.
+            Some(m) => to.iter_mut().zip(src).zip(&m[at..at + n]).for_each(|((d, &s), &c)| *d = over(*d, s & (c as u32 * 0x0101_0101))),
+            None => to.iter_mut().zip(src).for_each(|(d, &s)| *d = over(*d, s)),
+        }
+    }
+}
+
+/// M&P: premultiplied `s` over `d`, two channels a step in whole numbers, each
+/// rounded as tiny-skia's float pipeline rounds it. `s` must be premultiplied
+/// (no channel over its alpha: `Dots`), or a channel carries into the next.
+#[inline(always)]
+fn over(d: u32, s: u32) -> u32 {
+    let k = 255 - (s >> 24);
+    let rb = (d & 0x00ff_00ff) * k + 0x0080_0080;
+    let ag = ((d >> 8) & 0x00ff_00ff) * k + 0x0080_0080;
+    let rb = ((rb + ((rb >> 8) & 0x00ff_00ff)) >> 8) & 0x00ff_00ff;
+    let ag = (ag + ((ag >> 8) & 0x00ff_00ff)) & 0xff00_ff00;
+    s + (rb | ag)
 }
 
 pub fn into_color(color: Color) -> tiny_skia::Color {
@@ -934,8 +959,43 @@ fn rounded_box_sdf(
     (x.powf(2.0) + y.powf(2.0)).sqrt() - radius
 }
 
+/// M&P: only the dots the last call filled are wiped, not the whole mask
+/// (`Mask::clear`): every layer of every patch comes here, and on the big
+/// screen a mask is 4.8 MB, so a full-size panel's 3 layers in 3-4 patches
+/// wrote ~50 MB a picture: 4.5 ms of its 4.2 ms budget (measured 2026-11-26).
+/// The last rect is kept per mask, by its address and size; a mask this has
+/// not seen last is cleared whole. Every write to a clip mask comes through
+/// here (`quad_mask` is its own), so nothing else is ever left in one.
 pub fn adjust_clip_mask(clip_mask: &mut tiny_skia::Mask, bounds: Rectangle) {
-    clip_mask.clear();
+    type Filled = ((usize, u32, u32), [usize; 4]);
+
+    thread_local! {
+        static LAST: std::cell::Cell<Option<Filled>> = const { std::cell::Cell::new(None) };
+    }
+
+    let (w, h) = (clip_mask.width(), clip_mask.height());
+    let key = (clip_mask.data().as_ptr() as usize, w, h);
+
+    match LAST.take() {
+        Some((last, [x0, y0, x1, y1])) if last == key => {
+            for row in clip_mask.data_mut().chunks_mut(w as usize).take(y1).skip(y0) {
+                row[x0..x1].fill(0);
+            }
+        }
+        _ => clip_mask.clear(),
+    }
+
+    // What the fill below can touch: out a dot each way, on the mask.
+    let clamp = |v: f32, most: u32| (v.max(0.0) as usize).min(most as usize);
+    LAST.set(Some((
+        key,
+        [
+            clamp(bounds.x.floor() - 1.0, w),
+            clamp(bounds.y.floor() - 1.0, h),
+            clamp((bounds.x + bounds.width).ceil() + 1.0, w),
+            clamp((bounds.y + bounds.height).ceil() + 1.0, h),
+        ],
+    )));
 
     let path = {
         let mut builder = tiny_skia::PathBuilder::new();
@@ -958,4 +1018,50 @@ pub fn adjust_clip_mask(clip_mask: &mut tiny_skia::Mask, bounds: Rectangle) {
         false,
         tiny_skia::Transform::default(),
     );
+}
+
+#[cfg(test)]
+mod mask_tests {
+    use super::adjust_clip_mask;
+    use crate::core::Rectangle;
+
+    #[test]
+    fn a_mask_wiped_in_part_is_the_one_wiped_whole() {
+        let r = |x, y, width, height| Rectangle { x, y, width, height };
+        let mut mask = tiny_skia::Mask::new(120, 60).unwrap();
+        for (a, b) in [(r(10.3, 5.5, 50.2, 20.7), r(70.0, 30.0, 40.0, 20.0)), (r(0.0, 0.0, 120.0, 60.0), r(-5.0, 55.5, 300.0, 9.0))] {
+            adjust_clip_mask(&mut mask, a);
+            adjust_clip_mask(&mut mask, b);
+            let mut fresh = tiny_skia::Mask::new(120, 60).unwrap();
+            adjust_clip_mask(&mut fresh, b);
+            assert_eq!(mask.data(), fresh.data());
+        }
+    }
+
+    #[test]
+    fn dots_cut_to_the_patch_paint_as_the_whole_picture_did() {
+        use crate::core::Transformation;
+        let r = |x, y, width, height| Rectangle { x, y, width, height };
+        // A see-through ramp, premultiplied, over a grey that shows the blend.
+        let (w, h) = (37u32, 23u32);
+        let data: std::sync::Arc<[u32]> = (0..w * h)
+            .map(|i| {
+                let a = i * 7 % 256;
+                let c = a * (i % 5) / 4;
+                a << 24 | c << 16 | (a - c / 2) << 8 | c / 3
+            })
+            .collect();
+        let dots = crate::layer::Dots { bounds: r(9.4, 6.6, w as f32, h as f32), width: w, data };
+        for patch in [r(0.0, 0.0, 30.0, 20.0), r(20.3, 10.5, 50.2, 9.7), r(-4.0, 25.2, 80.0, 3.3), r(60.0, 0.0, 5.0, 5.0), r(0.0, 0.0, 70.0, 40.0)] {
+            let mut old = tiny_skia::Pixmap::new(70, 40).unwrap();
+            old.fill(tiny_skia::Color::from_rgba8(90, 100, 110, 200));
+            let mut new = old.clone();
+            let mut mask = tiny_skia::Mask::new(70, 40).unwrap();
+            adjust_clip_mask(&mut mask, patch);
+            let picture = tiny_skia::PixmapRef::from_bytes(bytemuck::cast_slice(&dots.data), w, h).unwrap();
+            old.draw_pixmap(9, 7, picture, &tiny_skia::PixmapPaint::default(), tiny_skia::Transform::identity(), Some(&mask));
+            super::draw_dots(&dots, Transformation::IDENTITY, &mut new.as_mut(), &mut mask, patch);
+            assert_eq!(old.data(), new.data(), "{patch:?}");
+        }
+    }
 }

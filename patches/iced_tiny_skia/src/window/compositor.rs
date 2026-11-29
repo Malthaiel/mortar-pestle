@@ -247,18 +247,7 @@ pub fn present(
             .layer_stack
             .push_front((layers, background_color));
 
-        // M&P: one patch round all that changed. A box only partly inside a
-        // patch is painted whole under the clip mask (tiny-skia fills the full
-        // path), so each extra patch paints every big box again: a glide down
-        // M&P Library's Home made 66 patches and 85 ms a frame.
-        let damage: Vec<Rectangle> = damage::group(
-            damage,
-            Rectangle::with_size(viewport.logical_size()),
-        )
-        .into_iter()
-        .reduce(|a, b| a.union(&b))
-        .into_iter()
-        .collect();
+        let damage = patches(damage, Rectangle::with_size(viewport.logical_size()));
 
         let mut pixels = tiny_skia::PixmapMut::from_bytes(
             bytemuck::cast_slice_mut(&mut buffer),
@@ -280,6 +269,39 @@ pub fn present(
     buffer
         .present_with_damage(&told)
         .map_err(|_| compositor::SurfaceError::Lost)
+}
+
+/// M&P: the patches painted: iced's groups, then any two joined whose one patch
+/// round both holds at most twice what they do (a list's rows gliding); more than
+/// `PATCHES` left, one patch round all. A box only partly inside a patch is
+/// painted whole under the clip mask (tiny-skia fills the full path; dots are
+/// cut to it, `engine::draw_dots`), so each extra patch paints every big box
+/// again: a glide down M&P Library's Home made 66 patches and 85 ms a frame. One patch round all, always, painted the whole
+/// big screen for a full-size panel's moving edges (its top, bottom and right
+/// sides: ~1 Mpx changed inside a 4.8 Mpx patch, 2-3 ms a picture, 2026-11-26).
+fn patches(damage: Vec<Rectangle>, bounds: Rectangle) -> Vec<Rectangle> {
+    const PATCHES: usize = 4;
+
+    let mut patches = damage::group(damage, bounds);
+
+    // Few enough to try every pair (iced's groups are seldom more).
+    while patches.len() <= 4 * PATCHES
+        && let Some((i, j)) = (0..patches.len())
+            .flat_map(|i| (i + 1..patches.len()).map(move |j| (i, j)))
+            .find(|&(i, j)| {
+                patches[i].union(&patches[j]).area()
+                    <= 2.0 * (patches[i].area() + patches[j].area())
+            })
+    {
+        patches[i] = patches[i].union(&patches[j]);
+        let _ = patches.swap_remove(j);
+    }
+
+    if patches.len() > PATCHES {
+        patches = patches.into_iter().reduce(|a, b| a.union(&b)).into_iter().collect();
+    }
+
+    patches
 }
 
 pub fn screenshot(
@@ -328,4 +350,25 @@ pub fn screenshot(
             acc
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::patches;
+    use crate::core::Rectangle;
+
+    #[test]
+    fn patches_far_apart_stay_apart_and_many_become_one() {
+        let screen = Rectangle::new(crate::core::Point::ORIGIN, crate::core::Size::new(3440.0, 1392.0));
+        let r = |x, y, w, h| Rectangle { x, y, width: w, height: h };
+        // A full-size panel's top, bottom and right edges: three patches.
+        let edges = vec![r(0.0, 0.0, 3440.0, 70.0), r(0.0, 1322.0, 3440.0, 70.0), r(3300.0, 70.0, 140.0, 1252.0)];
+        assert_eq!(patches(edges, screen).len(), 3);
+        // A list's rows, one under the other: one patch.
+        let rows: Vec<_> = (0..8).map(|i| r(100.0, 100.0 + 40.0 * i as f32, 600.0, 40.0)).collect();
+        assert_eq!(patches(rows, screen), vec![r(100.0, 100.0, 600.0, 320.0)]);
+        // Ten small spots strewn about: one patch round all, as before.
+        let spots: Vec<_> = (0..10).map(|i| r(300.0 * i as f32, 130.0 * i as f32, 10.0, 10.0)).collect();
+        assert_eq!(patches(spots, screen).len(), 1);
+    }
 }
