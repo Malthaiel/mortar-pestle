@@ -42,7 +42,7 @@ impl Pipeline {
         position: Point,
         color: Color,
         pixels: &mut tiny_skia::PixmapMut<'_>,
-        clip_mask: Option<&tiny_skia::Mask>,
+        clip: Option<(&tiny_skia::Mask, Rectangle)>,
         transformation: Transformation,
     ) {
         let Some(paragraph) = paragraph.upgrade() else {
@@ -58,7 +58,7 @@ impl Pipeline {
             position,
             color,
             pixels,
-            clip_mask,
+            clip,
             transformation,
         );
     }
@@ -69,7 +69,7 @@ impl Pipeline {
         position: Point,
         color: Color,
         pixels: &mut tiny_skia::PixmapMut<'_>,
-        clip_mask: Option<&tiny_skia::Mask>,
+        clip: Option<(&tiny_skia::Mask, Rectangle)>,
         transformation: Transformation,
     ) {
         let Some(editor) = editor.upgrade() else {
@@ -85,7 +85,7 @@ impl Pipeline {
             position,
             color,
             pixels,
-            clip_mask,
+            clip,
             transformation,
         );
     }
@@ -102,7 +102,7 @@ impl Pipeline {
         align_y: alignment::Vertical,
         shaping: Shaping,
         pixels: &mut tiny_skia::PixmapMut<'_>,
-        clip_mask: Option<&tiny_skia::Mask>,
+        clip: Option<(&tiny_skia::Mask, Rectangle)>,
         transformation: Transformation,
     ) {
         let line_height = f32::from(line_height);
@@ -146,7 +146,7 @@ impl Pipeline {
             Point::new(x, y),
             color,
             pixels,
-            clip_mask,
+            clip,
             transformation,
         );
     }
@@ -157,7 +157,7 @@ impl Pipeline {
         position: Point,
         color: Color,
         pixels: &mut tiny_skia::PixmapMut<'_>,
-        clip_mask: Option<&tiny_skia::Mask>,
+        clip: Option<(&tiny_skia::Mask, Rectangle)>,
         transformation: Transformation,
     ) {
         let mut font_system = font_system().write().expect("Write font system");
@@ -169,7 +169,7 @@ impl Pipeline {
             position,
             color,
             pixels,
-            clip_mask,
+            clip,
             transformation,
         );
     }
@@ -187,10 +187,29 @@ fn draw(
     position: Point,
     color: Color,
     pixels: &mut tiny_skia::PixmapMut<'_>,
-    clip_mask: Option<&tiny_skia::Mask>,
+    clip: Option<(&tiny_skia::Mask, Rectangle)>,
     transformation: Transformation,
 ) {
     let position = position * transformation;
+    let scale = transformation.scale_factor();
+
+    // M&P: under a mask, only the letters that reach the patch it lets
+    // through (out to whole dots: the mask's edge dots let a part through);
+    // the rest leave every dot as it is. A scroll bar fading in at a page's
+    // edge (8 dots wide) drew all its text again, ~3 ms a picture on the
+    // big screen (2026-11-29).
+    let (clip_mask, cut) = match clip {
+        Some((mask, cut)) => (
+            Some(mask),
+            Some((
+                cut.x.floor(),
+                cut.y.floor(),
+                (cut.x + cut.width).ceil(),
+                (cut.y + cut.height).ceil(),
+            )),
+        ),
+        None => (None, None),
+    };
 
     let mut swash = cosmic_text::SwashCache::new();
 
@@ -198,7 +217,7 @@ fn draw(
         for glyph in run.glyphs {
             let physical_glyph = glyph.physical(
                 (position.x, position.y),
-                transformation.scale_factor(),
+                scale,
             );
 
             if let Some((buffer, placement)) = glyph_cache.allocate(
@@ -207,6 +226,18 @@ fn draw(
                 font_system,
                 &mut swash,
             ) {
+                let x = physical_glyph.x + placement.left;
+                let y = physical_glyph.y - placement.top
+                    + (run.line_y * scale).round() as i32;
+                if let Some((left, top, right, bottom)) = cut
+                    && (x as f32 >= right
+                        || y as f32 >= bottom
+                        || (x + placement.width as i32) as f32 <= left
+                        || (y + placement.height as i32) as f32 <= top)
+                {
+                    continue;
+                }
+
                 let pixmap = tiny_skia::PixmapRef::from_bytes(
                     buffer,
                     placement.width,
@@ -221,10 +252,8 @@ fn draw(
                         .unwrap_or(1.0);
 
                 pixels.draw_pixmap(
-                    physical_glyph.x + placement.left,
-                    physical_glyph.y - placement.top
-                        + (run.line_y * transformation.scale_factor()).round()
-                            as i32,
+                    x,
+                    y,
                     pixmap,
                     &tiny_skia::PixmapPaint {
                         opacity,
@@ -357,6 +386,41 @@ impl GlyphCache {
             self.trim_count = 0;
         } else {
             self.trim_count += 1;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn letters_cut_to_the_patch_paint_as_all_of_them_did() {
+        use cosmic_text::{Attrs, Buffer, Family, FontSystem, Metrics, Shaping};
+        let mut db = cosmic_text::fontdb::Database::new();
+        db.load_font_data(include_bytes!("../../../crates/mp-ui/assets/Rubik.ttf").to_vec());
+        let mut fs = FontSystem::new_with_locale_and_db("en-US".into(), db);
+        let mut buffer = Buffer::new(&mut fs, Metrics::new(16.0, 20.0));
+        buffer.set_size(&mut fs, Some(180.0), None);
+        let text = "Pages slide side by side; a patch at the edge repaints only the letters it reaches, and every dot stays.";
+        buffer.set_text(&mut fs, text, &Attrs::new().family(Family::Name("Rubik")), Shaping::Advanced, None);
+        buffer.shape_until_scroll(&mut fs, false);
+        let r = |x, y, width, height| Rectangle { x, y, width, height };
+        let all = r(-1e4, -1e4, 2e4, 2e4);
+        let colour = Color::from_rgba(0.9, 0.8, 0.7, 0.9);
+        let mut blank = tiny_skia::Pixmap::new(200, 120).unwrap();
+        blank.fill(tiny_skia::Color::from_rgba8(40, 50, 60, 255));
+        // The scroll bar's strip, a part-dot patch across lines, all, a part of one dot.
+        for patch in [r(172.0, 0.0, 8.0, 120.0), r(10.3, 21.6, 40.2, 9.1), r(0.0, 0.0, 200.0, 120.0), r(90.4, 50.2, 0.5, 0.5)] {
+            let mut mask = tiny_skia::Mask::new(200, 120).unwrap();
+            crate::engine::adjust_clip_mask(&mut mask, patch);
+            let (mut old, mut new) = (blank.clone(), blank.clone());
+            draw(&mut fs, &mut GlyphCache::new(), &buffer, Point::new(3.0, 2.0), colour, &mut old.as_mut(), Some((&mask, all)), Transformation::IDENTITY);
+            draw(&mut fs, &mut GlyphCache::new(), &buffer, Point::new(3.0, 2.0), colour, &mut new.as_mut(), Some((&mask, patch)), Transformation::IDENTITY);
+            assert_eq!(old.data(), new.data(), "{patch:?}");
+            if patch.width >= 200.0 {
+                assert_ne!(old.data(), blank.data(), "the letters were drawn");
+            }
         }
     }
 }

@@ -12,6 +12,15 @@
 //! up and down the same way (the music box's big box, his ask 2026-11-24: "apply that
 //! to changing the right section ... but vertically"). The slide is as wide (and tall)
 //! as its pages ask: a page filling its place makes it fill its place.
+//!
+//! While it slides, each page on its way lies on a sheet of its own (`Renderer::
+//! with_inner_sheet`), painted once where it rests and moved by niri with the sheet round
+//! it; at rest the pages are back on that sheet. Repainted as they moved, the right
+//! panel's tabs painted their whole 398 x 1368 sheet every picture, ~3 ms, and 28 of 100
+//! pictures came late on the big screen (Fast Panel Motion, measured 2026-11-29). The
+//! slide starts a picture after it is picked, once those sheets are painted (the
+//! drawers' `wait`). Something drawn over the pages on the sheet round them (a drop menu
+//! on a drawer's `.over`) lies under them while they slide.
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Operation, Tree, Widget, tree};
@@ -57,6 +66,14 @@ struct State {
     x: Tween,
     w: Tween,
     h: Tween,
+    /// Pictures before a slide starts, and where it goes: the view's start and size.
+    wait: u8,
+    goal: Option<[f32; 3]>,
+    /// While it slides: the least and most of the view's starts on its way, and the
+    /// pages laid out at their own top left, drawn from there onto their sheets (laid out
+    /// where they are and shifted back, their text read as changed every picture).
+    along: Option<(f32, f32)>,
+    rest: Vec<layout::Node>,
 }
 
 impl State {
@@ -80,7 +97,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Slide<'_, Message> {
 
     fn state(&self) -> tree::State {
         let tween = || Tween::new(0.0, motion::SPATIAL);
-        tree::State::new(State { now: Instant::now(), shown: None, x: tween(), w: tween(), h: tween() })
+        tree::State::new(State { now: Instant::now(), shown: None, x: tween(), w: tween(), h: tween(), wait: 0, goal: None, along: None, rest: Vec::new() })
     }
 
     fn children(&self) -> Vec<Tree> {
@@ -119,12 +136,16 @@ impl<Message> Widget<Message, Theme, Renderer> for Slide<'_, Message> {
                 s.w.set(page.width);
                 s.h.set(page.height);
             }
-            // Another page: the view glides to it.
+            // Another page: the view glides to it, from the second picture on (`update`).
             Some(shown) if shown != self.current => {
-                s.x.go(to_x, now);
-                s.w.go(page.width, now);
-                s.h.go(page.height, now);
+                let from = s.x.value(s.now.max(now));
+                let (lo, hi) = s.along.unwrap_or((from, from));
+                s.along = Some((lo.min(from).min(to_x), hi.max(from).max(to_x)));
+                s.goal = Some([to_x, page.width, page.height]);
+                s.wait = 2;
             }
+            // Still to start: there, with what it holds now.
+            Some(_) if s.goal.is_some() => s.goal = Some([to_x, page.width, page.height]),
             // The same page: a page before it changing width keeps it in place, its own
             // size changing glides the view (Caelestia's `Behavior`s).
             Some(_) => {
@@ -134,6 +155,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Slide<'_, Message> {
             }
         }
         s.shown = Some(self.current);
+        s.rest = if s.along.is_some() { nodes.clone() } else { Vec::new() };
         let at = s.now.max(now);
         let left = s.x.value(at);
         let size = limits.resolve(Length::Shrink, Length::Shrink, Size::new(s.w.value(at).round(), s.h.value(at).round()));
@@ -146,7 +168,19 @@ impl<Message> Widget<Message, Theme, Renderer> for Slide<'_, Message> {
         let s = tree.state.downcast_mut::<State>();
         if let Event::Window(window::Event::RedrawRequested(now)) = event {
             s.now = *now;
-            if s.moving(*now) {
+            s.wait = s.wait.saturating_sub(1);
+            if s.wait == 0
+                && let Some([x, w, h]) = s.goal.take()
+            {
+                s.x.go(x, *now);
+                s.w.go(w, *now);
+                s.h.go(h, *now);
+            }
+            // Arrived: this picture the pages go back on the sheet round them.
+            if s.goal.is_none() && !s.x.moving(*now) {
+                s.along = None;
+            }
+            if s.moving(*now) || s.goal.is_some() {
                 shell.invalidate_layout();
                 shell.request_redraw();
             }
@@ -169,8 +203,22 @@ impl<Message> Widget<Message, Theme, Renderer> for Slide<'_, Message> {
         let view = layout.bounds();
         let Some(clip) = view.intersection(viewport) else { return };
         let cursor = if cursor.is_over(view) { cursor } else { mouse::Cursor::Unavailable };
+        let s = tree.state.downcast_ref::<State>();
+        // Sliding: every place the view passes, the pages there each on a sheet, drawn whole
+        // where they rest (in the view) and shown where they are, cut to the view.
+        let left = s.x.value(s.now);
+        let sweep = s.along.map(|(lo, hi)| if self.down { Rectangle { y: view.y + lo - left, height: hi - lo + view.height, ..view } } else { Rectangle { x: view.x + lo - left, width: hi - lo + view.width, ..view } });
+        let on_sheet = |l: &Layout<'_>| sweep.is_some_and(|w| l.bounds().intersects(&w));
+        for (i, l) in layout.children().enumerate().filter(|(_, l)| on_sheet(l)) {
+            let Some(node) = s.rest.get(i) else { continue };
+            let rest = Layout::with_offset(view.position() - Point::ORIGIN, node);
+            let shift = l.bounds().position() - rest.position();
+            let place = l.bounds().intersection(&clip).map(|to| (to - shift, to));
+            let cursor = cursor.position().map_or(mouse::Cursor::Unavailable, |p| mouse::Cursor::Available(p - shift));
+            renderer.with_inner_sheet(rest.bounds(), place, |r| self.pages[i].as_widget().draw(&tree.children[i], r, theme, style, rest, cursor, &rest.bounds()));
+        }
         renderer.with_layer(clip, |renderer| {
-            for (i, l) in self.in_view(layout) {
+            for (i, l) in self.in_view(layout).filter(|(_, l)| !on_sheet(l)) {
                 self.pages[i].as_widget().draw(&tree.children[i], renderer, theme, style, l, cursor, &clip);
             }
         });

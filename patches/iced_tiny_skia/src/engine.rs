@@ -424,7 +424,7 @@ impl Engine {
                     *position,
                     *color,
                     pixels,
-                    clip_mask,
+                    clip_mask.map(|mask| (mask, clip_bounds)),
                     transformation,
                 );
             }
@@ -462,7 +462,7 @@ impl Engine {
                     *position,
                     *color,
                     pixels,
-                    clip_mask,
+                    clip_mask.map(|mask| (mask, clip_bounds)),
                     transformation,
                 );
             }
@@ -503,7 +503,7 @@ impl Engine {
                     *align_y,
                     *shaping,
                     pixels,
-                    clip_mask,
+                    clip_mask.map(|mask| (mask, clip_bounds)),
                     transformation,
                 );
             }
@@ -538,7 +538,7 @@ impl Engine {
                     raw.position,
                     raw.color,
                     pixels,
-                    clip_mask,
+                    clip_mask.map(|mask| (mask, clip_bounds)),
                     transformation,
                 );
             }

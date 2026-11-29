@@ -554,6 +554,37 @@ fn whole(r: Rectangle) -> Option<Area> {
         .then(|| (x0 as i32, y0 as i32, w as u32, h as u32))
 }
 
+/// A sheet's place given inside another's picture (`from` and `to` in its
+/// dots), on the window: cut to the part of it `outer` shows, then moved and
+/// stretched as `outer` is (`Renderer::with_inner_sheet`). `Place::new` puts
+/// the edges on whole dots.
+pub fn within(
+    (from, to): (Rectangle, Rectangle),
+    (outer_from, outer_to): (Rectangle, Rectangle),
+) -> Option<(Rectangle, Rectangle)> {
+    let cut = to.intersection(&outer_from)?;
+    let (kx, ky) = (from.width / to.width, from.height / to.height);
+    let (sx, sy) = (
+        outer_to.width / outer_from.width,
+        outer_to.height / outer_from.height,
+    );
+
+    Some((
+        Rectangle {
+            x: from.x + (cut.x - to.x) * kx,
+            y: from.y + (cut.y - to.y) * ky,
+            width: cut.width * kx,
+            height: cut.height * ky,
+        },
+        Rectangle {
+            x: outer_to.x + (cut.x - outer_from.x) * sx,
+            y: outer_to.y + (cut.y - outer_from.y) * sy,
+            width: cut.width * sx,
+            height: cut.height * sy,
+        },
+    ))
+}
+
 /// A rectangle in a picture's dots, out to whole dots and cut to `size`.
 pub fn physical(r: Rectangle, size: Size<u32>) -> Option<softbuffer::Rect> {
     let cut = |v: f32, most: u32| v.clamp(0.0, most as f32) as u32;
@@ -629,3 +660,28 @@ delegate_noop!(State: WlRegion);
 delegate_noop!(State: WpViewporter);
 delegate_noop!(State: WpViewport);
 delegate_noop!(State: ignore WlSurface);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn r(x: f32, y: f32, width: f32, height: f32) -> Rectangle {
+        Rectangle { x, y, width, height }
+    }
+
+    #[test]
+    fn an_inner_place_is_cut_moved_and_stretched_with_its_outer() {
+        // The outer sheet's part (0, 0) 100 x 100 shown at (50, 20), twice as tall.
+        let outer = (r(0.0, 0.0, 100.0, 100.0), r(50.0, 20.0, 100.0, 200.0));
+        // A page 40 wide slid 70 right: its right 10 lies past what the outer shows.
+        let page = (r(0.0, 10.0, 40.0, 30.0), r(70.0, 10.0, 40.0, 30.0));
+        let (from, to) = within(page, outer).expect("partly shown");
+        assert_eq!(from, r(0.0, 10.0, 30.0, 30.0));
+        assert_eq!(to, r(120.0, 40.0, 30.0, 60.0));
+        // All of it past the outer's part: not shown.
+        assert!(within((r(0.0, 0.0, 10.0, 10.0), r(200.0, 0.0, 10.0, 10.0)), outer).is_none());
+        // An outer shown as it rests leaves the place as given.
+        let rest = (r(0.0, 0.0, 100.0, 100.0), r(0.0, 0.0, 100.0, 100.0));
+        assert_eq!(within(page, rest), Some((r(0.0, 10.0, 30.0, 30.0), r(70.0, 10.0, 30.0, 30.0))));
+    }
+}

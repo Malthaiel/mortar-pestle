@@ -255,6 +255,42 @@
          pixels.fill_path(
              &path,
              &tiny_skia::Paint {
+@@ -361,7 +424,7 @@
+                     *position,
+                     *color,
+                     pixels,
+-                    clip_mask,
++                    clip_mask.map(|mask| (mask, clip_bounds)),
+                     transformation,
+                 );
+             }
+@@ -399,7 +462,7 @@
+                     *position,
+                     *color,
+                     pixels,
+-                    clip_mask,
++                    clip_mask.map(|mask| (mask, clip_bounds)),
+                     transformation,
+                 );
+             }
+@@ -440,7 +503,7 @@
+                     *align_y,
+                     *shaping,
+                     pixels,
+-                    clip_mask,
++                    clip_mask.map(|mask| (mask, clip_bounds)),
+                     transformation,
+                 );
+             }
+@@ -475,7 +538,7 @@
+                     raw.position,
+                     raw.color,
+                     pixels,
+-                    clip_mask,
++                    clip_mask.map(|mask| (mask, clip_bounds)),
+                     transformation,
+                 );
+             }
 @@ -647,6 +710,69 @@
      }
  }
@@ -704,27 +740,35 @@
  mod text;
  
  #[cfg(feature = "image")]
-@@ -47,6 +48,10 @@
+@@ -47,8 +48,17 @@
      default_text_size: Pixels,
      layers: layer::Stack,
      engine: Engine, // TODO: Shared engine
-+    // M&P: the sheet the layers opened now go onto (`with_sheet`), and the
-+    // sheets asked for this frame, in the order asked.
-+    sheet: Option<u32>,
++    // M&P: the sheet the layers opened now go onto (`with_sheet`) and its
++    // place, the sheets asked for this frame in the order asked, and how many
++    // of them were asked inside another (`with_inner_sheet`).
++    sheet: Option<(u32, Option<(Rectangle, Rectangle)>)>,
 +    sheets: Vec<sheet::Ask>,
++    inner: u32,
  }
  
++/// M&P: the first id `with_inner_sheet` gives; `with_sheet`'s are below it.
++pub const INNER: u32 = 1 << 16;
++
  impl Renderer {
-@@ -56,6 +61,8 @@
+     pub fn new(default_font: Font, default_text_size: Pixels) -> Self {
+         Self {
+@@ -56,6 +66,9 @@
              default_text_size,
              layers: layer::Stack::new(),
              engine: Engine::new(),
 +            sheet: None,
 +            sheets: Vec::new(),
++            inner: 0,
          }
      }
  
-@@ -104,7 +111,20 @@
+@@ -104,7 +117,20 @@
                  None,
              );
  
@@ -746,7 +790,7 @@
                  let Some(layer_bounds) =
                      damage_bounds.intersection(&(layer.bounds * scale_factor))
                  else {
-@@ -113,95 +133,225 @@
+@@ -113,95 +139,268 @@
  
                  engine::adjust_clip_mask(clip_mask, layer_bounds);
  
@@ -814,37 +858,44 @@
 +        place: Option<(Rectangle, Rectangle)>,
 +        draw: impl FnOnce(&mut Self),
 +    ) {
-+        use crate::core::Renderer as _;
++        debug_assert!(id < INNER, "ids from INNER up are with_inner_sheet's");
++        let t = self.layers.transformation();
++        let place = place.map(|(from, to)| (from * t, to * t));
  
 -                        engine::adjust_clip_mask(clip_mask, layer_bounds);
 -                    }
-+        let t = self.layers.transformation();
++        self.ask(id, bounds, place, draw);
++    }
  
 -                    render_span.finish();
 -                }
-+        self.sheets.push(sheet::Ask {
-+            id,
-+            kind: sheet::Kind::Painted {
-+                bounds: bounds * t,
-+                place: place.map(|(from, to)| (from * t, to * t)),
-+            },
-+        });
-+        let outer = self.sheet.replace(id);
-+        self.with_layer(bounds, draw);
-+        self.sheet = outer;
-+    }
++    /// M&P: `with_sheet` inside the sheet being drawn, `place` given in its
++    /// picture as laid out: shown with it, cut to what of it shows, moved and
++    /// stretched as it is (a page sliding inside a panel that slides and
++    /// wobbles: `mp_ui::slide`); outside any sheet, on the window as given. It
++    /// lies over the sheet round it, and over all that sheet holds, even what
++    /// it draws after. Its id is the next of this frame's from `INNER`: the
++    /// same while the same sheets are asked in the same order.
++    pub fn with_inner_sheet(
++        &mut self,
++        bounds: Rectangle,
++        place: Option<(Rectangle, Rectangle)>,
++        draw: impl FnOnce(&mut Self),
++    ) {
++        let t = self.layers.transformation();
++        let place = place.map(|(from, to)| (from * t, to * t));
++        let place = match self.sheet {
++            Some((_, outer)) => place
++                .zip(outer)
++                .and_then(|(place, outer)| sheet::within(place, outer)),
++            None => place,
++        };
++        let id = INNER + self.inner;
++        self.inner += 1;
  
 -                if !layer.images.is_empty() {
 -                    let render_span = debug::render(debug::Primitive::Image);
-+    /// M&P: a sheet (`with_sheet`) of one `colour` over `to` (whole dots):
-+    /// niri stretches one dot, so a big flat area costs nothing to move.
-+    pub fn fill_sheet(&mut self, id: u32, to: Rectangle, colour: Color) {
-+        let t = self.layers.transformation();
-+
-+        self.sheets.push(sheet::Ask {
-+            id,
-+            kind: sheet::Kind::Colour { to: to * t, colour },
-+        });
++        self.ask(id, bounds, place, draw);
 +    }
  
 -                    for image in &layer.images {
@@ -856,12 +907,64 @@
 -                            layer_bounds,
 -                        );
 -                    }
-+    pub(crate) fn sheets(&self) -> &[sheet::Ask] {
-+        &self.sheets
++    /// The sheet `id` asked for, `bounds` as laid out, `place` on the window,
++    /// and `draw` drawn onto it.
++    fn ask(
++        &mut self,
++        id: u32,
++        bounds: Rectangle,
++        place: Option<(Rectangle, Rectangle)>,
++        draw: impl FnOnce(&mut Self),
++    ) {
++        use crate::core::Renderer as _;
+ 
+-                    render_span.finish();
+-                }
++        let t = self.layers.transformation();
+ 
+-                if !layer.text.is_empty() {
+-                    let render_span = debug::render(debug::Primitive::Image);
++        self.sheets.push(sheet::Ask {
++            id,
++            kind: sheet::Kind::Painted {
++                bounds: bounds * t,
++                place,
++            },
++        });
++        let outer = self.sheet.replace((id, place));
++        self.with_layer(bounds, draw);
++        self.sheet = outer;
++    }
+ 
+-                    for group in &layer.text {
+-                        for text in group.as_slice() {
+-                            self.engine.draw_text(
+-                                text,
+-                                Transformation::scale(scale_factor)
+-                                    * group.transformation(),
+-                                pixels,
+-                                clip_mask,
+-                                layer_bounds,
+-                            );
+-                        }
+-                    }
++    /// M&P: a sheet (`with_sheet`) of one `colour` over `to` (whole dots):
++    /// niri stretches one dot, so a big flat area costs nothing to move.
++    pub fn fill_sheet(&mut self, id: u32, to: Rectangle, colour: Color) {
++        let t = self.layers.transformation();
++
++        self.sheets.push(sheet::Ask {
++            id,
++            kind: sheet::Kind::Colour { to: to * t, colour },
++        });
 +    }
  
 -                    render_span.finish();
 -                }
++    pub(crate) fn sheets(&self) -> &[sheet::Ask] {
++        &self.sheets
++    }
++
 +    /// M&P: the layers drawn inside `with_sheet(id, ..)` onto its picture,
 +    /// within `damage` (the window's dots); `origin` is where the picture's
 +    /// top left lies on the window, in its dots.
@@ -895,26 +998,12 @@
 +                None,
 +            );
 +        }
- 
--                if !layer.text.is_empty() {
--                    let render_span = debug::render(debug::Primitive::Image);
++
 +        for layer in self.layers.as_slice() {
 +            if layer.sheet != Some(id) {
 +                continue;
-+            }
- 
--                    for group in &layer.text {
--                        for text in group.as_slice() {
--                            self.engine.draw_text(
--                                text,
--                                Transformation::scale(scale_factor)
--                                    * group.transformation(),
--                                pixels,
--                                clip_mask,
--                                layer_bounds,
--                            );
--                        }
--                    }
+             }
++
 +            let Some(layer_bounds) = (layer.bounds * base).intersection(&area)
 +            else {
 +                continue;
@@ -929,11 +1018,10 @@
 +                clip_mask,
 +                layer_bounds,
 +            );
-+        }
+         }
 +    }
  
--                    render_span.finish();
--                }
+-        self.engine.trim();
 +    /// M&P: a picture worked out dot by dot, drawn as is (no cache, no
 +    /// smoothing) with its top left on the nearest whole dot to `bounds`'s.
 +    /// `data` is premultiplied `0xAARRGGBB` (the window's own order), `width`
@@ -997,12 +1085,11 @@
 +                    clip_mask,
 +                    group_bounds,
 +                );
-             }
++            }
 +
 +            engine::adjust_clip_mask(clip_mask, layer_bounds);
-         }
- 
--        self.engine.trim();
++        }
++
 +        render_span.finish();
 +    }
 +
@@ -1038,15 +1125,16 @@
  impl core::Renderer for Renderer {
      fn start_layer(&mut self, bounds: Rectangle) {
          self.layers.push_clip(bounds);
-+        self.layers.current_mut().0.sheet = self.sheet;
++        self.layers.current_mut().0.sheet = self.sheet.map(|(id, _)| id);
      }
  
      fn end_layer(&mut self) {
-@@ -227,6 +377,7 @@
+@@ -227,6 +426,8 @@
  
      fn reset(&mut self, new_bounds: Rectangle) {
          self.layers.reset(new_bounds);
 +        self.sheets.clear();
++        self.inner = 0;
      }
  
      fn allocate_image(
@@ -1089,7 +1177,7 @@
                  quality,
 --- a/src/sheet.rs
 +++ b/src/sheet.rs
-@@ -0,0 +1,631 @@
+@@ -0,0 +1,687 @@
 +//! M&P (Fast Panel Motion, his pick 2026-11-26): sheets. What
 +//! `Renderer::with_sheet` draws goes onto a picture of its own, which niri shows
 +//! above the window as a Wayland subsurface: placed, cut (the `wp_viewport`
@@ -1646,6 +1734,37 @@
 +        .then(|| (x0 as i32, y0 as i32, w as u32, h as u32))
 +}
 +
++/// A sheet's place given inside another's picture (`from` and `to` in its
++/// dots), on the window: cut to the part of it `outer` shows, then moved and
++/// stretched as `outer` is (`Renderer::with_inner_sheet`). `Place::new` puts
++/// the edges on whole dots.
++pub fn within(
++    (from, to): (Rectangle, Rectangle),
++    (outer_from, outer_to): (Rectangle, Rectangle),
++) -> Option<(Rectangle, Rectangle)> {
++    let cut = to.intersection(&outer_from)?;
++    let (kx, ky) = (from.width / to.width, from.height / to.height);
++    let (sx, sy) = (
++        outer_to.width / outer_from.width,
++        outer_to.height / outer_from.height,
++    );
++
++    Some((
++        Rectangle {
++            x: from.x + (cut.x - to.x) * kx,
++            y: from.y + (cut.y - to.y) * ky,
++            width: cut.width * kx,
++            height: cut.height * ky,
++        },
++        Rectangle {
++            x: outer_to.x + (cut.x - outer_from.x) * sx,
++            y: outer_to.y + (cut.y - outer_from.y) * sy,
++            width: cut.width * sx,
++            height: cut.height * sy,
++        },
++    ))
++}
++
 +/// A rectangle in a picture's dots, out to whole dots and cut to `size`.
 +pub fn physical(r: Rectangle, size: Size<u32>) -> Option<softbuffer::Rect> {
 +    let cut = |v: f32, most: u32| v.clamp(0.0, most as f32) as u32;
@@ -1721,6 +1840,216 @@
 +delegate_noop!(State: WpViewporter);
 +delegate_noop!(State: WpViewport);
 +delegate_noop!(State: ignore WlSurface);
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn r(x: f32, y: f32, width: f32, height: f32) -> Rectangle {
++        Rectangle { x, y, width, height }
++    }
++
++    #[test]
++    fn an_inner_place_is_cut_moved_and_stretched_with_its_outer() {
++        // The outer sheet's part (0, 0) 100 x 100 shown at (50, 20), twice as tall.
++        let outer = (r(0.0, 0.0, 100.0, 100.0), r(50.0, 20.0, 100.0, 200.0));
++        // A page 40 wide slid 70 right: its right 10 lies past what the outer shows.
++        let page = (r(0.0, 10.0, 40.0, 30.0), r(70.0, 10.0, 40.0, 30.0));
++        let (from, to) = within(page, outer).expect("partly shown");
++        assert_eq!(from, r(0.0, 10.0, 30.0, 30.0));
++        assert_eq!(to, r(120.0, 40.0, 30.0, 60.0));
++        // All of it past the outer's part: not shown.
++        assert!(within((r(0.0, 0.0, 10.0, 10.0), r(200.0, 0.0, 10.0, 10.0)), outer).is_none());
++        // An outer shown as it rests leaves the place as given.
++        let rest = (r(0.0, 0.0, 100.0, 100.0), r(0.0, 0.0, 100.0, 100.0));
++        assert_eq!(within(page, rest), Some((r(0.0, 10.0, 30.0, 30.0), r(70.0, 10.0, 30.0, 30.0))));
++    }
++}
+--- a/src/text.rs
++++ b/src/text.rs
+@@ -42,7 +42,7 @@
+         position: Point,
+         color: Color,
+         pixels: &mut tiny_skia::PixmapMut<'_>,
+-        clip_mask: Option<&tiny_skia::Mask>,
++        clip: Option<(&tiny_skia::Mask, Rectangle)>,
+         transformation: Transformation,
+     ) {
+         let Some(paragraph) = paragraph.upgrade() else {
+@@ -58,7 +58,7 @@
+             position,
+             color,
+             pixels,
+-            clip_mask,
++            clip,
+             transformation,
+         );
+     }
+@@ -69,7 +69,7 @@
+         position: Point,
+         color: Color,
+         pixels: &mut tiny_skia::PixmapMut<'_>,
+-        clip_mask: Option<&tiny_skia::Mask>,
++        clip: Option<(&tiny_skia::Mask, Rectangle)>,
+         transformation: Transformation,
+     ) {
+         let Some(editor) = editor.upgrade() else {
+@@ -85,7 +85,7 @@
+             position,
+             color,
+             pixels,
+-            clip_mask,
++            clip,
+             transformation,
+         );
+     }
+@@ -102,7 +102,7 @@
+         align_y: alignment::Vertical,
+         shaping: Shaping,
+         pixels: &mut tiny_skia::PixmapMut<'_>,
+-        clip_mask: Option<&tiny_skia::Mask>,
++        clip: Option<(&tiny_skia::Mask, Rectangle)>,
+         transformation: Transformation,
+     ) {
+         let line_height = f32::from(line_height);
+@@ -146,7 +146,7 @@
+             Point::new(x, y),
+             color,
+             pixels,
+-            clip_mask,
++            clip,
+             transformation,
+         );
+     }
+@@ -157,7 +157,7 @@
+         position: Point,
+         color: Color,
+         pixels: &mut tiny_skia::PixmapMut<'_>,
+-        clip_mask: Option<&tiny_skia::Mask>,
++        clip: Option<(&tiny_skia::Mask, Rectangle)>,
+         transformation: Transformation,
+     ) {
+         let mut font_system = font_system().write().expect("Write font system");
+@@ -169,7 +169,7 @@
+             position,
+             color,
+             pixels,
+-            clip_mask,
++            clip,
+             transformation,
+         );
+     }
+@@ -187,10 +187,29 @@
+     position: Point,
+     color: Color,
+     pixels: &mut tiny_skia::PixmapMut<'_>,
+-    clip_mask: Option<&tiny_skia::Mask>,
++    clip: Option<(&tiny_skia::Mask, Rectangle)>,
+     transformation: Transformation,
+ ) {
+     let position = position * transformation;
++    let scale = transformation.scale_factor();
++
++    // M&P: under a mask, only the letters that reach the patch it lets
++    // through (out to whole dots: the mask's edge dots let a part through);
++    // the rest leave every dot as it is. A scroll bar fading in at a page's
++    // edge (8 dots wide) drew all its text again, ~3 ms a picture on the
++    // big screen (2026-11-29).
++    let (clip_mask, cut) = match clip {
++        Some((mask, cut)) => (
++            Some(mask),
++            Some((
++                cut.x.floor(),
++                cut.y.floor(),
++                (cut.x + cut.width).ceil(),
++                (cut.y + cut.height).ceil(),
++            )),
++        ),
++        None => (None, None),
++    };
+ 
+     let mut swash = cosmic_text::SwashCache::new();
+ 
+@@ -198,7 +217,7 @@
+         for glyph in run.glyphs {
+             let physical_glyph = glyph.physical(
+                 (position.x, position.y),
+-                transformation.scale_factor(),
++                scale,
+             );
+ 
+             if let Some((buffer, placement)) = glyph_cache.allocate(
+@@ -207,6 +226,18 @@
+                 font_system,
+                 &mut swash,
+             ) {
++                let x = physical_glyph.x + placement.left;
++                let y = physical_glyph.y - placement.top
++                    + (run.line_y * scale).round() as i32;
++                if let Some((left, top, right, bottom)) = cut
++                    && (x as f32 >= right
++                        || y as f32 >= bottom
++                        || (x + placement.width as i32) as f32 <= left
++                        || (y + placement.height as i32) as f32 <= top)
++                {
++                    continue;
++                }
++
+                 let pixmap = tiny_skia::PixmapRef::from_bytes(
+                     buffer,
+                     placement.width,
+@@ -221,10 +252,8 @@
+                         .unwrap_or(1.0);
+ 
+                 pixels.draw_pixmap(
+-                    physical_glyph.x + placement.left,
+-                    physical_glyph.y - placement.top
+-                        + (run.line_y * transformation.scale_factor()).round()
+-                            as i32,
++                    x,
++                    y,
+                     pixmap,
+                     &tiny_skia::PixmapPaint {
+                         opacity,
+@@ -360,3 +389,38 @@
+         }
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn letters_cut_to_the_patch_paint_as_all_of_them_did() {
++        use cosmic_text::{Attrs, Buffer, Family, FontSystem, Metrics, Shaping};
++        let mut db = cosmic_text::fontdb::Database::new();
++        db.load_font_data(include_bytes!("../../../crates/mp-ui/assets/Rubik.ttf").to_vec());
++        let mut fs = FontSystem::new_with_locale_and_db("en-US".into(), db);
++        let mut buffer = Buffer::new(&mut fs, Metrics::new(16.0, 20.0));
++        buffer.set_size(&mut fs, Some(180.0), None);
++        let text = "Pages slide side by side; a patch at the edge repaints only the letters it reaches, and every dot stays.";
++        buffer.set_text(&mut fs, text, &Attrs::new().family(Family::Name("Rubik")), Shaping::Advanced, None);
++        buffer.shape_until_scroll(&mut fs, false);
++        let r = |x, y, width, height| Rectangle { x, y, width, height };
++        let all = r(-1e4, -1e4, 2e4, 2e4);
++        let colour = Color::from_rgba(0.9, 0.8, 0.7, 0.9);
++        let mut blank = tiny_skia::Pixmap::new(200, 120).unwrap();
++        blank.fill(tiny_skia::Color::from_rgba8(40, 50, 60, 255));
++        // The scroll bar's strip, a part-dot patch across lines, all, a part of one dot.
++        for patch in [r(172.0, 0.0, 8.0, 120.0), r(10.3, 21.6, 40.2, 9.1), r(0.0, 0.0, 200.0, 120.0), r(90.4, 50.2, 0.5, 0.5)] {
++            let mut mask = tiny_skia::Mask::new(200, 120).unwrap();
++            crate::engine::adjust_clip_mask(&mut mask, patch);
++            let (mut old, mut new) = (blank.clone(), blank.clone());
++            draw(&mut fs, &mut GlyphCache::new(), &buffer, Point::new(3.0, 2.0), colour, &mut old.as_mut(), Some((&mask, all)), Transformation::IDENTITY);
++            draw(&mut fs, &mut GlyphCache::new(), &buffer, Point::new(3.0, 2.0), colour, &mut new.as_mut(), Some((&mask, patch)), Transformation::IDENTITY);
++            assert_eq!(old.data(), new.data(), "{patch:?}");
++            if patch.width >= 200.0 {
++                assert_ne!(old.data(), blank.data(), "the letters were drawn");
++            }
++        }
++    }
++}
 --- a/src/window/compositor.rs
 +++ b/src/window/compositor.rs
 @@ -3,7 +3,7 @@

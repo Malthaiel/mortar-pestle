@@ -151,6 +151,9 @@ const NOTICES: u32 = 1;
 const TOOLS: u32 = 2;
 const OVER: u32 = 3;
 const MENU: u32 = 4;
+/// The bodies' solid middles, one flat sheet each under every part (`blob::middle`): the
+/// menu's, the pop-ups' and the side panel's, `MIDDLE` up.
+const MIDDLE: u32 = 5;
 /// Caelestia's `deformAmount` for the bar's menu, open and closing.
 const JELLY_OPEN: f32 = 0.15;
 const JELLY_CLOSING: f32 = 0.1;
@@ -532,6 +535,8 @@ struct State {
     leaving: bool,
     look: Option<Look>,
     picture: Option<Picture>,
+    /// The bodies' middles, surely solid: flat boxes instead of dots (`blob::middle`).
+    middles: Vec<Rectangle>,
     side: Option<SideState>,
     notices: Option<NoticesState>,
     tools: Option<ToolsState>,
@@ -879,13 +884,20 @@ impl<Message> Popout<'_, Message> {
         let mut panels = Vec::new();
         let mut areas = Vec::new();
         let mut taken = Vec::new();
+        let mut middles = Vec::new();
         for p in [menu_panel, notices_panel, side_panel].into_iter().flatten() {
             if let Some(a) = whole(p.reach(&shadow)).intersection(&on_sheet) {
                 panels.push(p);
                 areas.extend(blob::less(a, &taken));
                 taken.push(a);
+                middles.extend(blob::middle(&p).and_then(|m| m.intersection(&a)));
             }
         }
+        // Dots only round the edges, each solid middle one flat box (`draw`), as the drawers':
+        // painted whole, the side panel under a menu took 2-3.3 ms a picture on the big
+        // screen and missed one picture in four (measured 2026-11-29).
+        let areas: Vec<Rectangle> = areas.into_iter().flat_map(|a| blob::less(a, &middles)).collect();
+        s.middles = middles;
         s.picture = (!areas.is_empty()).then(|| Picture::keep(s.picture.take(), &s.frame, &panels, &areas, self.colours.frame, &shadow));
 
         // The parts that take the pointer: what shows of each, while open (Caelestia's mask).
@@ -985,6 +997,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
             leaving: false,
             look: None,
             picture: None,
+            middles: Vec::new(),
             side: None,
             notices: None,
             tools: None,
@@ -1196,6 +1209,9 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
         let o = Vector::new(layout.position().x - s.left, layout.position().y - style::BAR);
         for (area, dots) in s.picture.iter().flat_map(Picture::parts) {
             renderer.draw_pixels(*area + o, area.width as u32, dots.clone());
+        }
+        for (id, m) in (MIDDLE..).zip(&s.middles).filter(|_| s.picture.is_some()) {
+            renderer.fill_sheet(id, *m + o, self.colours.frame);
         }
         // Each part's insides on a sheet of their own, painted once where they rest (as laid
         // out) and placed by niri: slid, stretched by the jelly, cut to what shows

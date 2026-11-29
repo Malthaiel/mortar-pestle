@@ -48,11 +48,16 @@ pub struct Renderer {
     default_text_size: Pixels,
     layers: layer::Stack,
     engine: Engine, // TODO: Shared engine
-    // M&P: the sheet the layers opened now go onto (`with_sheet`), and the
-    // sheets asked for this frame, in the order asked.
-    sheet: Option<u32>,
+    // M&P: the sheet the layers opened now go onto (`with_sheet`) and its
+    // place, the sheets asked for this frame in the order asked, and how many
+    // of them were asked inside another (`with_inner_sheet`).
+    sheet: Option<(u32, Option<(Rectangle, Rectangle)>)>,
     sheets: Vec<sheet::Ask>,
+    inner: u32,
 }
+
+/// M&P: the first id `with_inner_sheet` gives; `with_sheet`'s are below it.
+pub const INNER: u32 = 1 << 16;
 
 impl Renderer {
     pub fn new(default_font: Font, default_text_size: Pixels) -> Self {
@@ -63,6 +68,7 @@ impl Renderer {
             engine: Engine::new(),
             sheet: None,
             sheets: Vec::new(),
+            inner: 0,
         }
     }
 
@@ -161,6 +167,49 @@ impl Renderer {
         place: Option<(Rectangle, Rectangle)>,
         draw: impl FnOnce(&mut Self),
     ) {
+        debug_assert!(id < INNER, "ids from INNER up are with_inner_sheet's");
+        let t = self.layers.transformation();
+        let place = place.map(|(from, to)| (from * t, to * t));
+
+        self.ask(id, bounds, place, draw);
+    }
+
+    /// M&P: `with_sheet` inside the sheet being drawn, `place` given in its
+    /// picture as laid out: shown with it, cut to what of it shows, moved and
+    /// stretched as it is (a page sliding inside a panel that slides and
+    /// wobbles: `mp_ui::slide`); outside any sheet, on the window as given. It
+    /// lies over the sheet round it, and over all that sheet holds, even what
+    /// it draws after. Its id is the next of this frame's from `INNER`: the
+    /// same while the same sheets are asked in the same order.
+    pub fn with_inner_sheet(
+        &mut self,
+        bounds: Rectangle,
+        place: Option<(Rectangle, Rectangle)>,
+        draw: impl FnOnce(&mut Self),
+    ) {
+        let t = self.layers.transformation();
+        let place = place.map(|(from, to)| (from * t, to * t));
+        let place = match self.sheet {
+            Some((_, outer)) => place
+                .zip(outer)
+                .and_then(|(place, outer)| sheet::within(place, outer)),
+            None => place,
+        };
+        let id = INNER + self.inner;
+        self.inner += 1;
+
+        self.ask(id, bounds, place, draw);
+    }
+
+    /// The sheet `id` asked for, `bounds` as laid out, `place` on the window,
+    /// and `draw` drawn onto it.
+    fn ask(
+        &mut self,
+        id: u32,
+        bounds: Rectangle,
+        place: Option<(Rectangle, Rectangle)>,
+        draw: impl FnOnce(&mut Self),
+    ) {
         use crate::core::Renderer as _;
 
         let t = self.layers.transformation();
@@ -169,10 +218,10 @@ impl Renderer {
             id,
             kind: sheet::Kind::Painted {
                 bounds: bounds * t,
-                place: place.map(|(from, to)| (from * t, to * t)),
+                place,
             },
         });
-        let outer = self.sheet.replace(id);
+        let outer = self.sheet.replace((id, place));
         self.with_layer(bounds, draw);
         self.sheet = outer;
     }
@@ -351,7 +400,7 @@ fn draw_layer(
 impl core::Renderer for Renderer {
     fn start_layer(&mut self, bounds: Rectangle) {
         self.layers.push_clip(bounds);
-        self.layers.current_mut().0.sheet = self.sheet;
+        self.layers.current_mut().0.sheet = self.sheet.map(|(id, _)| id);
     }
 
     fn end_layer(&mut self) {
@@ -378,6 +427,7 @@ impl core::Renderer for Renderer {
     fn reset(&mut self, new_bounds: Rectangle) {
         self.layers.reset(new_bounds);
         self.sheets.clear();
+        self.inner = 0;
     }
 
     fn allocate_image(

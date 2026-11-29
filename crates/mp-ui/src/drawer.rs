@@ -220,32 +220,6 @@ pub fn left_room(width: f32, screen: Size, colours: &Colours) -> f32 {
     (reach.x + reach.width).ceil()
 }
 
-/// The part of a body surely solid whatever its corners and jelly, in to whole dots: in
-/// from its edges by its corner, a dot for the edge's ramp, and as far as the jelly's
-/// stretch and shear could pull an edge in (its matrix's distance from rest times the
-/// body's larger half). None when nothing is left.
-fn middle(panel: &Panel) -> Option<Rectangle> {
-    let b = panel.bounds;
-    let m = panel.jelly;
-    let corner = panel.radius.min(b.width.min(b.height) / 2.0) + 1.0;
-    // The jelly stretches the box about its centre (`blob::Rect`), so with no slant (the
-    // drawers' jelly is fed one way) its inner box lands at the centre plus each half
-    // times its own stretch. The bound for a slant pulls in by the larger half both ways:
-    // on a full-size panel that thickened the painted ring to ~170 dots all round while
-    // it wobbled, 1-3.5 million dots a picture (measured 2026-11-26).
-    let (hx, hy) = if m[1] == 0.0 {
-        (m[0] * (b.width / 2.0 - corner), m[2] * (b.height / 2.0 - corner))
-    } else {
-        let off = (m[0] - 1.0).abs() + m[1].abs() + (m[2] - 1.0).abs();
-        let inset = corner + off * b.width.max(b.height) / 2.0;
-        (b.width / 2.0 - inset, b.height / 2.0 - inset)
-    };
-    let c = b.center();
-    let (x, y) = ((c.x - hx).ceil(), (c.y - hy).ceil());
-    let (r, d) = ((c.x + hx).floor(), (c.y + hy).floor());
-    (r - x >= 1.0 && d - y >= 1.0).then(|| Rectangle { x, y, width: r - x, height: d - y })
-}
-
 /// Each edge to its nearest whole dot.
 fn round(r: Rectangle) -> Rectangle {
     let (x, y) = (r.x.round(), r.y.round());
@@ -384,7 +358,7 @@ impl<Message> Drawer<'_, Message> {
         // body-sized dot picture every picture held the full-size grow to ~48 a second
         // on the small screen (20 ms gaps, measured 2026-11-26; the shape's own paint
         // was 1 ms): the shadow ring's fix (`reference_iced_tiny_skia_glide_frame_cost`).
-        s.middle = area.and_then(|a| middle(&panel).and_then(|m| m.intersection(&a)));
+        s.middle = area.and_then(|a| blob::middle(&panel).and_then(|m| m.intersection(&a)));
         let areas = area.map_or_else(Vec::new, |a| blob::less(a, s.middle.as_slice()));
         s.picture = area.map(|_| Picture::keep(s.picture.take(), &s.frame, &[panel], &areas, colour, &shadow));
 
@@ -598,12 +572,13 @@ mod tests {
         let colour = Color::from_rgb(0.08, 0.09, 0.11);
         let mut checked = 0;
         for rest in [left_full(&frame), left_column(&frame, 462.0)] {
-            for jelly in [blob::REST, [1.05, 0.0, 1.0 / 1.05], [0.95, 0.0, 1.0 / 0.95], [1.0, 0.0, 1.08]] {
+            // The last slants, as the bar's menu may while it glides (`blob::middle`'s other bound).
+            for jelly in [blob::REST, [1.05, 0.0, 1.0 / 1.05], [0.95, 0.0, 1.0 / 0.95], [1.0, 0.0, 1.08], [1.04, 0.03, 1.0 / 1.04]] {
                 for dx in [-0.9 * rest.width, -0.3 * rest.width, 0.0] {
                     let h = rest.height / jelly[2] + 2.0;
                     let body = Rectangle { x: rest.x + dx, y: rest.center_y() - h / 2.0, width: rest.width, height: h };
                     let panel = Panel { bounds: body, radius: style::ROUND_XL, jelly };
-                    let Some(area) = middle(&panel).and_then(|m| m.intersection(&whole(frame.room))) else { continue };
+                    let Some(area) = blob::middle(&panel).and_then(|m| m.intersection(&whole(frame.room))) else { continue };
                     let dots = blob::paint(&frame, &[panel], area, colour, &shadow);
                     let first = dots[0];
                     assert!(first >> 24 == 0xff && dots.iter().all(|&d| d == first), "{rest:?} {jelly:?} {dx}: not one solid colour");

@@ -326,6 +326,34 @@ fn paint_with(frame: &Frame, panels: &[Panel], areas: &[Rectangle], colour: Colo
     outs.into_iter().map(|(_, _, out)| Arc::from(out)).collect()
 }
 
+/// The part of a body surely solid whatever its corners and jelly, in to whole dots: in
+/// from its edges by its corner, a dot for the edge's ramp, and as far as the jelly's
+/// stretch and shear could pull an edge in (its matrix's distance from rest times the
+/// body's larger half). None when nothing is left. Its users paint only the body's edges
+/// as dots (`Picture::keep` over the areas round it) and show this as one flat box niri
+/// stretches (`fill_sheet`): the drawers and the bar's menu, side panel and pop-ups.
+pub fn middle(panel: &Panel) -> Option<Rectangle> {
+    let b = panel.bounds;
+    let m = panel.jelly;
+    let corner = panel.radius.min(b.width.min(b.height) / 2.0) + 1.0;
+    // The jelly stretches the box about its centre (`blob::Rect`), so with no slant (the
+    // drawers' jelly is fed one way) its inner box lands at the centre plus each half
+    // times its own stretch. The bound for a slant pulls in by the larger half both ways:
+    // on a full-size panel that thickened the painted ring to ~170 dots all round while
+    // it wobbled, 1-3.5 million dots a picture (measured 2026-11-26).
+    let (hx, hy) = if m[1] == 0.0 {
+        (m[0] * (b.width / 2.0 - corner), m[2] * (b.height / 2.0 - corner))
+    } else {
+        let off = (m[0] - 1.0).abs() + m[1].abs() + (m[2] - 1.0).abs();
+        let inset = corner + off * b.width.max(b.height) / 2.0;
+        (b.width / 2.0 - inset, b.height / 2.0 - inset)
+    };
+    let c = b.center();
+    let (x, y) = ((c.x - hx).ceil(), (c.y - hy).ceil());
+    let (r, d) = ((c.x + hx).floor(), (c.y + hy).floor());
+    (r - x >= 1.0 && d - y >= 1.0).then(|| Rectangle { x, y, width: r - x, height: d - y })
+}
+
 /// A sheet's dot pictures and what they were painted for, so a still sheet is never
 /// painted twice (Caelestia Menus step 3, his pick: one keeper for the bar's menu, the
 /// music box and the side panel, which each kept a copy of it).
@@ -340,7 +368,9 @@ pub struct Picture {
 impl Picture {
     /// `old` while it was painted for the same panels, areas, colour and shadow; else
     /// frame and panels painted afresh over each area (`paint`). The areas must not
-    /// overlap (a dot painted twice would lay its shadow on twice: `less`).
+    /// overlap (a dot painted twice would lay its shadow on twice: `less`). Leave each
+    /// body's `middle` out of them and show it as a flat box: a body painted whole costs
+    /// 2-3 ms a picture on the big screen (the bar's menu, 2026-11-29; the drawers' before).
     pub fn keep(old: Option<Self>, frame: &Frame, panels: &[Panel], areas: &[Rectangle], colour: Color, shadow: &Shadow) -> Self {
         match old {
             Some(p) if p.panels == panels && p.colour == colour && p.shadow == *shadow && p.parts.iter().map(|(a, _)| *a).eq(areas.iter().copied()) => p,
