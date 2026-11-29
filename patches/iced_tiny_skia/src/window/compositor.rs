@@ -7,6 +7,18 @@ use crate::{Layer, Renderer, Settings, sheet};
 
 use std::collections::VecDeque;
 use std::num::NonZeroU32;
+use std::sync::LazyLock;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+/// M&P: while `MP_FRAME_TIMES` is set (read once, at the first picture), one
+/// line a picture to stderr: `mpframe <wall ms> <w>x<h> took <ms> sheets <n>
+/// <ms> told <dots> patches <n> <dots> draw <ms> layers <n>` (awk fields $2 wall,
+/// $3 size, $5 took, $8 sheet ms, $10 told, $12 patches, $15 draw ms). The gaps
+/// between one size's lines are its frame times; the strip's self-drive
+/// (`pkill -RTMIN+6 -x mp-shell`) plays its motions to read them. Off, it costs
+/// one check a picture.
+static FRAME_TIMES: LazyLock<bool> =
+    LazyLock::new(|| std::env::var_os("MP_FRAME_TIMES").is_some());
 
 pub struct Compositor {
     context: softbuffer::Context<Box<dyn compositor::Display>>,
@@ -166,6 +178,7 @@ pub fn present(
     link: &mut Option<Option<sheet::Link>>,
 ) -> Result<(), compositor::SurfaceError> {
     let physical_size = viewport.physical_size();
+    let timed = (*FRAME_TIMES).then(Instant::now);
 
     // M&P: the sheets first; each waits for the window's commit below.
     if !renderer.sheets().is_empty() || surface.sheets.is_some() {
@@ -189,6 +202,8 @@ pub fn present(
             }
         }
     }
+
+    let sheets_done = timed.map(|_| Instant::now());
 
     // M&P: the window's own layers, without the sheets'.
     let layers: Vec<Layer> = renderer
@@ -238,6 +253,9 @@ pub fn present(
         .filter_map(|r| sheet::physical(*r * viewport.scale_factor(), physical_size))
         .collect();
 
+    let layer_count = layers.len();
+    let mut painted = (0, 0.0, 0.0);
+
     if damage.is_empty() {
         if let Some(last_layers) = last_layers {
             surface.layer_stack.push_front(last_layers.clone());
@@ -248,6 +266,7 @@ pub fn present(
             .push_front((layers, background_color));
 
         let damage = patches(damage, Rectangle::with_size(viewport.logical_size()));
+        let drawing = timed.map(|_| Instant::now());
 
         let mut pixels = tiny_skia::PixmapMut::from_bytes(
             bytemuck::cast_slice_mut(&mut buffer),
@@ -263,12 +282,44 @@ pub fn present(
             &damage,
             background_color,
         );
+
+        if let Some(drawing) = drawing {
+            let scale = viewport.scale_factor() * viewport.scale_factor();
+            let area = damage.iter().map(|r| r.area() * scale).sum::<f32>();
+            painted = (damage.len(), area, ms(drawing));
+        }
+    }
+
+    if let (Some(start), Some(sheets_done)) = (timed, sheets_done) {
+        let wall = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0.0, |d| d.as_secs_f64() * 1e3);
+        let told_area: u64 = told
+            .iter()
+            .map(|r| u64::from(r.width.get()) * u64::from(r.height.get()))
+            .sum();
+        eprintln!(
+            "mpframe {wall:.1} {}x{} took {:.2} sheets {} {:.2} told {told_area} patches {} {:.0} draw {:.2} layers {layer_count}",
+            physical_size.width,
+            physical_size.height,
+            ms(start),
+            renderer.sheets().len(),
+            (sheets_done - start).as_secs_f64() * 1e3,
+            painted.0,
+            painted.1,
+            painted.2,
+        );
     }
 
     on_pre_present();
     buffer
         .present_with_damage(&told)
         .map_err(|_| compositor::SurfaceError::Lost)
+}
+
+/// M&P: milliseconds since `start` (`FRAME_TIMES`).
+fn ms(start: Instant) -> f64 {
+    start.elapsed().as_secs_f64() * 1e3
 }
 
 /// M&P: the patches painted: iced's groups, then any two joined whose one patch
@@ -279,7 +330,8 @@ pub fn present(
 /// again: a glide down M&P Library's Home made 66 patches and 85 ms a frame. One patch round all, always, painted the whole
 /// big screen for a full-size panel's moving edges (its top, bottom and right
 /// sides: ~1 Mpx changed inside a 4.8 Mpx patch, 2-3 ms a picture, 2026-11-26).
-fn patches(damage: Vec<Rectangle>, bounds: Rectangle) -> Vec<Rectangle> {
+/// The sheets' too (`sheet.rs`).
+pub(crate) fn patches(damage: Vec<Rectangle>, bounds: Rectangle) -> Vec<Rectangle> {
     const PATCHES: usize = 4;
 
     let mut patches = damage::group(damage, bounds);

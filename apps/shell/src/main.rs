@@ -30,6 +30,7 @@ mod camera;
 mod capture;
 mod category;
 mod clock;
+mod drive;
 mod hold;
 mod menu;
 mod music;
@@ -57,6 +58,7 @@ use iced::window::Id;
 use iced::{Center, Color, Element, Fill, Length, Rectangle, Size, Subscription, Task, Theme, border, mouse, theme};
 use iced_exwlshell::actions::RegionActionCB;
 use iced_exwlshell::daemon;
+use iced_exwlshell::redraw::Scope;
 use iced_exwlshell::reexport::{Anchor, KeyboardInteractivity, Layer, LayerSize, Margin, NewLayerShellSettings, OutputOption};
 use iced_exwlshell::settings::{ExWlSettings, LayerShellSettings, StartMode};
 use iced_exwlshell::to_layer_message;
@@ -230,6 +232,8 @@ struct Shell {
     /// Each open program's picture on the bar's workspaces, by its niri `app_id`: where
     /// it sits in `Pictures::programs` (`category.rs`), found once while it is open.
     programs: HashMap<String, usize>,
+    /// The self-drive's next step while it plays the motions (`drive.rs`).
+    drive: Option<usize>,
 }
 
 /// The share card while a share waits on it (one, on the screen in use: his pick
@@ -562,6 +566,9 @@ enum Message {
     CaptureTick,
     /// The pointer came onto (true) or left a screen's top bar.
     BarOver(Id, bool),
+    /// `pkill -RTMIN+6 -x mp-shell`: the self-drive starts over (`drive.rs`); its beat.
+    DriveStart,
+    Drive,
 }
 
 fn main() -> Result<(), iced_exwlshell::Error> {
@@ -579,7 +586,7 @@ fn main() -> Result<(), iced_exwlshell::Error> {
     // panel's four shortcuts the first spare real-time signals (`left_key`), mp-theme's
     // SIGUSR2 the new colours. (The music box's shortcut and the media keys come over the
     // session bus instead: `music/bus.rs`.)
-    mp_ui::signals::hold(&[libc::SIGUSR1, left_key(1), left_key(2), left_key(3), left_key(4), save_key()]);
+    mp_ui::signals::hold(&[libc::SIGUSR1, left_key(1), left_key(2), left_key(3), left_key(4), save_key(), drive_key()]);
     colours::hold();
     let (shell_broadcast, shell_events) = iced_wayland_subscriber::shell::channel();
     // After every message the bell's list follows its menu (`bell_sync`): one place for
@@ -592,6 +599,7 @@ fn main() -> Result<(), iced_exwlshell::Error> {
     daemon(move || Shell::new(shell_events.clone()), || "mp-shell".to_string(), update, Shell::view)
 
         .subscription(Shell::subscription)
+        .redraw_scope(redraws)
         // The big music window's name in its title strip (Music Window plan step 2).
         .title(|shell: &Shell, id| shell.music.as_ref().and_then(|m| m.title(id)))
         // See-through unless painted: the menus' curves need it; the strip paints itself.
@@ -648,6 +656,7 @@ impl Shell {
             sharing: None,
             bar_over: None,
             programs: HashMap::new(),
+            drive: None,
         }
     }
 
@@ -724,6 +733,8 @@ impl Shell {
             mp_ui::signals::taps(left_key(3)).map(|()| Message::CalendarKey(true)),
             mp_ui::signals::taps(left_key(4)).map(|()| Message::CalendarKey(true)),
             mp_ui::signals::taps(save_key()).map(|()| Message::SaveClip),
+            mp_ui::signals::taps(drive_key()).map(|()| Message::DriveStart),
+            if self.drive.is_some() { drive::beats().map(|()| Message::Drive) } else { Subscription::none() },
             colours::changes().map(|()| Message::Colours),
             clicks.unwrap_or_else(Subscription::none),
             left.unwrap_or_else(Subscription::none),
@@ -965,6 +976,11 @@ impl Shell {
             Message::Music(m) => return self.music.as_mut().map_or_else(Task::none, |music| music.update(m)),
             Message::Menu(id, event) => return self.menu_event(id, event),
             Message::Capture(out) => self.capture_event(out),
+            Message::DriveStart => {
+                self.drive = Some(0);
+                return self.drive_step();
+            }
+            Message::Drive => return self.drive_step(),
             Message::SaveClip => self.capture.act(capture::Kind::Replay, "", None, &self.colours),
             Message::Share => return self.share_sync(),
             Message::ShareCard(out) => return self.share_card(out),
@@ -2297,6 +2313,22 @@ fn sheet(s: &mut Screen, keys: bool) -> Task<Message> {
     Task::done(Message::NewLayerShell { settings, id })
 }
 
+/// The surfaces a message builds again (iced_exwlshell's `redraw_scope`): none for a
+/// panel's word on where it takes the pointer (`Hit`, sent every picture while a drawer,
+/// the bar's menu or the Start menu moves) and the input region it sets, the rest all.
+/// Each Hit built all ~10 surfaces again and repainted every edge zone and bar: the music
+/// box opened at ~half speed for its first 0.2 s (self-drive, 2026-11-29). TRAP: a
+/// surface not built again keeps its old tree, which borrows the app's data; a message
+/// here must change nothing any `view` reads (a Hit only sets a `Rectangle`), or the
+/// next layout reads freed memory (CLAUDE.md Gotchas, the Discord-news crash).
+fn redraws(message: &Message) -> Scope {
+    match message {
+        Message::Menu(_, MenuEvent::Hit(_)) | Message::Left(mp_ui::drawer::Event::Hit(_)) | Message::SetInputRegion { .. } => Scope::None,
+        Message::Music(m) if m.hit() => Scope::None,
+        _ => Scope::All,
+    }
+}
+
 /// What each of the strip's listeners is: a plain thread of its own that waits (so
 /// nothing runs in between), and one slot to the app (a burst of changes wakes it once).
 fn listener<T: Send + 'static>(wait: impl FnOnce(iced::futures::channel::mpsc::Sender<T>) + Send + 'static) -> iced::futures::channel::mpsc::Receiver<T> {
@@ -2314,6 +2346,11 @@ fn left_key(n: libc::c_int) -> libc::c_int {
 /// Super+Alt+R's signal, after the left panel's four: the instant replay's clip saved.
 fn save_key() -> libc::c_int {
     libc::SIGRTMIN() + 5
+}
+
+/// The self-drive's signal, after the replay's (no key: `pkill -RTMIN+6 -x mp-shell`).
+fn drive_key() -> libc::c_int {
+    libc::SIGRTMIN() + 6
 }
 
 /// Settings (`mp-settings`, Settings Window plan): from the bar's cog and the Start

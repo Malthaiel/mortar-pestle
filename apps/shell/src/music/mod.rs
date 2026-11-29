@@ -244,6 +244,12 @@ impl Msg {
         Self(Message::Button(screen))
     }
 
+    /// The drawer's word on where it takes the pointer, sent every picture while it
+    /// moves: it changes no picture (`crate::redraws`).
+    pub(crate) fn hit(&self) -> bool {
+        matches!(self.0, Message::Drawer(drawer::Event::Hit(_)))
+    }
+
     /// Another bar button's menu grows: the box shuts (one menu at a time).
     pub(crate) fn shut() -> Self {
         Self(Message::Shut)

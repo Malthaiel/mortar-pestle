@@ -422,21 +422,27 @@ impl Entry {
             .filter_map(|r| r.intersection(&bounds))
             .collect();
 
-        if let Some(all) = damage.iter().copied().reduce(|a, b| a.union(&b))
+        // The window's patches, not one round all: the music box's turning cover,
+        // its playback bar and a picture 1,400 dots apart repainted ~0.43 Mpx a
+        // picture as one (2.2 ms, its open at ~half pace on the big screen,
+        // self-drive 2026-11-29).
+        if !damage.is_empty()
             && let Some(mut pixels) = tiny_skia::PixmapMut::from_bytes(
                 bytemuck::cast_slice_mut(&mut buffer),
                 w,
                 h,
             )
         {
-            renderer.draw_sheet(
-                self.id,
-                &mut pixels,
-                &mut p.mask,
-                Point::new(x as f32, y as f32),
-                all,
-                scale,
-            );
+            for patch in crate::window::compositor::patches(damage.clone(), bounds) {
+                renderer.draw_sheet(
+                    self.id,
+                    &mut pixels,
+                    &mut p.mask,
+                    Point::new(x as f32, y as f32),
+                    patch,
+                    scale,
+                );
+            }
         }
 
         if !show {

@@ -151,6 +151,8 @@ const NOTICES: u32 = 1;
 const TOOLS: u32 = 2;
 const OVER: u32 = 3;
 const MENU: u32 = 4;
+/// The side panel's foot (`side_pieces`), under the middles' ids (`MIDDLE` up).
+const SIDE_FOOT: u32 = 64;
 /// The bodies' solid middles, one flat sheet each under every part (`blob::middle`): the
 /// menu's, the pop-ups' and the side panel's, `MIDDLE` up.
 const MIDDLE: u32 = 5;
@@ -283,8 +285,11 @@ impl<'a, Message: 'a> Popout<'a, Message> {
     /// back by how far its insides are drawn from where they were laid out; else none.
     fn side_cursor(&self, s: &State, layout: Layout<'_>) -> mouse::Cursor {
         let Some(l) = s.side.as_ref().and_then(|d| d.look).filter(|_| self.side.as_ref().is_some_and(|p| p.open)) else { return mouse::Cursor::Unavailable };
-        let shift = side_shift(&s.frame, l.content);
-        s.pointer.filter(|p| l.shown.contains(*p)).map_or(mouse::Cursor::Unavailable, |p| mouse::Cursor::Available(p + Vector::new(layout.position().x - s.left, layout.position().y - style::BAR) - shift))
+        let o = Vector::new(layout.position().x - s.left, layout.position().y - style::BAR);
+        let Some(child) = layout.children().nth(2) else { return mouse::Cursor::Unavailable };
+        let [(_, head, top), (_, _, foot)] = side_pieces(child.bounds(), l.shown + o, side_shift(&s.frame, l.content), l.content.y + l.content.height + o.y);
+        // Over the foot, the foot's own slide.
+        s.pointer.filter(|p| l.shown.contains(*p)).map_or(mouse::Cursor::Unavailable, |p| mouse::Cursor::Available(p + o - if p.y + o.y < head.y + head.height { top } else { foot }))
     }
 
     /// The sheet holding `r`: from its left to the screen's right edge, from the bar down.
@@ -383,6 +388,24 @@ fn side_shift(frame: &Frame, content: Rectangle) -> Vector {
     Vector::new(content.x - rest.x, content.y - rest.y)
 }
 
+/// The side panel's two pieces (Fast Panel Motion chat 5), each `(sheet, shown, slide)`
+/// in the popout's places: laid out once at full height (`rest`) and painted once, its
+/// foot (`right::CARD_PAD` tall: the card's empty bottom band and round corners) slid to
+/// the insides' live `bottom` and the rest slid with their top (`top`, `side_shift`) and
+/// cut where the foot starts. A menu or the tools over the panel squeeze it exactly as
+/// laying it out shorter did, with nothing painted again: laid out shorter every picture,
+/// it was a whole repaint (2.6-3.5 ms; the menu over it ~195/s on the big screen,
+/// self-drive 2026-11-29).
+fn side_pieces(rest: Rectangle, shown: Rectangle, top: Vector, bottom: f32) -> [(Rectangle, Rectangle, Vector); 2] {
+    let foot_h = crate::right::CARD_PAD.min(rest.height);
+    let cut = rest.y + rest.height - foot_h;
+    let foot = Vector::new(top.x, bottom - (rest.y + rest.height));
+    let line = cut + foot.y;
+    let head = Rectangle { height: cut - rest.y, ..rest };
+    let head_shown = Rectangle { height: (line - shown.y).clamp(0.0, shown.height), ..shown };
+    [(head, head_shown, top), (Rectangle { y: cut, height: foot_h, ..rest }, shown, foot)]
+}
+
 /// The tools' box round what they hold, `content` tall: `PAD` round it, whole dots.
 fn tools_h(content: Size) -> f32 {
     (content.height + 2.0 * PAD).ceil()
@@ -446,9 +469,6 @@ struct SideState {
     target: Option<bool>,
     grow: bool,
     jelly: Jelly,
-    /// The insides' height as last laid out: laid out again when the room the column
-    /// leaves changes (a menu or the tools over it), so the list gives up the room.
-    height: f32,
     over: bool,
     closed: bool,
     look: Option<PartLook>,
@@ -848,12 +868,6 @@ impl<Message> Popout<'_, Message> {
             let shown = Rectangle { x: body.x, y: from, width: (room_right - body.x).max(0.0), height: ((live.y + down).min(room_bottom) - from).max(0.0) };
             let top = (live.y + PAD).round();
             let content = Rectangle { x: (body.x + PAD).round(), y: (top - drop).round(), width: side::inside(), height: (live.y + live.height - PAD - top).max(0.0) };
-            // The room it has changed (a menu or the tools coming over it): laid out again
-            // at that height (its list gives up the room).
-            if (side.height - content.height).abs() >= 0.5 {
-                side.height = content.height;
-                shell.invalidate_layout();
-            }
             side.look = Some(PartLook { shown, content, pivot: body.center(), matrix });
             if (out > 0.0 || side.out.moving(now) || side.jelly.moving()) && body.height > 0.5 {
                 side_panel = Some(Panel { bounds: body, radius: style::ROUND_XL, jelly: matrix });
@@ -1032,13 +1046,11 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
         // below at the height its column last left it.
         match &self.side {
             Some(_) => {
-                let height = (column(&s.frame).height - 2.0 * PAD).max(0.0);
                 s.side.get_or_insert_with(|| SideState {
                     out: Tween::new(0.0, motion::SPATIAL),
                     target: None,
                     grow: false,
                     jelly: Jelly::default(),
-                    height,
                     over: false,
                     closed: false,
                     look: None,
@@ -1064,7 +1076,6 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
             None => s.tools = None,
         }
         let frame = s.frame;
-        let side_h = s.side.as_ref().map_or(0.0, |d| d.height);
         let most = Size::new(side::inside(), (column(&frame).height - 2.0 * PAD).max(0.0));
         // The layer over the sheet, from its top left (the sheet's own layout places).
         let over = self.over.as_widget_mut().layout(&mut tree.children[0], renderer, &layout::Limits::new(Size::ZERO, room));
@@ -1073,8 +1084,10 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
         tree.state.downcast_mut::<State>().tools_size = size;
         let at = tools_rest(&frame, tools_h(size));
         let tools_at = Point::new(at.x + PAD - (self.screen.width - room.width), at.y + PAD - style::BAR);
-        // The side panel's insides at rest, as wide as its boxes and as tall as it has room.
-        let fit = Size::new(side::inside(), side_h);
+        // The side panel's insides at rest, as wide as its boxes and as tall as its column
+        // with nothing over it: a menu or the tools over it squeeze it by sliding its two
+        // pieces (`side_pieces`), never by laying it out again.
+        let fit = Size::new(side::inside(), (column(&frame).height - 2.0 * PAD).max(0.0));
         let side = self.side_view.as_widget_mut().layout(&mut tree.children[2], renderer, &layout::Limits::new(Size::ZERO, fit));
         let rest = side_rest(&frame);
         let side_at = Point::new(rest.x - (self.screen.width - room.width), rest.y - style::BAR);
@@ -1225,8 +1238,11 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
             let child = layout.children().nth(2).expect("side");
             let rest = child.bounds();
             let cursor = self.side_cursor(s, layout);
-            let place = placed(rest, l.shown + o, side_shift(&s.frame, l.content), l.pivot + o, l.matrix);
-            renderer.with_sheet(SIDE, rest, place, |r| self.side_view.as_widget().draw(&tree.children[2], r, theme, style, child, cursor, &rest));
+            let pieces = side_pieces(rest, l.shown + o, side_shift(&s.frame, l.content), l.content.y + l.content.height + o.y);
+            for (id, (sheet, shown, slide)) in [SIDE, SIDE_FOOT].into_iter().zip(pieces) {
+                let place = placed(sheet, shown, slide, l.pivot + o, l.matrix);
+                renderer.with_sheet(id, sheet, place, |r| self.side_view.as_widget().draw(&tree.children[2], r, theme, style, child, cursor, &rest));
+            }
         }
         // The pop-ups' cards, hanging from their box's top: at rest from the column's top
         // (nothing over it) down to the room's bottom, slid down under a menu over them.
@@ -1320,6 +1336,22 @@ impl<'a, Message: 'a> From<Popout<'a, Message>> for Element<'a, Message> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn side_pieces_squeeze_from_the_top_and_from_the_bottom() {
+        let rest = Rectangle { x: 10.0, y: 100.0, width: 398.0, height: 1000.0 };
+        let shown = Rectangle { x: 0.0, y: 0.0, width: 430.0, height: 2000.0 };
+        let foot = crate::right::CARD_PAD;
+        // A menu over it: the top rides down 300, the foot stays at the bottom and the
+        // rest shows down to where the foot starts.
+        let [(head, head_shown, top), (sheet, _, slide)] = side_pieces(rest, shown, Vector::new(0.0, 300.0), 1100.0);
+        assert_eq!((head.y, head.height, top.y), (100.0, 1000.0 - foot, 300.0));
+        assert_eq!((sheet.y, sheet.height, slide.y), (1100.0 - foot, foot, 0.0));
+        assert_eq!(head_shown.y + head_shown.height, 1100.0 - foot);
+        // The tools under it: the bottom rises 200 and the rest is cut there.
+        let [(_, head_shown, top), (_, _, slide)] = side_pieces(rest, shown, Vector::ZERO, 900.0);
+        assert_eq!((top.y, slide.y, head_shown.y + head_shown.height), (0.0, -200.0, 900.0 - foot));
+    }
 
     #[test]
     fn the_side_panel_makes_room_under_a_menu_over_it() {

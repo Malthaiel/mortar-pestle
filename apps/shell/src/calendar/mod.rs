@@ -49,7 +49,7 @@ mod month;
 mod store;
 mod tasks;
 
-pub use ics::{Day, day_of};
+pub use ics::{Day, day_of, plus};
 pub use month::Calendar;
 pub use store::Store;
 use details::{Details, Field};

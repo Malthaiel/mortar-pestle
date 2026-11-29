@@ -382,6 +382,11 @@ fn follow(dest: Option<&Dest>, page: Option<&Path>) {
     }
 }
 
+/// The Notes card's padding: nothing is drawn in its bottom band but the card's own
+/// face and corners, so the popout slides that band as the panel's foot (`popout.rs`
+/// `side_pieces`).
+pub const CARD_PAD: f32 = GAP_4;
+
 /// The panel: its tabs bare on top, then the tab shown, 12 under them, filling the rest.
 pub fn view<'a>(p: &'a Panel, page: Option<&'a Path>, voice: bool, c: Colours) -> Element<'a, Msg> {
     let pictures = &p.pictures;
@@ -414,7 +419,7 @@ fn notes<'a>(p: &'a Panel, page: Option<&'a Path>, voice: bool, c: Colours) -> E
         }
         Shown::Unread(why) => container(text(why.as_str()).size(BODY).color(c.muted)).center(Length::Fill).into(),
     };
-    card::section(container(column![top, body].spacing(GAP_3)).padding(GAP_4).width(Length::Fill).height(Length::Fill), &c).into()
+    card::section(container(column![top, body].spacing(GAP_3)).padding(CARD_PAD).width(Length::Fill).height(Length::Fill), &c).into()
 }
 
 /// The dictionary menu, on the sheet's top layer (`Popout::over`), under its button and
