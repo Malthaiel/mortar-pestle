@@ -1,6 +1,5 @@
 use crate::Primitive;
 use crate::core::renderer::Quad;
-use crate::stretch::Stretch;
 use crate::core::{
     self, Background, Color, Point, Rectangle, Svg, Transformation,
 };
@@ -21,10 +20,8 @@ pub struct Layer {
     pub primitives: Vec<Item<Primitive>>,
     pub images: Vec<Image>,
     pub text: Vec<Item<Text>>,
-    // M&P: pictures worked out dot by dot (`Renderer::draw_pixels`), and the
-    // stretch this layer is drawn through (`Renderer::with_stretch`).
+    // M&P: pictures worked out dot by dot (`Renderer::draw_pixels`).
     pub dots: Vec<Dots>,
-    pub stretch: Option<Stretch>,
     // M&P: the sheet this layer is drawn onto (`Renderer::with_sheet`).
     pub sheet: Option<u32>,
 }
@@ -256,34 +253,14 @@ impl Layer {
         ));
     }
 
-    /// M&P: where this layer can reach on the window: a stretched layer's
-    /// bounds go where its stretch puts them.
+    /// M&P: where this layer can reach on the window or its sheet.
     pub fn footprint(&self) -> Vec<Rectangle> {
-        match self.stretch {
-            Some(stretch) => stretch.reach(self.bounds).into_iter().collect(),
-            None => vec![self.bounds],
-        }
+        vec![self.bounds]
     }
 
-    /// M&P: a stretched layer's changes land where its stretch puts them; a new
-    /// stretch repaints all it reached and reaches.
+    /// M&P: what changed between two pictures of this layer.
     pub fn damage(previous: &Self, current: &Self) -> Vec<Rectangle> {
-        match (previous.stretch, current.stretch) {
-            (None, None) => Self::changes(previous, current),
-            (Some(before), Some(now))
-                if before == now && previous.bounds == current.bounds =>
-            {
-                Self::changes(previous, current)
-                    .into_iter()
-                    .filter_map(|bounds| now.reach(bounds))
-                    .collect()
-            }
-            _ => {
-                let mut damage = previous.footprint();
-                damage.extend(current.footprint());
-                damage
-            }
-        }
+        Self::changes(previous, current)
     }
 
     fn changes(previous: &Self, current: &Self) -> Vec<Rectangle> {
@@ -404,7 +381,6 @@ impl Default for Layer {
             text: Vec::new(),
             images: Vec::new(),
             dots: Vec::new(),
-            stretch: None,
             sheet: None,
         }
     }
@@ -436,7 +412,6 @@ impl graphics::Layer for Layer {
         self.text.clear();
         self.images.clear();
         self.dots.clear();
-        self.stretch = None;
         self.sheet = None;
     }
 

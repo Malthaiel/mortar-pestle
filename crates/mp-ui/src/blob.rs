@@ -381,7 +381,7 @@ fn less_one(b: Rectangle, a: Rectangle) -> Vec<Rectangle> {
 /// back to its shape once it stops (Caelestia's `BlobRect::updatePhysics`,
 /// `checkAtRest` and `updatePolish`'s snap, their numbers). Fed the panel's centre once
 /// a picture; its matrix goes into `Panel::jelly` and, about the panel's centre, onto
-/// what it holds (`Renderer::with_stretch`).
+/// what it holds (the sheet niri stretches, `drawer::placed`).
 #[derive(Debug, Clone, Copy)]
 pub struct Jelly {
     /// m00, m01 (= m10), m11.

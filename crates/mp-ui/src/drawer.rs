@@ -252,6 +252,20 @@ fn round(r: Rectangle) -> Rectangle {
     Rectangle { x, y, width: (r.x + r.width).round() - x, height: (r.y + r.height).round() - y }
 }
 
+/// Where a sheet's picture shows (`Renderer::with_sheet`'s place): of `sheet` (where its
+/// insides rest), the part under `shown` once slid `slide` (whole dots), on whole dots,
+/// stretched by the jelly `matrix` about `pivot`. A sheet cannot slant, so the jelly's
+/// slant is left out: fed one way it is 0 (the drawers); the bar's menu gliding while it
+/// opens slants a hair.
+pub fn placed(sheet: Rectangle, shown: Rectangle, slide: Vector, pivot: Point, matrix: [f32; 3]) -> Option<(Rectangle, Rectangle)> {
+    let from = round((shown - slide).intersection(&sheet)?);
+    let at = from + slide;
+    let (c, [a, _, d]) = (pivot, matrix);
+    let (x, y) = (c.x + a * (at.x - c.x), c.y + d * (at.y - c.y));
+    let to = Rectangle { x, y, width: c.x + a * (at.x + at.width - c.x) - x, height: c.y + d * (at.y + at.height - c.y) - y };
+    Some((from, to))
+}
+
 /// Out to whole dots.
 fn whole(r: Rectangle) -> Rectangle {
     let (x, y) = (r.x.floor(), r.y.floor());
@@ -533,15 +547,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Drawer<'_, Message> {
         let (child, over) = (children.next().expect("content"), children.next().expect("over"));
         let corner = child.bounds().position();
         let sheet = Rectangle::new(corner, Size::new((all.x + all.width - corner.x).max(0.0), (all.y + all.height - corner.y).max(0.0)));
-        let place = look.shown.and_then(|shown| {
-            let from = if look.moving { shown + o - look.slide } else { sheet };
-            let from = round(from.intersection(&sheet)?);
-            let at = from + look.slide;
-            let (c, [a, _, d]) = (look.body.center() + o, look.matrix);
-            let (x, y) = (c.x + a * (at.x - c.x), c.y + d * (at.y - c.y));
-            let to = Rectangle { x, y, width: c.x + a * (at.x + at.width - c.x) - x, height: c.y + d * (at.y + at.height - c.y) - y };
-            Some((from, to))
-        });
+        let place = look.shown.and_then(|shown| placed(sheet, if look.moving { shown + o } else { sheet + look.slide }, look.slide, look.body.center() + o, look.matrix));
         renderer.with_sheet(INSIDES, sheet, place, |renderer| {
             self.content.as_widget().draw(&tree.children[0], renderer, theme, style, child, cursor, &sheet);
             renderer.with_layer(sheet, |renderer| self.over.as_widget().draw(&tree.children[1], renderer, theme, style, over, cursor, &sheet));

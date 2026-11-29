@@ -7,7 +7,6 @@ mod layer;
 mod primitive;
 mod settings;
 mod sheet;
-mod stretch;
 mod text;
 
 #[cfg(feature = "image")]
@@ -49,10 +48,6 @@ pub struct Renderer {
     default_text_size: Pixels,
     layers: layer::Stack,
     engine: Engine, // TODO: Shared engine
-    // M&P: the stretch the layers opened now take (`with_stretch`), and the
-    // picture they are drawn onto.
-    stretch: Option<stretch::Stretch>,
-    scratch: stretch::Scratch,
     // M&P: the sheet the layers opened now go onto (`with_sheet`), and the
     // sheets asked for this frame, in the order asked.
     sheet: Option<u32>,
@@ -66,8 +61,6 @@ impl Renderer {
             default_text_size,
             layers: layer::Stack::new(),
             engine: Engine::new(),
-            stretch: None,
-            scratch: stretch::Scratch::default(),
             sheet: None,
             sheets: Vec::new(),
         }
@@ -87,7 +80,6 @@ impl Renderer {
         background_color: Color,
     ) {
         let scale_factor = viewport.scale_factor();
-        let mut stretched = false;
 
         self.layers.flush();
 
@@ -131,27 +123,6 @@ impl Renderer {
                     continue;
                 }
 
-                // M&P: the layers drawn inside one `with_stretch` go through
-                // its scratch picture together.
-                if let Some(stretch) = layer.stretch {
-                    let group = layers[index..]
-                        .iter()
-                        .take_while(|layer| layer.stretch == Some(stretch))
-                        .count();
-
-                    self.scratch.draw(
-                        &mut self.engine,
-                        &layers[index..index + group],
-                        stretch,
-                        scale_factor,
-                        pixels,
-                        damage_bounds,
-                    );
-                    stretched = true;
-                    index += group;
-                    continue;
-                }
-
                 index += 1;
 
                 let Some(layer_bounds) =
@@ -173,56 +144,7 @@ impl Renderer {
             }
         }
 
-        // M&P: the scratch picture is kept only while something is stretched.
-        if !stretched {
-            self.scratch = stretch::Scratch::default();
-        }
-
         self.engine.trim();
-    }
-
-    /// M&P: draws what `draw` draws onto a scratch picture of `bounds`, then onto
-    /// the window through `matrix` (`[m00, m01, m11]` of a symmetric 2 x 2) about
-    /// `centre`, smoothed (bilinear), at `alpha` (0 to 1). Caelestia's jelly
-    /// (`BlobRect::updatePhysics`) stretches a moving menu's insides this way, and
-    /// its dashboard fades them with its slide. The identity at full strength
-    /// draws straight, so it is sharp at rest; the identity faded is laid down
-    /// unsmoothed, as sharp; either way `bounds` clips; at 0 nothing is drawn. A
-    /// stretch inside a stretch is a plain layer (the outer one moves it).
-    pub fn with_stretch(
-        &mut self,
-        bounds: Rectangle,
-        centre: Point,
-        matrix: [f32; 3],
-        alpha: f32,
-        draw: impl FnOnce(&mut Self),
-    ) {
-        use crate::core::Renderer as _;
-
-        // tiny-skia takes only 0 to 1 (and a NaN is nothing).
-        let alpha = if alpha.is_nan() { 0.0 } else { alpha.clamp(0.0, 1.0) };
-
-        if alpha <= 0.0 {
-            return;
-        }
-
-        if self.stretch.is_some()
-            || (matrix == stretch::IDENTITY && alpha >= 1.0)
-        {
-            self.with_layer(bounds, draw);
-            return;
-        }
-
-        let transformation = self.layers.transformation();
-
-        self.stretch = Some(stretch::Stretch {
-            bounds: bounds * transformation,
-            centre: centre * transformation,
-            matrix,
-            alpha,
-        });
-        self.with_layer(bounds, draw);
-        self.stretch = None;
     }
 
     /// M&P: what `draw` draws onto a picture of its own, `bounds` big, which
@@ -429,8 +351,6 @@ fn draw_layer(
 impl core::Renderer for Renderer {
     fn start_layer(&mut self, bounds: Rectangle) {
         self.layers.push_clip(bounds);
-        // M&P: a layer opened inside `with_stretch` is stretched with it.
-        self.layers.current_mut().0.stretch = self.stretch;
         self.layers.current_mut().0.sheet = self.sheet;
     }
 

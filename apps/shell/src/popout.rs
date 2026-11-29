@@ -3,8 +3,8 @@
 //! `modules/bar/popouts/{Wrapper,ClipWrapper,Content}.qml`, `bar/Bar.qml` `checkPopout`,
 //! `drawers/ContentWindow.qml` `popoutBg`) turned to our bar along the top: it grows
 //! down out of the bar while the pointer rests on the clock, power, Bluetooth or the
-//! speaker, glides along the bar from button to button, its old insides fading out as the
-//! new fade in, and slides back into the bar once the pointer leaves bar and menu
+//! speaker, glides along the bar from button to button, its old insides sliding out as the
+//! new slide in (`row`), and slides back into the bar once the pointer leaves bar and menu
 //! (`main.rs` decides; Esc too). Its body is the frame's colour melted into the bar
 //! (`mp_ui::blob`), its insides on a `ground` card `drawer::PAD` (16) in, its corners
 //! `mp_ui::style::SECTION_CORNER` (12) so the gap round them stays even, as the side panel's
@@ -21,9 +21,11 @@
 //! - Its place: centred on the button, kept inside the frame's room (ClipWrapper `y`).
 //! - The melting body reaches a fifth of its height more up into the bar (`extraWidth`
 //!   0.2), so the jelly never lifts it off.
-//! - The insides fade in on DefaultEffects as it opens and out as it closes (Wrapper's
-//!   `Comp`), a page in on SlowEffects and out on DefaultEffects (Content's `Popout`);
-//!   faded out on closing they are gone, so the next open fades its page in anew.
+//! - Ours: nothing fades (his pick 2026-11-26, "just dont fade it at all": niri has no
+//!   fade, and each part's insides are a sheet niri moves, `Renderer::with_sheet`); a new
+//!   page slides in the way the pointer went, the old one out (his pick 2026-11-29: the
+//!   music box's pages, `mp_ui::slide`), where Caelestia's cross-fade (Content's `Popout`).
+//!   All the way in, the insides are gone, so the next open starts on its page.
 //! - The jelly: `deformAmount` 0.15 open, 0.1 closing, fed the body's centre; the insides
 //!   take the same matrix about the point half the body's size from their top left
 //!   (Caelestia's centred `deformMatrix`, made for the body, laid on the Wrapper).
@@ -41,7 +43,7 @@
 //! `drawers/ContentWindow.qml` `sidebarBg`), a column `side::WIDTH` wide against the
 //! frame's right side, from the bar to the frame's bottom side:
 //! - `out` on DefaultSpatial both ways, slid `(w + 5) x (1 - out)` behind the frame
-//!   (`rightMargin`), its insides `drawer::PAD` in, fading with `out` (`opacity`), cut at
+//!   (`rightMargin`), its insides `drawer::PAD` in, not fading (Caelestia's `opacity`), cut at
 //!   the frame; they hear the pointer only once it is out (his catch 2026-11-04: a switch
 //!   resting under the pointer would light before it shows).
 //! - Its body as tall as the column over the jelly's squeeze, plus 2 (`implicitHeight:
@@ -105,7 +107,7 @@
 //!   gliding open, `mp_ui::grow`, grows it up with it).
 //! - `out` on DefaultSpatial both ways, slid `(h + 5) x (1 - out)` behind the frame's
 //!   bottom side (`anchors.bottomMargin: (-implicitHeight - 5) * offsetScale`), its insides
-//!   `PAD` in, fading with `out`, cut at the frame; they hear the pointer only once out.
+//!   `PAD` in, not fading, cut at the frame; they hear the pointer only once out.
 //! - Its body reaches a fifth of its height more down past the screen (the menu's
 //!   `EXTRA` the other way), so the jelly never lifts it off.
 //! - Since the camera (2026-11-27, his ask) the body is not painted: only its insides
@@ -120,14 +122,14 @@ use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
 use iced::time::Instant;
-use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector, border, window};
+use iced::{Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector, border, window};
 
 use crate::colours::Colours;
 use crate::menu::{MenuEvent, Page, Reply};
 use crate::motion::{self, Tween};
 use crate::{side, style};
 use mp_ui::blob::{self, Frame, Jelly, Panel, Picture, Shadow};
-use mp_ui::drawer::PAD;
+use mp_ui::drawer::{PAD, placed};
 
 /// A page's content sits this far in from the body: the card's gap, then its padding.
 pub(crate) const INSET: f32 = PAD + style::PANEL_PAD;
@@ -142,6 +144,13 @@ const JOIN: f32 = TUCK + PAD + PAD - mp_ui::style::SECTION_GAP;
 /// How far the side panel's top reaches up into the pop-ups' box over it: its first box
 /// then sits `SECTION_GAP` under their last card, one panel (as under a menu, `JOIN`).
 const NJOIN: f32 = PAD + PAD - mp_ui::style::SECTION_GAP;
+/// The sheets each part's insides are painted on, once, where they rest; niri slides,
+/// stretches and cuts them (`mp_ui::drawer::placed`). Stacked as asked in `draw`.
+const SIDE: u32 = 0;
+const NOTICES: u32 = 1;
+const TOOLS: u32 = 2;
+const OVER: u32 = 3;
+const MENU: u32 = 4;
 /// Caelestia's `deformAmount` for the bar's menu, open and closing.
 const JELLY_OPEN: f32 = 0.15;
 const JELLY_CLOSING: f32 = 0.1;
@@ -279,6 +288,22 @@ impl<'a, Message: 'a> Popout<'a, Message> {
     fn sheet(&self, r: Rectangle) -> Size {
         Size::new((self.screen.width - r.x.floor()).max(1.0), (r.y + r.height - style::BAR).ceil().max(1.0))
     }
+
+    /// Each page's middle along a row of them in the bar's order, their insides two card
+    /// paddings apart (each keeps its own as they pass): a swap slides along it, as
+    /// `mp_ui::slide`'s view along its pages.
+    fn row(&self, sizes: &[Size]) -> Vec<f32> {
+        let mut order: Vec<usize> = (0..self.pages.len().min(sizes.len())).collect();
+        order.sort_by(|&a, &b| self.pages[a].0.total_cmp(&self.pages[b].0));
+        let mut at = vec![0.0; sizes.len()];
+        let mut x = 0.0;
+        for i in order {
+            let w = sizes[i].width - 2.0 * INSET;
+            at[i] = x + w / 2.0;
+            x += w + 2.0 * style::PANEL_PAD;
+        }
+        at
+    }
 }
 
 /// The insides' box and the body's, a menu `w` by `h` at `x`, `out` of the bar.
@@ -403,6 +428,9 @@ struct Look {
     joined: bool,
     pivot: Point,
     matrix: [f32; 3],
+    /// How far the insides are from where they rest on their sheet (all the way out, not
+    /// leaving with the side panel), whole dots.
+    slide: Vector,
 }
 
 /// The side panel's part of the state, made when it comes and dropped when it goes (each
@@ -449,15 +477,13 @@ struct ToolsState {
 }
 
 /// Where the tools are this picture, on the screen: the body, the part shown (inside the
-/// room: it takes the pointer there), their slide down from rest (whole dots), the jelly,
-/// the insides' strength.
+/// room: it takes the pointer there), their slide down from rest (whole dots), the jelly.
 #[derive(Clone, Copy)]
 struct ToolsLook {
     body: Rectangle,
     shown: Rectangle,
     slide: f32,
     matrix: [f32; 3],
-    alpha: f32,
 }
 
 /// Where the side panel or the pop-ups are this picture, on the screen.
@@ -483,11 +509,11 @@ struct State {
     x: Tween,
     w: Tween,
     h: Tween,
-    /// The insides as a whole (Wrapper's `Comp`), and each page (Content's `Popout`).
-    alpha: Tween,
-    fades: Vec<Tween>,
-    /// The page faded to; whether the insides are there at all (faded out on closing,
-    /// they go); nothing placed yet.
+    /// Where along the pages' row (`Popout::row`) the card shows: gliding to a new page's
+    /// middle slides the old out and the new in.
+    row: Tween,
+    /// The page slid to; whether the insides are there at all (all the way in, they go);
+    /// nothing placed yet.
     current: usize,
     alive: bool,
     fresh: bool,
@@ -530,7 +556,7 @@ impl<Message> Popout<'_, Message> {
         let size = s.sizes[self.current];
         let wanted = (self.place(&s.frame, size.width), size, self.open, self.current);
         let pending = s.target != Some(wanted);
-        let moving = |s: &State| [s.out, s.x, s.w, s.h, s.alpha].iter().chain(&s.fades).any(|t| t.moving(now)) || s.jelly.moving();
+        let moving = |s: &State| [s.out, s.x, s.w, s.h, s.row].iter().any(|t| t.moving(now)) || s.jelly.moving();
         // Leaving with the side panel (below): over once the side panel is all the way in
         // or gone, the menu all the way in with it, unseen behind the frame; the menu
         // opening again takes over from where it is.
@@ -543,7 +569,6 @@ impl<Message> Popout<'_, Message> {
                 }
                 _ => {
                     s.out.set(0.0);
-                    s.alpha.set(0.0);
                     s.leaving = false;
                 }
             }
@@ -661,14 +686,14 @@ impl<Message> Popout<'_, Message> {
                 s.leaving = true;
             } else {
                 s.out.go_with(to, now, glide);
-                s.alpha.go(to, now);
             }
+            // A new page slides along the row with the card's glide; an open starts on it.
+            let at = self.row(&s.sizes)[page];
             if open && !s.alive {
                 s.alive = true;
-                s.fades[page].go_with(1.0, now, motion::EFFECTS_SLOW);
+                s.row.set(at);
             } else if s.alive && page != s.current {
-                s.fades[s.current].go_with(0.0, now, motion::EFFECTS);
-                s.fades[page].go_with(1.0, now, motion::EFFECTS_SLOW);
+                s.row.go_with(at, now, glide);
             }
             s.current = page;
             s.target = Some(wanted);
@@ -684,7 +709,6 @@ impl<Message> Popout<'_, Message> {
             if !part.open && !side.grow && !self.open && !s.leaving && s.out.value(now) > 0.0 && menu_over && notices_now <= 0.0 {
                 s.leaving = true;
                 s.out.set(s.out.value(now));
-                s.alpha.set(s.alpha.value(now));
             }
             // Leaving with the menu: out of the frame's way, not back up into the menu.
             if s.leaving {
@@ -723,10 +747,13 @@ impl<Message> Popout<'_, Message> {
             t.target = Some(part.open);
             shell.publish((part.on_event)(MenuEvent::Out(part.open)));
         }
-        // Faded out on closing: the insides go.
-        if s.alive && !self.open && s.alpha.value(now) <= 0.0 && !s.alpha.moving(now) {
+        // All the way in on closing: the insides go. Open, a page's size changing keeps it
+        // in the card (the row's ends follow it, `mp_ui::slide`'s way).
+        if s.alive && !self.open && s.out.value(now) <= 0.0 && !s.out.moving(now) {
             s.alive = false;
-            s.fades.iter_mut().for_each(|f| f.set(0.0));
+        } else if s.alive {
+            let at = self.row(&s.sizes)[s.current];
+            s.row.follow(at);
         }
 
         // Leaving with the side panel: as far right as it is (read from it, never a slide of
@@ -786,6 +813,8 @@ impl<Message> Popout<'_, Message> {
             // their height down.
             pivot: Point::new(content.x + w / 2.0, content.y + (1.0 + EXTRA) / 2.0 * h),
             matrix,
+            // At rest all the way out of the bar (`boxes` at `out` 1), not slid right.
+            slide: Vector::new(shift.round(), (content.y - style::BAR_HANG).round()),
         });
 
         // The side panel this picture: its jelly fed, its look, its height told (its
@@ -840,7 +869,7 @@ impl<Message> Popout<'_, Message> {
             let body = tools_body(tools_rest_now, out);
             let top = body.y.max(style::BAR);
             let shown = Rectangle { x: body.x, y: top, width: (room_right - body.x).max(0.0), height: (room_bottom - top).max(0.0) };
-            t.look = Some(ToolsLook { body, shown, slide: slide.round(), matrix, alpha: out.clamp(0.0, 1.0) });
+            t.look = Some(ToolsLook { body, shown, slide: slide.round(), matrix });
         }
 
         // The bodies' picture, one blob: painted again only when something in it changed.
@@ -941,8 +970,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
             x: tween(motion::SPATIAL),
             w: tween(motion::SPATIAL),
             h: tween(motion::SPATIAL),
-            alpha: tween(motion::EFFECTS),
-            fades: vec![tween(motion::EFFECTS); self.pages.len()],
+            row: tween(motion::SPATIAL),
             current: self.current,
             alive: false,
             fresh: true,
@@ -1141,7 +1169,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
         }
         // The page shown hears the pointer on the card (or held, wherever it is).
         let inside = busy || (self.open && look.card.intersection(&look.shown).is_some_and(on));
-        let content = page_at(look.card, s.sizes[page]);
+        let content = page_at(look.card, s.sizes[page]) + Vector::new((self.row(&s.sizes)[page] - s.row.value(now)).round(), 0.0);
         let at = pointer.filter(|_| inside && !covered).map(|p| Point::new(p.x - content.x, p.y - content.y));
         match self.pages[page].1.update(&mut *s.pages[page], event, at, now) {
             Reply::None => {}
@@ -1169,65 +1197,65 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
         for (area, dots) in s.picture.iter().flat_map(Picture::parts) {
             renderer.draw_pixels(*area + o, area.width as u32, dots.clone());
         }
-        // The side panel's insides, under the menu's, fading with its slide: drawn where
-        // they are this picture, cut to what shows.
+        // Each part's insides on a sheet of their own, painted once where they rest (as laid
+        // out) and placed by niri: slid, stretched by the jelly, cut to what shows
+        // (`mp_ui::drawer::placed`; nothing fades). Stacked as asked: the side panel, the
+        // pop-ups, the tools, the layer over them, the menu on top.
         if let (Some(_), Some(side)) = (&self.side, &s.side)
             && let Some(l) = side.look
+            && l.shown.width > 0.0
+            && l.shown.height > 0.0
         {
-            let alpha = side.out.value(now).clamp(0.0, 1.0);
-            if alpha > 0.0 && l.shown.width > 0.0 {
-                let shown = l.shown + o;
-                let shift = side_shift(&s.frame, l.content);
-                let child = layout.children().nth(2).expect("side");
-                let cursor = self.side_cursor(s, layout);
-                renderer.with_stretch(shown, l.pivot + o, l.matrix, alpha, |r| {
-                    r.with_layer(shown, |r| r.with_translation(shift, |r| self.side_view.as_widget().draw(&tree.children[2], r, theme, style, child, cursor, &(shown - shift))));
-                });
-            }
+            let child = layout.children().nth(2).expect("side");
+            let rest = child.bounds();
+            let cursor = self.side_cursor(s, layout);
+            let place = placed(rest, l.shown + o, side_shift(&s.frame, l.content), l.pivot + o, l.matrix);
+            renderer.with_sheet(SIDE, rest, place, |r| self.side_view.as_widget().draw(&tree.children[2], r, theme, style, child, cursor, &rest));
         }
-        // The pop-ups' cards, hanging from their box's top, cut to what shows.
+        // The pop-ups' cards, hanging from their box's top: at rest from the column's top
+        // (nothing over it) down to the room's bottom, slid down under a menu over them.
         if let (Some(part), Some(n)) = (&self.notices, &s.notices)
             && let Some(l) = n.look
             && l.shown.height > 0.0
         {
-            let shown = l.shown + o;
-            renderer.with_stretch(shown, l.pivot + o, l.matrix, 1.0, |r| {
-                r.with_layer(shown, |r| part.page.draw_in(&*n.page, r, l.content + o, shown, 1.0, now));
-            });
+            let (col, room) = (column(&s.frame), s.frame.room);
+            let slide = Vector::new(0.0, l.content.y - (col.y + PAD).round());
+            let rest = Rectangle { x: col.x, y: col.y, width: (room.x + room.width - col.x).max(1.0), height: (room.y + room.height - col.y).max(1.0) } + o;
+            renderer.with_sheet(NOTICES, rest, placed(rest, l.shown + o, slide, l.pivot + o, l.matrix), |r| part.page.draw_in(&*n.page, r, l.content - slide + o, rest, 1.0, now));
         }
-        // The tools' insides at rest less their slide, cut to what shows, faded and
-        // stretched with the body.
+        // The tools' insides at rest, slid down by their slide, stretched with the body.
         if let (Some(_), Some(t)) = (&self.tools, &s.tools)
             && let Some(l) = t.look
-            && l.alpha > 0.0
             && l.shown.height > 0.0
         {
-            let clip = l.shown + o;
-            let slide = Vector::new(0.0, l.slide);
             let child = layout.children().nth(1).expect("tools");
-            renderer.with_stretch(clip, l.body.center() + o, l.matrix, l.alpha, |r| {
-                r.with_translation(slide, |r| self.tools_view.as_widget().draw(&tree.children[1], r, theme, style, child, cursor, &(clip - slide)));
-            });
+            let rest = child.bounds();
+            let place = placed(rest, l.shown + o, Vector::new(0.0, l.slide), l.body.center() + o, l.matrix);
+            renderer.with_sheet(TOOLS, rest, place, |r| self.tools_view.as_widget().draw(&tree.children[1], r, theme, style, child, cursor, &rest));
         }
-        // The layer over the side panel, never cut to it.
+        // The layer over the side panel, never cut to it: a sheet over the parts (a window's
+        // own drawing lies under every sheet), only while it holds a menu.
         let all = layout.bounds();
-        let over_at = layout.children().next().expect("over");
-        renderer.with_layer(all, |r| self.over.as_widget().draw(&tree.children[0], r, theme, style, over_at, cursor, &all));
-        let alpha = s.alpha.value(now).clamp(0.0, 1.0);
-        if alpha <= 0.0 || look.shown.height <= 0.0 {
+        if self.menu {
+            let over_at = layout.children().next().expect("over");
+            renderer.with_sheet(OVER, all, placed(all, all, Vector::ZERO, all.center(), blob::REST), |r| self.over.as_widget().draw(&tree.children[0], r, theme, style, over_at, cursor, &all));
+        }
+        if look.shown.height <= 0.0 {
             return;
         }
-        let shown = look.shown + o;
-        let card = Rectangle { x: look.card.x.round(), y: look.card.y.round(), width: look.card.width.round(), height: look.card.height.round() } + o;
+        // The menu's card and its pages at rest (all the way out), on a sheet as wide as the
+        // window, so the card gliding repaints only where it went; the pages side by side
+        // along their row, the card showing its part of it.
+        let rest = Rectangle { x: look.card.x.round(), y: look.card.y.round(), width: look.card.width.round(), height: look.card.height.round() } - look.slide;
+        let card = rest + o;
         let ground = self.colours.ground;
-        renderer.with_stretch(shown, look.pivot + o, look.matrix, 1.0, |r| {
-            r.fill_quad(renderer::Quad { bounds: card, border: border::rounded(mp_ui::style::SECTION_CORNER), ..Default::default() }, Color { a: ground.a * alpha, ..ground });
-            let Some(clip) = shown.intersection(&card) else { return };
+        let (row, view) = (self.row(&s.sizes), s.row.value(now));
+        renderer.with_sheet(MENU, all, placed(all, look.shown + o, look.slide, look.pivot + o, look.matrix), |r| {
+            r.fill_quad(renderer::Quad { bounds: card, border: border::rounded(mp_ui::style::SECTION_CORNER), ..Default::default() }, ground);
             for (i, ((_, page), state)) in self.pages.iter().zip(&s.pages).enumerate() {
-                let a = alpha * s.fades[i].value(now).clamp(0.0, 1.0);
-                if a > 0.0 {
-                    let content = page_at(look.card, s.sizes[i]) + o;
-                    r.with_layer(clip, |r| page.draw_in(&**state, r, content, clip, a, now));
+                let content = page_at(look.card - look.slide, s.sizes[i]) + Vector::new((row[i] - view).round(), 0.0) + o;
+                if content.intersects(&card) {
+                    r.with_layer(card, |r| page.draw_in(&**state, r, content, card, 1.0, now));
                 }
             }
         });
