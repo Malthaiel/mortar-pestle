@@ -182,24 +182,11 @@ pub fn present(
 
     // M&P: the sheets first; each waits for the window's commit below.
     if !renderer.sheets().is_empty() || surface.sheets.is_some() {
-        let window: &dyn compositor::Window = surface.window.window().as_ref();
-        let link = link.get_or_insert_with(|| {
-            let link = sheet::Link::new(window);
-            if link.is_none() {
-                log::warn!("niri's sheets are unavailable: sheets stay unseen");
-            }
-            link
-        });
-
-        if let Some(link) = link {
-            if surface.sheets.is_none() {
-                surface.sheets = sheet::Sheets::new(link, window);
-            }
-
-            if let Some(sheets) = &mut surface.sheets {
-                let asks = renderer.sheets().to_vec();
-                sheets.present(link, renderer, &asks, viewport.scale_factor());
-            }
+        if let Some((link, sheets)) =
+            sheets(link, &mut surface.sheets, surface.window.window().as_ref())
+        {
+            let asks = renderer.sheets().to_vec();
+            sheets.present(link, renderer, &asks, viewport.scale_factor());
         }
     }
 
@@ -252,6 +239,40 @@ pub fn present(
         .iter()
         .filter_map(|r| sheet::physical(*r * viewport.scale_factor(), physical_size))
         .collect();
+
+    // M&P: nothing changed: no buffer goes, a bare commit carries the sheets'
+    // changes and the frame callback. A buffer handed over with nothing told is
+    // copied WHOLE by niri (smithay's `import_shm_buffer` uploads in full on
+    // empty damage): a self-drive handed it ~12.6 GB of such copies, 254 of
+    // them 19 MB (the full-size panel) while only its sheets moved.
+    if told.is_empty() {
+        drop(buffer);
+        if let Some((link, sheets)) =
+            sheets(link, &mut surface.sheets, surface.window.window().as_ref())
+        {
+            if let (Some(start), Some(sheets_done)) = (timed, sheets_done) {
+                let wall = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map_or(0.0, |d| d.as_secs_f64() * 1e3);
+                eprintln!(
+                    "mpframe {wall:.1} {}x{} took {:.2} sheets {} {:.2} told 0 patches 0 0 draw 0.00 layers {} bare",
+                    physical_size.width,
+                    physical_size.height,
+                    ms(start),
+                    renderer.sheets().len(),
+                    (sheets_done - start).as_secs_f64() * 1e3,
+                    layers.len(),
+                );
+            }
+            on_pre_present();
+            sheets.commit(link);
+            return Ok(());
+        }
+        buffer = surface
+            .window
+            .buffer_mut()
+            .map_err(|_| compositor::SurfaceError::Lost)?;
+    }
 
     let layer_count = layers.len();
     let mut painted = (0, 0.0, 0.0);
@@ -315,6 +336,29 @@ pub fn present(
     buffer
         .present_with_damage(&told)
         .map_err(|_| compositor::SurfaceError::Lost)
+}
+
+/// M&P: the window's link to niri and its sheets, made when first asked for.
+fn sheets<'a>(
+    link: &'a mut Option<Option<sheet::Link>>,
+    sheets: &'a mut Option<sheet::Sheets>,
+    window: &dyn compositor::Window,
+) -> Option<(&'a mut sheet::Link, &'a mut sheet::Sheets)> {
+    let link = link
+        .get_or_insert_with(|| {
+            let link = sheet::Link::new(window);
+            if link.is_none() {
+                log::warn!("niri's sheets are unavailable: sheets stay unseen");
+            }
+            link
+        })
+        .as_mut()?;
+
+    if sheets.is_none() {
+        *sheets = sheet::Sheets::new(link, window);
+    }
+
+    Some((link, sheets.as_mut()?))
 }
 
 /// M&P: milliseconds since `start` (`FRAME_TIMES`).

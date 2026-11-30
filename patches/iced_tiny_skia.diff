@@ -1754,7 +1754,7 @@
                  quality,
 --- a/src/sheet.rs
 +++ b/src/sheet.rs
-@@ -0,0 +1,693 @@
+@@ -0,0 +1,707 @@
 +//! M&P (Fast Panel Motion, his pick 2026-11-26): sheets. What
 +//! `Renderer::with_sheet` draws goes onto a picture of its own, which niri shows
 +//! above the window as a Wayland subsurface: placed, cut (the `wp_viewport`
@@ -1899,6 +1899,14 @@
 +            entries: Vec::new(),
 +            parent: WlSurface::from_id(&link.conn, id).ok()?,
 +        })
++    }
++
++    /// The window committed with no new picture of its own: the sheets'
++    /// changes and the frame callback go, and niri copies nothing (a buffer
++    /// handed over with nothing told is copied whole).
++    pub fn commit(&self, link: &Link) {
++        self.parent.commit();
++        let _ = link.conn.flush();
 +    }
 +
 +    /// This frame's sheets, before the window's own picture commits them.
@@ -2224,6 +2232,12 @@
 +                })
 +                .collect()
 +        };
++
++        // Nothing told: a buffer handed over so is copied whole by niri;
++        // the back buffer keeps its paint for its turn.
++        if rects.is_empty() {
++            return;
++        }
 +
 +        if buffer.present_with_damage(&rects).is_ok() {
 +            p.stack.push_front(layers);
@@ -2714,7 +2728,7 @@
  }
  
  pub fn present(
-@@ -152,8 +175,43 @@
+@@ -152,8 +175,30 @@
      viewport: &Viewport,
      background_color: Color,
      on_pre_present: impl FnOnce(),
@@ -2725,24 +2739,11 @@
 +
 +    // M&P: the sheets first; each waits for the window's commit below.
 +    if !renderer.sheets().is_empty() || surface.sheets.is_some() {
-+        let window: &dyn compositor::Window = surface.window.window().as_ref();
-+        let link = link.get_or_insert_with(|| {
-+            let link = sheet::Link::new(window);
-+            if link.is_none() {
-+                log::warn!("niri's sheets are unavailable: sheets stay unseen");
-+            }
-+            link
-+        });
-+
-+        if let Some(link) = link {
-+            if surface.sheets.is_none() {
-+                surface.sheets = sheet::Sheets::new(link, window);
-+            }
-+
-+            if let Some(sheets) = &mut surface.sheets {
-+                let asks = renderer.sheets().to_vec();
-+                sheets.present(link, renderer, &asks, viewport.scale_factor());
-+            }
++        if let Some((link, sheets)) =
++            sheets(link, &mut surface.sheets, surface.window.window().as_ref())
++        {
++            let asks = renderer.sheets().to_vec();
++            sheets.present(link, renderer, &asks, viewport.scale_factor());
 +        }
 +    }
 +
@@ -2758,7 +2759,7 @@
  
      let mut buffer = surface
          .window
-@@ -174,30 +232,41 @@
+@@ -174,30 +219,75 @@
      };
  
      let damage = last_layers
@@ -2787,6 +2788,40 @@
 +        .filter_map(|r| sheet::physical(*r * viewport.scale_factor(), physical_size))
 +        .collect();
 +
++    // M&P: nothing changed: no buffer goes, a bare commit carries the sheets'
++    // changes and the frame callback. A buffer handed over with nothing told is
++    // copied WHOLE by niri (smithay's `import_shm_buffer` uploads in full on
++    // empty damage): a self-drive handed it ~12.6 GB of such copies, 254 of
++    // them 19 MB (the full-size panel) while only its sheets moved.
++    if told.is_empty() {
++        drop(buffer);
++        if let Some((link, sheets)) =
++            sheets(link, &mut surface.sheets, surface.window.window().as_ref())
++        {
++            if let (Some(start), Some(sheets_done)) = (timed, sheets_done) {
++                let wall = SystemTime::now()
++                    .duration_since(UNIX_EPOCH)
++                    .map_or(0.0, |d| d.as_secs_f64() * 1e3);
++                eprintln!(
++                    "mpframe {wall:.1} {}x{} took {:.2} sheets {} {:.2} told 0 patches 0 0 draw 0.00 layers {} bare",
++                    physical_size.width,
++                    physical_size.height,
++                    ms(start),
++                    renderer.sheets().len(),
++                    (sheets_done - start).as_secs_f64() * 1e3,
++                    layers.len(),
++                );
++            }
++            on_pre_present();
++            sheets.commit(link);
++            return Ok(());
++        }
++        buffer = surface
++            .window
++            .buffer_mut()
++            .map_err(|_| compositor::SurfaceError::Lost)?;
++    }
++
 +    let layer_count = layers.len();
 +    let mut painted = (0, 0.0, 0.0);
 +
@@ -2810,7 +2845,7 @@
  
          let mut pixels = tiny_skia::PixmapMut::from_bytes(
              bytemuck::cast_slice_mut(&mut buffer),
-@@ -213,10 +282,78 @@
+@@ -213,10 +303,101 @@
              &damage,
              background_color,
          );
@@ -2848,6 +2883,29 @@
 +    buffer
 +        .present_with_damage(&told)
 +        .map_err(|_| compositor::SurfaceError::Lost)
++}
++
++/// M&P: the window's link to niri and its sheets, made when first asked for.
++fn sheets<'a>(
++    link: &'a mut Option<Option<sheet::Link>>,
++    sheets: &'a mut Option<sheet::Sheets>,
++    window: &dyn compositor::Window,
++) -> Option<(&'a mut sheet::Link, &'a mut sheet::Sheets)> {
++    let link = link
++        .get_or_insert_with(|| {
++            let link = sheet::Link::new(window);
++            if link.is_none() {
++                log::warn!("niri's sheets are unavailable: sheets stay unseen");
++            }
++            link
++        })
++        .as_mut()?;
++
++    if sheets.is_none() {
++        *sheets = sheet::Sheets::new(link, window);
++    }
++
++    Some((link, sheets.as_mut()?))
 +}
 +
 +/// M&P: milliseconds since `start` (`FRAME_TIMES`).
@@ -2890,7 +2948,7 @@
  }
  
  pub fn screenshot(
-@@ -266,3 +403,24 @@
+@@ -266,3 +447,24 @@
          },
      )
  }

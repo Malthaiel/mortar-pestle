@@ -144,6 +144,14 @@ impl Sheets {
         })
     }
 
+    /// The window committed with no new picture of its own: the sheets'
+    /// changes and the frame callback go, and niri copies nothing (a buffer
+    /// handed over with nothing told is copied whole).
+    pub fn commit(&self, link: &Link) {
+        self.parent.commit();
+        let _ = link.conn.flush();
+    }
+
     /// This frame's sheets, before the window's own picture commits them.
     pub fn present(
         &mut self,
@@ -467,6 +475,12 @@ impl Entry {
                 })
                 .collect()
         };
+
+        // Nothing told: a buffer handed over so is copied whole by niri;
+        // the back buffer keeps its paint for its turn.
+        if rects.is_empty() {
+            return;
+        }
 
         if buffer.present_with_damage(&rects).is_ok() {
             p.stack.push_front(layers);
