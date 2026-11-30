@@ -9,13 +9,18 @@ the longest gap, and the most `present` took (sheets, paint). Usage:
     python3 apps/shell/drive_times.py drive.log
     systemctl --user unset-environment MP_FRAME_TIMES && systemctl --user restart mp-shell
 
-The 15 x h, 430 x 15 and w x 48 sizes are the edge zones and the bars."""
+The 15 x h, 430 x 15 and w x 48 sizes are the edge zones and the bars. "ALL <message> xN"
+leads a step where one kind of message built every surface again more than 9 times."""
 import sys, statistics as st
 VBLANK = {'DP-2': 1000/240, 'DP-1': 1000/144}
-steps, frames = [], []
+steps, frames, alls = [], [], []
 for line in open(sys.argv[1]):
     f = line.split()
-    if f[0] == 'mpdrive':
+    if not f: continue
+    if f[0] == 'mpmsg':
+        # A message that built every surface again (main.rs `redraws`), its kind only.
+        alls.append((float(f[1]), f[2].split('(')[0] + '(' + f[2].split('(')[1] if '(' in f[2] else f[2]))
+    elif f[0] == 'mpdrive':
         steps.append((float(f[1]), f[2], f[3]))
     elif f[0] == 'mpframe':
         frames.append((float(f[1]), f[2], float(f[4]), float(f[7]), int(f[9]), int(f[11]), float(f[14])))
@@ -50,4 +55,10 @@ for i, (t0, scr, name) in enumerate(steps[:-1]):
         draw = max(x[6] for x in xs)
         sheet = max(x[3] for x in xs)
         out.append(f"{size} n{len(xs)} {rate:.0f}/s late{late} maxgap{max(run) if run else 0:.1f} took<={took:.2f} sheet<={sheet:.2f} draw<={draw:.2f}")
-    print(f"{scr} {name:18} " + (" | ".join(out[:4]) or "-"))
+    # Many in one step = a message sent every picture that repaints every edge zone and
+    # bar on both screens: give it a `Scope` in main.rs `redraws` (2026-11-29).
+    kinds = {}
+    for t, k in alls:
+        if t0 <= t < t1: kinds[k] = kinds.get(k, 0) + 1
+    many = [f"ALL {k} x{n}" for k, n in sorted(kinds.items(), key=lambda kv: -kv[1]) if n > 9]
+    print(f"{scr} {name:18} " + (" | ".join(many + out[:4]) or "-"))

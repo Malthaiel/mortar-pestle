@@ -56,6 +56,9 @@ pub enum Msg {
     AddedWords(Option<PathBuf>),
     WordsShut,
     Page(Act),
+    /// The page's room changed: told as its own message, which builds every surface
+    /// again (`crate::redraws` builds none for the page's places).
+    Room,
     CopyDone(u64),
     Frame(iced::time::Instant),
     /// The page's folder changed (`watch`).
@@ -231,7 +234,9 @@ impl Panel {
             }
             Msg::Page(act) => {
                 let Shown::Page(p, _) = &mut self.shown else { return Task::none() };
+                let room = p.room;
                 let (task, left) = self.reading.act(act, p, Msg::CopyDone);
+                let task = if p.room != room { Task::batch([task, Task::done(Msg::Room)]) } else { task };
                 match left {
                     Some(Act::Link(link)) => follow(p.dests.get(link), page.as_deref()),
                     // Typing on it saved it: read again, the words typed in found on it.
@@ -247,6 +252,7 @@ impl Panel {
                 }
                 return task;
             }
+            Msg::Room => {}
             Msg::CopyDone(n) => self.reading.copy_done(n),
             Msg::Frame(now) => self.reading.frame(now),
             // Read again only when its file did change (the folder holds others), and not

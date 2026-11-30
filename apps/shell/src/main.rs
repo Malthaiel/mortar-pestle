@@ -2325,7 +2325,25 @@ fn redraws(message: &Message) -> Scope {
     match message {
         Message::Menu(_, MenuEvent::Hit(_)) | Message::Left(mp_ui::drawer::Event::Hit(_)) | Message::SetInputRegion { .. } => Scope::None,
         Message::Music(m) if m.hit() => Scope::None,
-        _ => Scope::All,
+        // A bar menu's sheet size, every picture while it glides: only its own surface
+        // reads `sheet_width`, and a `LayoutChange` changes nothing the app keeps.
+        Message::Menu(id, MenuEvent::Size(_)) | Message::LayoutChange { id, .. } => Scope::Window(*id),
+        // Places told every picture while the right panel or its tabs slide (`measured`):
+        // the dictionary button's, read only by its menu, which shows at rest and opens on
+        // a message that builds every surface (`right::menu`); a `Rectangle`, so no old
+        // tree borrows it; the page's, kept nowhere but its column's width, the page's
+        // room, a new one sent on as `right::Msg::Room`, which builds them all.
+        Message::Right(right::Msg::WordsAt(_) | right::Msg::Page(mp_ui::page::Act::Spot(..))) => Scope::None,
+        _ => {
+            // With `MP_FRAME_TIMES` on, each message that builds every surface is named
+            // (`mpmsg <wall ms> <message>`): the self-drive's report counts them per step,
+            // so one sent every picture shows (`drive_times.py`).
+            static ON: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var_os("MP_FRAME_TIMES").is_some());
+            if *ON {
+                eprintln!("mpmsg {:.1} {}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64() * 1e3), format!("{message:?}").chars().take(90).collect::<String>());
+            }
+            Scope::All
+        }
     }
 }
 
