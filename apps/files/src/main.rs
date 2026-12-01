@@ -27,7 +27,7 @@ use mp_ui::icon::Pair;
 use mp_ui::measured::measured;
 use mp_ui::pic;
 use mp_ui::seam::{self, Seam};
-use mp_ui::style::{BODY, CONTROL, FADED, GAP_1, GAP_2, GAP_3, HOVER, ICON, LINE_TIGHT, ROUND_LARGE, SMALL};
+use mp_ui::style::{BODY, CONTROL, FADED, SPACE_50, SPACE_100, SPACE_150, HOVER, ICON, LINE_TIGHT, CORNER_LARGE, SMALL};
 use mp_ui::{FONT_TTF, MEDIUM};
 
 use folder::{Entry, Sort};
@@ -197,7 +197,7 @@ enum Page {
 }
 
 /// A Recents line's height: the default bar (its Undo) and the gap under it.
-const RECENT_LINE: f32 = bar::THICK + GAP_1;
+const RECENT_LINE: f32 = bar::THICK + SPACE_50;
 
 /// A box over the window (`mp_ui::ask`).
 #[derive(Debug, Clone)]
@@ -1007,11 +1007,11 @@ impl Files {
         let Some(w) = self.windows.get(&id) else { return space().into() };
         let c = self.colours;
         let body =
-            row![container(self.side(id, w)).width(w.seam.width()).height(Length::Fill), w.seam.edge().map(move |m| Message::Seam(id, m)), column![self.top(id, w), self.page(id, w)].spacing(GAP_2).width(Length::Fill),].padding(GAP_2);
+            row![container(self.side(id, w)).width(w.seam.width()).height(Length::Fill), w.seam.edge().map(move |m| Message::Seam(id, m)), column![self.top(id, w), self.page(id, w)].spacing(SPACE_100).width(Length::Fill),].padding(SPACE_100);
         let mut layers: Vec<Element<'_, Message>> = vec![body.into()];
         if w.menu {
             let items = self.menu_items(id);
-            let at = iced::Point::new(w.view_button.x + w.view_button.width - drop::width(&items), w.view_button.y + w.view_button.height + GAP_1);
+            let at = iced::Point::new(w.view_button.x + w.view_button.width - drop::width(&items), w.view_button.y + w.view_button.height + SPACE_50);
             layers.push(drop::layer(items, Some(&self.pictures.check), c, at, w.size, Message::Menu(id, false)));
         }
         if let Some((at, target)) = w.context {
@@ -1100,7 +1100,7 @@ impl Files {
         )
         .across();
         let view = measured(view, move |r| Message::ViewButton(id, r));
-        let mut top = row![history, path].spacing(GAP_2).align_y(Alignment::Center);
+        let mut top = row![history, path].spacing(SPACE_100).align_y(Alignment::Center);
         if w.page == Page::Bin {
             top = top.push(self.word_button("Empty Bin", (!self.binned.is_empty()).then_some(Message::Do(id, Do::Empty))));
         }
@@ -1114,12 +1114,12 @@ impl Files {
         let c = self.colours;
         let (face, words) = if w.bad { (c.error, c.surface_container) } else { (c.surface_container, c.on_surface) };
         let input = mp_ui::field::on("", typed, words, &c).id(w.address_id.clone()).on_input(move |t| Message::Typed(id, t)).on_submit(Message::Submit(id));
-        let field = container(input).padding([0.0, GAP_2]).width(Length::Fill).height(bar::SLOT).align_y(Alignment::Center).style(move |_| container::Style {
+        let field = container(input).padding([0.0, SPACE_100]).width(Length::Fill).height(bar::SLOT).align_y(Alignment::Center).style(move |_| container::Style {
             background: Some(face.into()),
             border: border::rounded(bar::SLOT / 2.0),
             ..Default::default()
         });
-        container(field).padding(GAP_1).width(Length::Fill).height(bar::THICK).style(move |_| container::Style { background: Some(c.secondary_container.into()), border: border::rounded(bar::THICK / 2.0), ..Default::default() }).into()
+        container(field).padding(SPACE_50).width(Length::Fill).height(bar::THICK).style(move |_| container::Style { background: Some(c.secondary_container.into()), border: border::rounded(bar::THICK / 2.0), ..Default::default() }).into()
     }
 
     fn menu_items(&self, id: window::Id) -> Vec<Item<'_, Message>> {
@@ -1226,11 +1226,11 @@ impl Files {
                     .height(3.0 * SMALL * LINE_TIGHT)
                     .clip(true)
                     .align_x(Alignment::Center);
-                let inside = column![picture, name].spacing(GAP_1).align_x(Alignment::Center).padding(GAP_2);
-                let face = self.face(picked, w.hover == Some(at), target, inside).width(cell_w - GAP_1).height(line - GAP_1);
+                let inside = column![picture, name].spacing(SPACE_50).align_x(Alignment::Center).padding(SPACE_100);
+                let face = self.face(picked, w.hover == Some(at), target, inside).width(cell_w - SPACE_50).height(line - SPACE_50);
                 self.cell(id, at, face)
             });
-            row(cells).spacing(GAP_1).padding([0.0, GAP_1]).height(line).into()
+            row(cells).spacing(SPACE_50).padding([0.0, SPACE_50]).height(line).into()
         })
     }
 
@@ -1239,7 +1239,7 @@ impl Files {
         let side = ROWS[self.rows_zoom];
         let line = row_height(side);
         let head = |s: &'static str, width: Length| container(text(s).size(SMALL).color(c.outline)).width(width);
-        let header = row![space().width(side as f32), head("Name", Length::Fill), head("Size", Length::Fixed(SIZE_W)), head("Modified", Length::Fixed(DATE_W))].spacing(GAP_3).padding([GAP_2, GAP_3]);
+        let header = row![space().width(side as f32), head("Name", Length::Fill), head("Size", Length::Fixed(SIZE_W)), head("Modified", Length::Fixed(DATE_W))].spacing(SPACE_150).padding([SPACE_100, SPACE_150]);
         let over = self.landing_name(w);
         let list = self.long(id, w, w.shown.len(), line, move |at| {
             let e = &w.entries[w.shown[at]];
@@ -1256,11 +1256,11 @@ impl Files {
                 cell(size, Length::Fixed(SIZE_W), soft),
                 cell(date, Length::Fixed(DATE_W), soft),
             ]
-            .spacing(GAP_3)
+            .spacing(SPACE_150)
             .align_y(Alignment::Center)
-            .padding([0.0, GAP_3]);
-            let face = self.face(picked, w.hover == Some(at), over == Some(e.os.as_os_str()), inside).width(Length::Fill).height(line - GAP_1).align_y(Alignment::Center);
-            container(self.cell(id, at, face)).padding([0.0, GAP_1]).height(line).into()
+            .padding([0.0, SPACE_150]);
+            let face = self.face(picked, w.hover == Some(at), over == Some(e.os.as_os_str()), inside).width(Length::Fill).height(line - SPACE_50).align_y(Alignment::Center);
+            container(self.cell(id, at, face)).padding([0.0, SPACE_50]).height(line).into()
         });
         column![header, list].into()
     }
@@ -1270,21 +1270,21 @@ impl Files {
 /// cells as fit at their least width, stretched to fill the line (GTK's grid view).
 fn grid_cells(width: f32, side: u32) -> (usize, f32, f32) {
     let least = (side as f32 + 48.0).max(112.0);
-    let room = (width - 2.0 * GAP_1).max(least);
+    let room = (width - 2.0 * SPACE_50).max(least);
     let columns = ((room / least).floor() as usize).max(1);
-    let line = side as f32 + 3.0 * SMALL * LINE_TIGHT + GAP_1 + 2.0 * GAP_2 + GAP_1;
+    let line = side as f32 + 3.0 * SMALL * LINE_TIGHT + SPACE_50 + 2.0 * SPACE_100 + SPACE_50;
     (columns, room / columns as f32, line)
 }
 
 /// The corner, with an `ink` line round it where a drag would land (GTK's drop
 /// look, 2 px).
 fn landing(on: bool, c: Colours) -> iced::Border {
-    border::rounded(ROUND_LARGE).width(if on { 2.0 } else { 0.0 }).color(c.on_surface)
+    border::rounded(CORNER_LARGE).width(if on { 2.0 } else { 0.0 }).color(c.on_surface)
 }
 
 /// A row: the control height, or the picture's when it's taller (GNOME's 32 and 64).
 fn row_height(side: u32) -> f32 {
-    CONTROL.max(side as f32 + 2.0 * GAP_1) + GAP_1
+    CONTROL.max(side as f32 + 2.0 * SPACE_50) + SPACE_50
 }
 
 fn show_name(folder: &Path) -> String {

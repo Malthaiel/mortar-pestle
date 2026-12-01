@@ -3,7 +3,7 @@
 //! Content.qml` @bcbb5d5: the pages sit in a row, the view glides to the picked one's
 //! place, its width and height glide to that page's size at the same time) as Windows
 //! copied it (`Dashboard.jsx` `.dash-row`, a `translateX` over `--dur-spatial`), on the
-//! rulebook's move time (`motion::SPATIAL`). The pages lie a gap apart (`GAP_2`, or `.gap(g)`), so the boxes inside never touch as
+//! rulebook's move time (`motion::SPATIAL`). The pages lie a gap apart (`SPACE_100`, or `.gap(g)`), so the boxes inside never touch as
 //! they pass. Caelestia's finger-drag between pages is left out (Windows left it too).
 //!
 //! Each page takes its own size; the view is the shown page's, gliding when it
@@ -29,7 +29,7 @@ use iced::time::Instant;
 use iced::{Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector, window};
 
 use crate::motion::{self, Tween};
-use crate::style::GAP_2;
+use crate::style::SPACE_100;
 
 pub struct Slide<'a, Message> {
     pages: Vec<Element<'a, Message>>,
@@ -41,7 +41,7 @@ pub struct Slide<'a, Message> {
 /// `pages` left to right, `current` shown.
 pub fn slide<'a, Message>(pages: Vec<Element<'a, Message>>, current: usize) -> Slide<'a, Message> {
     let current = current.min(pages.len().saturating_sub(1));
-    Slide { pages, current, gap: GAP_2, down: false }
+    Slide { pages, current, gap: SPACE_100, down: false }
 }
 
 impl<Message> Slide<'_, Message> {

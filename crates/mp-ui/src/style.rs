@@ -72,14 +72,16 @@ pub const MENU_WEIGHT: Weight = Weight::Bold;
 /// Line heights: running text (`body`), and rows + the strip clock (`row`, `.strip-clock`).
 pub const LINE: f32 = 1.45;
 pub const LINE_TIGHT: f32 = 1.2;
-/// Gaps and padding: Noctalia's `spaceXs` / `Sm` / `Md` / `Lg`.
-pub const GAP_1: f32 = 4.0;
-pub const GAP_2: f32 = 8.0;
-pub const GAP_3: f32 = 12.0;
-pub const GAP_4: f32 = 16.0;
+/// Gaps and padding, named as Material's spacing scale (`MeasurementTokens` `Space50`..,
+/// the Material Sheet's Spacing; Material Look step 2): the same 4 / 8 / 12 / 16 as
+/// Noctalia's `spaceXs` / `Sm` / `Md` / `Lg` before.
+pub const SPACE_50: f32 = 4.0;
+pub const SPACE_100: f32 = 8.0;
+pub const SPACE_150: f32 = 12.0;
+pub const SPACE_200: f32 = 16.0;
 /// Joined rows apart (Caelestia's `spacing.extraSmall / 2`, its settings pages; the
 /// day's hours; his OK 2026-11-22).
-pub const GAP_JOIN: f32 = 2.0;
+pub const SPACE_25: f32 = 2.0;
 /// Icons: Noctalia's row glyph (body 14), its button and bar glyph (`baseGlyphSize`
 /// 16, the picture's bar), its header glyph (20).
 pub const ICON_SM: u32 = 14;
@@ -89,7 +91,9 @@ pub const ICON_LG: u32 = 20;
 /// (Material Symbols `large` x 1.3, measured on its photo 2026-11-21; Boxicons draw
 /// 33 of 40).
 pub const ICON_XL: u32 = 40;
-/// Corners: Caelestia's ladder (caelestia-dots/shell `plugin/src/Caelestia/Config/
+/// Corners, named as Material's shape scale (`ShapeKeyTokens` `CornerExtraSmall`.., the
+/// Material Sheet's Shapes; Material Look step 2), the same numbers as Caelestia's
+/// ladder, which copies Material's. Before: Caelestia's ladder (caelestia-dots/shell `plugin/src/Caelestia/Config/
 /// tokens.hpp` `RoundingTokens` at 0e6da61, read 2026-11-20; his pick "Everywhere, now
 /// and later"), each part the step its Caelestia twin uses (the rulebook's Corner row
 /// names them), drawn as plain circle arcs. The steps in use: `medium` 12 (a menu's
@@ -97,23 +101,23 @@ pub const ICON_XL: u32 = 40;
 /// on, the volume slider's ends: `StyledSlider`), `large` 16 (cards inside a pop-up,
 /// list rows, buttons, a drop menu, text boxes), `extraLarge` 28 (every pop-up and the
 /// music box's drawer: `PanelBg`), and `full`: our renderer cuts a corner to half the
-/// box's shorter side (`iced_tiny_skia`), so `ROUND_FULL` is as round as each box
+/// box's shorter side (`iced_tiny_skia`), so `CORNER_FULL` is as round as each box
 /// allows (Caelestia's `INT_MAX`): the top bar's boxes and patches, button bars and
 /// their pills, a bar panel's rows, scroll bars, a calendar's days.
 /// Caelestia's `extraSmall` and `small`: joined rows where they meet (`ConnectedRect`),
 /// and a button while held (`ButtonBase` `pressedRadius`; `mp_ui::press`, his OK
 /// 2026-11-22).
-pub const ROUND_XS: f32 = 4.0;
-pub const ROUND_SMALL: f32 = 8.0;
-pub const ROUND_MEDIUM: f32 = 12.0;
-pub const ROUND_LARGE: f32 = 16.0;
+pub const CORNER_EXTRA_SMALL: f32 = 4.0;
+pub const CORNER_SMALL: f32 = 8.0;
+pub const CORNER_MEDIUM: f32 = 12.0;
+pub const CORNER_LARGE: f32 = 16.0;
 /// Caelestia's `largeIncreased`: the power menu's buttons at rest (`SessionButton`).
-pub const ROUND_LARGER: f32 = 20.0;
-pub const ROUND_XL: f32 = 28.0;
+pub const CORNER_LARGE_INCREASED: f32 = 20.0;
+pub const CORNER_EXTRA_LARGE: f32 = 28.0;
 /// Caelestia's `extraLargeIncreased`: the picked row of Settings' side list
 /// (`modules/nexus/navpane/NavLocations.qml`, his OK 2026-11-22).
-pub const ROUND_XLARGER: f32 = 32.0;
-pub const ROUND_FULL: f32 = f32::MAX;
+pub const CORNER_EXTRA_LARGE_INCREASED: f32 = 32.0;
+pub const CORNER_FULL: f32 = f32::MAX;
 /// How far a menu melts into the frame it grows out of: the radius of the round fillet
 /// joining them (`blob`), Caelestia's `border.smoothing` (caelestia-dots/shell
 /// `plugin/src/Caelestia/Config/borderconfig.hpp` at 0e6da61; Caelestia Menus, his
@@ -166,7 +170,7 @@ pub const BAR_INSET: f32 = (BAR_BOX - BAR_ICON as f32 - BAR_PAD) / 2.0;
 /// bar's track (`bar::Bar`), not yet redone (Noctalia Look step 7).
 pub const STRIP_PILL: f32 = 40.0;
 /// A menu's inset (`--menu-pad`).
-pub const MENU_PAD: f32 = GAP_2;
+pub const MENU_PAD: f32 = SPACE_100;
 /// The inset round a floating bar panel's insides: Noctalia's `panelPadding` (Noctalia
 /// Look step 7).
 pub const PANEL_PAD: f32 = 14.0;
@@ -179,10 +183,10 @@ pub const MENU_RULE: f32 = 10.0;
 /// boxes, and the music box's pages as they slide): Caelestia's dashboard's
 /// `Tokens.spacing.medium` (`modules/dashboard/Dash.qml` at `0e6da61`), his pick
 /// 2026-11-21 (8 before). The big window's too (his pick).
-pub const SECTION_GAP: f32 = GAP_3;
+pub const SECTION_GAP: f32 = SPACE_150;
 /// A section's corner: the panel's 28 less the gap from its edge (`drawer::PAD`), so the
 /// gap runs evenly round it (his even-gap rule; 20 while the edge was 8).
-pub const SECTION_CORNER: f32 = ROUND_XL - crate::drawer::PAD;
+pub const SECTION_CORNER: f32 = CORNER_EXTRA_LARGE - crate::drawer::PAD;
 /// A line round a box or a menu: Noctalia's `borderWidth`.
 pub const STROKE: f32 = 1.0;
 /// The shadow under a drop menu: Noctalia's popup shadow (`[shell.shadow]` defaults,

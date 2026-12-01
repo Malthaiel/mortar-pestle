@@ -24,7 +24,7 @@ use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Them
 use crate::colours::Colours;
 use crate::icon::Pair;
 use crate::motion::{self, Tween};
-use crate::style::{CONTROL, GAP_1, GAP_3, HOVER, ICON, ROUND_FULL};
+use crate::style::{CONTROL, SPACE_50, SPACE_150, HOVER, ICON, CORNER_FULL};
 
 /// The track's size: a control's height (Caelestia's: body text and a small padding
 /// each side), 1.7 times as wide, in whole pixels.
@@ -33,9 +33,9 @@ pub fn size() -> Size {
 }
 
 /// The thumb's height, and its width at rest (round).
-const THUMB: f32 = CONTROL - GAP_1;
+const THUMB: f32 = CONTROL - SPACE_50;
 /// The lines' square inside the thumb (Caelestia: the thumb less a medium padding).
-const MARK: f32 = THUMB - GAP_3;
+const MARK: f32 = THUMB - SPACE_150;
 
 /// The two lines' ends (start, end, start, end) as shares of the mark's square.
 fn mark(on: bool, pressed: bool) -> [(f32, f32); 4] {
@@ -82,7 +82,7 @@ impl Switch {
 
     /// The thumb's left for its width: against the right end while on.
     fn left(on: bool, w: f32) -> f32 {
-        if on { size().width - w - GAP_1 / 2.0 } else { GAP_1 / 2.0 }
+        if on { size().width - w - SPACE_50 / 2.0 } else { SPACE_50 / 2.0 }
     }
 
     fn lines(&self, now: Instant) -> [(f32, f32); 4] {
@@ -157,7 +157,7 @@ pub fn tick<'a, Message: 'a>(done: bool, check: &Pair, c: &Colours) -> Element<'
         .height(side)
         .style(move |_| container::Style {
             background: done.then(|| accent.into()),
-            border: border::rounded(ROUND_FULL).color(if done { accent } else { faint }).width(2.0),
+            border: border::rounded(CORNER_FULL).color(if done { accent } else { faint }).width(2.0),
             ..Default::default()
         })
         .into()

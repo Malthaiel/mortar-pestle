@@ -41,15 +41,15 @@ use mp_ui::words::{self, cut, tall, width};
 
 /// Caelestia `padding.medium` / `spacing.medium` (a card's padding, the room between
 /// parts) and `spacing.small` / `extraSmall` (between cards and lines).
-const PAD: f32 = style::GAP_2;
-const SMALL: f32 = style::GAP_1;
+const PAD: f32 = style::SPACE_100;
+const SMALL: f32 = style::SPACE_50;
 const PICTURE: f32 = notices::PICTURE as f32;
 /// A card's width: the menu's content, the side panel's width less the menu's insets
 /// (his pick 2: as wide as the side panel), and its text column's start and width.
 fn gw() -> f32 {
     side::WIDTH - 2.0 * popout::INSET
 }
-const COL_X: f32 = PAD + PICTURE + style::GAP_2;
+const COL_X: f32 = PAD + PICTURE + style::SPACE_100;
 fn col_w() -> f32 {
     gw() - COL_X - PAD
 }
@@ -79,7 +79,7 @@ pub const PIN: usize = 0;
 /// half the screen, his pick 2) less the title row and the menu's insets; empty, the
 /// picture and its words.
 fn list_h(empty: bool, full_h: f32, tall: f32) -> f32 {
-    if empty { dino() as f32 + style::GAP_3 + style::TITLE * style::LINE_TIGHT } else { full_h.min((tall - 2.0 * popout::INSET - LIST_Y).max(0.0)) }
+    if empty { dino() as f32 + style::SPACE_150 + style::TITLE * style::LINE_TIGHT } else { full_h.min((tall - 2.0 * popout::INSET - LIST_Y).max(0.0)) }
 }
 
 fn bold(t: iced::advanced::text::Text<&str>) -> iced::advanced::text::Text<&str> {
@@ -196,7 +196,7 @@ impl Lines {
 
     /// An open notice's box.
     fn open_h(&self) -> f32 {
-        (2.0 * PAD + self.title_h + SMALL + self.body_h + style::GAP_2 + style::CONTROL).ceil()
+        (2.0 * PAD + self.title_h + SMALL + self.body_h + style::SPACE_100 + style::CONTROL).ceil()
     }
 }
 
@@ -212,7 +212,7 @@ struct Head {
 
 impl Head {
     fn pill_w(&self) -> f32 {
-        self.count_w + SMALL + style::ICON_SM as f32 + style::GAP_3
+        self.count_w + SMALL + style::ICON_SM as f32 + style::SPACE_150
     }
 }
 
@@ -301,7 +301,7 @@ impl List<'_> {
     }
 
     fn clear_rect() -> Rectangle {
-        Rectangle { x: gw() - 2.0 * ROW - style::GAP_2, ..Self::pin_rect() }
+        Rectangle { x: gw() - 2.0 * ROW - style::SPACE_100, ..Self::pin_rect() }
     }
 
     /// A card's notices with their places from the card's top left: one line each shut
@@ -460,7 +460,7 @@ impl Body for List<'_> {
                 let count = g.notices.len().to_string();
                 let count_w = width(&count, style::SMALL);
                 let age_w = width(&age, style::SMALL);
-                let pill_w = count_w + SMALL + style::ICON_SM as f32 + style::GAP_3;
+                let pill_w = count_w + SMALL + style::ICON_SM as f32 + style::SPACE_150;
                 let name = cut(g.app, style::SMALL, col_w() - pill_w - age_w - 2.0 * SMALL);
                 s.heads.insert(g.app.into(), Head { key, name, age, age_w, count, count_w });
             }
@@ -516,10 +516,10 @@ impl Body for List<'_> {
         if d.list.is_empty() {
             // Caelestia's empty list: its picture and "All up to date!".
             let (side, line) = (dino() as f32, style::TITLE * style::LINE_TIGHT);
-            let top = (list.y + (list.height - side - style::GAP_3 - line) / 2.0).round();
+            let top = (list.y + (list.height - side - style::SPACE_150 - line) / 2.0).round();
             picture(renderer, &p.dino, Rectangle { x: (list.x + (list.width - side) / 2.0).round(), y: top, width: side, height: side });
             let words_w = width("All up to date!", style::TITLE);
-            let to = Point::new((list.x + (list.width - words_w) / 2.0).round(), top + side + style::GAP_3 + line / 2.0);
+            let to = Point::new((list.x + (list.width - words_w) / 2.0).round(), top + side + style::SPACE_150 + line / 2.0);
             say(renderer, words::text("All up to date!", style::TITLE, f32::INFINITY, false), to, fade(col.outline), list, clip);
         } else {
             if let Some(shown) = list.intersection(&clip) {
@@ -713,7 +713,7 @@ impl List<'_> {
         let by = (1.0 - s.gx.get(g.app).map_or(0.0, |t| t.value(now)).abs() / gw()).clamp(0.0, 1.0);
         let fade = |colour: Color, f: f32| Color { a: colour.a * alpha * by * f, ..colour };
         let quad = |b: Rectangle, radius: f32| renderer::Quad { bounds: b, border: border::rounded(radius), ..Default::default() };
-        renderer.fill_quad(quad(card, style::ROUND_LARGE), fade(col.secondary_container, 1.0));
+        renderer.fill_quad(quad(card, style::CORNER_LARGE), fade(col.secondary_container, 1.0));
 
         let spot = Rectangle { x: card.x + PAD, y: card.y + PAD, width: PICTURE, height: PICTURE };
         let (face, badge) = d.faces.get(g.app).map_or((None, None), |(f, b)| (f.as_ref(), b.as_ref()));
@@ -730,7 +730,7 @@ impl List<'_> {
             say(renderer, words::text(&head.age, style::SMALL, f32::INFINITY, false), Point::new(age, line), fade(col.outline, 1.0), card, shown);
             let patch = |by: f32| Color { a: style::HOVER * by, ..col.on_surface };
             renderer.fill_quad(quad(pill, PILL_H / 2.0), fade(patch(if s.over == Over::Pill(g.app.into()) { 2.0 } else { 1.0 }), 1.0));
-            let count_x = pill.x + style::GAP_3 / 2.0;
+            let count_x = pill.x + style::SPACE_150 / 2.0;
             say(renderer, words::text(&head.count, style::SMALL, f32::INFINITY, false), Point::new(count_x, line), fade(col.on_surface_variant, 1.0), card, shown);
             let arrow = style::ICON_SM as f32;
             let spot = Rectangle { x: count_x + head.count_w + SMALL, y: (pill.center_y() - arrow / 2.0).round(), width: arrow, height: arrow };
@@ -756,7 +756,7 @@ impl List<'_> {
                 continue;
             }
             // Opened: its own box, the whole title beside its age, the body, the buttons.
-            renderer.fill_quad(quad(b, style::ROUND_MEDIUM), fade(col.surface_container));
+            renderer.fill_quad(quad(b, style::CORNER_MEDIUM), fade(col.surface_container));
             let inner = col_w() - 2.0 * PAD;
             say(renderer, words::text(&n.summary, style::BODY, inner - l.age_w - SMALL, true), Point::new(b.x + PAD, b.y + PAD), fade(col.on_surface), card, shown);
             let age = notices::age(n.at);

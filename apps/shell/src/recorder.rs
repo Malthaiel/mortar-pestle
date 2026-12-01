@@ -6,9 +6,9 @@
 //! `IconButton`s in a `ButtonRow` filling the box) = `mp_ui::press::row`, every button
 //! `Width::Fill` (his ask: "have the new quick toggles buttons fill the horizontal width
 //! of the section boxes they are in"), in the music player's look (`music/main_page.rs`
-//! `player_bar`): `wash` faces, `ink` pictures, round at rest, `ROUND_SMALL` while held;
+//! `player_bar`): `wash` faces, `ink` pictures, round at rest, `CORNER_SMALL` while held;
 //! one that is on (Pause while paused, Do not disturb while quiet) `accent` with an
-//! `on_accent` picture, corners `ROUND_MEDIUM` (`components/controls/ButtonBase.qml`:
+//! `on_accent` picture, corners `CORNER_MEDIUM` (`components/controls/ButtonBase.qml`:
 //! pressedRadius small, checkedRadius medium). One out of reach (Save Clip while the
 //! replay is off, Fullscreen and Region while a start is awaited) has no message: no
 //! patch, no press, its picture at `FADED` (as `bar::faded`).
@@ -38,7 +38,7 @@ use mp_ui::bar::{self, Bar};
 use mp_ui::icon::{self, Pair};
 use mp_ui::measured::measured;
 use mp_ui::press::{self, Look, Width};
-use mp_ui::style::{BODY, CONTROL, FADED, GAP_1, GAP_2, GAP_3, ICON, ICON_LG, ICON_SM, LINE_TIGHT, ROUND_FULL, ROUND_MEDIUM, ROUND_SMALL, SECTION_GAP, SMALL};
+use mp_ui::style::{BODY, CONTROL, FADED, SPACE_50, SPACE_100, SPACE_150, ICON, ICON_LG, ICON_SM, LINE_TIGHT, CORNER_FULL, CORNER_MEDIUM, CORNER_SMALL, SECTION_GAP, SMALL};
 use mp_ui::{MEDIUM, card, pic, scroll};
 
 use crate::capture::{self, Shot};
@@ -220,12 +220,12 @@ fn full<'a>(t: &Tools<'a>) -> Element<'a, Tool> {
     let button = |picture: &Pair, on: bool, tool: Option<Tool>| {
         let (face, words) = if on { (c.primary, c.on_primary) } else { (c.secondary_container, c.on_surface) };
         let picture = image(picture.get(on)).width(ICON as f32).height(ICON as f32).opacity(if tool.is_some() { 1.0 } else { FADED });
-        let look = Look { face, words, rest: [if on { ROUND_MEDIUM } else { ROUND_FULL }; 4], held: Some(ROUND_SMALL) };
+        let look = Look { face, words, rest: [if on { CORNER_MEDIUM } else { CORNER_FULL }; 4], held: Some(CORNER_SMALL) };
         press::item(picture, look, tool, Width::Fill)
     };
     // A row of them; a gear's says where it was laid out, for its menu.
-    let buttons = |l: usize, items| measured(press::row(items, GAP_1, CONTROL), move |r| Tool::Row(l, r));
-    let section = |inside: Element<'a, Tool>| card::section(container(inside).padding(GAP_3).width(Length::Fill), &c);
+    let buttons = |l: usize, items| measured(press::row(items, SPACE_50, CONTROL), move |r| Tool::Row(l, r));
+    let section = |inside: Element<'a, Tool>| card::section(container(inside).padding(SPACE_150).width(Length::Fill), &c);
 
     let mut record = match t.live {
         Some(l) => vec![button(if l.paused() { &p.play } else { &p.pause }, l.paused(), Some(Tool::Pause)), button(&p.stop, false, Some(Tool::Stop))],
@@ -241,14 +241,14 @@ fn full<'a>(t: &Tools<'a>) -> Element<'a, Tool> {
         None if t.starting => "Starting".to_string(),
         None => "Ready".to_string(),
     };
-    let recorder = column![column![head(t, &p.tile, "Recorder", Some(state), 0), buttons(0, record)].spacing(GAP_2), list(t, 0)];
+    let recorder = column![column![head(t, &p.tile, "Recorder", Some(state), 0), buttons(0, record)].spacing(SPACE_100), list(t, 0)];
 
     let shots = [(&p.full, Shot::Screen), (&p.area, Shot::Region), (&p.window, Shot::Window)].map(|(picture, shot)| button(picture, false, Some(Tool::Shot(shot))));
     let shots = shots.into_iter().chain([button(&p.cog, false, Some(Tool::Gear(1)))]).collect();
-    let screenshot = column![column![head(t, &p.image, "Screenshot", None, 1), buttons(1, shots)].spacing(GAP_2), list(t, 1)];
+    let screenshot = column![column![head(t, &p.image, "Screenshot", None, 1), buttons(1, shots)].spacing(SPACE_100), list(t, 1)];
 
     let switches = vec![button(if t.dark { &p.moon } else { &p.sun }, false, Some(Tool::Theme)), button(if t.quiet { &p.quiet } else { &p.bell }, t.quiet, Some(Tool::Quiet))];
-    let switches = press::row(switches, GAP_1, CONTROL);
+    let switches = press::row(switches, SPACE_50, CONTROL);
 
     column![section(recorder.into()), section(screenshot.into()), section(switches.into())].spacing(SECTION_GAP).width(side::inside()).into()
 }
@@ -263,7 +263,7 @@ fn head<'a>(t: &Tools<'a>, picture: &image::Handle, title: &'a str, state: Optio
     let plain = mouse_area(bar::icon(swatch.get(false))).on_press(Tool::Swatch(l)).interaction(mouse::Interaction::Pointer);
     let swatch = Bar::new(vec![plain.into()], vec![bar::icon(swatch.get(true))], t.shown[l].then_some(0), None, &c).across();
     let picture = image(picture.clone()).width(ICON_LG as f32).height(ICON_LG as f32);
-    row![picture, words, space::horizontal(), swatch].spacing(GAP_2).align_y(Alignment::Center).into()
+    row![picture, words, space::horizontal(), swatch].spacing(SPACE_100).align_y(Alignment::Center).into()
 }
 
 /// List `l` under its row, gliding open and shut: a gap-2, then its rows (Windows'
@@ -275,18 +275,18 @@ fn list<'a>(t: &Tools<'a>, l: usize) -> Element<'a, Tool> {
     let rows: Element<'a, Tool> = if saved.is_empty() {
         let none = image(p.none.clone()).width(ICON_SM as f32).height(ICON_SM as f32);
         let empty = ["No recordings found", "No screenshots found"][l];
-        container(row![none, small(empty, c.outline)].spacing(GAP_2).align_y(Alignment::Center)).center_x(Length::Fill).center_y(ROWS * CONTROL).into()
+        container(row![none, small(empty, c.outline)].spacing(SPACE_100).align_y(Alignment::Center)).center_x(Length::Fill).center_y(ROWS * CONTROL).into()
     } else {
         // A row's button: a bare face, the hover patch round it.
         let face = |picture: &image::Handle, tool: Tool| {
-            let look = Look { face: Color::TRANSPARENT, words: c.on_surface, rest: [ROUND_FULL; 4], held: Some(ROUND_SMALL) };
+            let look = Look { face: Color::TRANSPARENT, words: c.on_surface, rest: [CORNER_FULL; 4], held: Some(CORNER_SMALL) };
             container(press::button(image(picture.clone()).width(ICON as f32).height(ICON as f32), look, Some(tool)).height(CONTROL)).width(CONTROL)
         };
         let rows = saved.iter().enumerate().map(|(i, s)| {
             let buttons = [face(&p.open[l], Tool::Open(l, i)), face(&p.folder, Tool::Folder(l, i)), face(&p.trash, Tool::Trash(l, i))];
-            row![small(&s.when, c.on_surface_variant), space::horizontal()].extend(buttons.map(Element::from)).spacing(GAP_1).align_y(Alignment::Center).height(CONTROL).into()
+            row![small(&s.when, c.on_surface_variant), space::horizontal()].extend(buttons.map(Element::from)).spacing(SPACE_50).align_y(Alignment::Center).height(CONTROL).into()
         });
         scroll::list(column(rows), c).height(ROWS * CONTROL).into()
     };
-    mp_ui::grow::grow(column![space().height(GAP_2), rows], t.shown[l]).into()
+    mp_ui::grow::grow(column![space().height(SPACE_100), rows], t.shown[l]).into()
 }

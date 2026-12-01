@@ -12,7 +12,7 @@ use mp_ui::drag::Reorder;
 use mp_ui::drop::{self, Item};
 use mp_ui::icon::Pair;
 use mp_ui::pill::{self, Highlight};
-use mp_ui::style::{BODY, CONTROL, FADED, GAP_1, GAP_2, GAP_3, ICON, LINE, LINE_TIGHT, ROUND_MEDIUM, SMALL, TITLE};
+use mp_ui::style::{BODY, CONTROL, FADED, SPACE_50, SPACE_100, SPACE_150, ICON, LINE, LINE_TIGHT, CORNER_MEDIUM, SMALL, TITLE};
 
 use crate::acts::{key, name_note};
 use crate::ops::{Kind, Pick};
@@ -49,7 +49,7 @@ impl Files {
                     let held = !lit && w.lifted == Some(i);
                     let colour = c.on_surface;
                     let line =
-                        row![image(pair.get(lit || held)).width(ICON as f32).height(ICON as f32), text(name.clone()).size(BODY).line_height(LINE_TIGHT).color(colour).wrapping(text::Wrapping::None)].spacing(GAP_3).align_y(Alignment::Center);
+                        row![image(pair.get(lit || held)).width(ICON as f32).height(ICON as f32), text(name.clone()).size(BODY).line_height(LINE_TIGHT).color(colour).wrapping(text::Wrapping::None)].spacing(SPACE_150).align_y(Alignment::Center);
                     let target = spot.is_some() && spot.as_ref() == over;
                     let cell = pill::row(line).style(move |_| container::Style {
                         background: held.then(|| c.secondary_container.into()),
@@ -73,8 +73,8 @@ impl Files {
                 .collect()
         };
         let plain = Reorder::new(draw(false)).pinned(fixed).on_drag(move |i| Message::Lift(id, i), move |from, to| Message::MovePin(id, from.saturating_sub(fixed), to.saturating_sub(fixed)));
-        let title = container(text("File Explorer").size(BODY).color(c.on_surface)).height(bar::THICK).padding([0.0, GAP_3]).align_y(Alignment::Center);
-        column![title, Highlight::new(plain, Reorder::new(draw(true)), here, None, &c).off(w.lifted.is_some())].spacing(GAP_2).into()
+        let title = container(text("File Explorer").size(BODY).color(c.on_surface)).height(bar::THICK).padding([0.0, SPACE_150]).align_y(Alignment::Center);
+        column![title, Highlight::new(plain, Reorder::new(draw(true)), here, None, &c).off(w.lifted.is_some())].spacing(SPACE_100).into()
     }
 
     /// The dragged things under the pointer (GNOME Files' pile): up to four pictures,
@@ -96,15 +96,15 @@ impl Files {
         let mut pile: Vec<Element<'a, Message>> = (0..n).rev().map(|k| container(image(d.pictures[k].get(false)).width(side).height(side)).padding(place(if k % 2 == 1 { 6.0 } else { 0.0 }, down * k as f32)).into()).collect();
         if d.paths.len() > 1 {
             let count = if d.paths.len() > 9999 { "9999+".to_string() } else { d.paths.len().to_string() };
-            let badge = container(text(count).size(SMALL).line_height(LINE_TIGHT).color(c.surface_container)).padding([GAP_1, GAP_2]).style(move |_| container::Style {
+            let badge = container(text(count).size(SMALL).line_height(LINE_TIGHT).color(c.surface_container)).padding([SPACE_50, SPACE_100]).style(move |_| container::Style {
                 background: Some(c.on_surface.into()),
-                border: border::rounded(ROUND_MEDIUM),
+                border: border::rounded(CORNER_MEDIUM),
                 ..Default::default()
             });
             pile.push(container(badge).width(width).height(height).align_x(Alignment::End).align_y(Alignment::End).into());
         }
         let pile = stack(pile).width(width).height(height);
-        container(container(pile).padding(place(d.at.x + GAP_2, d.at.y + GAP_2))).width(Length::Fill).height(Length::Fill).into()
+        container(container(pile).padding(place(d.at.x + SPACE_100, d.at.y + SPACE_100))).width(Length::Fill).height(Length::Fill).into()
     }
 
     /// A small text button on the default bar (Undo, Redo, Empty Bin); faded and
@@ -137,10 +137,10 @@ impl Files {
                 text(format!("{}%", (share * 100.0) as u32)).size(SMALL).color(c.on_surface_variant),
                 Bar::new(vec![stop.into()], vec![bar::icon(pic.stop.get(true))], None, None, &c).across(),
             ]
-            .spacing(GAP_3)
+            .spacing(SPACE_150)
             .align_y(Alignment::Center);
-            let thin = progress_bar(0.0..=1.0, share).girth(GAP_1).style(move |_| progress_bar::Style { background: c.secondary_container.into(), bar: c.primary.into(), border: border::rounded(GAP_1 / 2.0) });
-            parts.push(container(column![top, thin].spacing(GAP_2)).padding([GAP_2, GAP_3]).into());
+            let thin = progress_bar(0.0..=1.0, share).girth(SPACE_50).style(move |_| progress_bar::Style { background: c.secondary_container.into(), bar: c.primary.into(), border: border::rounded(SPACE_50 / 2.0) });
+            parts.push(container(column![top, thin].spacing(SPACE_100)).padding([SPACE_100, SPACE_150]).into());
         }
         if self.recents.is_empty() {
             if parts.is_empty() {
@@ -177,14 +177,14 @@ impl Files {
                 _ => self.word_button("Undo", ok.then_some(Message::Line(id, l.id, false))),
             };
             let shown = if l.undone { c.on_surface_variant } else { c.on_surface };
-            let mut said = row![text(words).size(BODY).line_height(LINE_TIGHT).color(shown).wrapping(text::Wrapping::None)].spacing(GAP_2);
+            let mut said = row![text(words).size(BODY).line_height(LINE_TIGHT).color(shown).wrapping(text::Wrapping::None)].spacing(SPACE_100);
             if let Some(why) = why {
                 said = said.push(text(format!("\u{2014} {why}")).size(BODY).line_height(LINE_TIGHT).color(c.outline).wrapping(text::Wrapping::None));
             }
             row![image(icon.get(false)).width(ICON as f32).height(ICON as f32), container(said).width(Length::Fill).clip(true), text(folder::date(l.at)).size(BODY).color(c.on_surface_variant).width(DATE_W), button,]
-                .spacing(GAP_3)
+                .spacing(SPACE_150)
                 .align_y(Alignment::Center)
-                .padding([0.0, GAP_3])
+                .padding([0.0, SPACE_150])
                 .height(line)
                 .into()
         });
@@ -209,7 +209,7 @@ impl Files {
         let side = ROWS[self.rows_zoom];
         let line = row_height(side);
         let head = |s: &'static str, width: Length| container(text(s).size(SMALL).color(c.outline)).width(width);
-        let header = row![space().width(side as f32), head("Name", Length::Fill), head("Original Location", Length::Fixed(WHERE_W)), head("Deleted", Length::Fixed(DATE_W))].spacing(GAP_3).padding([GAP_2, GAP_3]);
+        let header = row![space().width(side as f32), head("Name", Length::Fill), head("Original Location", Length::Fixed(WHERE_W)), head("Deleted", Length::Fixed(DATE_W))].spacing(SPACE_150).padding([SPACE_100, SPACE_150]);
         let home = mp_ui::desktop::home();
         let list = self.long(id, w, self.binned.len(), line, move |at| {
             let item = &self.binned[at];
@@ -228,11 +228,11 @@ impl Files {
                 cell(up.unwrap_or_default(), Length::Fixed(WHERE_W), soft),
                 cell(folder::date(item.when), Length::Fixed(DATE_W), soft),
             ]
-            .spacing(GAP_3)
+            .spacing(SPACE_150)
             .align_y(Alignment::Center)
-            .padding([0.0, GAP_3]);
-            let face = self.face(picked, w.hover == Some(at), false, inside).width(Length::Fill).height(line - GAP_1).align_y(Alignment::Center);
-            container(self.cell(id, at, face)).padding([0.0, GAP_1]).height(line).into()
+            .padding([0.0, SPACE_150]);
+            let face = self.face(picked, w.hover == Some(at), false, inside).width(Length::Fill).height(line - SPACE_50).align_y(Alignment::Center);
+            container(self.cell(id, at, face)).padding([0.0, SPACE_50]).height(line).into()
         });
         column![header, list].into()
     }
@@ -295,18 +295,18 @@ impl Files {
                 let dir = w.folder.join(old).is_dir();
                 let mut inside = vec![self.field(id, w, typed, "Name")];
                 inside.extend(note(error.clone(), c.error).or_else(|| note(said, if ok { c.on_surface_variant } else { c.error })));
-                let card = ask::card(if dir { "Rename Folder" } else { "Rename File" }, None, Some(column(inside).spacing(GAP_2).into()), vec![ask::choice("Rename", c.primary, c.on_primary, ok.then_some(Message::Confirm(id)))], &c);
+                let card = ask::card(if dir { "Rename Folder" } else { "Rename File" }, None, Some(column(inside).spacing(SPACE_100).into()), vec![ask::choice("Rename", c.primary, c.on_primary, ok.then_some(Message::Confirm(id)))], &c);
                 // Under the file, as GNOME's: its box in the window.
                 let at = (0..self.count(w)).find(|&i| self.key_at(w, i).as_deref() == Some(old.as_str())).map(|i| self.rect(w, i));
                 let r = at.map(|r| iced::Rectangle { x: r.x + w.area.x, y: r.y + w.area.y - w.offset, ..r }).unwrap_or(iced::Rectangle { x: w.size.width / 2.0, y: w.size.height / 3.0, width: 0.0, height: 0.0 });
-                let tall = 2.0 * GAP_3 + TITLE * LINE_TIGHT + 2.0 * GAP_3 + 2.0 * CONTROL + GAP_2 + BODY * LINE;
+                let tall = 2.0 * SPACE_150 + TITLE * LINE_TIGHT + 2.0 * SPACE_150 + 2.0 * CONTROL + SPACE_100 + BODY * LINE;
                 ask::under(card, Point::new(r.center_x(), r.y + r.height), r.y, tall, w.size, Message::Ask(id))
             }
             Ask::NewFolder { text: typed, error } => {
                 let (said, ok) = name_note(typed, &w.folder, None);
                 let mut inside = vec![self.field(id, w, typed, "Folder name")];
                 inside.extend(note(error.clone(), c.error).or_else(|| note(said, if ok { c.on_surface_variant } else { c.error })));
-                let card = ask::card("New Folder", None, Some(column(inside).spacing(GAP_2).into()), vec![cancel(), ask::choice("Create", c.primary, c.on_primary, ok.then_some(Message::Confirm(id)))], &c);
+                let card = ask::card("New Folder", None, Some(column(inside).spacing(SPACE_100).into()), vec![cancel(), ask::choice("Create", c.primary, c.on_primary, ok.then_some(Message::Confirm(id)))], &c);
                 ask::over(card, Message::Ask(id), &c)
             }
             Ask::Delete(paths) => {
@@ -344,7 +344,7 @@ impl Files {
                     (format!("Replace \u{201c}{thing}\u{201d}?"), format!("A file with the same name already exists in \u{201c}{there}\u{201d}. Replacing it overwrites what's in it."), "Replace")
                 };
                 let tick = if *all { &self.pictures.checked } else { &self.pictures.checkbox };
-                let toggle = mouse_area(row![image(tick.get(false)).width(ICON as f32).height(ICON as f32), text("Apply to all").size(BODY).color(c.on_surface)].spacing(GAP_2).align_y(Alignment::Center))
+                let toggle = mouse_area(row![image(tick.get(false)).width(ICON as f32).height(ICON as f32), text("Apply to all").size(BODY).color(c.on_surface)].spacing(SPACE_100).align_y(Alignment::Center))
                     .on_press(Message::All(id))
                     .interaction(mouse::Interaction::Pointer);
                 let choices = vec![

@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use iced::widget::operation;
 use iced::{Point, Rectangle, Task, window};
-use mp_ui::style::GAP_1;
+use mp_ui::style::SPACE_50;
 
 use mp_ui::bin::{self, Binned};
 use crate::ops::{self, Kind, News, Pick};
@@ -120,9 +120,9 @@ impl Files {
         let (columns, line) = self.layout_of(w);
         if columns > 1 || (w.page != Page::Recents && self.grid) {
             let (_, cell_w, _) = grid_cells(w.area.width, GRID[self.grid_zoom]);
-            Rectangle { x: GAP_1 + (i % columns) as f32 * cell_w, y: (i / columns) as f32 * line, width: cell_w - GAP_1, height: line - GAP_1 }
+            Rectangle { x: SPACE_50 + (i % columns) as f32 * cell_w, y: (i / columns) as f32 * line, width: cell_w - SPACE_50, height: line - SPACE_50 }
         } else {
-            Rectangle { x: GAP_1, y: i as f32 * line, width: w.area.width - 2.0 * GAP_1, height: line - GAP_1 }
+            Rectangle { x: SPACE_50, y: i as f32 * line, width: w.area.width - 2.0 * SPACE_50, height: line - SPACE_50 }
         }
     }
 

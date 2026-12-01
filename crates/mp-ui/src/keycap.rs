@@ -8,20 +8,20 @@ use iced::{Alignment, Color, Element, border};
 
 use crate::MEDIUM;
 use crate::colours::Colours;
-use crate::style::{BAR_BOX, GAP_1, GAP_2, LINE_TIGHT, ROUND_MEDIUM, SMALL};
+use crate::style::{BAR_BOX, SPACE_50, SPACE_100, LINE_TIGHT, CORNER_MEDIUM, SMALL};
 
 /// One box a word (`keys::Combo::caps`).
 pub fn caps<'a, Message: 'a>(caps: &[String], c: &Colours) -> Element<'a, Message> {
     let c = *c;
     Row::with_children(caps.iter().map(|cap| {
         container(text(cap.clone()).size(SMALL).font(MEDIUM).line_height(LINE_TIGHT).color(c.on_surface))
-            .padding([0.0, GAP_2])
+            .padding([0.0, SPACE_100])
             .height(BAR_BOX)
             .align_y(Alignment::Center)
-            .style(move |_| container::Style { background: Some(c.secondary_container.into()), border: border::rounded(ROUND_MEDIUM), ..Default::default() })
+            .style(move |_| container::Style { background: Some(c.secondary_container.into()), border: border::rounded(CORNER_MEDIUM), ..Default::default() })
             .into()
     }))
-    .spacing(GAP_1)
+    .spacing(SPACE_50)
     .align_y(Alignment::Center)
     .into()
 }

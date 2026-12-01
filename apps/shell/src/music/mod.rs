@@ -43,7 +43,7 @@ use mp_ui::drag::Reorder;
 use mp_ui::drawer::{self, MUSIC};
 use mp_ui::measured::measured;
 use mp_ui::pic;
-use mp_ui::style::{BODY, CONTROL, GAP_1, GAP_2, GAP_3, ICON, ICON_LG, ICON_SM, LINE_TIGHT};
+use mp_ui::style::{BODY, CONTROL, SPACE_50, SPACE_100, SPACE_150, ICON, ICON_LG, ICON_SM, LINE_TIGHT};
 use mp_ui::{MEDIUM, cover, turned};
 
 use crate::hold::Hold;
@@ -105,13 +105,13 @@ pub(crate) fn wall() -> (usize, f32) {
 /// artist's name line and the gap-3 under it (his ask 2026-11-09: "Make it sideways
 /// too"; the name stays put over the sliding covers, his pick).
 pub(crate) fn artist_rows() -> (usize, f32) {
-    rows_in(main_page::PAGE - mp_ui::style::TITLE * LINE_TIGHT - GAP_3)
+    rows_in(main_page::PAGE - mp_ui::style::TITLE * LINE_TIGHT - SPACE_150)
 }
 
 /// The rows of covers, and their side, that fill `h` by `wall`'s rule.
 fn rows_in(h: f32) -> (usize, f32) {
-    let side = |n: usize| (h - (n + 1) as f32 * GAP_2) / n as f32;
-    let n = (((h - GAP_2) / (SIDE + GAP_2)).floor() as usize).max(1);
+    let side = |n: usize| (h - (n + 1) as f32 * SPACE_100) / n as f32;
+    let n = (((h - SPACE_100) / (SIDE + SPACE_100)).floor() as usize).max(1);
     let n = if side(n + 1) > 0.0 && SIDE / side(n + 1) < side(n) / SIDE { n + 1 } else { n };
     (n, side(n).floor())
 }
@@ -2683,7 +2683,7 @@ impl Library {
         // over the bar (the box's own, at no width till then, holds the keys).
         if s == Surface::Window {
             let shown = self.typing_in(Field::Wall, s) || !self.query.is_empty();
-            let keys = container(self.field(Field::Wall, s)).padding(GAP_1).width(if shown { Length::Fill } else { Length::Fixed(0.0) }).clip(true);
+            let keys = container(self.field(Field::Wall, s)).padding(SPACE_50).width(if shown { Length::Fill } else { Length::Fixed(0.0) }).clip(true);
             return stack![bar.across(), keys].into();
         }
         let bar = measured(bar, Message::WallBar);
@@ -2704,7 +2704,7 @@ impl Library {
         let c = self.colours;
         let typing = self.typing_in(Field::Wall, Surface::Drawer);
         let caret = || container(space()).width((BODY * LINE_TIGHT).round()).height(1.0).style(move |_| container::background(c.on_surface));
-        let mut inside = column![image(self.pictures.search.get(typing)).width(ICON as f32).height(ICON as f32), space().height(GAP_2)].align_x(Alignment::Center);
+        let mut inside = column![image(self.pictures.search.get(typing)).width(ICON as f32).height(ICON as f32), space().height(SPACE_100)].align_x(Alignment::Center);
         if typing && self.query.is_empty() {
             inside = inside.push(caret());
         }
@@ -2719,7 +2719,7 @@ impl Library {
             border: border::rounded(SLOT / 2.0),
             ..Default::default()
         });
-        container(mouse_area(field).on_press(Message::OpenSearch(Surface::Drawer)).interaction(mouse::Interaction::Text)).padding(GAP_1).into()
+        container(mouse_area(field).on_press(Message::OpenSearch(Surface::Drawer)).interaction(mouse::Interaction::Text)).padding(SPACE_50).into()
     }
 
     /// The wall's words drawn turned for the bar's box (`wall_field`), made again when
@@ -2730,7 +2730,7 @@ impl Library {
         let typing = self.typing_in(Field::Wall, Surface::Drawer);
         // The bar's box less the glass at its top and the gap-2 after it, the caret, and
         // a gap-3 end (Windows' word end, near enough).
-        let room = (self.wall_bar - 2.0 * GAP_1 - (SLOT - ICON as f32) / 2.0 - ICON as f32 - GAP_2 - 1.0 - GAP_3).floor();
+        let room = (self.wall_bar - 2.0 * SPACE_50 - (SLOT - ICON as f32) / 2.0 - ICON as f32 - SPACE_100 - 1.0 - SPACE_150).floor();
         if (!typing && self.query.is_empty()) || room < 1.0 {
             self.words_pic = None;
             return;
@@ -2777,13 +2777,13 @@ impl Library {
         let shown = self.shown();
         if shown.is_empty() {
             let words = if self.view == View::Albums && self.albums.is_empty() { "No albums yet." } else { "Nothing matches." };
-            return container(text(words).size(BODY).color(c.outline)).padding(GAP_2 + 2.0).width(Length::Fill).align_x(Alignment::Center).into();
+            return container(text(words).size(BODY).color(c.outline)).padding(SPACE_100 + 2.0).width(Length::Fill).align_x(Alignment::Center).into();
         }
         let tile = |t: &Tile<'a>| self.any_tile(t);
         // Under Custom any tile but Saved Tracks and Downloaded Songs (first, outside
         // the order: his picks) lifts to be dragged.
         let pinned = shown.iter().take_while(|t| matches!(t, Tile::Downloaded) || matches!(t, Tile::Playlist(p) if playlist::is_saved(p))).count();
-        let covers = Reorder::new(shown.iter().map(tile).collect()).spacing(GAP_2).pinned(pinned);
+        let covers = Reorder::new(shown.iter().map(tile).collect()).spacing(SPACE_100).pinned(pinned);
         // The big window's column: 2 across, scrolling up and down (his picks).
         let mut covers = if s == Surface::Window { covers.across(WINDOW_ACROSS) } else { covers.sideways(wall().0) };
         if self.sort == Sort::Custom {
@@ -2791,9 +2791,9 @@ impl Library {
         }
         let id = lists(s)[1].clone();
         if s == Surface::Window {
-            return mp_ui::scroll::list(container(covers).padding(GAP_2), c).id(id.clone()).on_scroll(move |v| Message::Spot(id.clone(), spot(v))).width(Length::Fill).height(Length::Fill).into();
+            return mp_ui::scroll::list(container(covers).padding(SPACE_100), c).id(id.clone()).on_scroll(move |v| Message::Spot(id.clone(), spot(v))).width(Length::Fill).height(Length::Fill).into();
         }
-        let covers = container(covers).padding(GAP_2).height(Length::Fill).align_y(Alignment::Center);
+        let covers = container(covers).padding(SPACE_100).height(Length::Fill).align_y(Alignment::Center);
         mp_ui::scroll::sideways(covers, c).id(id).width(Length::Fill).height(Length::Fill).into()
     }
 
@@ -2819,13 +2819,13 @@ impl Library {
         if self.hovered.as_deref() == Some(key)
             && let Some(on) = play
         {
-            let play = container(image(self.pictures.play.clone()).width(ICON as f32).height(ICON as f32)).padding(Padding { left: GAP_1, ..Padding::ZERO }).center(PLAY).style(move |_| container::Style {
+            let play = container(image(self.pictures.play.clone()).width(ICON as f32).height(ICON as f32)).padding(Padding { left: SPACE_50, ..Padding::ZERO }).center(PLAY).style(move |_| container::Style {
                 background: Some(c.primary.into()),
                 border: border::rounded(PLAY / 2.0),
                 ..Default::default()
             });
             let play = mouse_area(play).on_press(on).interaction(mouse::Interaction::Pointer);
-            layers = layers.push(container(play).width(side).height(side).padding(GAP_2).align_right(Length::Fill).align_bottom(Length::Fill));
+            layers = layers.push(container(play).width(side).height(side).padding(SPACE_100).align_right(Length::Fill).align_bottom(Length::Fill));
         }
         // Under Custom a tile opens on release: a press held lifts it to be dragged.
         let area = mouse_area(layers);
@@ -2928,8 +2928,8 @@ impl Library {
         // strip's; the album bar's and the big window's wall bar's centred under theirs.
         let at = match menu {
             Menu::Song | Menu::Cover => drop::at_pointer(&items, self.menu_at, room),
-            Menu::View | Menu::Sort | Menu::Filter | Menu::New if self.at == Surface::Drawer => Point::new(trigger.x + trigger.width + GAP_1 + GAP_2, trigger.y) - origin,
-            _ => Point::new(trigger.center_x() - width / 2.0, trigger.y + trigger.height + GAP_1) - origin,
+            Menu::View | Menu::Sort | Menu::Filter | Menu::New if self.at == Surface::Drawer => Point::new(trigger.x + trigger.width + SPACE_50 + SPACE_100, trigger.y) - origin,
+            _ => Point::new(trigger.center_x() - width / 2.0, trigger.y + trigger.height + SPACE_50) - origin,
         };
         drop::layer(items, Some(&p.check), self.colours, at, room, Message::Close)
     }

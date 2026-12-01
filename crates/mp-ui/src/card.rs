@@ -28,7 +28,7 @@ use iced::widget::{Container, Stack, container};
 use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector};
 
 use crate::colours::Colours;
-use crate::style::{GAP_1, GAP_2, GAP_3, ROUND_MEDIUM, SECTION_CORNER};
+use crate::style::{SPACE_50, SPACE_100, SPACE_150, CORNER_MEDIUM, SECTION_CORNER};
 
 /// `inside` (sized and padded by the caller) on the section's card.
 pub fn section<'a, Message: 'a>(inside: Container<'a, Message>, c: &Colours) -> Container<'a, Message> {
@@ -37,20 +37,20 @@ pub fn section<'a, Message: 'a>(inside: Container<'a, Message>, c: &Colours) -> 
 }
 
 /// The curves where the card's top and right sides turn into the notch, and its own.
-const ROUND: f32 = ROUND_MEDIUM;
+const ROUND: f32 = CORNER_MEDIUM;
 /// The picture in the notch: Caelestia's `font.icon.medium` (its glyph box, measured 24 on
 /// its settings window, 2026-11-30).
 pub const NOTCH_ICON: u32 = 24;
 /// Caelestia's window border (`padding.medium`): where its card would start in from the
-/// window's corner, which its button rect sits `GAP_1` in from.
-const BORDER: f32 = GAP_3;
+/// window's corner, which its button rect sits `SPACE_50` in from.
+const BORDER: f32 = SPACE_150;
 
 /// Caelestia's button rect round a button of `size` (from the card's top right corner):
-/// the button with `GAP_2` each side and `GAP_2` down, `GAP_1` in from the corner a
+/// the button with `SPACE_100` each side and `SPACE_100` down, `SPACE_50` in from the corner a
 /// `BORDER` out from the card's.
 fn rect(size: Size) -> Rectangle {
-    let (w, h) = (size.width + 2.0 * GAP_2, size.height + GAP_2);
-    Rectangle::new(Point::new(BORDER - GAP_1 - w, GAP_1 - BORDER), Size::new(w, h))
+    let (w, h) = (size.width + 2.0 * SPACE_100, size.height + SPACE_100);
+    Rectangle::new(Point::new(BORDER - SPACE_50 - w, SPACE_50 - BORDER), Size::new(w, h))
 }
 
 /// `inside` on the section's card (as `section`), `corner` in a notch at its top right

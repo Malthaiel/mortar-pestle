@@ -33,14 +33,14 @@ use iced::{Border, Color, Element, Event, Length, Padding, Point, Rectangle, Ren
 
 use crate::icon::Pair;
 use crate::motion::{self, Tween};
-use crate::style::{GAP_1, HOVER, ICON, ROUND_XL};
+use crate::style::{SPACE_50, HOVER, ICON, CORNER_EXTRA_LARGE};
 
 /// How much wider a held button in a `row` grows: Caelestia's `shapeMorphExpansion`
 /// ("Apparently it's always 24px no matter the width of the button").
 pub const GROW: f32 = 24.0;
 
 /// A face's colours and corners. Corners go top left, top right, bottom right, bottom
-/// left; each is cut to half the face's shorter side (`ROUND_FULL` = round ends).
+/// left; each is cut to half the face's shorter side (`CORNER_FULL` = round ends).
 #[derive(Debug, Clone, Copy)]
 pub struct Look {
     pub face: Color,
@@ -51,11 +51,11 @@ pub struct Look {
     pub held: Option<f32>,
 }
 
-/// Row `i` of `n` stacked `style::GAP_JOIN` apart (Caelestia's `ConnectedRect`): the
-/// first `ROUND_XL` on top, the last underneath, `between` where two meet.
+/// Row `i` of `n` stacked `style::SPACE_25` apart (Caelestia's `ConnectedRect`): the
+/// first `CORNER_EXTRA_LARGE` on top, the last underneath, `between` where two meet.
 pub fn joined(i: usize, n: usize, between: f32) -> [f32; 4] {
-    let top = if i == 0 { ROUND_XL } else { between };
-    let bottom = if i + 1 == n { ROUND_XL } else { between };
+    let top = if i == 0 { CORNER_EXTRA_LARGE } else { between };
+    let bottom = if i + 1 == n { CORNER_EXTRA_LARGE } else { between };
     [top, top, bottom, bottom]
 }
 
@@ -409,7 +409,7 @@ struct Picture<M> {
 
 impl<M> Picture<M> {
     fn room(&self) -> f32 {
-        (self.side * 1.25).round() + GAP_1
+        (self.side * 1.25).round() + SPACE_50
     }
 }
 
@@ -509,9 +509,9 @@ mod tests {
 
     #[test]
     fn joined_rows_round_only_the_outer_ends() {
-        assert_eq!(joined(0, 1, 4.0), [ROUND_XL; 4]);
-        assert_eq!(joined(0, 3, 4.0), [ROUND_XL, ROUND_XL, 4.0, 4.0]);
+        assert_eq!(joined(0, 1, 4.0), [CORNER_EXTRA_LARGE; 4]);
+        assert_eq!(joined(0, 3, 4.0), [CORNER_EXTRA_LARGE, CORNER_EXTRA_LARGE, 4.0, 4.0]);
         assert_eq!(joined(1, 3, 0.0), [0.0; 4]);
-        assert_eq!(joined(2, 3, 4.0), [4.0, 4.0, ROUND_XL, ROUND_XL]);
+        assert_eq!(joined(2, 3, 4.0), [4.0, 4.0, CORNER_EXTRA_LARGE, CORNER_EXTRA_LARGE]);
     }
 }

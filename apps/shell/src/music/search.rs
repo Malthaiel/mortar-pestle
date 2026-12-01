@@ -16,7 +16,7 @@ use iced::widget::{column, container, image, mouse_area, row, space, text};
 use iced::{Alignment, Element, Length, Task, mouse};
 use mp_ui::bar::Bar;
 use mp_ui::scroll::{clear, margin};
-use mp_ui::style::{GAP_2, GAP_3, ICON_LG, LINE_TIGHT, TITLE};
+use mp_ui::style::{SPACE_100, SPACE_150, ICON_LG, LINE_TIGHT, TITLE};
 
 use crate::music::page;
 use crate::music::playlist::Target;
@@ -55,7 +55,7 @@ impl Library {
         let bar = Bar::new(Vec::new(), Vec::new(), None, None, &c).across().lead(self.field(Field::Web, s));
         let bar = container(bar).padding(clear());
         let id = crate::music::lists(s)[2].clone();
-        let mut list = mp_ui::scroll::list(container(self.found_lists()).padding(iced::Padding { top: GAP_2, ..clear() }), c).id(id.clone());
+        let mut list = mp_ui::scroll::list(container(self.found_lists()).padding(iced::Padding { top: SPACE_100, ..clear() }), c).id(id.clone());
         if s == Surface::Window {
             list = list.on_scroll(move |v| Message::Spot(id.clone(), crate::music::spot(v)));
         }
@@ -102,7 +102,7 @@ impl Library {
         if self.web_query.trim().is_empty() {
             return space().into();
         }
-        column![self.heading("Albums".into(), true), albums, self.heading("Artists".into(), false), artists, self.heading("Songs".into(), false), songs].spacing(GAP_2).into()
+        column![self.heading("Albums".into(), true), albums, self.heading("Artists".into(), false), artists, self.heading("Songs".into(), false), songs].spacing(SPACE_100).into()
     }
 
     /// The internet's box changed: a new search asks MusicBrainz at once and YouTube
@@ -211,17 +211,17 @@ impl Library {
         let Some(artist) = &self.artist else { return self.note("Loading") };
         let (rows, side) = crate::music::artist_rows();
         let covers = self.found(&artist.groups, "MusicBrainz", "No albums found.", |list| {
-            let columns = list.chunks(rows).map(|col| column(col.iter().map(|g| self.cover_tile(g, side))).spacing(GAP_2).into());
-            let covers = container(row(columns).spacing(GAP_2)).padding(iced::Padding { top: 0.0, right: GAP_2, bottom: GAP_2, left: GAP_2 }).height(Length::Fill).align_y(Alignment::Center);
+            let columns = list.chunks(rows).map(|col| column(col.iter().map(|g| self.cover_tile(g, side))).spacing(SPACE_100).into());
+            let covers = container(row(columns).spacing(SPACE_100)).padding(iced::Padding { top: 0.0, right: SPACE_100, bottom: SPACE_100, left: SPACE_100 }).height(Length::Fill).align_y(Alignment::Center);
             mp_ui::scroll::sideways(covers, c).id(crate::music::lists(Surface::Drawer)[3].clone()).width(Length::Fill).height(Length::Fill).into()
         });
-        let name = container(text(name).size(TITLE).line_height(LINE_TIGHT).color(c.on_surface)).padding(iced::Padding { top: GAP_2, right: GAP_2, bottom: 0.0, left: GAP_2 });
-        column![name, covers].spacing(GAP_3).into()
+        let name = container(text(name).size(TITLE).line_height(LINE_TIGHT).color(c.on_surface)).padding(iced::Padding { top: SPACE_100, right: SPACE_100, bottom: 0.0, left: SPACE_100 });
+        column![name, covers].spacing(SPACE_150).into()
     }
 
     /// Albums as the wall's covers, wrapping; a click opens its page.
     pub fn cover_grid<'a>(&'a self, list: Vec<&'a Group>) -> Element<'a, Message> {
-        row(list.into_iter().map(|g| self.cover_tile(g, self.side))).spacing(GAP_2).wrap().vertical_spacing(GAP_2).into()
+        row(list.into_iter().map(|g| self.cover_tile(g, self.side))).spacing(SPACE_100).wrap().vertical_spacing(SPACE_100).into()
     }
 
     /// An album off the internet as a cover `side` square; a click opens its page.

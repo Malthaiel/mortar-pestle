@@ -19,7 +19,7 @@ use crate::colours::Colours;
 use crate::menu::{Body, Reply};
 use crate::motion::{self, Tween};
 use crate::sound::{self, Sound};
-use crate::style::{self, GAP_3};
+use crate::style::{self, SPACE_150};
 
 /// The box's width: the bar's menu as wide as the side panel, so the two line up under
 /// the bar (his ask 2026-11-21; Windows' 320 grown a quarter to 400 before); a longer
@@ -60,13 +60,13 @@ enum Part {
 fn parts(outputs: usize, inputs: usize) -> Vec<(Part, f32, f32)> {
     let mut list = vec![(Part::Head(0), 0.0)];
     list.extend((0..outputs).map(|i| (Part::Choice(false, i), 0.0)));
-    list.push((Part::Head(1), GAP_3));
+    list.push((Part::Head(1), SPACE_150));
     list.extend((0..inputs).map(|i| (Part::Choice(true, i), 0.0)));
-    list.extend([(Part::Head(2), GAP_3), (Part::Bar, 0.0)]);
+    list.extend([(Part::Head(2), SPACE_150), (Part::Bar, 0.0)]);
     let mut y = 0.0;
     list.into_iter()
         .map(|(part, margin)| {
-            let top = y + GAP_3 + margin;
+            let top = y + SPACE_150 + margin;
             let height = match part {
                 Part::Head(_) => (style::BODY * style::LINE_TIGHT).round(),
                 Part::Choice(..) => RING,
@@ -80,7 +80,7 @@ fn parts(outputs: usize, inputs: usize) -> Vec<(Part, f32, f32)> {
 
 /// The box's height inside the menu's padding.
 pub fn height(s: &Sound) -> f32 {
-    parts(s.outputs.len(), s.inputs.len()).last().map_or(0.0, |(_, top, h)| top + h) + GAP_3
+    parts(s.outputs.len(), s.inputs.len()).last().map_or(0.0, |(_, top, h)| top + h) + SPACE_150
 }
 
 fn words<T>(content: T, size: f32, bounds: Size) -> text::Text<T> {
@@ -152,7 +152,7 @@ impl Body for Audio {
     fn size(&self, s: &mut State) -> Size {
         let devices = || self.sound.outputs.iter().chain(&self.sound.inputs);
         if !s.names.iter().map(|(name, _)| name).eq(devices().map(|d| &d.description)) {
-            s.names = devices().map(|d| (d.description.clone(), mp_ui::words::fit(&d.description, WIDTH - RING - GAP_3, |s| mp_ui::words::width_in(s, style::SMALL, crate::BOLD)))).collect();
+            s.names = devices().map(|d| (d.description.clone(), mp_ui::words::fit(&d.description, WIDTH - RING - SPACE_150, |s| mp_ui::words::width_in(s, style::SMALL, crate::BOLD)))).collect();
         }
         Size::new(WIDTH, height(&self.sound))
     }
@@ -268,7 +268,7 @@ impl Body for Audio {
                         let dot = Rectangle { x: ring.x + off, y: ring.y + off, width: DOT, height: DOT };
                         renderer.fill_quad(quad(dot, DOT / 2.0), shade(colours.primary, alpha * lit));
                     }
-                    let name = Rectangle { x: c.x + RING + GAP_3, y, width: c.width - RING - GAP_3, height: RING };
+                    let name = Rectangle { x: c.x + RING + SPACE_150, y, width: c.width - RING - SPACE_150, height: RING };
                     let label = words(Self::shown(s, device).to_string(), style::SMALL, name.size());
                     renderer.fill_text(label, Point::new(name.x, name.center_y()), shade(colours.on_surface, alpha), name);
                 }
@@ -276,7 +276,7 @@ impl Body for Audio {
                     // Windows' `FlatSlider`: the filled bar, 4 gap, a 4 line handle, 4
                     // gap, the rest of the track with a 4 dot at its end; the track
                     // fades and thins over its last 12. Whole pixels throughout.
-                    let (w, mid, r) = (c.width, y + h / 2.0, style::ROUND_MEDIUM);
+                    let (w, mid, r) = (c.width, y + h / 2.0, style::CORNER_MEDIUM);
                     let fill = ((w - 8.0) * s.fill.value(now).clamp(0.0, 1.0)).max(0.0).round();
                     let rest = (w - fill - 12.0).max(0.0);
                     let fade = rest.min(12.0) / 12.0;

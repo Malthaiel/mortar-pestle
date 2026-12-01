@@ -11,7 +11,7 @@ use crate::colours::Colours;
 use crate::field;
 use crate::icon::Pair;
 use crate::pic;
-use crate::style::{GAP_2, ICON};
+use crate::style::{SPACE_100, ICON};
 
 /// The glass, plain and lit (`ink` both, as the music box's): made once per colour change.
 pub fn glass(c: &Colours) -> Pair {
@@ -25,7 +25,7 @@ pub fn field<'a, Message: Clone + 'a>(id: Id, placeholder: &'a str, value: &'a s
     let c = *c;
     let input = field::bare(placeholder, value, &c).id(id).on_input(on_input).on_submit_maybe(on_submit).width(width);
     let edge = (SLOT - ICON as f32) / 2.0;
-    container(row![image(glass.get(typing)).width(ICON as f32).height(ICON as f32), input].spacing(GAP_2).align_y(Alignment::Center))
+    container(row![image(glass.get(typing)).width(ICON as f32).height(ICON as f32), input].spacing(SPACE_100).align_y(Alignment::Center))
         .padding([0.0, edge])
         .height(SLOT)
         .align_y(Alignment::Center)

@@ -18,7 +18,7 @@ use iced::time::Instant;
 use iced::{Element, Event, Length, Pixels, Point, Rectangle, Renderer, Size, Theme, window};
 use mp_ui::bar::SLOT;
 use mp_ui::colours::Colours;
-use mp_ui::style::{BODY, GAP_3, LINE_TIGHT, SMALL};
+use mp_ui::style::{BODY, SPACE_150, LINE_TIGHT, SMALL};
 
 use crate::music::now::{self, Command, Now};
 
@@ -97,8 +97,8 @@ pub fn clock(seconds: f64) -> String {
 
 /// The groove between the two times.
 fn groove(b: Rectangle, times: f32) -> Rectangle {
-    let x = b.x + times + GAP_3;
-    Rectangle::new(Point::new(x, (b.center_y() - GROOVE / 2.0).round()), Size::new((b.width - 2.0 * (times + GAP_3)).max(0.0), GROOVE))
+    let x = b.x + times + SPACE_150;
+    Rectangle::new(Point::new(x, (b.center_y() - GROOVE / 2.0).round()), Size::new((b.width - 2.0 * (times + SPACE_150)).max(0.0), GROOVE))
 }
 
 pub struct Seek<'a> {

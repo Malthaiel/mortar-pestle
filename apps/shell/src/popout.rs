@@ -276,7 +276,7 @@ impl<'a, Message: 'a> Popout<'a, Message> {
 
     /// The part of the screen a body changes, its jelly as it is or, while it moves, any.
     fn need(&self, body: Rectangle, jelly: [f32; 3], any: bool, shadow: &Shadow) -> Option<Rectangle> {
-        let panel = Panel { bounds: body, radius: style::ROUND_XL, jelly };
+        let panel = Panel { bounds: body, radius: style::CORNER_EXTRA_LARGE, jelly };
         let reach = if any { panel.reach_any(shadow) } else { panel.reach(shadow) };
         reach.intersection(&self.below())
     }
@@ -814,7 +814,7 @@ impl<Message> Popout<'_, Message> {
             n.look = Some(PartLook { shown: r, content, pivot: body.center(), matrix });
             cards_bottom = Some((content.y + n.cards).min(bottom));
             if (notices_now > 0.0 || n.h.moving(now) || n.jelly.moving()) && body.height > 0.5 {
-                notices_panel = Some(Panel { bounds: body, radius: style::ROUND_XL, jelly: matrix });
+                notices_panel = Some(Panel { bounds: body, radius: style::CORNER_EXTRA_LARGE, jelly: matrix });
             }
             notices_shown = Some(r).filter(|r| r.height > 0.0 && r.width > 0.0);
         }
@@ -870,7 +870,7 @@ impl<Message> Popout<'_, Message> {
             let content = Rectangle { x: (body.x + PAD).round(), y: (top - drop).round(), width: side::inside(), height: (live.y + live.height - PAD - top).max(0.0) };
             side.look = Some(PartLook { shown, content, pivot: body.center(), matrix });
             if (out > 0.0 || side.out.moving(now) || side.jelly.moving()) && body.height > 0.5 {
-                side_panel = Some(Panel { bounds: body, radius: style::ROUND_XL, jelly: matrix });
+                side_panel = Some(Panel { bounds: body, radius: style::CORNER_EXTRA_LARGE, jelly: matrix });
             }
         }
 
@@ -892,7 +892,7 @@ impl<Message> Popout<'_, Message> {
         }
 
         // The bodies' picture, one blob: painted again only when something in it changed.
-        let panel = Panel { bounds: body, radius: style::ROUND_XL, jelly: matrix };
+        let panel = Panel { bounds: body, radius: style::CORNER_EXTRA_LARGE, jelly: matrix };
         let on_sheet = Rectangle { x: s.left, y: style::BAR, width: room.width, height: room.height };
         let menu_panel = (out > 0.0 || moving(s)).then_some(panel);
         let mut panels = Vec::new();

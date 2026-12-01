@@ -14,7 +14,7 @@
 //!   (Wrapper's `topMargin`), centred on the screen, cut at the bar's edge.
 //! - Caelestia fades the content with the slide; ours doesn't (his pick 2026-11-26, "just
 //!   dont fade it at all": niri can't fade a sheet, below).
-//! - The body is the box itself (no `extraWidth`), its corners `ROUND_XL` (`PanelBg`).
+//! - The body is the box itself (no `extraWidth`), its corners `CORNER_EXTRA_LARGE` (`PanelBg`).
 //! - The jelly: `deformAmount` 0.1 both ways, fed the body's centre; the content takes the
 //!   same matrix about that centre (`dashboard.transform: dashBg.deformMatrix`).
 //! - Only the part shown takes the pointer, and only while open (`Regions.qml`).
@@ -73,13 +73,13 @@ use iced::{Element, Event as IcedEvent, Length, Point, Rectangle, Renderer, Size
 use crate::blob::{self, Frame, Jelly, Panel, Picture, Shadow};
 use crate::colours::Colours;
 use crate::motion::{self, Tween};
-use crate::style::{self, GAP_4};
+use crate::style::{self, SPACE_200};
 
 /// The gap from the box's edge to its content all round: Caelestia's dashboard's
 /// `Tokens.padding.large` (`modules/dashboard/Content.qml` at `0e6da61`), his pick
 /// 2026-11-21 (`style::MENU_PAD`'s 8 before), the top as the sides (Caelestia's top is
 /// 6 inside its 10 frame; ours joins the bar, his pick again in step 2's planning).
-pub const PAD: f32 = GAP_4;
+pub const PAD: f32 = SPACE_200;
 
 /// The music box's content width (Music Tab Redesign step 2): the shell's music box
 /// lays its pages out this wide. Even, so the box sits on the same dot in a surface the
@@ -178,7 +178,7 @@ pub fn rest(width: f32, content: Size) -> Rectangle {
 /// at rest with room for any jelly, the melt and the shadow (`Panel::reach_any`), even
 /// across so the compositor centres it and the box on whole dots.
 pub fn room(content: Size, colours: &Colours) -> Size {
-    let panel = Panel { bounds: Rectangle::new(Point::new(0.0, style::BAR_HANG), boxed(content)), radius: style::ROUND_XL, jelly: blob::REST };
+    let panel = Panel { bounds: Rectangle::new(Point::new(0.0, style::BAR_HANG), boxed(content)), radius: style::CORNER_EXTRA_LARGE, jelly: blob::REST };
     let reach = panel.reach_any(&Shadow::of(colours));
     Size::new((reach.width / 2.0).ceil() * 2.0, (reach.y + reach.height - style::BAR).ceil())
 }
@@ -215,7 +215,7 @@ pub fn left_corner(rest: Rectangle) -> Vector {
 /// the screen's left edge: its body at rest with room for any jelly, the melt and the
 /// shadow (`Panel::reach_any`), whole dots. Its height is the screen's under the bar.
 pub fn left_room(width: f32, screen: Size, colours: &Colours) -> f32 {
-    let panel = Panel { bounds: left_column(&Frame::read(screen), width), radius: style::ROUND_XL, jelly: blob::REST };
+    let panel = Panel { bounds: left_column(&Frame::read(screen), width), radius: style::CORNER_EXTRA_LARGE, jelly: blob::REST };
     let reach = panel.reach_any(&Shadow::of(colours));
     (reach.x + reach.width).ceil()
 }
@@ -351,7 +351,7 @@ impl<Message> Drawer<'_, Message> {
 
         // The body's picture: painted again only when something in it changed.
         let shadow = Shadow::of(&self.colours);
-        let panel = Panel { bounds: body, radius: style::ROUND_XL, jelly: matrix };
+        let panel = Panel { bounds: body, radius: style::CORNER_EXTRA_LARGE, jelly: matrix };
         let area = whole(panel.reach(&shadow)).intersection(&surface).filter(|_| out > 0.0 || moving);
         let colour = self.colours.surface;
         // Dots only round the edges: the solid middle is one flat box (`draw`). Blending a
@@ -577,7 +577,7 @@ mod tests {
                 for dx in [-0.9 * rest.width, -0.3 * rest.width, 0.0] {
                     let h = rest.height / jelly[2] + 2.0;
                     let body = Rectangle { x: rest.x + dx, y: rest.center_y() - h / 2.0, width: rest.width, height: h };
-                    let panel = Panel { bounds: body, radius: style::ROUND_XL, jelly };
+                    let panel = Panel { bounds: body, radius: style::CORNER_EXTRA_LARGE, jelly };
                     let Some(area) = blob::middle(&panel).and_then(|m| m.intersection(&whole(frame.room))) else { continue };
                     let dots = blob::paint(&frame, &[panel], area, colour, &shadow);
                     let first = dots[0];

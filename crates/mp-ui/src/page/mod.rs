@@ -22,7 +22,7 @@ use iced::{Alignment, Color, Element, Font, Length, Padding, Pixels, Rectangle, 
 use crate::colours::Colours;
 use crate::icon::Pair;
 use crate::measured::measured;
-use crate::style::{BODY, GAP_1, GAP_2, GAP_3, GAP_4, ICON, ICON_SM, LINE_TIGHT, ROUND_FULL, ROUND_XS, STROKE, TITLE};
+use crate::style::{BODY, SPACE_50, SPACE_100, SPACE_150, SPACE_200, ICON, ICON_SM, LINE_TIGHT, CORNER_FULL, CORNER_EXTRA_SMALL, STROKE, TITLE};
 use crate::{BOLD, MEDIUM};
 
 use doc::{Alignment as Align, Block, Doc, Inline, Item, Run};
@@ -326,10 +326,10 @@ impl Page {
         page = page.push(self.blocks(&self.doc.blocks, self.room, l, false, Inside { top: true, ..Inside::default() }));
         if !self.doc.notes.is_empty() {
             let notes = Column::with_children(self.doc.notes.iter().enumerate().map(|(n, blocks)| {
-                let number = container(text(format!("{}.", n + 1)).size(TITLE).line_height(Pixels(high(TITLE, WORDS))).color(c.outline)).width((TITLE * STEP).round()).padding(Padding::default().right(GAP_2)).align_x(Alignment::End);
+                let number = container(text(format!("{}.", n + 1)).size(TITLE).line_height(Pixels(high(TITLE, WORDS))).color(c.outline)).width((TITLE * STEP).round()).padding(Padding::default().right(SPACE_100)).align_x(Alignment::End);
                 measured(row![number, self.blocks(blocks, self.room - (TITLE * STEP).round(), l, false, Inside { item: true, ..Inside::default() })], move |r| Act::Spot(Spot::Note(n), r)).into()
             }));
-            page = page.push(container(column![rule(c), notes].spacing(GAP_4)).padding(Padding::default().top(GAP_4)));
+            page = page.push(container(column![rule(c), notes].spacing(SPACE_200)).padding(Padding::default().top(SPACE_200)));
         }
         // Under the last block, room a click writes a new one in (Obsidian's page ends in
         // room to click under it).
@@ -351,7 +351,7 @@ impl Page {
                 && (span.start < at.end && at.start < span.end || at.is_empty() && span.start >= at.start)
             {
                 if !typed {
-                    let gap = if before.is_some() { GAP_4 } else { 0.0 };
+                    let gap = if before.is_some() { SPACE_200 } else { 0.0 };
                     out = out.push(container(self.typing(content, room, l)).padding(Padding::default().top(gap)));
                     typed = true;
                 }
@@ -362,12 +362,12 @@ impl Page {
             }
             let gap = match (before, b) {
                 (None, _) => 0.0,
-                (Some(Block::Para(_) | Block::Code { .. } | Block::Table { .. } | Block::List { .. }), Block::Heading { .. }) => GAP_4 * 2.5,
-                (Some(Block::Para(_)), Block::Para(_)) => GAP_4,
+                (Some(Block::Para(_) | Block::Code { .. } | Block::Table { .. } | Block::List { .. }), Block::Heading { .. }) => SPACE_200 * 2.5,
+                (Some(Block::Para(_)), Block::Para(_)) => SPACE_200,
                 // `.callout-content .callout { margin-top: 20px }`, over the words' 16.
                 (Some(_), Block::Callout { .. }) if inside.callout => CALLOUT_NEST,
                 _ if inside.item => 0.0,
-                _ => GAP_4,
+                _ => SPACE_200,
             };
             let drawn = self.block(b, room, l, done, Inside { top: false, ..inside });
             let drawn: Element<'a, Act> = if inside.top { mouse_area(drawn).on_press(Act::Edit(i)).interaction(mouse::Interaction::Text).into() } else { drawn };
@@ -375,7 +375,7 @@ impl Page {
             before = Some(b);
         }
         if let Some((_, content)) = l.edit.clone().filter(|_| inside.top && !typed) {
-            let gap = if before.is_some() { GAP_4 } else { 0.0 };
+            let gap = if before.is_some() { SPACE_200 } else { 0.0 };
             out = out.push(container(self.typing(content, room, l)).padding(Padding::default().top(gap)));
         }
         out.into()
@@ -409,7 +409,7 @@ impl Page {
             Block::List { start, items } => self.list(*start, items, room, l, inside),
             Block::Quote(blocks) => {
                 let bar = container(space()).width(STROKE).height(Length::Fill).style(move |_| container::Style { background: Some(c.outline_variant.into()), ..Default::default() });
-                row![bar, container(self.blocks(blocks, room - GAP_4 - STROKE, l, done, Inside { item: false, ..inside })).padding(Padding::default().left(GAP_4))].height(Length::Shrink).into()
+                row![bar, container(self.blocks(blocks, room - SPACE_200 - STROKE, l, done, Inside { item: false, ..inside })).padding(Padding::default().left(SPACE_200))].height(Length::Shrink).into()
             }
             Block::Code { text: words, at } => self.code(words, *at, l),
             Block::Table { align, head, rows, at } => self.table(align, head, rows, *at, room, l),
@@ -435,10 +435,10 @@ impl Page {
         let open = fold.map_or(1.0, |f| l.open.get(&Fold::Callout(at)).copied().unwrap_or(if f { 1.0 } else { 0.0 }));
         let inner = room - CALLOUT_LEFT - CALLOUT_SIDE;
         let arrow = fold.map(|_| letter(if open > 0.5 { "chevron-down" } else { "chevron-right" }));
-        let words = inner - TITLE - GAP_1 - arrow.as_ref().map_or(0.0, |_| TITLE + GAP_1 + GAP_2);
-        let mut head = row![letter(picture), container(self.tinted(title, BOLD, (TITLE, tall), words, false, Some(tint), l)).max_width(words)].spacing(GAP_1);
+        let words = inner - TITLE - SPACE_50 - arrow.as_ref().map_or(0.0, |_| TITLE + SPACE_50 + SPACE_100);
+        let mut head = row![letter(picture), container(self.tinted(title, BOLD, (TITLE, tall), words, false, Some(tint), l)).max_width(words)].spacing(SPACE_50);
         if let Some(a) = arrow {
-            head = head.push(container(a).padding(Padding::default().right(GAP_2)));
+            head = head.push(container(a).padding(Padding::default().right(SPACE_100)));
         }
         let head: Element<'a, Act> = match fold {
             Some(_) => mouse_area(head).on_press(Act::Fold(Fold::Callout(at), open > 0.5)).interaction(mouse::Interaction::Pointer).into(),
@@ -446,15 +446,15 @@ impl Page {
         };
         let mut inside = column![head];
         if !blocks.is_empty() {
-            let top = if matches!(blocks.first(), Some(Block::Callout { .. })) { CALLOUT_NEST } else { GAP_4 };
-            let body = container(self.blocks(blocks, inner, l, false, Inside { callout: true, ..Inside::default() })).padding(Padding::default().top(top).bottom(GAP_4));
+            let top = if matches!(blocks.first(), Some(Block::Callout { .. })) { CALLOUT_NEST } else { SPACE_200 };
+            let body = container(self.blocks(blocks, inner, l, false, Inside { callout: true, ..Inside::default() })).padding(Padding::default().top(top).bottom(SPACE_200));
             inside = inside.push(if fold.is_some() { Element::from(crate::page::fold::reveal(body, open)) } else { body.into() });
         }
         let face = Color { a: TAG_TINT, ..tint };
         container(inside)
-            .padding(Padding { top: GAP_3, right: CALLOUT_SIDE, bottom: GAP_3, left: CALLOUT_LEFT })
+            .padding(Padding { top: SPACE_150, right: CALLOUT_SIDE, bottom: SPACE_150, left: CALLOUT_LEFT })
             .width(Length::Fill)
-            .style(move |_| container::Style { background: Some(face.into()), border: border::rounded(ROUND_XS), ..Default::default() })
+            .style(move |_| container::Style { background: Some(face.into()), border: border::rounded(CORNER_EXTRA_SMALL), ..Default::default() })
             .into()
     }
 
@@ -474,25 +474,25 @@ impl Page {
             space().width(ICON_SM as f32).into()
         };
         let heading = row![container(arrow).width(DETAILS_ARROW), text("Properties").size(TITLE).line_height(Pixels(DETAILS_HEAD)).color(c.on_surface)];
-        let heading = mouse_area(container(heading).padding(Padding { top: GAP_1, bottom: GAP_1, left: -DETAILS_ARROW, right: 0.0 }))
+        let heading = mouse_area(container(heading).padding(Padding { top: SPACE_50, bottom: SPACE_50, left: -DETAILS_ARROW, right: 0.0 }))
             .on_press(Act::Fold(Fold::Details, open > 0.5))
             .on_enter(Act::DetailsOver(true))
             .on_exit(Act::DetailsOver(false))
             .interaction(mouse::Interaction::Pointer);
-        let words = self.room - DETAILS_KEY - 2.0 * GAP_2;
+        let words = self.room - DETAILS_KEY - 2.0 * SPACE_100;
         let rows = Column::with_children(self.doc.details.iter().map(|d| {
             let key = row![
                 text(crate::page::icons::letter(detail_picture(d.kind)).map(String::from).unwrap_or_default()).font(crate::page::icons::FONT).size(ICON as f32).line_height(Pixels(ICON as f32)).color(c.on_surface_variant),
                 text(d.key.as_str()).size(BODY).line_height(Pixels(DETAILS_LINE)).color(c.on_surface_variant).wrapping(Wrapping::None)
             ]
-            .spacing(GAP_2)
+            .spacing(SPACE_100)
             .align_y(Alignment::Center);
             let key = container(key).width(DETAILS_KEY).height(DETAILS_ROW).align_y(Alignment::Center).clip(true);
             row![key, self.detail_value(d, words, l)].into()
         }))
         .spacing(DETAILS_GAP);
-        let body = column![heading, crate::page::fold::reveal(container(rows).padding(Padding::default().top(GAP_2)), open)];
-        container(body).padding(Padding::default().top(GAP_2).bottom(GAP_2 + 2.0 * GAP_4)).into()
+        let body = column![heading, crate::page::fold::reveal(container(rows).padding(Padding::default().top(SPACE_100)), open)];
+        container(body).padding(Padding::default().top(SPACE_100).bottom(SPACE_100 + 2.0 * SPACE_200)).into()
     }
 
     /// A detail's value, `words` wide: words (three lines at most), pills for a list's
@@ -500,10 +500,10 @@ impl Page {
     fn detail_value<'a>(&'a self, d: &'a doc::Detail, words: f32, l: &Look<'a>) -> Element<'a, Act> {
         let c = l.c;
         let plain = |t: &'a str, colour: Color| -> Element<'a, Act> { text(t).size(BODY).line_height(Pixels(DETAILS_LINE)).color(colour).into() };
-        let pad = |e: Element<'a, Act>, top: f32| -> Element<'a, Act> { container(e).padding([top, GAP_2]).width(Length::Fill).into() };
+        let pad = |e: Element<'a, Act>, top: f32| -> Element<'a, Act> { container(e).padding([top, SPACE_100]).width(Length::Fill).into() };
         match &d.value {
-            doc::Shown::Empty => pad(plain("Empty", c.outline), GAP_1),
-            doc::Shown::Warn(w) => pad(plain(w.as_str(), c.error), GAP_1),
+            doc::Shown::Empty => pad(plain("Empty", c.outline), SPACE_50),
+            doc::Shown::Warn(w) => pad(plain(w.as_str(), c.error), SPACE_50),
             doc::Shown::Tick(done) => pad(crate::switch::tick(*done, l.check, &c), (DETAILS_ROW - ICON as f32) / 2.0),
             doc::Shown::Lines(lines) => match d.kind {
                 props::Kind::List | props::Kind::Aliases | props::Kind::Tags => {
@@ -512,12 +512,12 @@ impl Page {
                         let (face, ink) = if tag { (Color { a: TAG_TINT, ..c.primary }, c.primary) } else { (c.surface_container_high, c.on_surface) };
                         let side = (BODY * TAG_SIDE).round();
                         let inside = if tag { self.tinted(line, MEDIUM, (BODY, PILL_LINE), words, false, Some(ink), l) } else { self.line(line, MEDIUM, (BODY, PILL_LINE), words - 2.0 * side, false, l) };
-                        container(inside).padding([PILL_ROOM, side]).style(move |_| container::Style { background: Some(face.into()), border: border::rounded(ROUND_FULL), ..Default::default() }).into()
+                        container(inside).padding([PILL_ROOM, side]).style(move |_| container::Style { background: Some(face.into()), border: border::rounded(CORNER_FULL), ..Default::default() }).into()
                     });
-                    pad(iced::widget::Row::with_children(pills).spacing(GAP_1).wrap().into(), (DETAILS_ROW - PILL_LINE - 2.0 * PILL_ROOM) / 2.0)
+                    pad(iced::widget::Row::with_children(pills).spacing(SPACE_50).wrap().into(), (DETAILS_ROW - PILL_LINE - 2.0 * PILL_ROOM) / 2.0)
                 }
                 // Obsidian's long words stop at three lines.
-                _ => pad(container(Column::with_children(lines.iter().map(|line| self.line(line, MEDIUM, (BODY, DETAILS_LINE), words, false, l)))).max_height(3.0 * DETAILS_LINE).clip(true).into(), GAP_1),
+                _ => pad(container(Column::with_children(lines.iter().map(|line| self.line(line, MEDIUM, (BODY, DETAILS_LINE), words, false, l)))).max_height(3.0 * DETAILS_LINE).clip(true).into(), SPACE_50),
             },
         }
     }
@@ -570,7 +570,7 @@ impl Page {
         if !spans.is_empty() {
             parts.push(words(spans, parts.len()));
         }
-        if parts.len() == 1 { parts.pop().unwrap_or_else(|| space().into()) } else { Column::with_children(parts).spacing(GAP_1).into() }
+        if parts.len() == 1 { parts.pop().unwrap_or_else(|| space().into()) } else { Column::with_children(parts).spacing(SPACE_50).into() }
     }
 
     /// A run (or a picture that isn't one: `![[Note]]`, a link for now) as a span, with
@@ -600,14 +600,14 @@ impl Page {
         let mut side = 0.0;
         if m.code {
             side = small * CODE_SIDE;
-            s = s.font(MONO).size(small).line_height(line).background(c.surface_container_high).border(border::rounded(ROUND_XS)).padding(face(tall, size, CODE_FACE, side));
+            s = s.font(MONO).size(small).line_height(line).background(c.surface_container_high).border(border::rounded(CORNER_EXTRA_SMALL)).padding(face(tall, size, CODE_FACE, side));
         }
         if m.mark {
             s = s.background(c.primary).color(c.on_primary).padding(face(tall, size, MARK_FACE, 0.0));
         }
         if m.tag {
             side = small * TAG_SIDE;
-            s = s.size(small).line_height(line).color(c.primary).background(Color { a: TAG_TINT, ..c.primary }).border(border::rounded(ROUND_FULL)).padding(face(tall, size, TAG_FACE, side));
+            s = s.size(small).line_height(line).color(c.primary).background(Color { a: TAG_TINT, ..c.primary }).border(border::rounded(CORNER_FULL)).padding(face(tall, size, TAG_FACE, side));
         }
         if m.note {
             s = s.size(small);
@@ -674,10 +674,10 @@ impl Page {
         let at = |k: usize| (k as f32 * ITEM_ROOM * TITLE).round();
         Column::with_children(items.iter().enumerate().map(|(n, item)| {
             let (mark, gap): (Element<'a, Act>, f32) = match (item.tick, start) {
-                (Some(done), _) => (crate::switch::tick(done, l.check, &c), GAP_2),
-                (None, Some(first)) => (text(format!("{}.", first + n as u64)).size(TITLE).line_height(Pixels(line)).color(c.outline).into(), GAP_2),
+                (Some(done), _) => (crate::switch::tick(done, l.check, &c), SPACE_100),
+                (None, Some(first)) => (text(format!("{}.", first + n as u64)).size(TITLE).line_height(Pixels(line)).color(c.outline).into(), SPACE_100),
                 (None, None) => {
-                    let dot = container(space()).width(bullet).height(bullet).style(move |_| container::Style { background: Some(c.outline.into()), border: border::rounded(ROUND_FULL), ..Default::default() });
+                    let dot = container(space()).width(bullet).height(bullet).style(move |_| container::Style { background: Some(c.outline.into()), border: border::rounded(CORNER_FULL), ..Default::default() });
                     (dot.into(), (BULLET_AT * TITLE - bullet / 2.0).round())
                 }
             };
@@ -693,14 +693,14 @@ impl Page {
     fn code<'a>(&'a self, words: &'a str, at: usize, l: &Look<'a>) -> Element<'a, Act> {
         let c = l.c;
         let face = container(text(words).font(MONO).size(BODY).line_height(WORDS).color(c.on_surface))
-            .padding([GAP_3, GAP_4])
+            .padding([SPACE_150, SPACE_200])
             .width(Length::Fill)
-            .style(move |_| container::Style { background: Some(c.surface_container_high.into()), border: border::rounded(ROUND_XS), ..Default::default() });
+            .style(move |_| container::Style { background: Some(c.surface_container_high.into()), border: border::rounded(CORNER_EXTRA_SMALL), ..Default::default() });
         let mut layers = stack![face];
         if l.hover == Some(at) || l.done == Some(at) {
             let pic = if l.done == Some(at) { l.copied } else { l.copy };
             let button = mouse_area(image(pic.get(false)).width(crate::style::ICON as f32).height(crate::style::ICON as f32)).on_press(Act::Copy(at)).interaction(mouse::Interaction::Pointer);
-            layers = layers.push(container(button).width(Length::Fill).align_x(Alignment::End).padding(GAP_3));
+            layers = layers.push(container(button).width(Length::Fill).align_x(Alignment::End).padding(SPACE_150));
         }
         mouse_area(layers).on_enter(Act::CodeIn(Some(at))).on_exit(Act::CodeIn(None)).into()
     }
@@ -712,7 +712,7 @@ impl Page {
         let c = l.c;
         let natural = self.columns.borrow_mut().entry(at).or_insert_with(|| (0..head.len()).map(|i| std::iter::once(self.natural(&head[i], BOLD, &c)).chain(rows.iter().filter_map(|r| r.get(i)).map(|cell| self.natural(cell, MEDIUM, &c))).fold((0.0f32, 0.0f32), |(a, b), (x, y)| (a.max(x), b.max(y)))).collect()).clone();
         let n = natural.len();
-        let spare = (room - n as f32 * 2.0 * GAP_2 - (n as f32 + 1.0) * STROKE).max(n as f32);
+        let spare = (room - n as f32 * 2.0 * SPACE_100 - (n as f32 + 1.0) * STROKE).max(n as f32);
         let (least, most): (f32, f32) = natural.iter().fold((0.0, 0.0), |(a, b), (x, y)| (a + x, b + y));
         let widths: Vec<f32> = natural
             .iter()
@@ -740,7 +740,7 @@ impl Page {
                     Some(words) => self.line(words, font, (TITLE, tall), *w, false, l),
                     None => space().into(),
                 };
-                r = r.push(container(inside).width(w + 2.0 * GAP_2).padding([GAP_1, GAP_2]).align_x(x)).push(line(Length::Fixed(STROKE), Length::Fill));
+                r = r.push(container(inside).width(w + 2.0 * SPACE_100).padding([SPACE_50, SPACE_100]).align_x(x)).push(line(Length::Fixed(STROKE), Length::Fill));
             }
             r.height(Length::Shrink).into()
         };

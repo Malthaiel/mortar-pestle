@@ -22,46 +22,46 @@ use crate::icon;
 use crate::menu::{Body, Reply};
 use crate::motion::{self, Tween};
 use mp_ui::words::width_in as width;
-use crate::style::{BODY, CONTROL, CONTROL_SM, GAP_1, GAP_2, GAP_3, HOVER, ICON, ICON_LG, ICON_SM, LINE_TIGHT, ROUND_FULL, ROUND_LARGE, SMALL};
+use crate::style::{BODY, CONTROL, CONTROL_SM, SPACE_50, SPACE_100, SPACE_150, HOVER, ICON, ICON_LG, ICON_SM, LINE_TIGHT, CORNER_FULL, CORNER_LARGE, SMALL};
 use crate::{BOLD, MEDIUM};
 
 /// Rows shown before the wheel scrolls (Windows' `maxShown`).
 const ROWS: usize = 7;
 /// Where a row's text starts: gap-3, the picture, gap-3 (Windows' `12px` pad and gap).
-const TEXT_X: f32 = GAP_3 + ICON_LG as f32 + GAP_3;
+const TEXT_X: f32 = SPACE_150 + ICON_LG as f32 + SPACE_150;
 const NONE: [&str; 2] = ["No results", "Try searching for something else"];
 /// `Reply::Pick` for the cog at the search row's end: Settings, not a program.
 pub const SETTINGS: usize = usize::MAX;
 
 /// A row: gap-2 over and under its name line and grey line (Windows' `8px` pad).
 fn row() -> f32 {
-    (2.0 * GAP_2 + (BODY + SMALL) * LINE_TIGHT).round()
+    (2.0 * SPACE_100 + (BODY + SMALL) * LINE_TIGHT).round()
 }
 
 /// A row and the gap-2 to the next (Windows' `gap: 8px`).
 fn pitch() -> f32 {
-    row() + GAP_2
+    row() + SPACE_100
 }
 
 /// "No results": its two lines with a gap-3 over and under (Windows' 16).
 fn none_height() -> f32 {
-    (2.0 * GAP_3 + (BODY + SMALL) * LINE_TIGHT).round()
+    (2.0 * SPACE_150 + (BODY + SMALL) * LINE_TIGHT).round()
 }
 
 /// The content's height for `n` matches: the rows (at most `ROWS`) or "No
 /// results", a gap-3, the search box.
 fn height(n: usize) -> f32 {
-    let list = if n == 0 { none_height() } else { n.min(ROWS) as f32 * pitch() - GAP_2 };
-    list + GAP_3 + CONTROL
+    let list = if n == 0 { none_height() } else { n.min(ROWS) as f32 * pitch() - SPACE_100 };
+    list + SPACE_150 + CONTROL
 }
 
 /// The search row under a list `list` tall in the content `c`: the search box, then the
 /// cog (Settings Window plan step 3, his pick: the row's right end), the floating
-/// panels' X (`CONTROL_SM` square, `wash`) `GAP_2` after it, centred on the box.
+/// panels' X (`CONTROL_SM` square, `wash`) `SPACE_100` after it, centred on the box.
 fn search_row(c: Rectangle, list: f32) -> (Rectangle, Rectangle) {
-    let y = c.y + list + GAP_3;
-    let cog = Rectangle { x: c.x + c.width - GAP_1 - CONTROL_SM, y: y + (CONTROL - CONTROL_SM) / 2.0, width: CONTROL_SM, height: CONTROL_SM };
-    (Rectangle { x: c.x + GAP_1, y, width: cog.x - GAP_2 - c.x - GAP_1, height: CONTROL }, cog)
+    let y = c.y + list + SPACE_150;
+    let cog = Rectangle { x: c.x + c.width - SPACE_50 - CONTROL_SM, y: y + (CONTROL - CONTROL_SM) / 2.0, width: CONTROL_SM, height: CONTROL_SM };
+    (Rectangle { x: c.x + SPACE_50, y, width: cog.x - SPACE_100 - c.x - SPACE_50, height: CONTROL }, cog)
 }
 
 /// The content at its tallest: the surface is made this size once, on open.
@@ -78,7 +78,7 @@ fn line<T>(content: T, size: f32, font: Font, bounds: Size) -> text::Text<T> {
 pub fn widest(apps: &[App]) -> f32 {
     let lines = |name: &str, about: &str| width(name, BODY, BOLD).max(width(about, SMALL, MEDIUM));
     let widest = apps.iter().map(|a| lines(&a.name, &a.about)).fold(lines(NONE[0], NONE[1]), f32::max);
-    (TEXT_X + widest + GAP_3).ceil()
+    (TEXT_X + widest + SPACE_150).ceil()
 }
 
 /// The menu's own pictures, drawn on open: a program without one (Windows'
@@ -155,7 +155,7 @@ impl Start<'_> {
     /// The list's height: the rows shown from `top`, or "No results".
     fn list_height(&self, s: &State) -> f32 {
         let shown = s.results.len().saturating_sub(s.top).min(ROWS);
-        if shown == 0 { none_height() } else { shown as f32 * pitch() - GAP_2 }
+        if shown == 0 { none_height() } else { shown as f32 * pitch() - SPACE_100 }
     }
 
     /// The pointer on the cog (content-relative, as `update` hears it).
@@ -177,11 +177,11 @@ impl Start<'_> {
         let muted = Color { a: alpha, ..self.colours.on_surface_variant };
         let side = ICON_LG as f32;
         let words = width(NONE[0], BODY, BOLD).max(width(NONE[1], SMALL, MEDIUM));
-        let x = (list.x + (list.width - side - GAP_3 - words) / 2.0).round();
+        let x = (list.x + (list.width - side - SPACE_150 - words) / 2.0).round();
         let spot = Rectangle { x, y: (list.center_y() - side / 2.0).round(), width: side, height: side };
         renderer.draw_image(image::Image { opacity: alpha, ..image::Image::new(self.pictures.none.clone()) }, spot, list);
         let top = (list.center_y() - (BODY + SMALL) * LINE_TIGHT / 2.0).round();
-        let at = Point::new(x + side + GAP_3, top);
+        let at = Point::new(x + side + SPACE_150, top);
         renderer.fill_text(line(NONE[0].to_string(), BODY, BOLD, list.size()), at, muted, list);
         renderer.fill_text(line(NONE[1].to_string(), SMALL, MEDIUM, list.size()), at + iced::Vector::new(0.0, BODY * LINE_TIGHT), muted, list);
     }
@@ -272,7 +272,7 @@ impl Body for Start<'_> {
             // No layer of its own: a layer's clip replaces the card's sliding one
             // (iced_graphics `push_clip`), and the content would show outside the card.
             let pill = Rectangle { y: (list.y + s.pill.value(now)).round(), height: row, ..list };
-            renderer.fill_quad(quad(pill, ROUND_LARGE), Color { a: alpha, ..colours.secondary_container });
+            renderer.fill_quad(quad(pill, CORNER_LARGE), Color { a: alpha, ..colours.secondary_container });
             for k in 0..shown {
                 let app = &self.apps[s.results[s.top + k]];
                 let y = list.y + k as f32 * pitch;
@@ -280,7 +280,7 @@ impl Body for Start<'_> {
                 // along with its slide (his ask 2026-10-29).
                 let lit = ((pill.y + row).min(y + row) - pill.y.max(y)).max(0.0) / row;
                 let side = ICON_LG as f32;
-                let spot = Rectangle { x: c.x + GAP_3, y: y + ((row - side) / 2.0).round(), width: side, height: side };
+                let spot = Rectangle { x: c.x + SPACE_150, y: y + ((row - side) / 2.0).round(), width: side, height: side };
                 let picture = |handle: &image::Handle, opacity| image::Image { opacity, ..image::Image::new(handle.clone()) };
                 match &app.picture {
                     Some(p) => renderer.draw_image(picture(p, alpha), spot, list),
@@ -295,7 +295,7 @@ impl Body for Start<'_> {
                 // (iced_tiny_skia caches letters per colour: an eased colour cached a new set
                 // every picture, 1.3 MiB kept, 2026-10-29).
                 let bounds = Size::new(c.width - TEXT_X, row);
-                let name = Point::new(c.x + TEXT_X, y + GAP_2);
+                let name = Point::new(c.x + TEXT_X, y + SPACE_100);
                 let about = Point::new(name.x, name.y + BODY * LINE_TIGHT);
                 for (words, size, font, plain, at) in [(&app.name, BODY, BOLD, colours.on_surface, name), (&app.about, SMALL, MEDIUM, colours.on_surface_variant, about)] {
                     let clip = Rectangle::new(at, bounds);
@@ -312,9 +312,9 @@ impl Body for Start<'_> {
         // gap-1 in from the left, accent while typing in it (always, here); the
         // magnifier centred in a control-sized spot, gap-2, the words. Then the cog.
         let (field, cog) = search_row(c, list.height);
-        renderer.fill_quad(quad(cog, ROUND_FULL), Color { a: alpha, ..colours.secondary_container });
+        renderer.fill_quad(quad(cog, CORNER_FULL), Color { a: alpha, ..colours.secondary_container });
         if s.cog_over {
-            renderer.fill_quad(quad(cog, ROUND_FULL), colours.on_surface.scale_alpha(HOVER * alpha));
+            renderer.fill_quad(quad(cog, CORNER_FULL), colours.on_surface.scale_alpha(HOVER * alpha));
         }
         let side = ICON_SM as f32;
         let spot = Rectangle { x: cog.center_x() - side / 2.0, y: cog.center_y() - side / 2.0, width: side, height: side };
@@ -324,7 +324,7 @@ impl Body for Start<'_> {
         let side = ICON as f32;
         let glass = Rectangle { x: field.x + (CONTROL - side) / 2.0, y: field.y + (CONTROL - side) / 2.0, width: side, height: side };
         renderer.draw_image(image::Image { opacity: alpha, ..image::Image::new(self.pictures.field.clone()) }, glass, field);
-        let at = Point::new(glass.x + side + GAP_2, field.y + ((CONTROL - BODY * LINE_TIGHT) / 2.0).round());
+        let at = Point::new(glass.x + side + SPACE_100, field.y + ((CONTROL - BODY * LINE_TIGHT) / 2.0).round());
         let words = if s.query.is_empty() { "Search".to_string() } else { s.query.clone() };
         let bounds = Size::new(field.x + field.width - at.x, BODY * LINE_TIGHT);
         renderer.fill_text(line(words, BODY, MEDIUM, bounds), at, on, field);

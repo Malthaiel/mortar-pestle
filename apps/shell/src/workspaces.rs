@@ -15,7 +15,7 @@
 //! (`MARK_EMPTY`), fading out as its first window comes and in as its last goes. The current workspace's whole pill is
 //! `accent` (his ask 2026-11-22), what it covers `on_accent` (Caelestia's `Colouriser`);
 //! the accent slides to the next current pill across the gaps, its leading end first and
-//! its trailing end after (`activeTrail`, `motion::SPATIAL_TRAIL`; his pick "Slides over"
+//! its trailing end after (`activeTrail`, on `motion::SLOW`; his pick "Slides over"
 //! 2026-11-22). The pill under the pointer turns `side_hover` (Search Look); each pill
 //! takes the room half way across the gaps to its neighbours, for hover and click alike;
 //! a click goes to its workspace.
@@ -49,7 +49,7 @@ const INSIDE: f32 = style::BAR_END;
 const MAX_PICTURES: usize = 5;
 /// An empty workspace's dot: a quarter of Caelestia's mark room (`innerWidth -
 /// padding.small`), on whole dots of its evenness so it sits centred in its round pill.
-const MARK_ROOM: f32 = TRACK - 2.0 * style::GAP_1;
+const MARK_ROOM: f32 = TRACK - 2.0 * style::SPACE_50;
 const MARK_EMPTY: f32 = 2.0 * ((MARK_ROOM / 8.0 + 0.5) as u32) as f32;
 
 /// One pill: its workspace's id, whether it is the current one, and its windows (each
@@ -253,14 +253,14 @@ impl<Message> Widget<Message, Theme, Renderer> for Workspaces<'_, Message> {
                 }
             })
             .collect();
-        // The accent to the current pill: the end leading the way on DefaultSpatial, the
+        // The accent to the current pill: the end leading the way on default-spatial, the
         // other trailing (`runAnim`). No workspace yet (a screen just plugged in): none.
         if let Some(&(x, w)) = self.slots.iter().position(|slot| slot.current).and_then(|i| self.slots().get(i).copied()).as_ref() {
             let to = (x, x + w);
             let (start, end, aim) = s.pill.get_or_insert_with(|| (Tween::new(to.0, motion::SPATIAL), Tween::new(to.1, motion::SPATIAL), to));
             if *aim != to {
                 let back = to.0 < start.value(now);
-                let (lead, trail) = (motion::SPATIAL, motion::SPATIAL_TRAIL);
+                let (lead, trail) = (motion::SPATIAL, motion::SLOW);
                 start.go_with(to.0, now, if back { lead } else { trail });
                 end.go_with(to.1, now, if back { trail } else { lead });
                 *aim = to;
@@ -297,7 +297,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Workspaces<'_, Message> {
         for ((x, w), slot) in self.drawn(s).into_iter().zip(&self.slots) {
             let bounds = Rectangle { x: b.x + x, width: w, ..b };
             let fill = if s.over == Some(slot.id) { c.side_hover } else { c.surface_container };
-            renderer.fill_quad(renderer::Quad { bounds, border: border::rounded(style::ROUND_FULL), ..Default::default() }, fill);
+            renderer.fill_quad(renderer::Quad { bounds, border: border::rounded(style::CORNER_FULL), ..Default::default() }, fill);
         }
         let Some(now) = s.now else { return };
         self.draw_marks(renderer, s, now, b, false);
@@ -306,7 +306,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Workspaces<'_, Message> {
         let (x0, x1) = ((b.x + start.value(now)).round(), (b.x + end.value(now)).round());
         let pill = Rectangle { x: x0, y: b.y, width: (x1 - x0).max(0.0), height: TRACK };
         renderer.with_layer(pill, |renderer| {
-            renderer.fill_quad(renderer::Quad { bounds: pill, border: border::rounded(style::ROUND_FULL), ..Default::default() }, c.primary);
+            renderer.fill_quad(renderer::Quad { bounds: pill, border: border::rounded(style::CORNER_FULL), ..Default::default() }, c.primary);
             self.draw_marks(renderer, s, now, b, true);
         });
     }

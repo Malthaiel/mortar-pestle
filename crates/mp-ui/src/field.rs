@@ -11,7 +11,7 @@ use iced::{Alignment, Color, Element, Length, border};
 
 use crate::MEDIUM;
 use crate::colours::Colours;
-use crate::style::{BODY, CONTROL, FADED, GAP_2, LINE, LINE_TIGHT, ROUND_LARGE};
+use crate::style::{BODY, CONTROL, FADED, SPACE_100, LINE, LINE_TIGHT, CORNER_LARGE};
 
 /// The line on a card: the hint `muted` (his pick 2026-11-22), the typed words `ink`.
 pub fn bare<'a, Message: Clone + 'a>(placeholder: &str, value: &str, c: &Colours) -> TextInput<'a, Message> {
@@ -40,10 +40,10 @@ pub fn on<'a, Message: Clone + 'a>(placeholder: &str, value: &str, words: Color,
 }
 
 /// A box's text field (rename, new folder): the line in `wash`, `CONTROL` tall, corner
-/// `ROUND_LARGE`, its words `GAP_2` in from the sides.
+/// `CORNER_LARGE`, its words `SPACE_100` in from the sides.
 pub fn boxed<'a, Message: Clone + 'a>(line: TextInput<'a, Message>, c: &Colours) -> Element<'a, Message> {
     let wash = c.secondary_container;
-    container(line).padding([0.0, GAP_2]).height(CONTROL).width(Length::Fill).align_y(Alignment::Center).style(move |_| container::Style { background: Some(wash.into()), border: border::rounded(ROUND_LARGE), ..Default::default() }).into()
+    container(line).padding([0.0, SPACE_100]).height(CONTROL).width(Length::Fill).align_y(Alignment::Center).style(move |_| container::Style { background: Some(wash.into()), border: border::rounded(CORNER_LARGE), ..Default::default() }).into()
 }
 
 fn line<'a, Message: Clone + 'a>(placeholder: &str, value: &str, hint: Color, words: Color, picked: Color) -> TextInput<'a, Message> {

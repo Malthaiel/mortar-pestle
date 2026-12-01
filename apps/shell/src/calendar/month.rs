@@ -30,23 +30,23 @@ use crate::colours::Colours;
 use crate::menu::{Body, Reply};
 use crate::motion::{self, Tween};
 use mp_ui::words::width_in;
-use crate::style::{self, CONTROL, GAP_1, GAP_2, GAP_3, SMALL};
+use crate::style::{self, CONTROL, SPACE_50, SPACE_100, SPACE_150, SMALL};
 
 /// An arrow button: Windows' `chip`, padded gap-3 round its icon.
-const BUTTON: f32 = GAP_3 + style::ICON as f32 + GAP_3;
+const BUTTON: f32 = SPACE_150 + style::ICON as f32 + SPACE_150;
 /// The weekday row: its text plus `paddingBottom: 4`.
 fn week_row() -> f32 {
-    (SMALL * style::LINE + GAP_1).round()
+    (SMALL * style::LINE + SPACE_50).round()
 }
 /// A day box's padding round its number (Windows: 6 top, the 3s: 8), and
 /// today's ring (`outline: 2px`).
-const DAY_PAD: f32 = GAP_2;
+const DAY_PAD: f32 = SPACE_100;
 const RING: f32 = 2.0;
 /// How far a month slides (asked 2026-10-29: the 3s have no slide distance).
-const SLIDE: f32 = GAP_3;
+const SLIDE: f32 = SPACE_150;
 /// A busy day's dot (his pick 2026-11-22: soft grey, 4 round), under its number, gap-2
 /// above the box's bottom.
-const DOT: f32 = GAP_1;
+const DOT: f32 = SPACE_50;
 
 const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -134,16 +134,16 @@ pub struct State {
 /// numbers). Whole pixels keep every box on the pixel grid.
 fn side(year: i32) -> f32 {
     let width = |s: &str, size| width_in(s, size, crate::BOLD);
-    let day = (1..=31).map(|d| width(&d.to_string(), style::BODY)).fold(0.0, f32::max) + 2.0 * GAP_3;
+    let day = (1..=31).map(|d| width(&d.to_string(), style::BODY)).fold(0.0, f32::max) + 2.0 * SPACE_150;
     let name = WEEKDAYS.iter().map(|d| width(d, SMALL)).fold(0.0, f32::max);
     let title = MONTHS.iter().map(|m| width(&format!("{m} {year}"), style::BODY)).fold(0.0, f32::max);
-    let wide = (7.0 * day + 6.0 * GAP_1).max(7.0 * name).max(2.0 * (BUTTON + GAP_2) + title);
-    ((wide - 6.0 * GAP_1) / 7.0).ceil()
+    let wide = (7.0 * day + 6.0 * SPACE_50).max(7.0 * name).max(2.0 * (BUTTON + SPACE_100) + title);
+    ((wide - 6.0 * SPACE_50) / 7.0).ceil()
 }
 
 /// The calendar's height, its day boxes `side`: header, weekday row, six weeks.
 fn height(side: f32) -> f32 {
-    CONTROL + GAP_2 + week_row() + GAP_2 + 6.0 * side + 5.0 * GAP_1
+    CONTROL + SPACE_100 + week_row() + SPACE_100 + 6.0 * side + 5.0 * SPACE_50
 }
 
 /// The first day in a month's grid: the Monday on or before the 1st.
@@ -163,7 +163,7 @@ fn add((y, m): (i32, u32), by: i32) -> (i32, u32) {
 
 /// A day's round patch, with its ring (`RING`) when it has one.
 fn quad(bounds: Rectangle, ring: Option<Color>) -> renderer::Quad {
-    let base = mp_ui::paint::quad(bounds, style::ROUND_FULL);
+    let base = mp_ui::paint::quad(bounds, style::CORNER_FULL);
     renderer::Quad { border: Border { color: ring.unwrap_or(Color::TRANSPARENT), width: if ring.is_some() { RING } else { 0.0 }, ..base.border }, ..base }
 }
 
@@ -179,21 +179,21 @@ impl Calendar {
 
     /// A day box's side: as many as fit `width` on whole dots, else its own.
     fn side(&self) -> f32 {
-        self.width.map_or(side(self.today.0), |w| ((w - 6.0 * GAP_1) / 7.0).floor())
+        self.width.map_or(side(self.today.0), |w| ((w - 6.0 * SPACE_50) / 7.0).floor())
     }
 
     /// Day box `i` of the grid, from the content's top left.
     fn day_box(&self, s: &State, i: usize) -> Rectangle {
-        let column = (s.width - 6.0 * GAP_1) / 7.0;
-        let grid_y = CONTROL + GAP_2 + week_row() + GAP_2;
-        Rectangle { x: (i % 7) as f32 * (column + GAP_1), y: grid_y + (i / 7) as f32 * (column + GAP_1), width: column, height: column }
+        let column = (s.width - 6.0 * SPACE_50) / 7.0;
+        let grid_y = CONTROL + SPACE_100 + week_row() + SPACE_100;
+        Rectangle { x: (i % 7) as f32 * (column + SPACE_50), y: grid_y + (i / 7) as f32 * (column + SPACE_50), width: column, height: column }
     }
 
     /// Where a spot sits, from the content's top left.
     fn spot(&self, s: &State, spot: Spot) -> Rectangle {
         match spot {
             Spot::Prev => Rectangle { x: 0.0, y: 0.0, width: BUTTON, height: CONTROL },
-            Spot::Title => Rectangle { x: BUTTON + GAP_2, y: 0.0, width: s.width - 2.0 * (BUTTON + GAP_2), height: CONTROL },
+            Spot::Title => Rectangle { x: BUTTON + SPACE_100, y: 0.0, width: s.width - 2.0 * (BUTTON + SPACE_100), height: CONTROL },
             Spot::Next => Rectangle { x: s.width - BUTTON, y: 0.0, width: BUTTON, height: CONTROL },
         }
     }
@@ -247,7 +247,7 @@ impl Body for Calendar {
 
     fn size(&self, s: &mut State) -> Size {
         let side = self.side();
-        s.width = 7.0 * side + 6.0 * GAP_1;
+        s.width = 7.0 * side + 6.0 * SPACE_50;
         Size::new(s.width, height(side))
     }
 
@@ -324,7 +324,7 @@ impl Body for Calendar {
         for (picture, spot) in [(&self.prev, Spot::Prev), (&self.next, Spot::Next)] {
             let r = at(self.spot(s, spot));
             let side = style::ICON as f32;
-            let icon = Rectangle { x: r.x + GAP_3, y: r.y + (CONTROL - side) / 2.0, width: side, height: side };
+            let icon = Rectangle { x: r.x + SPACE_150, y: r.y + (CONTROL - side) / 2.0, width: side, height: side };
             renderer.draw_image(image::Image { opacity: alpha, ..image::Image::new(picture.clone()) }, icon, r);
         }
 
@@ -337,10 +337,10 @@ impl Body for Calendar {
         renderer.fill_text(centred(title, name, style::BODY), title.center(), shade(colours.on_surface, shown_alpha), title);
 
         // The weekday row: its own grid, no gaps, so each name centres on a seventh.
-        let week_y = c.y + CONTROL + GAP_2;
+        let week_y = c.y + CONTROL + SPACE_100;
         let seventh = s.width / 7.0;
         for (i, day) in WEEKDAYS.iter().enumerate() {
-            let r = Rectangle { x: c.x + i as f32 * seventh, y: week_y, width: seventh, height: week_row() - GAP_1 };
+            let r = Rectangle { x: c.x + i as f32 * seventh, y: week_y, width: seventh, height: week_row() - SPACE_50 };
             renderer.fill_text(centred(r, day.to_string(), SMALL), r.center(), shade(colours.outline, alpha), r);
         }
 
@@ -360,14 +360,14 @@ impl Body for Calendar {
             if s.day == Some(i) && !s.leaving {
                 renderer.fill_quad(quad(r, None), shade(colours.on_surface, style::HOVER * a));
             }
-            let number = Rectangle { x: r.x + GAP_3, y: r.y + DAY_PAD, width: column - 2.0 * GAP_3, height: column - DAY_PAD };
+            let number = Rectangle { x: r.x + SPACE_150, y: r.y + DAY_PAD, width: column - 2.0 * SPACE_150, height: column - DAY_PAD };
             let colour = if picked { colours.on_primary } else { colours.on_surface };
             // Body, as the power menu's names (his call 2026-10-29; Windows: small).
             let digits = words(day.2.to_string(), style::BODY, number.size(), text::Alignment::Left, Vertical::Top);
             renderer.fill_text(digits, number.position(), shade(colour, a), r);
             if self.marks.as_ref().is_some_and(|m| m.has(day)) {
                 let under = number.x + width_in(&day.2.to_string(), style::BODY, crate::BOLD) / 2.0;
-                let dot = Rectangle { x: (under - DOT / 2.0).round(), y: r.y + column - GAP_2 - DOT, width: DOT, height: DOT };
+                let dot = Rectangle { x: (under - DOT / 2.0).round(), y: r.y + column - SPACE_100 - DOT, width: DOT, height: DOT };
                 renderer.fill_quad(quad(dot, None), shade(if picked { colours.on_primary } else { colours.on_surface_variant }, a));
             }
         }

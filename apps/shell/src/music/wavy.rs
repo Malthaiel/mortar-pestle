@@ -1,7 +1,7 @@
 //! Caelestia's playback bar (caelestia-dots/shell `modules/dashboard/media/Details.qml`'s
 //! position row + `components/controls/StyledSlider.qml` with `wavy`, and the
 //! `WavyLine` it draws with, at 0e6da61; his ask 2026-11-21 "copy over the caelestia
-//! playback bar"): the time heard, the bar, the song's length, `GAP_2` apart, the times
+//! playback bar"): the time heard, the bar, the song's length, `SPACE_100` apart, the times
 //! each as wide as the longer one's digits made 0s. The bar at its 12: what was played
 //! a wavy line (`LINE` wide, `AMP` high, `WAVES` waves across, moving one wave each
 //! `WAVE` while a song plays), a gap-1, the handle (4 wide, 3x the bar's height, 3.5x
@@ -23,7 +23,7 @@ use iced::widget::{container, row, text};
 use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, window};
 use mp_ui::colours::Colours;
 use mp_ui::motion::{self, Tween};
-use mp_ui::style::{GAP_2, LINE_TIGHT, SMALL};
+use mp_ui::style::{SPACE_100, LINE_TIGHT, SMALL};
 use tiny_skia::{FillRule, LineCap, Paint, Path, PathBuilder, Pixmap, Stroke, Transform};
 
 use crate::music::now::{self, Command, Now};
@@ -55,7 +55,7 @@ pub fn playback<'a, Message: 'a>(now: &'a Now, c: Colours) -> Element<'a, Messag
     let zeros = |s: &str| s.chars().map(|ch| if ch.is_ascii_digit() { '0' } else { ch }).collect::<String>();
     let wide = mp_ui::words::shaped(&zeros(if heard.len() > length.len() { &heard } else { &length }), SMALL, Shaping::Basic).ceil();
     let time = |s: String| container(text(s).size(SMALL).line_height(LINE_TIGHT).color(c.on_surface_variant)).width(wide).center_x(wide);
-    row![Element::new(Heard { now, wide, colour: c.on_surface_variant }), Element::new(Wavy { now, colours: c }), time(length)].spacing(GAP_2).align_y(iced::Alignment::Center).into()
+    row![Element::new(Heard { now, wide, colour: c.on_surface_variant }), Element::new(Wavy { now, colours: c }), time(length)].spacing(SPACE_100).align_y(iced::Alignment::Center).into()
 }
 
 /// The time heard, drawn from the song's live spot at each draw and redrawn at the

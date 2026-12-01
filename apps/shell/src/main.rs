@@ -1961,7 +1961,7 @@ impl Shell {
         }
         if let Some(start) = self.start.as_ref().filter(|s| s.id == id) {
             let body = start::Start { apps: &start.apps, width: start.width, colours: self.colours, pictures: &start.pictures };
-            let menu = Menu::new(vec![(0.0, Box::new(body))], 0, start.open, style::ROUND_XL, self.colours.surface_container, move |e| Message::Menu(id, e));
+            let menu = Menu::new(vec![(0.0, Box::new(body))], 0, start.open, style::CORNER_EXTRA_LARGE, self.colours.surface_container, move |e| Message::Menu(id, e));
             return menu.at_bottom().into();
         }
         let Some(s) = self.screens.values().find(|s| s.strip == id || s.menu == Some(id)) else {
@@ -2048,14 +2048,14 @@ impl Shell {
         let (end, pad) = (style::BAR_END, style::BAR_PAD);
         let pic = |h: &image::Handle| image(h.clone()).width(style::BAR_ICON).height(style::BAR_ICON);
         // Search's hover on the frame (Search Look step 2): a `side_hover` patch over what
-        // the pointer is on, fully round as its box (Caelestia's bar, `style::ROUND_FULL`).
+        // the pointer is on, fully round as its box (Caelestia's bar, `style::CORNER_FULL`).
         let patch = c.side_hover;
-        let lit = move |on: bool| move |_: &Theme| container::Style { background: on.then(|| patch.into()), border: border::rounded(style::ROUND_FULL), ..Default::default() };
+        let lit = move |on: bool| move |_: &Theme| container::Style { background: on.then(|| patch.into()), border: border::rounded(style::CORNER_FULL), ..Default::default() };
         // A box: `ground`, the grey of Search's page under "Enter a web address" (his pick
         // 2026-11-20; Search's sidebar squares' `side_tile` before), fully round, no line
         // round it (his ask 2026-11-09, late: the line went).
         let raised = c.surface_container;
-        let boxed = move |_: &Theme| container::Style { background: Some(raised.into()), border: border::rounded(style::ROUND_FULL), ..Default::default() };
+        let boxed = move |_: &Theme| container::Style { background: Some(raised.into()), border: border::rounded(style::CORNER_FULL), ..Default::default() };
 
         // Left: Caelestia's workspaces, this screen's in niri's order, each with its
         // windows' pictures (in opening order: niri's ids only grow).
@@ -2086,7 +2086,7 @@ impl Shell {
         // and the cog right of the weather since 2026-11-22 (his ask; Music's page button
         // was left of the clock, the cog by power). The clock's box holds the clock,
         // hooxoo's grip (a picture only, his pick) and the weather (`weather.rs`: its sky
-        // picture, `GAP_1` (Noctalia's `spaceXs`), the °F), `pad` apart and `end` from the
+        // picture, `SPACE_50` (Noctalia's `spaceXs`), the °F), `pad` apart and `end` from the
         // box's ends; the grip and the weather do nothing (his pick). A patch reaches half
         // a `pad` past what it covers: the clock's as it hovers and drops its menu.
         // A bare picture's room (the shortcuts, the cog): the patch while the pointer is on
@@ -2098,7 +2098,7 @@ impl Shell {
         };
         let clock = button(cell(text(self.now.time()).size(style::BAR_TEXT).font(MEDIUM).into(), end, half), Pop::Clock);
         let (sky, words) = self.weather.shown();
-        let weather = row![pic(&p.weather[sky as usize]), text(words).size(style::BAR_TEXT).font(MEDIUM)].spacing(style::GAP_1).align_y(Center);
+        let weather = row![pic(&p.weather[sky as usize]), text(words).size(style::BAR_TEXT).font(MEDIUM)].spacing(style::SPACE_50).align_y(Center);
         // No station file: the clock alone, the box ending `end` past it.
         let members = if self.weather.set() { row![clock, cell(pic(&p.grip).into(), half, half), cell(weather.into(), half, end)] } else { row![clock, Space::new().width(end - half)] };
         let clock_w = s.buttons.iter().find(|(p, _)| *p == Pop::Clock).map_or(0.0, |(_, b)| b.at.width);

@@ -9,17 +9,17 @@ use iced::widget::{column, container, mouse_area, text};
 use iced::{Alignment, Element, mouse};
 
 use crate::colours::Colours;
-use crate::style::{GAP_2, LINE_TIGHT, SMALL};
+use crate::style::{SPACE_100, LINE_TIGHT, SMALL};
 
 /// `face`, `width` wide, with `name` under it; a press anywhere on the tile sends `on`.
 pub fn named<'a, M: Clone + 'a>(face: impl Into<Element<'a, M>>, name: &'a str, width: f32, on: M, c: &Colours) -> Element<'a, M> {
     let fits = crate::words::shaped(name, SMALL, text::Shaping::Auto) <= width;
     let name = text(name).size(SMALL).line_height(LINE_TIGHT).color(c.on_surface_variant).wrapping(text::Wrapping::None);
     let name = container(name).width(width).align_x(if fits { Alignment::Center } else { Alignment::Start }).clip(true);
-    mouse_area(column![face.into(), name].spacing(GAP_2)).on_press(on).interaction(mouse::Interaction::Pointer).into()
+    mouse_area(column![face.into(), name].spacing(SPACE_100)).on_press(on).interaction(mouse::Interaction::Pointer).into()
 }
 
 /// A tile's height for a face `face` tall: the face, the gap, the name's one line.
 pub fn height(face: f32) -> f32 {
-    face + GAP_2 + SMALL * LINE_TIGHT
+    face + SPACE_100 + SMALL * LINE_TIGHT
 }

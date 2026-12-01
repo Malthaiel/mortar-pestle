@@ -24,7 +24,7 @@ use mp_ui::icon::Pair;
 use mp_ui::measured::measured;
 use mp_ui::pill::{self, Highlight};
 use mp_ui::{ask, scroll, search};
-use mp_ui::style::{BODY, GAP_2, LINE_TIGHT};
+use mp_ui::style::{BODY, SPACE_100, LINE_TIGHT};
 use mp_ui::{FONT_TTF, MEDIUM};
 
 /// Search's column of tabs (`Metrics.side`, `driceroland/Search` `Design.swift`).
@@ -32,7 +32,7 @@ const SIDE: f32 = 232.0;
 /// Search's address field, "in both the places it shows up" (`Metrics.fieldWidth`).
 const FIELD: f32 = 560.0;
 /// The card's distance from the window's edges and the column (Search's `cardGap`).
-const CARD_GAP: f32 = GAP_2;
+const CARD_GAP: f32 = SPACE_100;
 
 fn main() -> iced::Result {
     // The engine's helper processes start this same program: they run and end here.

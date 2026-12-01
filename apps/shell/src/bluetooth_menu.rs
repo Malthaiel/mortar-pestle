@@ -27,7 +27,7 @@ use crate::colours::Colours;
 use crate::icon;
 use crate::menu::{Body, Reply};
 use crate::motion::{self, Tween};
-use crate::style::{self, GAP_1, GAP_2, GAP_3};
+use crate::style::{self, SPACE_50, SPACE_100, SPACE_150};
 
 /// The sound box's width, so the box keeps its width gliding between the two
 /// (Caelestia's 300 is its own size).
@@ -114,12 +114,12 @@ enum Part {
 /// between parts and as much again over the count; the sound box's gap-3 at top and
 /// bottom.
 fn parts(rows: usize) -> Vec<(Part, f32, f32)> {
-    let mut list = vec![(Part::Title, 0.0), (Part::Switch(0), 0.0), (Part::Switch(1), 0.0), (Part::Count, GAP_2)];
+    let mut list = vec![(Part::Title, 0.0), (Part::Switch(0), 0.0), (Part::Switch(1), 0.0), (Part::Count, SPACE_100)];
     list.extend((0..rows).map(|i| (Part::Device(i), 0.0)));
-    let mut y = GAP_3 - GAP_2;
+    let mut y = SPACE_150 - SPACE_100;
     list.into_iter()
         .map(|(part, margin)| {
-            let top = y + GAP_2 + margin;
+            let top = y + SPACE_100 + margin;
             let height = match part {
                 Part::Title => (style::BODY * style::LINE_TIGHT).round(),
                 Part::Count => (style::SMALL * style::LINE_TIGHT).round(),
@@ -133,7 +133,7 @@ fn parts(rows: usize) -> Vec<(Part, f32, f32)> {
 
 /// The box's height inside the menu's padding, `rows` devices listed.
 pub fn height(rows: usize) -> f32 {
-    parts(rows).last().map_or(0.0, |(_, top, h)| top + h) + GAP_3
+    parts(rows).last().map_or(0.0, |(_, top, h)| top + h) + SPACE_150
 }
 
 fn words<T>(content: T, size: f32, bounds: Size) -> text::Text<T> {
@@ -163,7 +163,7 @@ fn places(d: &Device) -> Places {
     let mut take = |w: f32| {
         right -= w;
         let x = right;
-        right -= GAP_2;
+        right -= SPACE_100;
         x
     };
     let forget = d.bonded.then(|| take(ROW));
@@ -171,8 +171,8 @@ fn places(d: &Device) -> Places {
     // Caelestia's `battery_alert` for a connected device that tells none has no
     // Boxicon: no picture and no room for one then (Malthaiel's pick 2026-11-05).
     let battery = (d.connected && d.battery.is_some()).then(|| take(ICON));
-    let left = ICON + GAP_2 + GAP_1;
-    Places { name: (left, (right + GAP_2 - GAP_1 - left).max(0.0)), battery, connect, forget }
+    let left = ICON + SPACE_100 + SPACE_50;
+    Places { name: (left, (right + SPACE_100 - SPACE_50 - left).max(0.0)), battery, connect, forget }
 }
 
 /// The ring turning while a call waits (Caelestia's `CircularIndicator`, Material's
@@ -190,7 +190,7 @@ fn ring(frame: &mut Frame, side: f32, since: Instant, now: Instant, accent: Colo
         end += curve(EXPAND[i], t) * 250.0;
         start += curve(COLLAPSE[i], t) * 250.0;
     }
-    let line = GAP_1;
+    let line = SPACE_50;
     let radius = (side - line) / 2.0;
     let centre = Point::new(side / 2.0, side / 2.0);
     let value = ((end - start) / 360.0).clamp(1.0 / 360.0, 1.0);
@@ -198,7 +198,7 @@ fn ring(frame: &mut Frame, side: f32, since: Instant, now: Instant, accent: Colo
     // and line along the ring.
     let from = (start - 90.0).to_radians();
     let sweep = value * std::f32::consts::TAU;
-    let gap = (GAP_2 + line) / radius;
+    let gap = (SPACE_100 + line) / radius;
     let arc = |a: f32, b: f32| Path::new(|p| p.arc(Arc { center: centre, radius, start_angle: Radians(a), end_angle: Radians(b) }));
     let stroke = |colour: Color| Stroke::default().with_color(colour).with_width(line).with_line_cap(LineCap::Round);
     let rest = std::f32::consts::TAU - sweep - 2.0 * gap;
@@ -340,7 +340,7 @@ impl Body for Menu<'_> {
                 Part::Title => say(renderer, "Bluetooth".into(), style::BODY, colours.on_surface, line),
                 Part::Switch(i) => {
                     let size = switch::size();
-                    say(renderer, ["Enabled", "Discovering"][i].into(), style::BODY, colours.on_surface, Rectangle { width: c.width - size.width - GAP_3, ..line });
+                    say(renderer, ["Enabled", "Discovering"][i].into(), style::BODY, colours.on_surface, Rectangle { width: c.width - size.width - SPACE_150, ..line });
                     s.switches[i].draw(renderer, Point::new(c.x + c.width - size.width, y + (h - size.height) / 2.0), colours, alpha, now);
                 }
                 Part::Count => {

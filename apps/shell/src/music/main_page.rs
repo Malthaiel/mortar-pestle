@@ -27,7 +27,7 @@ use mp_ui::measured::measured;
 use mp_ui::pic;
 use mp_ui::press::{self, Look, Width};
 use mp_ui::motion;
-use mp_ui::style::{BODY, CONTROL_LG, GAP_1, GAP_2, GAP_3, ICON, ICON_LG, LINE_TIGHT, ROUND_FULL, ROUND_MEDIUM, ROUND_SMALL, SMALL, TITLE};
+use mp_ui::style::{BODY, CONTROL_LG, SPACE_50, SPACE_100, SPACE_150, ICON, ICON_LG, LINE_TIGHT, CORNER_FULL, CORNER_MEDIUM, CORNER_SMALL, SMALL, TITLE};
 
 use crate::music::library::{Album, Playlist};
 use crate::music::now::{self, Command, Repeat};
@@ -46,18 +46,18 @@ pub const H: f32 = 308.0;
 const DETAILS: f32 = 425.0;
 /// The playing song's cover: as tall as the player's buttons (bare, `SLOT` squares
 /// since their pill went) over the seek bar.
-const SONG: f32 = bar::SLOT + GAP_1 + seek::ROW;
+const SONG: f32 = bar::SLOT + SPACE_50 + seek::ROW;
 /// The playing bar across the box's foot: the song's cover and a gap-2 round it (his
 /// asks 2026-11-08: "smaller vertically", 85 -> 69; a 77 try put back, the box grown
 /// instead).
-pub const PLAYING: f32 = SONG + 2.0 * GAP_2;
+pub const PLAYING: f32 = SONG + 2.0 * SPACE_100;
 /// The small box's pages: the whole box since its playing bar went (his ask 2026-11-21:
 /// "keep the total height the same").
 pub const PAGE: f32 = H;
 /// The big window's media band: the pages' height over the playing bar as it was, a
 /// gap-2 above it (his ask 2026-11-08), kept there (his pick 2026-11-21: the big window
 /// as it is).
-pub const BAND: f32 = H - PLAYING - GAP_2;
+pub const BAND: f32 = H - PLAYING - SPACE_100;
 /// Covers across the big box's wall (his ask 2026-11-24: the big box "slightly smaller
 /// horizontally"; 6 whole covers, as the lists show 6 whole rows).
 const ACROSS: f32 = 6.0;
@@ -326,7 +326,7 @@ impl Library {
     /// covers show only within that section"), its bar up the left side inside the box
     /// (his pick), a gap-2 in as the covers, on the card's `wash` track.
     fn wall_page(&self) -> Element<'_, Message> {
-        let bar = container(self.wall_bar(Surface::Drawer)).padding(Padding { right: 0.0, ..Padding::new(GAP_2) }).height(Length::Fill);
+        let bar = container(self.wall_bar(Surface::Drawer)).padding(Padding { right: 0.0, ..Padding::new(SPACE_100) }).height(Length::Fill);
         row![bar, self.tiles(Surface::Drawer)].into()
     }
 
@@ -338,10 +338,10 @@ impl Library {
         let (c, n) = (self.colours, &self.now);
         let cover = self.song_picture().and_then(|(key, _)| self.song_art.as_ref().filter(|a| a.key == key)).and_then(|a| a.cookie.clone());
         let one = |s: &str, none: &str, size: f32, colour: iced::Color| -> Element<'_, Message> { centred(if s.is_empty() { none } else { s }.to_string(), size, colour) };
-        let names: Element<'_, Message> = if n.loaded() { column![one(&n.title, "Unknown title", TITLE, c.on_surface), one(&n.artist, "Unknown artist", BODY, c.on_surface_variant)].spacing(GAP_1).into() } else { space().into() };
+        let names: Element<'_, Message> = if n.loaded() { column![one(&n.title, "Unknown title", TITLE, c.on_surface), one(&n.artist, "Unknown artist", BODY, c.on_surface_variant)].spacing(SPACE_50).into() } else { space().into() };
         let details = column![names, space().height(OVER_BAR), wavy::playback(n, c), space().height(UNDER_BAR), self.player_bar()].align_x(Alignment::Center);
-        let inside = row![cookie::cookie(cover, n.playing, n.volume, c.primary, c.secondary_container), container(details).width(Length::Fill).height(Length::Fill).align_y(Alignment::Center)].spacing(GAP_3);
-        let card = boxed(container(inside).padding(GAP_3).width(Length::Fill).height(PAGE), c);
+        let inside = row![cookie::cookie(cover, n.playing, n.volume, c.primary, c.secondary_container), container(details).width(Length::Fill).height(Length::Fill).align_y(Alignment::Center)].spacing(SPACE_150);
+        let card = boxed(container(inside).padding(SPACE_150).width(Length::Fill).height(PAGE), c);
         let area = mouse_area(card).on_scroll(|d| Message::Wheel(mp_ui::scroll::notches(d)));
         if n.loaded() { area.on_right_press(Message::SongMenu(Target::Playing)).into() } else { area.into() }
     }
@@ -349,7 +349,7 @@ impl Library {
     /// The media box: the shown record's cover | its names, facts and buttons; the
     /// wheel over it is the volume.
     fn record<'a>(&'a self, shown: &Shown<'a>, s: Surface) -> Element<'a, Message> {
-        let record = boxed(container(row![self.cover(shown, s), self.details(shown, s)].spacing(GAP_3)).padding(GAP_3), self.colours);
+        let record = boxed(container(row![self.cover(shown, s), self.details(shown, s)].spacing(SPACE_150)).padding(SPACE_150), self.colours);
         mouse_area(record).on_scroll(|d| Message::Wheel(mp_ui::scroll::notches(d))).into()
     }
 
@@ -362,7 +362,7 @@ impl Library {
     pub fn window_view(&self) -> Element<'_, Message> {
         let (c, s) = (self.colours, Surface::Window);
         let shown = self.showing();
-        let column_w = super::WINDOW_ACROSS as f32 * (self.side + GAP_2) + GAP_2;
+        let column_w = super::WINDOW_ACROSS as f32 * (self.side + SPACE_100) + SPACE_100;
         let tiles = boxed(container(self.tiles(s)).width(column_w).height(Length::Fill).clip(true), c);
         let left = column![self.wall_bar(s), tiles].spacing(mp_ui::style::SECTION_GAP).width(column_w);
         let right = column![self.record(&shown, s), row![self.big_box(&shown, s), self.button_column(s)].spacing(mp_ui::style::SECTION_GAP).height(Length::Fill)].spacing(mp_ui::style::SECTION_GAP);
@@ -382,7 +382,7 @@ impl Library {
         let covers = self.found(&artist.groups, "MusicBrainz", "No albums found.", |list| self.cover_grid(list.iter().collect()));
         let name = text(name).size(TITLE).line_height(LINE_TIGHT).color(c.on_surface);
         let id = lists(Surface::Window)[3].clone();
-        let list = mp_ui::scroll::list(container(column![name, covers].spacing(GAP_3)).padding(GAP_3), c).id(id.clone()).on_scroll(move |v| Message::Spot(id.clone(), spot(v)));
+        let list = mp_ui::scroll::list(container(column![name, covers].spacing(SPACE_150)).padding(SPACE_150), c).id(id.clone()).on_scroll(move |v| Message::Spot(id.clone(), spot(v)));
         list.width(Length::Fill).height(Length::Fill).into()
     }
 
@@ -390,7 +390,7 @@ impl Library {
     /// the big window's.
     pub fn playing_bar(&self, s: Surface) -> Element<'_, Message> {
         // The times' blank under their numbers comes off the bottom pad (playing_box).
-        let pad = Padding { bottom: GAP_2 - seek::below(), ..Padding::new(GAP_2) };
+        let pad = Padding { bottom: SPACE_100 - seek::below(), ..Padding::new(SPACE_100) };
         let width = if s == Surface::Drawer { Length::Fixed(drawer_width()) } else { Length::Fill };
         let bar = boxed(container(self.playing_box(s)).padding(pad).width(width).height(PLAYING), self.colours);
         mouse_area(bar).on_scroll(|d| Message::Wheel(mp_ui::scroll::notches(d))).into()
@@ -435,7 +435,7 @@ impl Library {
             _ if self.failed.contains(key) => (1.0, c.error),
             _ => return None,
         };
-        let strip = move |w: f32, colour: iced::Color| container(space()).width(w).height(GAP_1).style(move |_| container::background(colour));
+        let strip = move |w: f32, colour: iced::Color| container(space()).width(w).height(SPACE_50).style(move |_| container::background(colour));
         Some(stack![strip(side, c.secondary_container), strip((side * part).round(), colour)].into())
     }
 
@@ -460,7 +460,7 @@ impl Library {
         // pictures sit (SLOT - ICON) / 2, a gap-2, inside their cells, so the cells touch
         // the facts and the pictures are as far under them as the facts are under the
         // artist (his ask 2026-11-08, the pill gone: "the same").
-        let names = column(names).spacing(GAP_2).align_x(Alignment::Center);
+        let names = column(names).spacing(SPACE_100).align_x(Alignment::Center);
         let middle: Element<'_, Message> = match self.album_bar(shown, s) {
             Some(album) => column![names, album].align_x(Alignment::Center).into(),
             None => names.into(),
@@ -481,7 +481,7 @@ impl Library {
         let art = self.song_picture().and_then(|(key, _)| self.song_art.as_ref().filter(|a| a.key == key)).and_then(|a| a.picture.as_ref());
         // Too long for its third, a name slides (his pick 2026-11-04).
         let one = |s: &str, none: &str, size: f32, colour: iced::Color| -> Element<'_, Message> { sliding(if s.is_empty() { none } else { s }.to_string(), size, colour) };
-        let names: Element<'_, Message> = if n.loaded() { column![one(&n.title, "Unknown title", BODY, c.on_surface), one(&n.artist, "Unknown artist", SMALL, c.on_surface_variant)].spacing(GAP_1).into() } else { space().into() };
+        let names: Element<'_, Message> = if n.loaded() { column![one(&n.title, "Unknown title", BODY, c.on_surface), one(&n.artist, "Unknown artist", SMALL, c.on_surface_variant)].spacing(SPACE_50).into() } else { space().into() };
         let names = container(names).width(Length::Fill).height(SONG).align_y(Alignment::Center);
         // The middle `MIDDLE` of the box's width, the song and the volume the rest
         // evenly; in the big window the same shares of its width.
@@ -489,18 +489,18 @@ impl Library {
             Surface::Drawer => (Length::Fill, Length::Fixed(drawer_width() * MIDDLE)),
             Surface::Window => (Length::FillPortion(((1.0 - MIDDLE) * 5.0).round() as u16), Length::FillPortion((MIDDLE * 10.0).round() as u16)),
         };
-        let song = container(row![self.face(art, SONG), names].spacing(GAP_3)).width(side);
+        let song = container(row![self.face(art, SONG), names].spacing(SPACE_150)).width(side);
         let song: Element<'_, Message> = if n.loaded() { mouse_area(song).on_right_press(Message::SongMenu(Target::Playing)).into() } else { song.into() };
         // The times' numbers' ink as far off the box's bottom as the buttons' track is off
         // its top (his ask 2026-11-04): the row goes down by the blank under them.
         let below = seek::below();
-        let controls = column![self.player_bar(), seek::seek(n, c)].spacing(GAP_1 + below).align_x(Alignment::Center).width(middle);
+        let controls = column![self.player_bar(), seek::seek(n, c)].spacing(SPACE_50 + below).align_x(Alignment::Center).width(middle);
         // The speaker's picture a bar button's: its blank is the gap to the line.
         let speaker = self.pictures.player.1[crate::speaker(n.volume, false)].clone();
         let speaker = mouse_area(bar::icon(speaker)).on_press(Message::Mute).interaction(mouse::Interaction::Pointer);
         let volume = row![speaker, seek::volume(n.volume, c, Message::Volume)].align_y(Alignment::Center);
         let volume = container(volume).width(side).height(SONG).align_x(Horizontal::Right).align_y(Alignment::Center);
-        row![song, controls, volume].spacing(GAP_3).height(SONG + below).into()
+        row![song, controls, volume].spacing(SPACE_150).height(SONG + below).into()
     }
 
     /// Shuffle, previous, play / pause, next, repeat as Caelestia's media buttons (his
@@ -527,7 +527,7 @@ impl Library {
                 let lit = on(i) || i == PLAY;
                 let (face, words) = if lit { (c.primary, c.on_primary) } else { (c.secondary_container, c.on_surface) };
                 let picture = image(self.pictures.player.0[pictures[i]][lit as usize].clone()).width(ICON_LG as f32).height(ICON_LG as f32);
-                let look = Look { face, words, rest: [if on(i) { ROUND_MEDIUM } else { ROUND_FULL }; 4], held: Some(ROUND_SMALL) };
+                let look = Look { face, words, rest: [if on(i) { CORNER_MEDIUM } else { CORNER_FULL }; 4], held: Some(CORNER_SMALL) };
                 let width = match i {
                     SHUFFLE | REPEAT => Width::Fixed(side),
                     PLAY => Width::Fill,
@@ -536,7 +536,7 @@ impl Library {
                 press::item(picture, look, Some(Message::Player(i)), width)
             })
             .collect();
-        press::row(items, GAP_1, CONTROL_LG).into()
+        press::row(items, SPACE_50, CONTROL_LG).into()
     }
 
     /// The shown record's save to playlist and send to queue, in the big window only (his
@@ -559,7 +559,7 @@ impl Library {
         // Pictures only (his ask 2026-11-08: the pill gone, as the player's), a gap-1 apart
         // as the bar's items; each one's place kept for its menu.
         let cells = [SAVE, page::QUEUE].into_iter().map(|k| measured(mouse_area(face(k)).on_press(press(k)).interaction(mouse::Interaction::Pointer), move |at| Message::PageCell(s, k, at)).into());
-        Some(row(cells).spacing(GAP_1).into())
+        Some(row(cells).spacing(SPACE_50).into())
     }
 
     /// Big box page `page`: the wall or an artist's albums, Search, a list scrolling on
@@ -579,7 +579,7 @@ impl Library {
             (2, Shown::Playlist(_)) => self.scrolled(self.playlist_rows(), s),
             (3, _) => {
                 let words = self.words.get(&words::key(&self.now));
-                container(lyrics::lyrics(words, self.now.loaded().then_some(&self.now), c)).padding([0.0, GAP_3]).into()
+                container(lyrics::lyrics(words, self.now.loaded().then_some(&self.now), c)).padding([0.0, SPACE_150]).into()
             }
             (4, Shown::Album(a)) => self.scrolled(self.credits(a, self.release(a)), s),
             (5, Shown::Album(a)) => self.scrolled(self.discography(a, self.release(a)), s),
@@ -641,5 +641,5 @@ fn drawer_width() -> f32 {
 /// The small box's big box: `ACROSS` of the wall's covers, a gap-2 round and between
 /// them, beside the wall's bar a gap-2 in (`wall_page`), so the wall shows whole covers.
 pub fn big_width() -> f32 {
-    GAP_2 + bar::THICK + ACROSS * (crate::music::wall().1 + GAP_2) + GAP_2
+    SPACE_100 + bar::THICK + ACROSS * (crate::music::wall().1 + SPACE_100) + SPACE_100
 }

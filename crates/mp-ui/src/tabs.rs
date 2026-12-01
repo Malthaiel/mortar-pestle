@@ -3,7 +3,7 @@
 //! across, each tab a picture over its name in the middle of its slot, the picked one
 //! `accent`, the rest `muted`; a 3-tall `accent` line under the picked tab, as wide as it,
 //! sliding to a new pick (`pill::Highlight::under`); a `hairline` under the whole row; the
-//! hover patch round a tab (`ROUND_MEDIUM`, Caelestia's state layer); the wheel steps along.
+//! hover patch round a tab (`CORNER_MEDIUM`, Caelestia's state layer); the wheel steps along.
 use iced::mouse::ScrollDelta;
 use iced::widget::{Space, column, container, image, mouse_area, row, text};
 use iced::{Alignment, Element, Length, Padding};
@@ -12,7 +12,7 @@ use crate::MEDIUM;
 use crate::colours::Colours;
 use crate::icon::Pair;
 use crate::pill::Highlight;
-use crate::style::{ICON_LG, LINE_TIGHT, ROUND_MEDIUM, SMALL, STROKE};
+use crate::style::{ICON_LG, LINE_TIGHT, CORNER_MEDIUM, SMALL, STROKE};
 
 /// Caelestia's `tabIndicatorSpacing`: over the tabs, and between a tab and its line.
 const SPACE: f32 = 5.0;
@@ -48,7 +48,7 @@ pub fn tabs<'a, M: Clone + 'a>(tabs: Vec<(&'a Pair, &'a str)>, picked: usize, pi
     };
     // The spaces round each tab are no tab: no patch on them.
     let spaces = (0..tabs.len()).flat_map(|i| [3 * i, 3 * i + 2]).collect();
-    let bar = Highlight::new(items(*c), items(*c), Some(3 * picked + 1), None, c).across().accent(c.primary).under(LINE).corner(ROUND_MEDIUM).skip(spaces);
+    let bar = Highlight::new(items(*c), items(*c), Some(3 * picked + 1), None, c).across().accent(c.primary).under(LINE).corner(CORNER_MEDIUM).skip(spaces);
     let (last, wheel) = (tabs.len().saturating_sub(1), picks.clone());
     let bar = mouse_area(bar).on_scroll(move |delta| {
         let y = match delta {

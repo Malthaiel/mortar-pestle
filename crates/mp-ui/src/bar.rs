@@ -1,6 +1,6 @@
 //! The default button bar, used wherever buttons sit in a pill (his call
 //! 2026-10-31: one component copied everywhere, the strip's size): a track 40 thick
-//! (`STRIP_PILL`), fully round (Caelestia's tabs, `style::ROUND_FULL`), its items a gap-1 apart and a
+//! (`STRIP_PILL`), fully round (Caelestia's tabs, `style::CORNER_FULL`), its items a gap-1 apart and a
 //! gap-1 in from each end, the accent pill 32 thick (`SLOT`: the track less a gap-1 each
 //! side) resting on one item or none, the hovered one under Noctalia's patch
 //! (`pill::Highlight`). Down a column (the strip) or across a row (the music
@@ -22,12 +22,12 @@ use iced::{Alignment, Color, Element, Padding, border};
 
 use crate::colours::Colours;
 use crate::pill::Highlight;
-use crate::style::{BODY, FADED, GAP_1, GAP_2, ICON, LINE_TIGHT, ROUND_FULL, STRIP_PILL};
+use crate::style::{BODY, FADED, SPACE_50, SPACE_100, ICON, LINE_TIGHT, CORNER_FULL, STRIP_PILL};
 
 /// The track's thickness.
 pub const THICK: f32 = STRIP_PILL;
 /// An item's thickness, and the accent pill's.
-pub const SLOT: f32 = THICK - 2.0 * GAP_1;
+pub const SLOT: f32 = THICK - 2.0 * SPACE_50;
 
 pub struct Bar<'a, Message> {
     plain: Vec<Element<'a, Message>>,
@@ -91,7 +91,7 @@ pub fn faded<'a, Message: 'a>(picture: image::Handle) -> Element<'a, Message> {
 /// A word item: `words` in `colour`, 8 each side, `SLOT` thick, on one line (the File
 /// Explorer's Undo and path pieces, Settings' choices); out of reach, `colour` at `FADED`.
 pub fn word<'a, Message: 'a>(words: impl text::IntoFragment<'a>, colour: Color) -> Element<'a, Message> {
-    container(text(words).size(BODY).line_height(LINE_TIGHT).color(colour).wrapping(text::Wrapping::None)).padding([0.0, GAP_2]).height(SLOT).align_y(Alignment::Center).into()
+    container(text(words).size(BODY).line_height(LINE_TIGHT).color(colour).wrapping(text::Wrapping::None)).padding([0.0, SPACE_100]).height(SLOT).align_y(Alignment::Center).into()
 }
 
 impl<'a, Message: 'a> From<Bar<'a, Message>> for Element<'a, Message> {
@@ -99,7 +99,7 @@ impl<'a, Message: 'a> From<Bar<'a, Message>> for Element<'a, Message> {
         let across = b.across;
         let alone = b.plain.is_empty();
         let line = |items: Vec<Element<'a, Message>>| -> Element<'a, Message> {
-            if across { row(items).spacing(GAP_1).padding([0.0, GAP_1]).align_y(Alignment::Center).into() } else { column(items).spacing(GAP_1).padding([GAP_1, 0.0]).align_x(Alignment::Center).into() }
+            if across { row(items).spacing(SPACE_50).padding([0.0, SPACE_50]).align_y(Alignment::Center).into() } else { column(items).spacing(SPACE_50).padding([SPACE_50, 0.0]).align_x(Alignment::Center).into() }
         };
         // The pick stands off its track: `ground` on Search's `wash` track, `wash` on the card.
         let c = b.colours;
@@ -109,18 +109,18 @@ impl<'a, Message: 'a> From<Bar<'a, Message>> for Element<'a, Message> {
             pill = pill.across();
         }
         let content: Element<'a, Message> = match b.lead {
-            Some(lead) if alone => container(lead).padding(if across { [0.0, GAP_1] } else { [GAP_1, 0.0] }).into(),
-            Some(lead) if across => row![container(lead).padding(Padding { left: GAP_1, ..Padding::ZERO }), pill].align_y(Alignment::Center).into(),
-            Some(lead) => column![container(lead).padding(Padding { top: GAP_1, ..Padding::ZERO }), pill].align_x(Alignment::Center).into(),
+            Some(lead) if alone => container(lead).padding(if across { [0.0, SPACE_50] } else { [SPACE_50, 0.0] }).into(),
+            Some(lead) if across => row![container(lead).padding(Padding { left: SPACE_50, ..Padding::ZERO }), pill].align_y(Alignment::Center).into(),
+            Some(lead) => column![container(lead).padding(Padding { top: SPACE_50, ..Padding::ZERO }), pill].align_x(Alignment::Center).into(),
             None => pill.into(),
         };
         let content: Element<'a, Message> = match b.tail {
-            Some(tail) if across => row![content, container(tail).padding(Padding { right: GAP_1, ..Padding::ZERO })].align_y(Alignment::Center).into(),
-            Some(tail) => column![content, container(tail).padding(Padding { bottom: GAP_1, ..Padding::ZERO })].align_x(Alignment::Center).into(),
+            Some(tail) if across => row![content, container(tail).padding(Padding { right: SPACE_50, ..Padding::ZERO })].align_y(Alignment::Center).into(),
+            Some(tail) => column![content, container(tail).padding(Padding { bottom: SPACE_50, ..Padding::ZERO })].align_x(Alignment::Center).into(),
             None => content,
         };
         let track = b.track;
-        let bar = container(content).style(move |_| container::Style { background: Some(track.into()), border: border::rounded(ROUND_FULL), ..Default::default() });
+        let bar = container(content).style(move |_| container::Style { background: Some(track.into()), border: border::rounded(CORNER_FULL), ..Default::default() });
         if across { bar.height(THICK).align_y(Alignment::Center).into() } else { bar.width(THICK).align_x(Alignment::Center).into() }
     }
 }

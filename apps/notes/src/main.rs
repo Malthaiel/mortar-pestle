@@ -22,7 +22,7 @@ use mp_ui::icon::Pair;
 use mp_ui::measured::measured;
 use mp_ui::pill::{self, Highlight};
 use mp_ui::seam::{self, Seam};
-use mp_ui::style::{BODY, GAP_1, GAP_2, GAP_3, GAP_4, ICON, ICON_SM, LINE_TIGHT, ROUND_MEDIUM};
+use mp_ui::style::{BODY, SPACE_50, SPACE_100, SPACE_150, SPACE_200, ICON, ICON_SM, LINE_TIGHT, CORNER_MEDIUM};
 use mp_ui::page::{self, doc, icons, links};
 use mp_ui::{FONT_TTF, MEDIUM, ask, pic, scroll, search};
 
@@ -651,11 +651,11 @@ impl Notes {
 
     fn view(&self) -> Element<'_, Message> {
         let c = self.colours;
-        let body = row![container(self.side()).width(self.seam.width()).height(Length::Fill), self.seam.edge().map(Message::Seam), column![self.top(), self.page()].spacing(GAP_2).width(Length::Fill)].padding(GAP_2);
+        let body = row![container(self.side()).width(self.seam.width()).height(Length::Fill), self.seam.edge().map(Message::Seam), column![self.top(), self.page()].spacing(SPACE_100).width(Length::Fill)].padding(SPACE_100);
         let mut layers: Vec<Element<'_, Message>> = vec![body.into()];
         if self.menu {
             let items = self.menu_items();
-            let at = Point::new(self.switch.x, self.switch.y - drop::height(&items) - GAP_1);
+            let at = Point::new(self.switch.x, self.switch.y - drop::height(&items) - SPACE_50);
             layers.push(drop::layer(items, Some(&self.pictures.check), c, at, self.size, Message::Menu(false)));
         }
         if let Some((path, at)) = &self.context {
@@ -710,14 +710,14 @@ impl Notes {
                 };
                 // Its picked picture, after the arrow and before the name (Iconize's).
                 let picture = self.picks.letter(&e.path).map(|l| text(l.to_string()).font(icons::FONT).size(ICON as f32).line_height(Pixels(ICON as f32)).color(c.on_surface).wrapping(text::Wrapping::None));
-                let line = row![space().width(e.depth as f32 * GAP_4), arrow].push(picture).push(text(e.name.as_str()).size(BODY).line_height(LINE_TIGHT).color(c.on_surface).wrapping(text::Wrapping::None)).spacing(GAP_1).align_y(Alignment::Center);
+                let line = row![space().width(e.depth as f32 * SPACE_200), arrow].push(picture).push(text(e.name.as_str()).size(BODY).line_height(LINE_TIGHT).color(c.on_surface).wrapping(text::Wrapping::None)).spacing(SPACE_50).align_y(Alignment::Center);
                 let cell = pill::row(line);
                 if lit { cell.into() } else { mouse_area(cell).on_press(Message::Pick(e.path.clone(), e.kind)).on_right_press(Message::Context(Some(e.path.clone()))).interaction(mouse::Interaction::Pointer).into() }
             }))
             .into()
         };
         let list = scroll::list(Highlight::new(draw(false), draw(true), here, None, &c), c).height(Length::Fill);
-        column![list, self.switcher()].spacing(GAP_2).into()
+        column![list, self.switcher()].spacing(SPACE_100).into()
     }
 
     /// The vault switcher (Obsidian's, at the side list's foot): the vault's name on the
@@ -731,7 +731,7 @@ impl Notes {
             space::horizontal(),
             image(self.pictures.up.get(false)).width(ICON_SM as f32).height(ICON_SM as f32)
         ]
-        .spacing(GAP_3)
+        .spacing(SPACE_150)
         .align_y(Alignment::Center);
         let cell = pill::row(line);
         let press = mouse_area(cell).on_press(if self.root.is_some() { Message::Menu(!self.menu) } else { Message::AddVault }).interaction(mouse::Interaction::Pointer);
@@ -768,15 +768,15 @@ impl Notes {
         let c = self.colours;
         let wide = (self.size.width * PROMPT_MOST).min(PROMPT);
         let across = if self.size.width <= NARROW { 3 } else { 5 };
-        let inner = wide - 2.0 * GAP_3;
+        let inner = wide - 2.0 * SPACE_150;
         // Each tile the shared one (`tile::named`: its name on one line, cut at its edge,
         // his pick 2026-11-24 over Iconize's wrapped names), Iconize's room round it, the
         // whole cell pressable and taking the cursor as the pointer comes onto it.
-        let words = inner / across as f32 - 2.0 * GAP_2;
+        let words = inner / across as f32 - 2.0 * SPACE_100;
         let tile = |i: usize, lit: bool| -> Element<'a, Message> {
             let name = p.shown[i];
             let picture = container(text(icons::letter(name).map(String::from).unwrap_or_default()).font(icons::FONT).size(TILE_PICTURE).line_height(Pixels(TILE_PICTURE)).color(c.on_surface)).width(words).align_x(Alignment::Center);
-            let cell = container(mp_ui::tile::named(picture, name, words, Message::PickerPick(Some(i)), &c)).padding([GAP_4, GAP_2]).width(Length::Fill);
+            let cell = container(mp_ui::tile::named(picture, name, words, Message::PickerPick(Some(i)), &c)).padding([SPACE_200, SPACE_100]).width(Length::Fill);
             if lit {
                 return cell.into();
             }
@@ -785,7 +785,7 @@ impl Notes {
         };
         let loaded = p.loaded.min(p.shown.len());
         // Every row as tall: the tile's height (`tile::height`) and its room.
-        let high = 2.0 * GAP_4 + mp_ui::tile::height(TILE_PICTURE);
+        let high = 2.0 * SPACE_200 + mp_ui::tile::height(TILE_PICTURE);
         // Only rows within a list's height of what shows are tiles; the rest are room as
         // tall (his ask 2026-11-24: "they all shouldnt load at once"), so a long list costs
         // what a short one does. Each section's room above and below always there, so the
@@ -818,12 +818,12 @@ impl Notes {
             };
             let count = rows.last().map_or(0, |r| r.1) - first;
             let room = rows.len() * across;
-            parts.push(Highlight::new(grid(false), grid(true), p.cursor.checked_sub(first).filter(|&i| i < count), None, &c).grid().corner(ROUND_MEDIUM).skip((count..room).collect()).into());
+            parts.push(Highlight::new(grid(false), grid(true), p.cursor.checked_sub(first).filter(|&i| i < count), None, &c).grid().corner(CORNER_MEDIUM).skip((count..room).collect()).into());
             parts.push(space().height(below).into());
         };
         let mut parts: Vec<Element<'a, Message>> = Vec::new();
         if p.shown.is_empty() {
-            parts.push(container(text("No results").size(BODY).line_height(LINE_TIGHT).color(c.on_surface_variant)).padding([GAP_4, GAP_2]).into());
+            parts.push(container(text("No results").size(BODY).line_height(LINE_TIGHT).color(c.on_surface_variant)).padding([SPACE_200, SPACE_100]).into());
         } else if p.recent > 0 {
             section(Some("Recently Used"), 0, p.recent, &mut parts);
             section(Some("All Icons"), p.recent, loaded, &mut parts);
@@ -832,8 +832,8 @@ impl Notes {
         }
         let list = scroll::list(Column::with_children(parts), c).id(picker_list()).on_scroll(|v| Message::PickerScrolled(v.absolute_offset().y, v.absolute_offset().y + 2.0 * v.bounds().height >= v.content_bounds().height)).height(Length::Shrink);
         let field = search::field(picker_field(), "Search Icons", &p.query, Message::PickerType, Some(Message::PickerPick(None)), true, Length::Fill, &self.pictures.glass, &c);
-        let body = column![field, measured(list, Message::PickerList)].spacing(GAP_3).width(inner);
-        let card = ask::bare(container(body).max_height(self.size.height * PROMPT_HIGH - 2.0 * GAP_3), &c);
+        let body = column![field, measured(list, Message::PickerList)].spacing(SPACE_150).width(inner);
+        let card = ask::bare(container(body).max_height(self.size.height * PROMPT_HIGH - 2.0 * SPACE_150), &c);
         ask::over_at(card, (self.size.height * (1.0 - PROMPT_HIGH) / 2.0).round(), Message::PickerClose, &c)
     }
 
@@ -855,7 +855,7 @@ impl Notes {
         .skip(skip);
         let (folders, name) = self.place();
         let place = row![text(folders).size(BODY).line_height(LINE_TIGHT).color(c.on_surface_variant).wrapping(text::Wrapping::None), text(name).size(BODY).line_height(LINE_TIGHT).color(c.on_surface).wrapping(text::Wrapping::None)];
-        row![history, container(place).clip(true)].spacing(GAP_3).align_y(Alignment::Center).height(bar::THICK).into()
+        row![history, container(place).clip(true)].spacing(SPACE_150).align_y(Alignment::Center).height(bar::THICK).into()
     }
 
     /// The open page's folders inside the vault ("Knowledge / Plans / ") and its name.
@@ -876,7 +876,7 @@ impl Notes {
             Shown::Nothing => space().into(),
             Shown::Page(p) => {
                 let look = self.reading.look(c, &self.pictures.tick, &self.pictures.copy, &self.pictures.copied);
-                let drawn = container(p.view(&look).map(Message::Page)).padding([0.0, GAP_4]).width(Length::Fill).align_x(Alignment::Center);
+                let drawn = container(p.view(&look).map(Message::Page)).padding([0.0, SPACE_200]).width(Length::Fill).align_x(Alignment::Center);
                 scroll::list(drawn, c).id(page_id()).height(Length::Fill).into()
             }
             Shown::Picture(h) => container(image(h.clone()).content_fit(ContentFit::ScaleDown)).center(Length::Fill).into(),

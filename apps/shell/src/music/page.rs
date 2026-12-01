@@ -16,7 +16,7 @@ use mp_ui::bar::SLOT;
 use mp_ui::drag::Reorder;
 use mp_ui::pic;
 use mp_ui::press::{self, Look};
-use mp_ui::style::{BODY, GAP_1, GAP_2, GAP_3, GAP_JOIN, ICON, ICON_LG, LINE_TIGHT, PANEL_PAD, ROUND_MEDIUM, ROUND_XLARGER, ROUND_XS, SMALL, TITLE};
+use mp_ui::style::{BODY, SPACE_50, SPACE_100, SPACE_150, SPACE_25, ICON, ICON_LG, LINE_TIGHT, PANEL_PAD, CORNER_MEDIUM, CORNER_EXTRA_LARGE_INCREASED, CORNER_EXTRA_SMALL, SMALL, TITLE};
 
 use crate::music::library::{self, Album};
 use crate::music::playlist::Target;
@@ -27,16 +27,16 @@ use mp_ui::drop::Pair;
 
 /// The big window's cover in its media band: the band's height less a gap-3 each side
 /// (his pick 2026-11-04: the cover shrinks rather than the box grows).
-pub const COVER: f32 = crate::music::main_page::BAND - 2.0 * GAP_3;
+pub const COVER: f32 = crate::music::main_page::BAND - 2.0 * SPACE_150;
 /// A cover's corner (his ask 2026-11-21, rounded): the box round it (`boxed`,
 /// `mp_ui::style::SECTION_CORNER`) less the gap from the box's edge, so the gap runs evenly round the
 /// corner (his pick "Even gap, each place", as the boxes in the drawer). The main
 /// page's cover sits a gap-3 in (`record`): square (his pick 2026-11-21, 8 while the
 /// sections were 20).
-pub const COVER_CORNER: f32 = mp_ui::style::SECTION_CORNER - GAP_3;
+pub const COVER_CORNER: f32 = mp_ui::style::SECTION_CORNER - SPACE_150;
 /// The wall's and an artist's tiles and the playing song's cover, a gap-2 in: 4 (12
 /// while the sections were 20).
-pub const TILE_CORNER: f32 = mp_ui::style::SECTION_CORNER - GAP_2;
+pub const TILE_CORNER: f32 = mp_ui::style::SECTION_CORNER - SPACE_100;
 /// The album bar's buttons (the main page's), by kind: where each was laid out is kept
 /// for its menu.
 pub const CELLS: usize = 2;
@@ -67,12 +67,12 @@ impl Tab {
 /// only (and 6 exactly so the spacing is even)").
 const SHOWN: f32 = 6.0;
 /// A list row's height: `SHOWN` fill the big box's page inside the list's margin
-/// (`mp_ui::scroll::margin`, `PANEL_PAD` over and under: the calendar's hours), `GAP_JOIN`
+/// (`mp_ui::scroll::margin`, `PANEL_PAD` over and under: the calendar's hours), `SPACE_25`
 /// apart (his ask 2026-11-24, the calendar's hour boxes): 45.
-pub const ROW: f32 = (crate::music::main_page::PAGE - 2.0 * PANEL_PAD - (SHOWN - 1.0) * GAP_JOIN) / SHOWN;
+pub const ROW: f32 = (crate::music::main_page::PAGE - 2.0 * PANEL_PAD - (SHOWN - 1.0) * SPACE_25) / SHOWN;
 /// A playlist row's cover (his ask 2026-11-06, Spotify's): the row less a gap-1 over and
 /// under (as tall as its two lines of words until 2026-11-24, his ask "larger").
-pub const ROW_COVER: f32 = ROW - 2.0 * GAP_1;
+pub const ROW_COVER: f32 = ROW - 2.0 * SPACE_50;
 
 /// Text's end pad in a bar cell: the gap above and below its capitals, + 2
 /// (Windows' `.strip-value` / `.strip-name > span` padding-right, from the font's own
@@ -178,7 +178,7 @@ impl Library {
             None => mp_ui::cover::blank(text(initials(lead.map_or(&a.artist, |p| &p.name))).size(SMALL).line_height(LINE_TIGHT).color(c.on_surface_variant), side, side / 2.0, &c),
         };
         let name = rich_text![span::<(), _>(&a.artist).underline(lead.is_some() && self.hovered.as_deref() == Some(ARTIST_NAME))].size(BODY).line_height(LINE_TIGHT).color(c.on_surface);
-        let link = row![photo, name].spacing(GAP_2).align_y(Alignment::Center);
+        let link = row![photo, name].spacing(SPACE_100).align_y(Alignment::Center);
         let Some(p) = lead else { return link.into() };
         let open = Message::Artist(Artist { id: p.id.clone(), name: p.name.clone(), about: String::new() });
         mouse_area(link).on_press(open).on_enter(Message::Hover(ARTIST_NAME.into(), true)).on_exit(Message::Hover(ARTIST_NAME.into(), false)).interaction(mouse::Interaction::Pointer).into()
@@ -266,16 +266,16 @@ impl Library {
             };
             parts.push(self.list(tracks.len(), rest, face, |k| Some(Message::Song(tracks[k].0)), |k| Some(Message::SongMenu(Target::Song(tracks[k].0))), false));
         }
-        column(parts).spacing(GAP_2).into()
+        column(parts).spacing(SPACE_100).into()
     }
 
     /// Rows a column, each its own Caelestia button (his ask 2026-11-24: "see in the
     /// calendar how the one hour blocks are in a caelestia button pills? ... each track in
-    /// its own one"): `raised`, `GAP_JOIN` apart, `ROW` tall, joined as the hour boxes
-    /// (`press::joined`: round at the list's two ends, `ROUND_XS` where two meet), the
-    /// hover patch under the pointer, the corners easing to `ROUND_MEDIUM` while held
+    /// its own one"): `raised`, `SPACE_25` apart, `ROW` tall, joined as the hour boxes
+    /// (`press::joined`: round at the list's two ends, `CORNER_EXTRA_SMALL` where two meet), the
+    /// hover patch under the pointer, the corners easing to `CORNER_MEDIUM` while held
     /// (Settings' side list); the row `rest` (the playing song) `accent` with `on_accent`
-    /// words (his ask) and round all over (`ROUND_XLARGER`, Settings' picked row: his
+    /// words (his ask) and round all over (`CORNER_EXTRA_LARGE_INCREASED`, Settings' picked row: his
     /// ask 2026-11-24), its colour and corners easing from row to row. A row with a message takes
     /// clicks (on release), one with a menu right-clicks; one with neither is a plain
     /// face. `drag`: a row held lifts and is dragged into a new place (piece C, Windows'
@@ -287,9 +287,9 @@ impl Library {
                 let on = rest == Some(i);
                 let (fill, words) = if on { (c.primary, c.on_primary) } else { (c.surface_container_high, c.on_surface) };
                 // The playing row round all over, as Settings' picked row (his ask 2026-11-24).
-                let rest = if on { [ROUND_XLARGER; 4] } else { press::joined(i, n, ROUND_XS) };
-                let look = Look { face: fill, words, rest, held: Some(ROUND_MEDIUM) };
-                let mut row = press::button(face(i, on), look, pick(i)).height(ROW).padding([0.0, GAP_3]);
+                let rest = if on { [CORNER_EXTRA_LARGE_INCREASED; 4] } else { press::joined(i, n, CORNER_EXTRA_SMALL) };
+                let look = Look { face: fill, words, rest, held: Some(CORNER_MEDIUM) };
+                let mut row = press::button(face(i, on), look, pick(i)).height(ROW).padding([0.0, SPACE_150]);
                 if drag {
                     row = row.shared();
                 }
@@ -299,7 +299,7 @@ impl Library {
                 }
             })
             .collect();
-        if drag { Reorder::new(rows).spacing(GAP_JOIN).on_drag(|i| Message::Lift(Held::Row(i)), Message::MoveRow).into() } else { column(rows).spacing(GAP_JOIN).into() }
+        if drag { Reorder::new(rows).spacing(SPACE_25).on_drag(|i| Message::Lift(Held::Row(i)), Message::MoveRow).into() } else { column(rows).spacing(SPACE_25).into() }
     }
 
     /// One row (Windows' `TrackRow`): a number if it has one, a playlist song's cover
@@ -317,28 +317,28 @@ impl Library {
         let (bright, muted) = if on { (c.on_primary, c.on_primary) } else { (c.on_surface, c.on_surface_variant) };
         let words = |s: &'a str, size: f32, colour: Color| text(s).size(size).line_height(LINE_TIGHT).color(colour).wrapping(text::Wrapping::None);
         let side = ICON_LG as f32;
-        let count = |icon: &Pair, s: String| -> Element<'a, Message> { row![image(icon.get(on)).width(side).height(side), text(s).size(TITLE).line_height(LINE_TIGHT).color(muted)].spacing(GAP_1).align_y(Alignment::Center).into() };
+        let count = |icon: &Pair, s: String| -> Element<'a, Message> { row![image(icon.get(on)).width(side).height(side), text(s).size(TITLE).line_height(LINE_TIGHT).color(muted)].spacing(SPACE_50).align_y(Alignment::Center).into() };
         let mut parts: Vec<Element<'a, Message>> = Vec::new();
         if let Some(n) = number {
             parts.push(container(text(n.to_string()).size(TITLE).line_height(LINE_TIGHT).color(muted)).width(number_width()).into());
         }
         parts.extend(cover);
         parts.push(container(column![words(title, TITLE, bright), words(sub, BODY, muted)]).width(Length::Fill).clip(true).into());
-        parts.push(row(readouts.into_iter().map(|(icon, s)| count(icon, s)).chain(after)).spacing(2.0 * GAP_3).align_y(Alignment::Center).into());
-        row(parts).spacing(GAP_3).align_y(Alignment::Center).width(Length::Fill).into()
+        parts.push(row(readouts.into_iter().map(|(icon, s)| count(icon, s)).chain(after)).spacing(2.0 * SPACE_150).align_y(Alignment::Center).into());
+        row(parts).spacing(SPACE_150).align_y(Alignment::Center).width(Length::Fill).into()
     }
 
     /// A list's name over a line (a disc's, a search's three lists), in line with the
     /// rows' words (`list`'s side pad).
     pub fn heading<'a>(&self, words: String, first: bool) -> Element<'a, Message> {
         let c = self.colours;
-        let words = container(text(words).size(SMALL).line_height(LINE_TIGHT).color(c.outline)).padding(Padding { top: if first { GAP_1 } else { GAP_3 }, right: GAP_3, bottom: GAP_2, left: GAP_3 });
+        let words = container(text(words).size(SMALL).line_height(LINE_TIGHT).color(c.outline)).padding(Padding { top: if first { SPACE_50 } else { SPACE_150 }, right: SPACE_150, bottom: SPACE_100, left: SPACE_150 });
         column![words, container(space()).height(1).width(Length::Fill).style(move |_| container::background(c.outline_variant))].into()
     }
 
     /// Faint words where a list goes: loading, nothing found, no answer.
     pub fn note<'a>(&self, words: impl text::IntoFragment<'a>) -> Element<'a, Message> {
-        container(text(words).size(BODY).color(self.colours.outline)).padding([GAP_3, GAP_2]).into()
+        container(text(words).size(BODY).color(self.colours.outline)).padding([SPACE_150, SPACE_100]).into()
     }
 }
 
@@ -384,6 +384,6 @@ mod tests {
     fn six_rows_fill_the_big_box_on_whole_dots() {
         let m = mp_ui::scroll::margin();
         assert_eq!(ROW.fract(), 0.0, "a row lands on whole dots");
-        assert_eq!(m.top + SHOWN * ROW + (SHOWN - 1.0) * GAP_JOIN + m.bottom, crate::music::main_page::PAGE);
+        assert_eq!(m.top + SHOWN * ROW + (SHOWN - 1.0) * SPACE_25 + m.bottom, crate::music::main_page::PAGE);
     }
 }

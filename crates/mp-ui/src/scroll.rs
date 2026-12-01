@@ -29,7 +29,7 @@ use iced::{Color, Element, Event, Length, Padding, Point, Rectangle, Renderer, S
 
 use crate::colours::Colours;
 use crate::motion::{self, Tween};
-use crate::style::{CONTROL, PANEL_PAD, ROUND_FULL, SCROLL_ALPHA, SCROLL_BAR};
+use crate::style::{CONTROL, PANEL_PAD, CORNER_FULL, SCROLL_ALPHA, SCROLL_BAR};
 
 /// The padding round a list filling a card, its bar in the card's right margin (the
 /// calendar's hours, then the music box's lists: his ask 2026-11-24, "the same thing"):
@@ -231,7 +231,7 @@ fn look(c: Colours, shown: Rc<Cell<f32>>) -> impl Fn(&Theme, scrollable::Status)
     move |_, _| {
         let alpha = SCROLL_ALPHA * shown.get();
         let shown = |colour: Color| Color { a: colour.a * alpha, ..colour };
-        let rail = scrollable::Rail { background: Some(shown(c.outline_variant).into()), border: border::rounded(ROUND_FULL), scroller: scrollable::Scroller { background: shown(c.on_surface_variant).into(), border: border::rounded(ROUND_FULL) } };
+        let rail = scrollable::Rail { background: Some(shown(c.outline_variant).into()), border: border::rounded(CORNER_FULL), scroller: scrollable::Scroller { background: shown(c.on_surface_variant).into(), border: border::rounded(CORNER_FULL) } };
         scrollable::Style {
             container: container::Style::default(),
             vertical_rail: rail,
@@ -280,7 +280,7 @@ impl Bar {
             return;
         }
         let shown = |colour: Color| Color { a: colour.a * a, ..colour };
-        let quad = |bounds: Rectangle| renderer::Quad { bounds, border: border::rounded(ROUND_FULL), ..renderer::Quad::default() };
+        let quad = |bounds: Rectangle| renderer::Quad { bounds, border: border::rounded(CORNER_FULL), ..renderer::Quad::default() };
         let (x, ratio) = (list.x + list.width - SCROLL_BAR, list.height / full);
         renderer.fill_quad(quad(Rectangle { x, y: list.y, width: SCROLL_BAR, height: list.height }), shown(c.outline_variant));
         let handle = Rectangle { x, y: list.y + scrolled * ratio, width: SCROLL_BAR, height: (list.height * ratio).max(2.0) };

@@ -19,7 +19,7 @@ use iced::time::Instant;
 use iced::{Background, Color, Element, Event, Length, Pixels, Point, Radians, Rectangle, Renderer, Size, Theme, window};
 use mp_ui::colours::Colours;
 use mp_ui::motion::{self, Tween};
-use mp_ui::style::{BODY, GAP_1, GAP_3, LINE};
+use mp_ui::style::{BODY, SPACE_50, SPACE_150, LINE};
 
 use crate::music::now::{self, Command, Now};
 use crate::music::words::{Line, Words};
@@ -27,7 +27,7 @@ use crate::music::words::{Line, Words};
 /// The words' state mark (Windows' `LyricsState` dot).
 const DOT: f32 = 7.0;
 /// A line of words: Windows' `.lyric-line` padding 4 / 12.
-const PAD: Size = Size::new(GAP_3, GAP_1);
+const PAD: Size = Size::new(SPACE_150, SPACE_50);
 
 fn words_text<T>(content: T, width: f32) -> text::Text<T> {
     text::Text {
@@ -93,7 +93,7 @@ impl Lyrics<'_> {
             return;
         }
         let synced = self.synced();
-        let mut y = if synced { GAP_3 } else { 0.0 };
+        let mut y = if synced { SPACE_150 } else { 0.0 };
         let laid = lines
             .iter()
             .map(|l| {
@@ -105,7 +105,7 @@ impl Lyrics<'_> {
                 (top, h, if l.text.is_empty() { width } else { (b.width + 2.0 * PAD.width).ceil().min(width) })
             })
             .collect();
-        s.laid = (id, width, laid, y + if synced { GAP_3 } else { 0.0 });
+        s.laid = (id, width, laid, y + if synced { SPACE_150 } else { 0.0 });
         s.glow = lines.iter().map(|_| [Tween::new(0.0, motion::SPATIAL), Tween::new(0.0, motion::SPATIAL)]).collect();
         (s.sung, s.hover) = (None, None);
         s.scroll.set(0.0);
@@ -244,10 +244,10 @@ impl<Message> Widget<Message, Theme, Renderer> for Lyrics<'_> {
                 (_, Some(Words::Failed)) => ("Couldn't get the words", c.on_surface),
                 _ => ("Finding words", c.on_surface_variant),
             };
-            let d = Rectangle::new(Point::new((b.center_x() - DOT / 2.0).round(), b.y + GAP_3), Size::new(DOT, DOT));
+            let d = Rectangle::new(Point::new((b.center_x() - DOT / 2.0).round(), b.y + SPACE_150), Size::new(DOT, DOT));
             renderer.fill_quad(quad(d, DOT / 2.0), c.outline.scale_alpha(0.5));
             let t = text::Text { align_x: text::Alignment::Center, wrapping: text::Wrapping::None, ..words_text(words.to_string(), b.width) };
-            renderer.fill_text(t, Point::new(b.center_x(), d.y + DOT + GAP_3), colour, b);
+            renderer.fill_text(t, Point::new(b.center_x(), d.y + DOT + SPACE_150), colour, b);
             return;
         }
         let synced = self.synced();

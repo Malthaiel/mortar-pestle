@@ -27,7 +27,7 @@ use iced::{Alignment, Element, Font, Length, Padding, Pixels, Point, Size, Task,
 use crate::colours::Colours;
 use crate::pill::Highlight;
 use crate::scroll;
-use crate::style::{CONTROL_SM, GAP_1, GAP_2, GAP_3, ICON, ICON_SM, LINE_TIGHT, MENU_INSET, MENU_RULE, ROUND_LARGE, ROUND_MEDIUM, SMALL, STROKE, shadow};
+use crate::style::{CONTROL_SM, SPACE_50, SPACE_100, SPACE_150, ICON, ICON_SM, LINE_TIGHT, MENU_INSET, MENU_RULE, CORNER_LARGE, CORNER_MEDIUM, SMALL, STROKE, shadow};
 use crate::{BOLD, MEDIUM};
 
 pub use crate::icon::Pair;
@@ -86,7 +86,7 @@ pub fn layer<'a, M: Clone + 'a>(items: Vec<Item<'a, M>>, check: Option<&Pair>, c
     let y = at.y.clamp(0.0, (window.height - tall).max(0.0)).round();
     let chrome = move |_: &iced::Theme| container::Style {
         background: Some(c.surface_container.into()),
-        border: border::rounded(ROUND_LARGE),
+        border: border::rounded(CORNER_LARGE),
         shadow: shadow(),
         ..Default::default()
     };
@@ -155,14 +155,14 @@ pub fn width<M>(items: &[Item<'_, M>]) -> f32 {
     let widest = items
         .iter()
         .filter_map(|item| match item {
-            Item::Row(r) => Some(ICON as f32 + GAP_1 + crate::words::shaped(r.label, SMALL, text::Shaping::Auto) + if r.after.is_some() { GAP_1 + ICON_SM as f32 } else { 0.0 }),
-            Item::Letter(r) => Some(ICON as f32 + GAP_1 + crate::words::shaped(r.label, SMALL, text::Shaping::Auto)),
+            Item::Row(r) => Some(ICON as f32 + SPACE_50 + crate::words::shaped(r.label, SMALL, text::Shaping::Auto) + if r.after.is_some() { SPACE_50 + ICON_SM as f32 } else { 0.0 }),
+            Item::Letter(r) => Some(ICON as f32 + SPACE_50 + crate::words::shaped(r.label, SMALL, text::Shaping::Auto)),
             Item::Plain(p) => Some(crate::words::shaped(p.label, SMALL, text::Shaping::Auto)),
             Item::Header(_) => None,
         })
         .fold(0.0, f32::max);
     // Inset, row pad, (icon, gap,) name, gap, check, row pad, inset.
-    (2.0 * MENU_INSET + GAP_2 + widest + GAP_3 + ICON as f32 + GAP_2).ceil()
+    (2.0 * MENU_INSET + SPACE_100 + widest + SPACE_150 + ICON as f32 + SPACE_100).ceil()
 }
 
 /// The menu's height as `layer` shows it: the inset, a row or header a small
@@ -191,7 +191,7 @@ pub fn show<T>(i: usize) -> Task<T> {
 }
 
 pub fn menu<'a, M: Clone + 'a>(items: Vec<Item<'a, M>>, check: Option<&Pair>, c: Colours) -> Element<'a, M> {
-    container(rows(items, check, c)).padding(MENU_INSET).style(move |_| container::Style { background: Some(c.surface_container.into()), border: border::rounded(ROUND_LARGE), ..Default::default() }).into()
+    container(rows(items, check, c)).padding(MENU_INSET).style(move |_| container::Style { background: Some(c.surface_container.into()), border: border::rounded(CORNER_LARGE), ..Default::default() }).into()
 }
 
 /// The menu's rows, sections and headers, with nothing round them.
@@ -212,19 +212,19 @@ fn rows<'a, M: Clone + 'a>(items: Vec<Item<'a, M>>, check: Option<&Pair>, c: Col
                     Picture::Letter(l, font) => label(l.to_string()).font(*font).size(ICON as f32).line_height(Pixels(ICON as f32)).color(c.on_surface).width(ICON as f32).wrapping(label::Wrapping::None).into(),
                 }
             });
-            let mut name = Across::new().push(picture).push(words).spacing(GAP_1).align_y(Alignment::Center);
+            let mut name = Across::new().push(picture).push(words).spacing(SPACE_50).align_y(Alignment::Center);
             if let Some(after) = &r.after {
                 name = name.push(image(after.get(false)).width(ICON_SM as f32).height(ICON_SM as f32));
             }
             let mut line = row![name, space::horizontal()].align_y(Alignment::Center);
             if let (true, Some(check)) = (r.picked, check) {
-                line = line.push(container(image(check.get(false)).width(ICON as f32).height(ICON as f32)).padding(Padding { left: GAP_3, ..Padding::ZERO }));
+                line = line.push(container(image(check.get(false)).width(ICON as f32).height(ICON as f32)).padding(Padding { left: SPACE_150, ..Padding::ZERO }));
             }
-            let cell = container(line).padding([0.0, GAP_2]).height(CONTROL_SM).width(Length::Fill).align_y(Alignment::Center);
+            let cell = container(line).padding([0.0, SPACE_100]).height(CONTROL_SM).width(Length::Fill).align_y(Alignment::Center);
             mouse_area(cell).on_press(r.pick.clone()).interaction(iced::mouse::Interaction::Pointer).into()
         }))
         .into();
-        parts.push(Highlight::hover(plain, &c).corner(ROUND_MEDIUM).into());
+        parts.push(Highlight::hover(plain, &c).corner(CORNER_MEDIUM).into());
     };
     for item in items {
         match item {
@@ -238,7 +238,7 @@ fn rows<'a, M: Clone + 'a>(items: Vec<Item<'a, M>>, check: Option<&Pair>, c: Col
                     // A section break draws one line (Windows' separator + header), on a
                     // whole pixel of Noctalia's 10 (it centres it at 4.5).
                     let line = container(space()).height(STROKE).width(Length::Fill).style(move |_| container::background(c.outline_variant));
-                    parts.push(container(line).padding(Padding { top: GAP_1, ..Padding::ZERO }).height(MENU_RULE).into());
+                    parts.push(container(line).padding(Padding { top: SPACE_50, ..Padding::ZERO }).height(MENU_RULE).into());
                 }
                 parts.push(header(h, &c));
             }
@@ -254,7 +254,7 @@ pub const HEADER: f32 = CONTROL_SM;
 /// A section's name: Noctalia's header, bold in the second text colour, `HEADER` high, a
 /// gap in (a menu's, a list of choices' such as Notes' picture picker).
 pub fn header<'a, M: 'a>(words: &'a str, c: &Colours) -> Element<'a, M> {
-    container(label(words).size(SMALL).font(BOLD).line_height(LINE_TIGHT).color(c.on_surface_variant)).padding([0.0, GAP_2]).height(HEADER).align_y(Alignment::Center).into()
+    container(label(words).size(SMALL).font(BOLD).line_height(LINE_TIGHT).color(c.on_surface_variant)).padding([0.0, SPACE_100]).height(HEADER).align_y(Alignment::Center).into()
 }
 
 #[cfg(test)]

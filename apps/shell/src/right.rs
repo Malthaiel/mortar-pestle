@@ -30,7 +30,7 @@ use mp_ui::page::links::{Dest, Index};
 use mp_ui::page::reading::Reading;
 use mp_ui::page::{self, Act, Kind, Page, vault};
 use mp_ui::measured::measured;
-use mp_ui::style::{BODY, CONTROL, GAP_1, GAP_2, GAP_3, GAP_4, ICON, LINE_TIGHT, SECTION_GAP};
+use mp_ui::style::{BODY, CONTROL, SPACE_50, SPACE_100, SPACE_150, SPACE_200, ICON, LINE_TIGHT, SECTION_GAP};
 use mp_ui::{MEDIUM, ask, card, drop, pic, scroll, slide, tabs};
 use serde_json::json;
 
@@ -391,7 +391,7 @@ fn follow(dest: Option<&Dest>, page: Option<&Path>) {
 /// The Notes card's padding: nothing is drawn in its bottom band but the card's own
 /// face and corners, so the popout slides that band as the panel's foot (`popout.rs`
 /// `side_pieces`).
-pub const CARD_PAD: f32 = GAP_4;
+pub const CARD_PAD: f32 = SPACE_200;
 
 /// The panel: its tabs bare on top, then the tab shown, 12 under them, filling the rest.
 pub fn view<'a>(p: &'a Panel, page: Option<&'a Path>, voice: bool, c: Colours) -> Element<'a, Msg> {
@@ -410,13 +410,13 @@ fn notes<'a>(p: &'a Panel, page: Option<&'a Path>, voice: bool, c: Colours) -> E
     // A picture button, `accent` while `on`; `None` greys it.
     let button = |picture: &Pair, on: bool, msg: Option<Msg>| {
         let (face, ink) = if on { (c.primary, c.on_primary) } else { (c.secondary_container, c.on_surface) };
-        ask::press(image(picture.get(on)).width(ICON as f32).height(ICON as f32), CONTROL, GAP_2, face, ink, msg)
+        ask::press(image(picture.get(on)).width(ICON as f32).height(ICON as f32), CONTROL, SPACE_100, face, ink, msg)
     };
     let stamp = button(&pictures.clock, p.stamp && page.is_some(), page.map(|_| Msg::Stamp));
     let book = measured(button(&pictures.book, p.words.is_some(), Some(Msg::Words)), Msg::WordsAt);
     let mic = button(&pictures.mic, voice && page.is_some(), page.map(|_| Msg::Voice));
     let pick = ask::choice("Pick a Page", c.secondary_container, c.on_surface, Some(Msg::Pick));
-    let top = row![container(name).width(Length::Fill).clip(true), stamp, book, mic, pick].spacing(GAP_2).align_y(Alignment::Center);
+    let top = row![container(name).width(Length::Fill).clip(true), stamp, book, mic, pick].spacing(SPACE_100).align_y(Alignment::Center);
     let body: Element<'a, Msg> = match &p.shown {
         Shown::Nothing => space().into(),
         Shown::Page(page, _) => {
@@ -425,7 +425,7 @@ fn notes<'a>(p: &'a Panel, page: Option<&'a Path>, voice: bool, c: Colours) -> E
         }
         Shown::Unread(why) => container(text(why.as_str()).size(BODY).color(c.on_surface_variant)).center(Length::Fill).into(),
     };
-    card::section(container(column![top, body].spacing(GAP_3)).padding(CARD_PAD).width(Length::Fill).height(Length::Fill), &c).into()
+    card::section(container(column![top, body].spacing(SPACE_150)).padding(CARD_PAD).width(Length::Fill).height(Length::Fill), &c).into()
 }
 
 /// The dictionary menu, on the sheet's top layer (`Popout::over`), under its button and
@@ -437,6 +437,6 @@ pub fn menu<'a>(p: &'a Panel, room: Size, c: Colours) -> Element<'a, Msg> {
     rows.extend(p.dictionaries.iter().enumerate().map(|(i, d)| plain(d.1.as_str(), p.words.as_ref() == Some(&d.0), Msg::PickWords(Some(i)))));
     rows.push(plain("Add a Dictionary", false, Msg::AddWords));
     let r = p.words_at;
-    let at = Point::new(r.x + r.width - drop::width(&rows), r.y + r.height + GAP_1);
+    let at = Point::new(r.x + r.width - drop::width(&rows), r.y + r.height + SPACE_50);
     drop::layer(rows, Some(&p.pictures.picked), c, at, room, Msg::WordsShut)
 }

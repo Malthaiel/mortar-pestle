@@ -2,14 +2,14 @@
 //! panel and the notices draw theirs in `popout.rs` since Caelestia Menus): a card that
 //! floats `BAR_GAP` (niri's `gaps`) from the bar and the frame round the screen (niri's
 //! struts, mp-wallpaper's frame: the shell places the surfaces at its inner line), so it
-//! lines up with the windows (his asks 2026-11-19: at Noctalia's `floating_offset`, `GAP_2`, a
+//! lines up with the windows (his asks 2026-11-19: at Noctalia's `floating_offset`, `SPACE_100`, a
 //! row of the window under it showed, "fix for the entirety", then the right side too,
 //! "fix everywhere as well"), and slides in whole from behind its edge, nothing of it shown past that edge, and back
 //! out, both on the rulebook's move (Caelestia's since 2026-11-21) (his asks 2026-11-09, Noctalia Look step 7:
 //! "an animation where it slides into position. not a grow out", his picks "All of
 //! them" and "From behind the bar"; "i also want the right side panel and start menu to
 //! not be connected to the edges - but rather disconnected with gaps between"). The card
-//! is `ground` with the popup shadow, its corners `ROUND_XL` (the Corner row), nothing
+//! is `ground` with the popup shadow, its corners `CORNER_EXTRA_LARGE` (the Corner row), nothing
 //! round it: the window wall and title strip it wore
 //! since 2026-11-12 (Pop-up Title Strips) went in Search Look step 3 (his ask
 //! 2026-11-20). It closes on a click off it, Esc, or its button. (The bar's own menu is
@@ -506,7 +506,7 @@ impl Body for Buttons {
 
     fn state(&self) -> ButtonsState {
         let n = self.pictures.len();
-        ButtonsState { hovered: None, held: None, patch: vec![Tween::new(0.0, motion::EFFECTS); n], corner: vec![Tween::new(style::ROUND_LARGER, motion::EFFECTS); n] }
+        ButtonsState { hovered: None, held: None, patch: vec![Tween::new(0.0, motion::EFFECTS); n], corner: vec![Tween::new(style::CORNER_LARGE_INCREASED, motion::EFFECTS); n] }
     }
 
     fn size(&self, _: &mut ButtonsState) -> Size {
@@ -528,12 +528,12 @@ impl Body for Buttons {
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) if over.is_some() => {
                 s.held = over;
-                s.corner[over.unwrap_or_default()].go(style::ROUND_MEDIUM, now);
+                s.corner[over.unwrap_or_default()].go(style::CORNER_MEDIUM, now);
                 Reply::Used
             }
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => match s.held.take() {
                 Some(i) => {
-                    s.corner[i].go(style::ROUND_LARGER, now);
+                    s.corner[i].go(style::CORNER_LARGE_INCREASED, now);
                     if over == Some(i) { Reply::Pick(i) } else { Reply::Used }
                 }
                 None => Reply::None,

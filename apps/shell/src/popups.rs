@@ -38,14 +38,14 @@ pub const WIDTH: f32 = 430.0;
 /// A card's padding (Caelestia `padding.medium`), and the room between a line's parts
 /// (`spacing.small`); between cards, the side panel's boxes' (Caelestia's
 /// `spacing.medium` too).
-const PAD: f32 = style::GAP_2;
+const PAD: f32 = style::SPACE_100;
 const SPACE: f32 = mp_ui::style::SECTION_GAP;
-const SMALL_GAP: f32 = style::GAP_1;
+const SMALL_GAP: f32 = style::SPACE_50;
 const PICTURE: f32 = notices::PICTURE as f32;
 /// The program's badge on the sender's picture (Caelestia `sizes.notifs.badge` 20).
 const BADGE: f32 = style::ICON as f32;
 const ARROW: f32 = style::ICON as f32;
-const TEXT_X: f32 = PAD + PICTURE + style::GAP_2;
+const TEXT_X: f32 = PAD + PICTURE + style::SPACE_100;
 /// Where the text and the buttons end: the arrow's room on the right.
 fn text_w() -> f32 {
     inside() - TEXT_X - PAD - ARROW - SMALL_GAP

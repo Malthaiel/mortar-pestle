@@ -27,7 +27,7 @@ use mp_ui::colours::{self, Colours};
 use mp_ui::icon::Pair;
 use mp_ui::keys::{self, Bind, Combo, Key, Mods};
 use mp_ui::press::{self, Look};
-use mp_ui::style::{BODY, GAP_1, GAP_2, GAP_3, GAP_4, GAP_JOIN, HEADER, ICON, ICON_LG, LINE_TIGHT, PANEL_PAD, ROUND_FULL, ROUND_MEDIUM, ROUND_XLARGER, ROUND_XS, SMALL};
+use mp_ui::style::{BODY, SPACE_50, SPACE_100, SPACE_150, SPACE_200, SPACE_25, HEADER, ICON, ICON_LG, LINE_TIGHT, PANEL_PAD, CORNER_FULL, CORNER_MEDIUM, CORNER_EXTRA_LARGE_INCREASED, CORNER_EXTRA_SMALL, SMALL};
 use mp_ui::{FONT_TTF, MEDIUM, ask, keycap, parts, pic, scroll, search, switch};
 
 /// The window's name to niri (its window rules match it).
@@ -650,7 +650,7 @@ impl Settings {
 
     /// Appearance, Keybinds, Display and Panels as Caelestia's settings side list
     /// (`modules/nexus/navpane/NavLocations.qml` @0e6da61, his ask 2026-11-22): a row
-    /// each, 4 apart, `raised`, joined (one group: the ends `ROUND_XL`, 4 between), the
+    /// each, 4 apart, `raised`, joined (one group: the ends `CORNER_EXTRA_LARGE`, 4 between), the
     /// picked one `wash` and round all over (32); held, each eases to 12. In a row, 16
     /// in: a circle as tall as the words and 1 over each end (`wash`, the picked one's
     /// `accent`) with the page's picture, then its name over its note (`muted`), 12
@@ -661,14 +661,14 @@ impl Settings {
         let rows = TABS.iter().zip(&self.pages).enumerate().map(|(i, (&(tab, name, note), picture))| {
             let lit = tab == self.tab;
             let face = if lit { c.primary } else { c.secondary_container };
-            let dot = container(image(picture.get(lit)).width(ICON_LG as f32).height(ICON_LG as f32)).center(circle).style(move |_| container::Style { background: Some(face.into()), border: border::rounded(ROUND_FULL), ..Default::default() });
+            let dot = container(image(picture.get(lit)).width(ICON_LG as f32).height(ICON_LG as f32)).center(circle).style(move |_| container::Style { background: Some(face.into()), border: border::rounded(CORNER_FULL), ..Default::default() });
             let words = column![text(name).size(BODY).line_height(LINE_TIGHT).color(c.on_surface), text(note).size(SMALL).line_height(LINE_TIGHT).color(c.on_surface_variant)];
-            let inside = row![dot, words].spacing(GAP_3).align_y(Alignment::Center).width(Length::Fill);
-            let rest = if lit { [ROUND_XLARGER; 4] } else { press::joined(i, TABS.len(), ROUND_XS) };
-            let look = Look { face: if lit { c.secondary_container } else { c.surface_container_high }, words: c.on_surface, rest, held: Some(ROUND_MEDIUM) };
-            press::button(inside, look, Some(Message::Tab(tab))).padding(GAP_4).into()
+            let inside = row![dot, words].spacing(SPACE_150).align_y(Alignment::Center).width(Length::Fill);
+            let rest = if lit { [CORNER_EXTRA_LARGE_INCREASED; 4] } else { press::joined(i, TABS.len(), CORNER_EXTRA_SMALL) };
+            let look = Look { face: if lit { c.secondary_container } else { c.surface_container_high }, words: c.on_surface, rest, held: Some(CORNER_MEDIUM) };
+            press::button(inside, look, Some(Message::Tab(tab))).padding(SPACE_200).into()
         });
-        container(Column::with_children(rows).spacing(GAP_1)).width(Length::FillPortion(1)).max_width(SIDE_MOST).into()
+        container(Column::with_children(rows).spacing(SPACE_50)).width(Length::FillPortion(1)).max_width(SIDE_MOST).into()
     }
 
     /// One of a page's joined rows (Caelestia's `ConnectedRect`): `raised`, row `i` of
@@ -676,8 +676,8 @@ impl Settings {
     /// not in the rulebook), `on` a click on it (its hover patch with it); `None`: a
     /// plain face for a row whose control takes the clicks.
     fn joined<'a>(&self, inside: impl Into<Element<'a, Message>>, i: usize, n: usize, on: Option<Message>) -> Element<'a, Message> {
-        let look = Look { face: self.colours.surface_container_high, words: self.colours.on_surface, rest: press::joined(i, n, ROUND_XS), held: None };
-        press::button(inside, look, on).padding([GAP_3, GAP_4]).into()
+        let look = Look { face: self.colours.surface_container_high, words: self.colours.on_surface, rest: press::joined(i, n, CORNER_EXTRA_SMALL), held: None };
+        press::button(inside, look, on).padding([SPACE_150, SPACE_200]).into()
     }
 
     /// The Appearance page: its title, then its sections in one scroll (Keybinds' groups):
@@ -686,8 +686,8 @@ impl Settings {
         let c = &self.colours;
         let choices = vec![("Accent", Message::Knot(false)), ("TikTok", Message::Knot(true))];
         let knot = self.choice_row("Knot colours", "The knot in each new terminal", choices, Some(self.knot as usize));
-        let sections = column![section("Wallpaper", self.wall.view(c), c), section("Terminal", self.joined(knot, 0, 1, None), c)].spacing(GAP_4);
-        column![text("Appearance").size(HEADER).line_height(LINE_TIGHT).color(c.on_surface), scroll::list(sections, *c).height(Length::Fill)].spacing(GAP_2).into()
+        let sections = column![section("Wallpaper", self.wall.view(c), c), section("Terminal", self.joined(knot, 0, 1, None), c)].spacing(SPACE_200);
+        column![text("Appearance").size(HEADER).line_height(LINE_TIGHT).color(c.on_surface), scroll::list(sections, *c).height(Length::Fill)].spacing(SPACE_100).into()
     }
 
     /// The Display page: its title, then the main screen row, Fastest then each screen, its
@@ -698,7 +698,7 @@ impl Settings {
         choices.extend(self.screens.iter().map(|s| (s.words.as_str(), Message::MainScreen(Some(s.id.clone())))));
         let lit = self.main.as_ref().and_then(|main| self.screens.iter().position(|s| [&s.id, &s.name].contains(&main))).map_or(0, |i| i + 1);
         let main = self.choice_row("Main screen", "Games open at this screen's size", choices, Some(lit));
-        column![text("Display").size(HEADER).line_height(LINE_TIGHT).color(self.colours.on_surface), self.joined(main, 0, 1, None)].spacing(GAP_2).into()
+        column![text("Display").size(HEADER).line_height(LINE_TIGHT).color(self.colours.on_surface), self.joined(main, 0, 1, None)].spacing(SPACE_100).into()
     }
 
     /// The Panels page: its title, then a row for each part of the desktop a switch takes
@@ -708,8 +708,8 @@ impl Settings {
         let c = &self.colours;
         let calendar = self.setting("Calendar", "The left panel, Super+C and reminders", switch::toggle(self.calendar, c, Message::Calendar(!self.calendar)));
         let right = self.setting("Right panel", "Notes and the browser, from the right edge", switch::toggle(self.right, c, Message::Right(!self.right)));
-        let rows = column![self.joined(calendar, 0, 2, None), self.joined(right, 1, 2, None)].spacing(GAP_JOIN);
-        column![text("Panels").size(HEADER).line_height(LINE_TIGHT).color(c.on_surface), rows].spacing(GAP_2).into()
+        let rows = column![self.joined(calendar, 0, 2, None), self.joined(right, 1, 2, None)].spacing(SPACE_25);
+        column![text("Panels").size(HEADER).line_height(LINE_TIGHT).color(c.on_surface), rows].spacing(SPACE_100).into()
     }
 
     /// The Voice page: voice typing on / off (`mp_ui::parts`), then the model sizes as
@@ -721,17 +721,17 @@ impl Settings {
         // Its keys, read off the row under `// Part: voice`: Keybinds may have moved it.
         let keys = self.binds.iter().find(|b| b.part.as_deref() == Some(parts::VOICE)).and_then(|b| b.keys.as_ref()).map_or("its shortcut".into(), |k| k.caps().join(" + "));
         let typing = self.setting("Voice typing", format!("Hold {keys} and talk; let go and the words are typed"), switch::toggle(self.voice, &c, Message::Voice(!self.voice)));
-        let mut page = column![text("Voice").size(HEADER).line_height(LINE_TIGHT).color(c.on_surface), section("Typing", self.joined(typing, 0, 1, None), &c)].spacing(GAP_2);
+        let mut page = column![text("Voice").size(HEADER).line_height(LINE_TIGHT).color(c.on_surface), section("Typing", self.joined(typing, 0, 1, None), &c)].spacing(SPACE_100);
         let rows: Element<'_, Message> = match &self.models {
             Some(m) => Column::with_children(m.sizes.iter().enumerate().map(|(i, s)| {
                 let note = if s.downloaded { "Downloaded".to_string() } else { format!("{} MB", s.bytes / 1_000_000) };
-                let rest = if s.picked { [ROUND_XLARGER; 4] } else { press::joined(i, m.sizes.len(), ROUND_XS) };
+                let rest = if s.picked { [CORNER_EXTRA_LARGE_INCREASED; 4] } else { press::joined(i, m.sizes.len(), CORNER_EXTRA_SMALL) };
                 let look = Look { face: if s.picked { c.secondary_container } else { c.surface_container_high }, words: c.on_surface, rest, held: None };
-                press::button(named(&s.name, note, &c), look, Some(Message::PickModel(s.word.clone()))).padding([GAP_3, GAP_4]).into()
+                press::button(named(&s.name, note, &c), look, Some(Message::PickModel(s.word.clone()))).padding([SPACE_150, SPACE_200]).into()
             }))
-            .spacing(GAP_JOIN)
+            .spacing(SPACE_25)
             .into(),
-            None => container(text("No model list from mp-voice.").size(BODY).color(c.outline)).padding([GAP_2, GAP_3]).into(),
+            None => container(text("No model list from mp-voice.").size(BODY).color(c.outline)).padding([SPACE_100, SPACE_150]).into(),
         };
         page = page.push(section("Model", rows, &c));
         page.into()
@@ -766,18 +766,18 @@ impl Settings {
             }
         }
         let list: Element<'_, Message> = if groups.is_empty() {
-            container(text("Nothing matches.").size(BODY).color(c.outline)).padding([GAP_2, GAP_3]).into()
+            container(text("Nothing matches.").size(BODY).color(c.outline)).padding([SPACE_100, SPACE_150]).into()
         } else {
             Column::with_children(groups.into_iter().map(|(group, rows)| {
                 let n = rows.len();
-                let rows = Column::with_children(rows.into_iter().enumerate().map(|(k, i)| self.joined(self.row(i), k, n, Some(Message::Record(i))))).spacing(GAP_JOIN);
+                let rows = Column::with_children(rows.into_iter().enumerate().map(|(k, i)| self.joined(self.row(i), k, n, Some(Message::Record(i))))).spacing(SPACE_25);
                 section(group, rows, &c)
             }))
-            .spacing(GAP_4)
+            .spacing(SPACE_200)
             .into()
         };
         let field = search::field(Id::new("keybinds-search"), "Search", &self.query, Message::Query, None, !self.query.is_empty(), Length::Fill, &self.glass, &c);
-        let mut page = column![text("Keybinds").size(HEADER).line_height(LINE_TIGHT).color(c.on_surface), field, scroll::list(list, c).height(Length::Fill)].spacing(GAP_2);
+        let mut page = column![text("Keybinds").size(HEADER).line_height(LINE_TIGHT).color(c.on_surface), field, scroll::list(list, c).height(Length::Fill)].spacing(SPACE_100);
         if self.binds.iter().any(Bind::changed) {
             page = page.push(row![space::horizontal(), ask::choice("Reset all", c.secondary_container, c.on_surface, Some(Message::AskResetAll))]);
         }
@@ -792,7 +792,7 @@ impl Settings {
         let b = &self.binds[i];
         let recording = self.recording.as_ref().filter(|r| r.row == i);
         let boxes: Element<'_, Message> = match (recording, &b.keys) {
-            (Some(r), _) if r.held.any() => row![keycap::caps(&r.held.caps(), &c), keycap::words("Press the new keys", c.on_surface_variant)].spacing(GAP_2).align_y(Alignment::Center).into(),
+            (Some(r), _) if r.held.any() => row![keycap::caps(&r.held.caps(), &c), keycap::words("Press the new keys", c.on_surface_variant)].spacing(SPACE_100).align_y(Alignment::Center).into(),
             (Some(_), _) => keycap::words("Press the new keys", c.on_surface_variant),
             (None, Some(k)) => keycap::caps(&k.caps(), &c),
             (None, None) => keycap::words("No key", c.outline),
@@ -803,7 +803,7 @@ impl Settings {
         } else {
             space::horizontal().width(ICON as f32).into()
         };
-        row![text(b.name.as_str()).size(BODY).line_height(LINE_TIGHT).color(c.on_surface).width(Length::Fill), boxes, reset].spacing(GAP_3).align_y(Alignment::Center).into()
+        row![text(b.name.as_str()).size(BODY).line_height(LINE_TIGHT).color(c.on_surface).width(Length::Fill), boxes, reset].spacing(SPACE_150).align_y(Alignment::Center).into()
     }
 
     /// The box asking before a change: a clash names the row holding the keys; Reset all
@@ -825,14 +825,14 @@ impl Settings {
 /// A page's section (Caelestia's settings sections): its heading `muted`, 8 in and 4 over
 /// what it holds (Keybinds' groups, the Appearance page's).
 fn section<'a>(name: &'a str, body: impl Into<Element<'a, Message>>, c: &Colours) -> Element<'a, Message> {
-    let heading = container(text(name).size(SMALL).line_height(LINE_TIGHT).color(c.on_surface_variant)).padding([0.0, GAP_2]);
-    column![heading, body.into()].spacing(GAP_1).into()
+    let heading = container(text(name).size(SMALL).line_height(LINE_TIGHT).color(c.on_surface_variant)).padding([0.0, SPACE_100]);
+    column![heading, body.into()].spacing(SPACE_50).into()
 }
 
 /// A row's name over its note, filling the row's width; the note `faint` (Caelestia's rows'
 /// `m3outline`).
 fn named<'a>(name: &'a str, note: impl text::IntoFragment<'a>, c: &Colours) -> Element<'a, Message> {
-    let words = column![text(name).size(BODY).line_height(LINE_TIGHT).color(c.on_surface), text(note).size(SMALL).line_height(LINE_TIGHT).color(c.outline)].spacing(GAP_1);
+    let words = column![text(name).size(BODY).line_height(LINE_TIGHT).color(c.on_surface), text(note).size(SMALL).line_height(LINE_TIGHT).color(c.outline)].spacing(SPACE_50);
     container(words).width(Length::Fill).into()
 }
 

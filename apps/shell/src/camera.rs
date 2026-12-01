@@ -47,7 +47,7 @@ use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
 use iced::time::Instant;
 use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, window};
 use mp_ui::motion::{EFFECTS, Motion, SPATIAL, SPATIAL_FAST, Tween};
-use mp_ui::style::{FADED, GAP_1, GAP_2, HEADER, ICON, ICON_XL, LINE_TIGHT, SMALL, TITLE};
+use mp_ui::style::{FADED, SPACE_50, SPACE_100, HEADER, ICON, ICON_XL, LINE_TIGHT, SMALL, TITLE};
 use mp_ui::turned::{self, Flat};
 use mp_ui::{MEDIUM, icon, pic, scroll};
 use tiny_skia::{FillRule, FilterQuality, IntSize, Paint, PathBuilder, Pixmap, PixmapPaint, Stroke, Transform};
@@ -997,23 +997,23 @@ fn screen(screen: &Screen, mode: usize, s: f32, art: &Art, accent: Color) -> Opt
     match screen {
         Screen::Mode(state) => {
             let big = ICON_XL as f32;
-            let top = ((h - (big + GAP_2 + line(TITLE) + GAP_1 + line(SMALL))) / 2.0).round();
+            let top = ((h - (big + SPACE_100 + line(TITLE) + SPACE_50 + line(SMALL))) / 2.0).round();
             pictures.push((art.modes.get(mode)?, ((w - big) / 2.0).round(), top));
-            write(MODES[mode], TITLE, None, top + big + GAP_2);
-            write(state, SMALL, None, top + big + GAP_2 + line(TITLE) + GAP_1);
+            write(MODES[mode], TITLE, None, top + big + SPACE_100);
+            write(state, SMALL, None, top + big + SPACE_100 + line(TITLE) + SPACE_50);
         }
         Screen::Live { time, paused } => {
             let mark = ICON as f32;
-            let top = ((h - (line(HEADER) + GAP_1 + line(SMALL))) / 2.0).round();
-            let left = ((w - (mark + GAP_2 + turned::width(time, HEADER, MEDIUM))) / 2.0).round();
+            let top = ((h - (line(HEADER) + SPACE_50 + line(SMALL))) / 2.0).round();
+            let left = ((w - (mark + SPACE_100 + turned::width(time, HEADER, MEDIUM))) / 2.0).round();
             let y = top + ((line(HEADER) - mark) / 2.0).round();
             if *paused {
                 pictures.push((&art.icons[PAUSE], left, y));
             } else {
                 dot = Some((left + mark / 2.0, y + mark / 2.0, mark * 0.4));
             }
-            write(time, HEADER, Some(left + mark + GAP_2), top);
-            write(if *paused { "Paused" } else { "Recording" }, SMALL, None, top + line(HEADER) + GAP_1);
+            write(time, HEADER, Some(left + mark + SPACE_100), top);
+            write(if *paused { "Paused" } else { "Recording" }, SMALL, None, top + line(HEADER) + SPACE_50);
         }
     }
     let mut pm = Pixmap::from_vec(flat.premultiplied(), IntSize::from_wh(w as u32, h as u32)?)?;
@@ -1140,6 +1140,8 @@ mod tests {
         // A second on: a new `Tween` counts as moving for its length from when it is made.
         let t0 = Instant::now() + Duration::from_secs(1);
         let ms = |k: u64| t0 + Duration::from_millis(k);
+        // The flash's own move, read off its spring (10 ms after it rests: a picture later).
+        let d = SPATIAL_FAST.duration().as_millis() as u64 + 10;
         let mut f = Flash::new(false, false, false);
         assert!(f.step(false, false, false, false, t0), "nothing owed at rest");
         // A shot: the turn starts; the flash waits for it.
@@ -1148,17 +1150,17 @@ mod tests {
         // The turn ends: out, then back in, then done.
         assert!(!f.step(true, true, false, false, ms(500)));
         assert!(f.up.value(ms(700)) > 0.5);
-        assert!(!f.step(true, true, false, false, ms(860)), "going back in");
-        assert!(f.step(true, true, false, false, ms(1220)), "done once in");
+        assert!(!f.step(true, true, false, false, ms(500 + d)), "going back in");
+        assert!(f.step(true, true, false, false, ms(500 + 2 * d)), "done once in");
         // A recording: out once turned, done once out, held out while it runs (his ask
         // 2026-11-28), in on the stop, and only then may the camera turn back.
         let mut f = Flash::new(false, false, false);
         f.step(true, true, true, true, ms(10));
         assert!(!f.step(true, true, true, false, ms(500)));
-        assert!(f.step(true, true, true, false, ms(860)), "done once out");
+        assert!(f.step(true, true, true, false, ms(500 + d)), "done once out");
         assert!(f.step(true, false, true, false, ms(2000)) && f.up.value(ms(2000)) == 1.0, "held out");
         assert!(!f.step(false, false, false, false, ms(3000)) && f.showing(ms(3000)), "going in");
-        assert!(f.step(false, false, false, false, ms(3360)) && !f.showing(ms(3360)), "in");
+        assert!(f.step(false, false, false, false, ms(3000 + d)) && !f.showing(ms(3000 + d)), "in");
         // Opened on a running recording: out already; a shot then waits for nothing.
         let mut f = Flash::new(true, false, true);
         assert!(f.up.value(t0) == 1.0 && f.step(true, true, true, false, t0));

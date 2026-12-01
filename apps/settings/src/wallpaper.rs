@@ -15,7 +15,7 @@ use std::{fs, io};
 use iced::widget::{column, container, image, row, space, text};
 use iced::{Alignment, Element, Length, Task};
 use mp_ui::colours::{self, Colours};
-use mp_ui::style::{BODY, GAP_3, GAP_4, LINE_TIGHT, ROUND_LARGE, ROUND_LARGER};
+use mp_ui::style::{BODY, SPACE_150, SPACE_200, LINE_TIGHT, CORNER_LARGE, CORNER_LARGE_INCREASED};
 use mp_ui::{ask, cover};
 
 use crate::Message;
@@ -140,7 +140,7 @@ impl Page {
         mp_ui::off(
             move || {
                 let width = width.or_else(|| ::image::image_dimensions(&path).ok().map(|(w, h)| (BIG as f32 * w as f32 / h.max(1) as f32).round() as u32))?;
-                Some((path.clone(), read(&path, width, BIG, ROUND_LARGE)?))
+                Some((path.clone(), read(&path, width, BIG, CORNER_LARGE)?))
             },
             |got| Message::Big(got.flatten()),
         )
@@ -149,7 +149,7 @@ impl Page {
     fn next_tile(&mut self) -> Task<Message> {
         let Some(i) = self.waiting.pop_front() else { return Task::none() };
         let (path, width) = (self.pictures[i].path.clone(), self.pictures[i].width);
-        mp_ui::off(move || read(&path, width, TILE, ROUND_LARGER).map(|tile| (path, tile)), |got| Message::Tile(got.flatten()))
+        mp_ui::off(move || read(&path, width, TILE, CORNER_LARGE_INCREASED).map(|tile| (path, tile)), |got| Message::Tile(got.flatten()))
     }
 
     /// A tile read (or not): it shows, and the next one is read.
@@ -235,9 +235,9 @@ impl Page {
         let tiles: Element<'_, Message> = if self.pictures.is_empty() {
             text("No pictures in Pictures > Wallpapers yet.").size(BODY).line_height(LINE_TIGHT).color(c.outline).into()
         } else {
-            row(self.pictures.iter().map(|p| self.tile_view(p, c))).spacing(GAP_4).width(Length::Fill).wrap().vertical_spacing(GAP_3).align_x(Alignment::Center).into()
+            row(self.pictures.iter().map(|p| self.tile_view(p, c))).spacing(SPACE_200).width(Length::Fill).wrap().vertical_spacing(SPACE_150).align_x(Alignment::Center).into()
         };
-        column![centred(big), centred(add), container(tiles).width(Length::Fill).align_x(Alignment::Center)].spacing(GAP_4).into()
+        column![centred(big), centred(add), container(tiles).width(Length::Fill).align_x(Alignment::Center)].spacing(SPACE_200).into()
     }
 
     /// One tile (`mp_ui::tile`): the picture (its room kept while it is read), its name under it.

@@ -10,7 +10,7 @@ use iced::widget::{button, column, container, mouse_area, opaque, row, space, st
 use iced::{Alignment, Color, Element, Length, Padding, Point, Size, border};
 
 use crate::colours::Colours;
-use crate::style::{BODY, CONTROL, FADED, GAP_1, GAP_2, GAP_3, HOVER, LINE, LINE_TIGHT, ROUND_LARGE, ROUND_XL, TITLE, shadow};
+use crate::style::{BODY, CONTROL, FADED, SPACE_50, SPACE_100, SPACE_150, HOVER, LINE, LINE_TIGHT, CORNER_LARGE, CORNER_EXTRA_LARGE, TITLE, shadow};
 
 pub const WIDTH: f32 = 440.0;
 
@@ -22,15 +22,15 @@ pub fn press<'a, Message: Clone + 'a>(inside: impl Into<Element<'a, Message>>, h
     let face = if on.is_some() { face } else { face.scale_alpha(FADED) };
     let pill = button(container(inside).center_y(Length::Fill)).height(high).padding(Padding { left: pad, right: pad, ..Padding::ZERO }).on_press_maybe(on).style(move |_, s| button::Style {
         background: matches!(s, button::Status::Hovered | button::Status::Pressed).then(|| words.scale_alpha(HOVER).into()),
-        border: border::rounded(ROUND_LARGE),
+        border: border::rounded(CORNER_LARGE),
         ..Default::default()
     });
-    container(pill).style(move |_| container::Style { background: Some(face.into()), border: border::rounded(ROUND_LARGE), ..Default::default() }).into()
+    container(pill).style(move |_| container::Style { background: Some(face.into()), border: border::rounded(CORNER_LARGE), ..Default::default() }).into()
 }
 
 /// A box's choice: its words on `face` (clear for Cancel), control height.
 pub fn choice<'a, Message: Clone + 'a>(words: &'a str, face: Color, colour: Color, on: Option<Message>) -> Element<'a, Message> {
-    press(text(words).size(BODY).line_height(LINE_TIGHT).color(colour), CONTROL, GAP_3, face, colour, on)
+    press(text(words).size(BODY).line_height(LINE_TIGHT).color(colour), CONTROL, SPACE_150, face, colour, on)
 }
 
 /// The card: title, words (muted), what it's about, the choices at the right. No
@@ -46,22 +46,22 @@ pub fn card<'a, Message: Clone + 'a>(title: impl text::IntoFragment<'a>, words: 
     if !choices.is_empty() {
         let mut line = vec![space().width(Length::Fill).into()];
         line.extend(choices);
-        parts.push(row(line).spacing(GAP_2).into());
+        parts.push(row(line).spacing(SPACE_100).into());
     }
-    container(column(parts).spacing(GAP_3).padding(GAP_3).width(WIDTH)).style(move |_| card_look(c)).into()
+    container(column(parts).spacing(SPACE_150).padding(SPACE_150).width(WIDTH)).style(move |_| card_look(c)).into()
 }
 
 /// The card holding only `inside`, no title, as wide as it (the shell's capture pop-ups:
 /// a row of picture tiles, its settings page sliding in).
 pub fn bare<'a, Message: 'a>(inside: impl Into<Element<'a, Message>>, c: &Colours) -> Element<'a, Message> {
     let c = *c;
-    container(inside).padding(GAP_3).style(move |_| card_look(c)).into()
+    container(inside).padding(SPACE_150).style(move |_| card_look(c)).into()
 }
 
 /// A card, `ground` (Search's popovers), with the popup shadow (every box, his pick 4 of
 /// the Default Components plan).
 fn card_look(c: Colours) -> container::Style {
-    container::Style { background: Some(c.surface_container.into()), border: border::rounded(ROUND_XL), shadow: shadow(), ..Default::default() }
+    container::Style { background: Some(c.surface_container.into()), border: border::rounded(CORNER_EXTRA_LARGE), shadow: shadow(), ..Default::default() }
 }
 
 /// The card centred over the window, faded to the frame colour; a click off it is `close`.
@@ -85,9 +85,9 @@ fn faded<'a, Message: Clone + 'a>(placed: container::Container<'a, Message>, clo
 /// (`tall` its height, to go above `above` when there's no room below); a click off
 /// it is `close`.
 pub fn under<'a, Message: Clone + 'a>(card: Element<'a, Message>, at: Point, above: f32, tall: f32, window: Size, close: Message) -> Element<'a, Message> {
-    let x = (at.x - WIDTH / 2.0).clamp(GAP_2, (window.width - WIDTH - GAP_2).max(GAP_2));
-    let below = at.y + GAP_1;
-    let y = if below + tall + GAP_2 <= window.height { below } else { (above - GAP_1 - tall).max(GAP_2) };
+    let x = (at.x - WIDTH / 2.0).clamp(SPACE_100, (window.width - WIDTH - SPACE_100).max(SPACE_100));
+    let below = at.y + SPACE_50;
+    let y = if below + tall + SPACE_100 <= window.height { below } else { (above - SPACE_50 - tall).max(SPACE_100) };
     let placed = container(opaque(card)).padding(Padding { left: x, top: y, ..Padding::ZERO });
     stack![opaque(mouse_area(space().width(Length::Fill).height(Length::Fill)).on_press(close)), placed].into()
 }

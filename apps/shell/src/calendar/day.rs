@@ -40,7 +40,7 @@ use crate::colours::Colours;
 use iced::time::Instant;
 use mp_ui::MEDIUM;
 use mp_ui::press::{self, Corners};
-use mp_ui::style::{BODY, CONTROL_LG, GAP_1, GAP_2, GAP_3, GAP_JOIN, LINE_TIGHT, ROUND_FULL, ROUND_XL, ROUND_XS, SMALL, STROKE};
+use mp_ui::style::{BODY, CONTROL_LG, SPACE_50, SPACE_100, SPACE_150, SPACE_25, LINE_TIGHT, CORNER_FULL, CORNER_EXTRA_LARGE, CORNER_EXTRA_SMALL, SMALL, STROKE};
 
 /// An hour's height: the rulebook's large control, so a 15-minute step is 11, whole dots.
 const HOUR: f32 = CONTROL_LG;
@@ -51,16 +51,16 @@ pub(super) const DAY: u32 = 24 * 60;
 const NOW: f32 = 2.0;
 /// A block's top and bottom that pull its start and end (a third of a block shorter
 /// than three, so a middle is left to move it by).
-const GRIP: f32 = GAP_2;
+const GRIP: f32 = SPACE_100;
 /// The hour boxes' corners where two meet: Settings' middle rows' (his ask 2026-11-22,
 /// over the square ones first built).
-const BETWEEN: f32 = ROUND_XS;
+const BETWEEN: f32 = CORNER_EXTRA_SMALL;
 /// A block's corners (`mp_ui::press`, his asks 2026-11-22): at rest the hour boxes'
 /// own small ones, so a block fills its boxes; held to move, they round to a lone
 /// Settings row's (cut to half a short block). His "REVERSE" of the first try (28
 /// easing to 4). A stretch keeps the rest ones (his ask 2026-11-23).
 const BLOCK: f32 = BETWEEN;
-const BLOCK_HELD: f32 = ROUND_XL;
+const BLOCK_HELD: f32 = CORNER_EXTRA_LARGE;
 
 
 /// The hours' scrolling list: the panel scrolls it.
@@ -172,7 +172,7 @@ fn lay(spans: &[(u32, u32)], left: f32, right: f32) -> Vec<(f32, f32)> {
 /// The new event's name box sits by it too (`view`), so the name stays put on Enter.
 fn lines(height: f32) -> (f32, bool) {
     let (name_h, time_h) = (BODY * LINE_TIGHT, SMALL * LINE_TIGHT);
-    if height >= GAP_1 + name_h + time_h { ((height - name_h - time_h) / 2.0 + name_h / 2.0, true) } else { (height / 2.0, false) }
+    if height >= SPACE_50 + name_h + time_h { ((height - name_h - time_h) / 2.0 + name_h / 2.0, true) } else { (height / 2.0, false) }
 }
 
 fn words(content: String, size: f32, bounds: Size, align_x: text::Alignment) -> text::Text<String> {
@@ -363,10 +363,10 @@ impl Hours {
         let c = self.colours;
         renderer.fill_quad(renderer::Quad { bounds: r, border: iced::Border { radius, ..Default::default() }, ..Default::default() }, c.primary);
         let Some((name, start, end)) = named else { return };
-        let room = r.width - 2.0 * GAP_2;
+        let room = r.width - 2.0 * SPACE_100;
         let (name_h, time_h) = (BODY * LINE_TIGHT, SMALL * LINE_TIGHT);
         let (first, two) = lines(r.height);
-        let at = |middle: f32| Point::new(r.x + GAP_2, r.y + middle);
+        let at = |middle: f32| Point::new(r.x + SPACE_100, r.y + middle);
         let size = |h: f32| Size::new(room, h);
         if two {
             let times = format!("{} \u{2013} {}", clock(start), clock(end % DAY));
@@ -462,8 +462,8 @@ impl Widget<Act, Theme, Renderer> for Hours {
         // Each hour a `raised` box joined to the next, small corners where they meet
         // (Settings' middle rows): the gap between them is the hour's line.
         for h in 0..24 {
-            let top = y(h * 60) + if h > 0 { GAP_JOIN / 2.0 } else { 0.0 };
-            let bottom = y((h + 1) * 60) - if h < 23 { GAP_JOIN / 2.0 } else { 0.0 };
+            let top = y(h * 60) + if h > 0 { SPACE_25 / 2.0 } else { 0.0 };
+            let bottom = y((h + 1) * 60) - if h < 23 { SPACE_25 / 2.0 } else { 0.0 };
             let [top_left, top_right, bottom_right, bottom_left] = press::joined(h as usize, 24, BETWEEN);
             let radius = border::Radius { top_left, top_right, bottom_right, bottom_left };
             renderer.fill_quad(renderer::Quad { bounds: across(top, bottom - top), border: iced::Border { radius, ..Default::default() }, ..Default::default() }, c.surface_container_high);
@@ -513,7 +513,7 @@ impl Widget<Act, Theme, Renderer> for Hours {
 
 /// The new event's name box, over its block: `on_accent` words on the block's accent.
 fn name_box<'a>(name: &'a str, c: Colours) -> iced::widget::TextInput<'a, Act> {
-    mp_ui::field::on("Add a title", name, c.on_primary, &c).id(name_id()).on_input(Act::Name).on_submit(Act::Named).padding([GAP_1, GAP_2])
+    mp_ui::field::on("Add a title", name, c.on_primary, &c).id(name_id()).on_input(Act::Name).on_submit(Act::Named).padding([SPACE_50, SPACE_100])
 }
 
 /// The hours box's insides: the day's all-day pills (when it has some), then the hours,
@@ -524,13 +524,13 @@ fn name_box<'a>(name: &'a str, c: Colours) -> iced::widget::TextInput<'a, Act> {
 pub fn view<'a>(items: &[Item], day: Day, now: Option<u32>, new: Option<(u32, u32)>, name: &'a str, c: Colours, width: f32, first: bool) -> Element<'a, Act> {
     let gutter = gutter();
     let pills = items.iter().filter(|i| !i.task && i.start.is_some_and(|s| s.min.is_none())).map(|i| {
-        let words = iced::widget::text(mp_ui::words::cut(&i.name, SMALL, width - 2.0 * GAP_3)).size(SMALL).font(MEDIUM).line_height(LINE_TIGHT).color(c.on_primary);
-        let pill = container(words).padding([GAP_1, GAP_3]).style(move |_| container::Style { background: Some(c.primary.into()), border: border::rounded(ROUND_FULL), ..Default::default() });
+        let words = iced::widget::text(mp_ui::words::cut(&i.name, SMALL, width - 2.0 * SPACE_150)).size(SMALL).font(MEDIUM).line_height(LINE_TIGHT).color(c.on_primary);
+        let pill = container(words).padding([SPACE_50, SPACE_150]).style(move |_| container::Style { background: Some(c.primary.into()), border: border::rounded(CORNER_FULL), ..Default::default() });
         mouse_area(pill).on_press(Act::Open(i.at, day)).on_right_press(Act::Menu(i.at, day)).interaction(iced::mouse::Interaction::Pointer).into()
     });
     let pills: Vec<Element<'a, Act>> = pills.collect();
     // Always one first child, so the list keeps its place as pills come and go.
-    let top: Element<'a, Act> = if pills.is_empty() { space().into() } else { container(row(pills).spacing(GAP_1).wrap().vertical_spacing(GAP_1)).padding(iced::Padding { bottom: GAP_2, ..Default::default() }).into() };
+    let top: Element<'a, Act> = if pills.is_empty() { space().into() } else { container(row(pills).spacing(SPACE_50).wrap().vertical_spacing(SPACE_50)).padding(iced::Padding { bottom: SPACE_100, ..Default::default() }).into() };
     let shown = blocks(items, day);
     let field: Element<'a, Act> = match new {
         // In the new block's column (`Hours::laid`: the same spans, the room `width`
@@ -539,7 +539,7 @@ pub fn view<'a>(items: &[Item], day: Day, now: Option<u32>, new: Option<(u32, u3
         Some((start, end)) => {
             let spans: Vec<(u32, u32)> = shown.iter().map(|k| (k.start, k.end)).chain([(start, end)]).collect();
             let (left, right) = lay(&spans, gutter, width)[shown.len()];
-            pin(container(name_box(name, c)).width(right.round() - left.round() - STROKE)).x(left.round()).y(y(start) + lines(y(end) - y(start) - STROKE).0 - BODY * LINE_TIGHT / 2.0 - GAP_1).into()
+            pin(container(name_box(name, c)).width(right.round() - left.round() - STROKE)).x(left.round()).y(y(start) + lines(y(end) - y(start) - STROKE).0 - BODY * LINE_TIGHT / 2.0 - SPACE_50).into()
         }
         None => space().into(),
     };

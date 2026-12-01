@@ -26,7 +26,7 @@ use iced::widget::{column, container, image, row, space};
 use iced::{Color, Element, Length, Point, Rectangle, Size, Subscription};
 use mp_ui::pic;
 use mp_ui::drop::{self, Item, Pair};
-use mp_ui::style::{CONTROL, GAP_1, GAP_2, GAP_3, GAP_4, ICON, ICON_XL, STROKE};
+use mp_ui::style::{CONTROL, SPACE_50, SPACE_100, SPACE_150, SPACE_200, ICON, ICON_XL, STROKE};
 use mp_ui::ask;
 use serde_json::json;
 
@@ -282,8 +282,8 @@ impl Capture {
             vec![check(&p.pointer, "Show Pointer", self.pointer, Set::ShowPointer)]
         };
         let (w, h) = (drop::width(&rows), drop::height(&rows));
-        let under = row.y + row.height + GAP_1;
-        let y = if under + h <= room.height { under } else { row.y - GAP_1 - h };
+        let under = row.y + row.height + SPACE_50;
+        let y = if under + h <= room.height { under } else { row.y - SPACE_50 - h };
         drop::layer(rows, Some(&p.check), *c, Point::new(row.x + row.width - w, y), room, Out::Close)
     }
 }
@@ -313,12 +313,12 @@ pub struct ShareTile<'a> {
 /// below, it scrolls.
 #[allow(clippy::too_many_arguments, reason = "the card's eight inputs are each its own fact from main.rs; a struct would only rename them")]
 pub fn share<'a>(tabs: [&'a Pair; 2], tab: usize, tiles: Vec<ShareTile<'a>>, picked: Option<&Shared>, shape: f32, most: usize, room: f32, c: &Colours) -> Element<'a, Out> {
-    let wide = ask::WIDTH - 2.0 * GAP_3;
-    let (w, h) = (((wide - GAP_4) / 2.0).floor(), (((wide - GAP_4) / 2.0).floor() * shape).round());
+    let wide = ask::WIDTH - 2.0 * SPACE_150;
+    let (w, h) = (((wide - SPACE_200) / 2.0).floor(), (((wide - SPACE_200) / 2.0).floor() * shape).round());
     let rows = most.div_ceil(2) as f32;
-    let tall = rows * mp_ui::tile::height(h) + (rows - 1.0).max(0.0) * GAP_3;
+    let tall = rows * mp_ui::tile::height(h) + (rows - 1.0).max(0.0) * SPACE_150;
     // The rest of the card: tabs, foot (hairline, buttons), the gaps between, its padding.
-    let rest = mp_ui::tabs::height() + STROKE + CONTROL + 3.0 * GAP_3 + 2.0 * GAP_3;
+    let rest = mp_ui::tabs::height() + STROKE + CONTROL + 3.0 * SPACE_150 + 2.0 * SPACE_150;
     let tall = tall.min(room - 2.0 * mp_ui::style::BAR - rest).max(0.0).ceil();
     let tile = |t: ShareTile<'a>| -> Element<'a, Out> {
         let on = picked == Some(&t.is);
@@ -330,15 +330,15 @@ pub fn share<'a>(tabs: [&'a Pair; 2], tab: usize, tiles: Vec<ShareTile<'a>>, pic
     let mut lines: Vec<Element<'a, Out>> = Vec::new();
     let mut tiles = tiles.into_iter();
     while let Some(first) = tiles.next() {
-        lines.push(row(std::iter::once(tile(first)).chain(tiles.next().map(tile))).spacing(GAP_4).into());
+        lines.push(row(std::iter::once(tile(first)).chain(tiles.next().map(tile))).spacing(SPACE_200).into());
     }
     let go = ask::choice("Go Live", c.primary, c.on_primary, picked.is_some().then_some(Out::Go));
-    let buttons = row![space().width(Length::Fill), ask::choice("Cancel", Color::TRANSPARENT, c.on_surface, Some(Out::Close)), go].spacing(GAP_2);
+    let buttons = row![space().width(Length::Fill), ask::choice("Cancel", Color::TRANSPARENT, c.on_surface, Some(Out::Close)), go].spacing(SPACE_100);
     let hairline = c.outline_variant;
     let line = container(space()).width(Length::Fill).height(STROKE).style(move |_| container::background(hairline));
-    let foot = column![line, buttons].spacing(GAP_3);
+    let foot = column![line, buttons].spacing(SPACE_150);
     let tabs = mp_ui::tabs::tabs(vec![(tabs[0], "Applications"), (tabs[1], "Screens")], tab, Out::Tab, c);
-    let grid = mp_ui::scroll::list(column(lines).spacing(GAP_3), *c).height(tall);
-    let inside = column![tabs, grid, foot].spacing(GAP_3).width(wide);
+    let grid = mp_ui::scroll::list(column(lines).spacing(SPACE_150), *c).height(tall);
+    let inside = column![tabs, grid, foot].spacing(SPACE_150).width(wide);
     ask::over(ask::bare(inside, c), Out::Close, c)
 }
