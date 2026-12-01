@@ -82,6 +82,12 @@ impl Pair {
         Self { plain: svg(data, size, plain), lit: svg(data, size, lit), data }
     }
 
+    /// `new`, its two pictures drawn once and kept (`tinted`'s store): for a part that
+    /// makes its pair in `view` (the search box's clear button).
+    pub fn kept(data: &'static [u8], size: u32, plain: Color, lit: Color) -> Self {
+        Self { plain: kept(data, size, plain), lit: kept(data, size, lit), data }
+    }
+
     pub fn get(&self, lit: bool) -> image::Handle {
         if lit { self.lit.clone() } else { self.plain.clone() }
     }
@@ -90,17 +96,22 @@ impl Pair {
     /// menu's Material picture colours, `drop`). Drawn once and kept, as the drawing is
     /// the app's own, never freed (`pic!`).
     pub fn tinted(&self, size: u32, colour: Color) -> image::Handle {
-        let key = (self.data.as_ptr() as usize, size, colour.into_rgba8());
-        let mut kept = TINTED.lock().unwrap();
-        if let Some((.., handle)) = kept.iter().find(|(d, s, c, _)| (*d, *s, *c) == key) {
-            return handle.clone();
-        }
-        // A new colour set each time the theme changes: the old ones go.
-        if kept.len() >= 256 {
-            kept.clear();
-        }
-        let handle = svg(self.data, size, colour);
-        kept.push((key.0, key.1, key.2, handle.clone()));
-        handle
+        kept(self.data, size, colour)
     }
+}
+
+/// `data` at `size` in `colour`, drawn once and kept.
+fn kept(data: &'static [u8], size: u32, colour: Color) -> image::Handle {
+    let key = (data.as_ptr() as usize, size, colour.into_rgba8());
+    let mut kept = TINTED.lock().unwrap();
+    if let Some((.., handle)) = kept.iter().find(|(d, s, c, _)| (*d, *s, *c) == key) {
+        return handle.clone();
+    }
+    // A new colour set each time the theme changes: the old ones go.
+    if kept.len() >= 256 {
+        kept.clear();
+    }
+    let handle = svg(data, size, colour);
+    kept.push((key.0, key.1, key.2, handle.clone()));
+    handle
 }
