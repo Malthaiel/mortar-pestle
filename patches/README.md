@@ -12,6 +12,7 @@ These folders are **not** under this repo's licence. Each stays under its maker'
 | `iced_core` | 0.14.0 | [iced-rs/iced](https://github.com/iced-rs/iced) | MIT | a font's letter spacing (`Font::letter_spacing`, Material's tracking): 1 file, 19 changed lines |
 | `iced_graphics` | 0.14.0 | [iced-rs/iced](https://github.com/iced-rs/iced) | MIT | that spacing handed to cosmic-text in ems (`to_attributes`): 4 files, 41 changed lines |
 | `cosmic-text` | 0.15.0 | [pop-os/cosmic-text](https://github.com/pop-os/cosmic-text) | MIT OR Apache-2.0 | the basic shaper at the font's real weight (Rubik's default is Light); the weight set as normalized coords, outlines too; 0.19's variable weight match carried back: 5 files, 90 changed lines |
+| `iced_widget` | 0.14.2 | [iced-rs/iced](https://github.com/iced-rs/iced) | MIT | the typing cursor in a colour of its own and 2 wide (Material's caret): 2 files, 19 changed lines; a stale `use std::f32` dropped so the copy builds without a warning: 1 file, 1 line |
 | `iced_exwlshell` | 0.21.2 | [waycrate/exwlshelleventloop](https://github.com/waycrate/exwlshelleventloop) | MIT | the mouse's back and forward buttons (1 file, 8 changed lines); a normal window's name from its first frame (1 file, 8 changed lines); an input region handed whole to exwlshellev to travel with the next frame (2 files, 17 changed lines) + two exact pins in its `Cargo.toml` |
 
 ## The diff files

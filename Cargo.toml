@@ -193,6 +193,12 @@ codegen-units = 16
 #   passes no coords); the weight set as normalized coords, outlines too (0.19's
 #   stale-axes fix; outlines drew every weight Light). Test: `mp_ui::words`
 #   `letter_spacing_and_weight_reach_the_shaper`.
+# iced_widget (2026-12-01, Material Look step 10, his pick "Google's accent, 2 wide" off
+# a compare page): the typing cursor in a colour of its own (`text_input::Style::cursor`,
+# `text_editor::Style::cursor`; iced draws it in the words' colour) and 2 wide
+# (`text_input::CURSOR_WIDTH`, Compose's `DefaultCursorThickness`; iced's is 1), so the
+# fields draw Material's `primary` caret (`mp_ui::field`). KEEP: iced master still
+# draws a 1-wide cursor in `style.value` (widget/src/text_input.rs at 280cd8f, 2026-12-01).
 [patch.crates-io]
 softbuffer = { path = "patches/softbuffer" }
 iced_tiny_skia = { path = "patches/iced_tiny_skia" }
@@ -201,3 +207,4 @@ iced_exwlshell = { path = "patches/iced_exwlshell" }
 iced_core = { path = "patches/iced_core" }
 iced_graphics = { path = "patches/iced_graphics" }
 cosmic-text = { path = "patches/cosmic-text" }
+iced_widget = { path = "patches/iced_widget" }

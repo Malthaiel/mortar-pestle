@@ -81,6 +81,12 @@ pub fn load() -> Colours {
     Colours::read(get, number, mode != "light")
 }
 
+/// A colour of its own for each role, so a test can tell a swapped pair.
+#[cfg(test)]
+pub(crate) fn distinct() -> Colours {
+    Colours::read(|name| Color::from_rgb8(name.len() as u8, name.bytes().map(u32::from).sum::<u32>() as u8, name.as_bytes()[0]), |_| 0.0, true)
+}
+
 /// `name = "value"` in `section` (None = before the first section).
 fn value<'a>(file: &'a str, section: Option<&str>, name: &str) -> Option<&'a str> {
     let mut current = None;

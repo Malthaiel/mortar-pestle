@@ -1,0 +1,109 @@
+--- a/LICENSE
++++ b/LICENSE
+@@ -0,0 +1,18 @@
++Copyright 2019 Héctor Ramón, Iced contributors
++
++Permission is hereby granted, free of charge, to any person obtaining a copy of
++this software and associated documentation files (the "Software"), to deal in
++the Software without restriction, including without limitation the rights to
++use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
++the Software, and to permit persons to whom the Software is furnished to do so,
++subject to the following conditions:
++
++The above copyright notice and this permission notice shall be included in all
++copies or substantial portions of the Software.
++
++THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
++FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
++COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
++IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
++CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+--- a/src/pick_list.rs
++++ b/src/pick_list.rs
+@@ -78,7 +78,6 @@
+ use crate::overlay::menu::{self, Menu};
+ 
+ use std::borrow::Borrow;
+-use std::f32;
+ 
+ /// A widget for selecting a single value from a list of options.
+ ///
+--- a/src/text_editor.rs
++++ b/src/text_editor.rs
+@@ -1025,7 +1025,7 @@
+                         Rectangle::new(
+                             position + translation,
+                             Size::new(
+-                                1.0,
++                                crate::text_input::CURSOR_WIDTH,
+                                 self.line_height
+                                     .to_absolute(self.text_size.unwrap_or_else(
+                                         || renderer.default_size(),
+@@ -1042,7 +1042,7 @@
+                                 bounds: clipped_cursor,
+                                 ..renderer::Quad::default()
+                             },
+-                            style.value,
++                            style.cursor,
+                         );
+                     }
+                 }
+@@ -1433,6 +1433,8 @@
+     pub value: Color,
+     /// The [`Color`] of the selection of the text input.
+     pub selection: Color,
++    /// The [`Color`] of the cursor (Mortar & Pestle: Material draws it in the accent).
++    pub cursor: Color,
+ }
+ 
+ /// The theme catalog of a [`TextEditor`].
+@@ -1476,6 +1478,7 @@
+         placeholder: palette.secondary.base.color,
+         value: palette.background.base.text,
+         selection: palette.primary.weak.color,
++        cursor: palette.background.base.text,
+     };
+ 
+     match status {
+--- a/src/text_input.rs
++++ b/src/text_input.rs
+@@ -524,12 +524,12 @@
+                                     x: (text_bounds.x + text_value_width)
+                                         .floor(),
+                                     y: text_bounds.y,
+-                                    width: 1.0,
++                                    width: CURSOR_WIDTH,
+                                     height: text_bounds.height,
+                                 },
+                                 ..renderer::Quad::default()
+                             },
+-                            style.value,
++                            style.cursor,
+                         ))
+                     } else {
+                         None
+@@ -1723,8 +1723,15 @@
+     pub value: Color,
+     /// The [`Color`] of the selection of the text input.
+     pub selection: Color,
++    /// The [`Color`] of the cursor of the text input (Mortar & Pestle: Material draws it
++    /// in the accent, apart from the words).
++    pub cursor: Color,
+ }
+ 
++/// How wide the cursor is drawn (Mortar & Pestle: Material's 2, Compose
++/// `DefaultCursorThickness`; iced's own is 1).
++pub const CURSOR_WIDTH: f32 = 2.0;
++
+ /// The theme catalog of a [`TextInput`].
+ pub trait Catalog: Sized {
+     /// The item class of the [`Catalog`].
+@@ -1769,6 +1776,7 @@
+         placeholder: palette.secondary.base.color,
+         value: palette.background.base.text,
+         selection: palette.primary.weak.color,
++        cursor: palette.background.base.text,
+     };
+ 
+     match status {

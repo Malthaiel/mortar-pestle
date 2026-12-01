@@ -118,9 +118,15 @@ pub fn bare<'a, Message: 'a>(inside: impl Into<Element<'a, Message>>, c: &Colour
     raised(container(inside).padding(BARE_PAD), c)
 }
 
+/// A card's face (Material's dialog, `DialogTokens.ContainerColor`): what a part in a
+/// card cuts out against (`field::boxed`'s label).
+pub fn ground(c: &Colours) -> Color {
+    c.surface_container_high
+}
+
 /// A card on Material's dialog face (`DialogTokens.ContainerColor`), corners and level.
 fn raised<'a, Message: 'a>(inside: impl Into<Element<'a, Message>>, c: Colours) -> Element<'a, Message> {
-    elevation::raised(inside, c.surface_container_high, CORNER_EXTRA_LARGE, elevation::DIALOG)
+    elevation::raised(inside, ground(&c), CORNER_EXTRA_LARGE, elevation::DIALOG)
 }
 
 /// The card centred over the window under the scrim; a click off it is `close`.
@@ -159,9 +165,8 @@ pub fn under<'a, Message: Clone + 'a>(card: Element<'a, Message>, at: Point, abo
 mod tests {
     use super::*;
 
-    /// A colour of its own for each role, so a swapped pair shows.
     fn colours() -> Colours {
-        Colours::read(|name| Color::from_rgb8(name.len() as u8, name.bytes().map(u32::from).sum::<u32>() as u8, name.as_bytes()[0]), |_| 0.0, true)
+        crate::colours::distinct()
     }
 
     #[test]

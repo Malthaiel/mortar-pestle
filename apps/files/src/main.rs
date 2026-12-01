@@ -1094,7 +1094,7 @@ impl Files {
     fn address_box<'a>(&'a self, id: window::Id, w: &'a Win, typed: &'a str) -> Element<'a, Message> {
         let c = self.colours;
         let (face, words) = if w.bad { (c.error, c.surface_container) } else { (c.surface_container, c.on_surface) };
-        let input = mp_ui::field::on("", typed, words, &c).id(w.address_id.clone()).on_input(move |t| Message::Typed(id, t)).on_submit(Message::Submit(id));
+        let input = mp_ui::field::on("", typed, words).id(w.address_id.clone()).on_input(move |t| Message::Typed(id, t)).on_submit(Message::Submit(id));
         let field = container(input).padding([0.0, SPACE_150]).width(Length::Fill).height(bar::SLOT).align_y(Alignment::Center).style(move |_| container::Style {
             background: Some(face.into()),
             border: border::rounded(bar::SLOT / 2.0),

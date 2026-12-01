@@ -12,7 +12,7 @@ use mp_ui::drag::{self, Reorder};
 use mp_ui::drop::{self, Item};
 use mp_ui::icon::Pair;
 use mp_ui::pill::{self, Highlight};
-use mp_ui::style::{BODY, SPACE_50, SPACE_100, SPACE_150, SPACE_200, ICON, LINE, LINE_TIGHT, CORNER_MEDIUM, SMALL, TITLE_SMALL};
+use mp_ui::style::{BODY, SPACE_50, SPACE_100, SPACE_150, SPACE_200, ICON, LINE_TIGHT, CORNER_MEDIUM, SMALL, TITLE_SMALL};
 
 use crate::acts::{key, name_note};
 use crate::ops::{Kind, Pick};
@@ -269,25 +269,24 @@ impl Files {
         }
     }
 
-    /// The text box in a box (rename, new folder): the shared one (`field::boxed`).
-    fn field<'a>(&self, id: window::Id, w: &'a Win, value: &'a str, placeholder: &'a str) -> Element<'a, Message> {
-        let line = mp_ui::field::bare(placeholder, value, &self.colours).id(w.field_id.clone()).on_input(move |t| Message::Field(id, t)).on_submit(Message::Confirm(id));
+    /// The text box in a box (rename, new folder): the shared one (`field::boxed`), `note`
+    /// under it (`true` = what is typed can't be used).
+    fn field<'a>(&self, id: window::Id, w: &'a Win, value: &'a str, label: &'a str, note: Option<(String, bool)>) -> Element<'a, Message> {
+        let line = mp_ui::field::bare("", value, &self.colours).id(w.field_id.clone()).on_input(move |t| Message::Field(id, t)).on_submit(Message::Confirm(id));
         // A box with a field is Material's widest, so the words under it never resize it.
-        container(mp_ui::field::boxed(line, &self.colours)).width(ask::MOST - 2.0 * ask::PAD).into()
+        container(mp_ui::field::boxed(label, line, note, ask::ground(&self.colours), &self.colours)).width(ask::MOST - 2.0 * ask::PAD).into()
     }
 
     pub(crate) fn ask_view<'a>(&'a self, id: window::Id, w: &'a Win, a: &'a Ask) -> Element<'a, Message> {
         let c = self.colours;
         let cancel = || ask::choice("Cancel", ask::Kind::Text, Some(Message::Ask(id)), &c);
         let things = |n: usize, one: &dyn Fn() -> String| if n == 1 { format!("\u{201c}{}\u{201d}", one()) } else { format!("{n} Items") };
-        let note = |s: Option<String>, colour: Color| -> Option<Element<'a, Message>> { s.map(|s| text(s).size(BODY).line_height(LINE).color(colour).into()) };
         match a {
             Ask::Rename { old, text: typed, error } => {
                 let (said, ok) = name_note(typed, &w.folder, Some(old));
                 let dir = w.folder.join(old).is_dir();
-                let mut inside = vec![self.field(id, w, typed, "Name")];
-                inside.extend(note(error.clone(), c.error).or_else(|| note(said, if ok { c.on_surface_variant } else { c.error })));
-                let card = ask::card(if dir { "Rename Folder" } else { "Rename File" }, None, Some(column(inside).spacing(SPACE_100).into()), vec![ask::choice("Rename", ask::Kind::Filled, ok.then_some(Message::Confirm(id)), &c)], &c);
+                let inside = self.field(id, w, typed, "Name", error.clone().map(|e| (e, true)).or_else(|| said.map(|s| (s, !ok))));
+                let card = ask::card(if dir { "Rename Folder" } else { "Rename File" }, None, Some(inside), vec![ask::choice("Rename", ask::Kind::Filled, ok.then_some(Message::Confirm(id)), &c)], &c);
                 // Under the file, as GNOME's: its box in the window.
                 let at = (0..self.count(w)).find(|&i| self.key_at(w, i).as_deref() == Some(old.as_str())).map(|i| self.rect(w, i));
                 let r = at.map(|r| iced::Rectangle { x: r.x + w.area.x, y: r.y + w.area.y - w.offset, ..r }).unwrap_or(iced::Rectangle { x: w.size.width / 2.0, y: w.size.height / 3.0, width: 0.0, height: 0.0 });
@@ -295,9 +294,8 @@ impl Files {
             }
             Ask::NewFolder { text: typed, error } => {
                 let (said, ok) = name_note(typed, &w.folder, None);
-                let mut inside = vec![self.field(id, w, typed, "Folder name")];
-                inside.extend(note(error.clone(), c.error).or_else(|| note(said, if ok { c.on_surface_variant } else { c.error })));
-                let card = ask::card("New Folder", None, Some(column(inside).spacing(SPACE_100).into()), vec![cancel(), ask::choice("Create", ask::Kind::Filled, ok.then_some(Message::Confirm(id)), &c)], &c);
+                let inside = self.field(id, w, typed, "Folder name", error.clone().map(|e| (e, true)).or_else(|| said.map(|s| (s, !ok))));
+                let card = ask::card("New Folder", None, Some(inside), vec![cancel(), ask::choice("Create", ask::Kind::Filled, ok.then_some(Message::Confirm(id)), &c)], &c);
                 ask::over(card, Message::Ask(id), &c)
             }
             Ask::Delete(paths) => {

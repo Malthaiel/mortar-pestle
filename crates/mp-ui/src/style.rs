@@ -146,6 +146,9 @@ pub const SCRIM: f32 = 0.32;
 /// Not a state: a hint in a field on a coloured face, a cut file, another month's day
 /// (`opacity: 0.4`); each takes Material's own when its part is redone.
 pub const FADED: f32 = 0.4;
+/// Picked words in a typing field: the cursor's colour at this (Compose's
+/// `TextSelectionBackgroundOpacity`, Material Look step 10).
+pub const SELECTION: f32 = 0.4;
 /// The top bar at Caelestia's sizes (his ask 2026-11-21: "the top strip, the pills
 /// inside it, and icons inside it the same size as caelestia"; caelestia-dots/shell
 /// `modules/bar/BarWrapper.qml` + `Config/tokens.hpp` at 0e6da61, measured 60 / 40 / 20

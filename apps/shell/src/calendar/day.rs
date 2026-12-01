@@ -527,7 +527,7 @@ impl Widget<Act, Theme, Renderer> for Hours {
 
 /// The new event's name box, over its block: `on_accent` words on the block's accent.
 fn name_box<'a>(name: &'a str, c: Colours) -> iced::widget::TextInput<'a, Act> {
-    mp_ui::field::on("Add a title", name, c.on_primary, &c).id(name_id()).on_input(Act::Name).on_submit(Act::Named).padding([SPACE_50, SPACE_100])
+    mp_ui::field::on("Add a title", name, c.on_primary).id(name_id()).on_input(Act::Name).on_submit(Act::Named).padding([SPACE_50, SPACE_100])
 }
 
 /// The hours box's insides: the day's all-day pills (when it has some), then the hours,
