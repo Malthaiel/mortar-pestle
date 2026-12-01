@@ -5,14 +5,14 @@
 //! the Bin, a name clash), all `mp_ui::ask`.
 
 use iced::widget::{column, container, image, mouse_area, progress_bar, row, space, stack, text};
-use iced::{Alignment, Color, Element, Length, Point, border, mouse, window};
+use iced::{Alignment, Color, Element, Length, Pixels, Point, border, mouse, window};
 use mp_ui::ask;
 use mp_ui::bar::{self, Bar};
 use mp_ui::drag::Reorder;
 use mp_ui::drop::{self, Item};
 use mp_ui::icon::Pair;
 use mp_ui::pill::{self, Highlight};
-use mp_ui::style::{BODY, CONTROL, DISABLED, SPACE_50, SPACE_100, SPACE_150, ICON, LINE, LINE_TIGHT, CORNER_MEDIUM, SMALL, TITLE};
+use mp_ui::style::{BODY, CONTROL, DISABLED, SPACE_50, SPACE_100, SPACE_150, SPACE_200, ICON, LINE, LINE_TIGHT, CORNER_MEDIUM, SMALL, TITLE, TITLE_SMALL};
 
 use crate::acts::{key, name_note};
 use crate::ops::{Kind, Pick};
@@ -47,9 +47,7 @@ impl Files {
                 .enumerate()
                 .map(|(i, (name, pair, go, right, spot))| {
                     let held = !lit && w.lifted == Some(i);
-                    let colour = c.on_surface;
-                    let line =
-                        row![image(pair.get(lit || held)).width(ICON as f32).height(ICON as f32), text(name.clone()).size(BODY).line_height(LINE_TIGHT).color(colour).wrapping(text::Wrapping::None)].spacing(SPACE_150).align_y(Alignment::Center);
+                    let line = row![pill::picture(pair, lit || held, &c), pill::name(name.clone(), lit || held, &c)].spacing(SPACE_150).align_y(Alignment::Center);
                     let target = spot.is_some() && spot.as_ref() == over;
                     let cell = pill::row(line).style(move |_| container::Style {
                         background: held.then(|| c.secondary_container.into()),
@@ -73,7 +71,8 @@ impl Files {
                 .collect()
         };
         let plain = Reorder::new(draw(false)).pinned(fixed).on_drag(move |i| Message::Lift(id, i), move |from, to| Message::MovePin(id, from.saturating_sub(fixed), to.saturating_sub(fixed)));
-        let title = container(text("File Explorer").size(BODY).color(c.on_surface)).height(bar::THICK).padding([0.0, SPACE_150]).align_y(Alignment::Center);
+        // Material's drawer headline: title small, `on_surface_variant`, in line with the rows' pictures.
+        let title = container(text("File Explorer").size(TITLE_SMALL.size).font(TITLE_SMALL.font()).line_height(Pixels(TITLE_SMALL.line)).color(c.on_surface_variant)).height(bar::THICK).padding([0.0, SPACE_200]).align_y(Alignment::Center);
         column![title, Highlight::new(plain, Reorder::new(draw(true)), here, None, &c).off(w.lifted.is_some())].spacing(SPACE_100).into()
     }
 

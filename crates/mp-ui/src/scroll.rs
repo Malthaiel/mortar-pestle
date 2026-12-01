@@ -6,20 +6,21 @@
 //! (`Glide`) and paints the same bar (`Bar`); a part that steps on the wheel reads it
 //! one way too (`notches`, `steps`).
 //!
-//! The bar 6 wide, Noctalia's (`lib/ui/controls/scrollbar.cpp`): a faint groove in
-//! `hairline` and a handle in `muted`, both at half, round ends (Caelestia's
-//! `StyledScrollBar`), not widening (his pick 2026-11-09; it was accent), drawn only
-//! while the list is longer than its box, and fading in only while the pointer is over
-//! the list (his ask 2026-11-21, every app; always shown from 2026-11-12, before that
-//! only while the bar itself was pointed at).
+//! The bar Material's (Compose's `InteractiveScrollbar`, Material Look step 4, his pick
+//! 2026-12-01 after seeing it beside Noctalia's 6 wide groove and handle): the handle
+//! only, 8 thick, 2 in from the list's edge and ends, round ends, in `outline` at 0.7,
+//! 0.8 with the pointer on it, 0.95 held (`style::SCROLL_*`). We paint it and move it
+//! ourselves (`Faded`): iced's own bar has no inset at the ends, no least length but 2
+//! and lights the whole rail, not the handle, so its bar is hidden. Drawn only while the
+//! list is longer than its box, and fading in only while the pointer is over the list
+//! (his ask 2026-11-21, every app, kept over Compose's "while it scrolls"; always shown
+//! from 2026-11-12, before that only while the bar itself was pointed at).
 //! The glide as Windows moved it: a notch glides 100 on Chromium's curve, as Windows'
 //! engine (WebView2, Chromium) does.
 
-use std::cell::Cell;
-use std::rc::Rc;
-
 use iced::advanced::Renderer as _;
 use iced::advanced::layout::{self, Layout};
+use iced::advanced::widget::operation::{self, Operation};
 use iced::advanced::widget::{Tree, Widget, tree};
 use iced::advanced::{Clipboard, Shell, mouse, renderer};
 use iced::mouse::ScrollDelta;
@@ -29,15 +30,15 @@ use iced::{Color, Element, Event, Length, Padding, Point, Rectangle, Renderer, S
 
 use crate::colours::Colours;
 use crate::motion::{self, Tween};
-use crate::style::{CONTROL, PANEL_PAD, CORNER_FULL, SCROLL_ALPHA, SCROLL_BAR};
+use crate::style::{CONTROL, CORNER_FULL, PANEL_PAD, SCROLL_BAR, SCROLL_HELD, SCROLL_HOVER, SCROLL_INSET, SCROLL_MIN, SCROLL_MOST, SCROLL_REST};
 
 /// The padding round a list filling a card, its bar in the card's right margin (the
 /// calendar's hours, then the music box's lists: his ask 2026-11-24, "the same thing"):
-/// the card's `PANEL_PAD`, but on the right only half what the bar leaves of it, so the
-/// bar sits in the middle of that room, clear of the rows (his ask 2026-11-22: it lay
-/// over them). The list's own rows take `clear` inside it.
+/// the card's `PANEL_PAD`, but on the right only what puts the bar (`SCROLL_INSET` in
+/// from the list's edge) in the middle of that room, clear of the rows (his ask
+/// 2026-11-22: it lay over them). The list's own rows take `clear` inside it.
 pub fn margin() -> Padding {
-    Padding { right: ((PANEL_PAD - SCROLL_BAR) / 2.0).round(), ..Padding::new(PANEL_PAD) }
+    Padding { right: ((PANEL_PAD - SCROLL_BAR) / 2.0 - SCROLL_INSET).round(), ..Padding::new(PANEL_PAD) }
 }
 
 /// The padding inside a list in a `margin`: the rest of the right margin, so its rows
@@ -87,22 +88,23 @@ impl<'a, Message: 'a> List<'a, Message> {
 
 impl<'a, Message: 'a> From<List<'a, Message>> for Element<'a, Message> {
     fn from(l: List<'a, Message>) -> Self {
-        let bar = scrollable::Scrollbar::new().width(SCROLL_BAR).scroller_width(SCROLL_BAR);
+        // iced's own bar hidden: `Faded` paints and moves Material's.
+        let bar = scrollable::Scrollbar::hidden();
         let direction = if l.sideways { scrollable::Direction::Horizontal(bar) } else { scrollable::Direction::Vertical(bar) };
-        let shown = Rc::new(Cell::new(0.0));
-        let list = l.list.direction(direction).style(look(l.c, shown.clone()));
-        smooth(Element::new(Faded { content: list.into(), shown, sideways: l.sideways }))
+        let list = l.list.direction(direction).style(bare);
+        smooth(Element::new(Faded { content: list.into(), c: l.c, sideways: l.sideways }))
     }
 }
 
-/// A list whose bar fades in while the pointer is anywhere over the list, not only on
-/// the bar (his ask 2026-11-21, every app: "once the mouse is in that section"), or
-/// while a press that began on it is held (the handle dragged past its edge), and back
-/// out once it leaves (`Bar`).
+/// A list with Material's bar: it fades in while the pointer is anywhere over the list,
+/// not only on the bar (his ask 2026-11-21, every app: "once the mouse is in that
+/// section"), or while a press that began on it is held (the handle dragged past its
+/// edge), and back out once it leaves (`Bar`). Its handle is dragged, and a press on its
+/// track off the handle puts the handle's middle there and drags it on (iced's own,
+/// Compose's `InteractiveScrollbar`).
 struct Faded<'a, Message> {
     content: Element<'a, Message>,
-    /// How far the bar shows, 0 to 1, set as it draws and read by `look`.
-    shown: Rc<Cell<f32>>,
+    c: Colours,
     /// The wheel's up and down turned into left and right.
     sideways: bool,
 }
@@ -114,6 +116,21 @@ struct Fade {
     /// Where that press began (not on the bar), and the last picture it spent at an edge.
     from: Option<Point>,
     edge: Option<Instant>,
+    /// The list as last read off it (after every event, so the picture drawn next is the
+    /// list's own: measured, never worked out from the events).
+    seen: Option<Seen>,
+    /// The handle held, and how far along it the press took it.
+    grab: Option<f32>,
+    /// The pointer on the handle.
+    on_handle: bool,
+}
+
+/// A list's box, how long it is in all along its way, and how far it is scrolled.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Seen {
+    bounds: Rectangle,
+    full: f32,
+    at: f32,
 }
 
 /// A press dragged this far is a drag (`drag::Reorder`'s slip).
@@ -143,13 +160,163 @@ impl Fade {
     }
 }
 
+/// The room a list's bar takes across its end edge, its whole length: a press there is
+/// the bar's, never the rows' (iced's own bar took its room the same way).
+fn room(list: Rectangle, sideways: bool) -> Rectangle {
+    let across = SCROLL_BAR + 2.0 * SCROLL_INSET;
+    if sideways {
+        Rectangle { y: list.y + list.height - across, height: across, ..list }
+    } else {
+        Rectangle { x: list.x + list.width - across, width: across, ..list }
+    }
+}
+
+/// Where Material's bar lies over a list at `list` (on the screen), `full` long in all
+/// along its way, scrolled `at`: the track `SCROLL_INSET` in from the list's end edge and
+/// from its ends, the handle its shown share of it, at least `SCROLL_MIN`, at most
+/// `SCROLL_MOST` (Compose's `InteractiveScrollbar`); none while it all fits, or while the
+/// track is shorter than the least handle (Compose's too). Track, then handle.
+fn rails(list: Rectangle, full: f32, at: f32, sideways: bool) -> Option<(Rectangle, Rectangle)> {
+    let (start, view) = if sideways { (list.x, list.width) } else { (list.y, list.height) };
+    let track = view - 2.0 * SCROLL_INSET;
+    if full <= view || track < SCROLL_MIN {
+        return None;
+    }
+    let len = (track * view / full).min(track * SCROLL_MOST).max(SCROLL_MIN);
+    let from = start + SCROLL_INSET + (track - len) * (at / (full - view)).clamp(0.0, 1.0);
+    let across = if sideways { list.y + list.height } else { list.x + list.width } - SCROLL_INSET - SCROLL_BAR;
+    Some(if sideways {
+        (Rectangle { x: start + SCROLL_INSET, y: across, width: track, height: SCROLL_BAR }, Rectangle { x: from, y: across, width: len, height: SCROLL_BAR })
+    } else {
+        (Rectangle { x: across, y: start + SCROLL_INSET, width: SCROLL_BAR, height: track }, Rectangle { x: across, y: from, width: SCROLL_BAR, height: len })
+    })
+}
+
+/// How far a list `s` is scrolled with its handle starting at `handle` along its way:
+/// `rails` turned round.
+fn scrolled_to(s: Seen, handle: f32, sideways: bool) -> f32 {
+    let Some((track, h)) = rails(s.bounds, s.full, s.at, sideways) else { return s.at };
+    let (start, length, len) = if sideways { (track.x, track.width, h.width) } else { (track.y, track.height, h.height) };
+    let view = if sideways { s.bounds.width } else { s.bounds.height };
+    ((handle - start) / (length - len)).clamp(0.0, 1.0) * (s.full - view)
+}
+
+/// Reads the first list it meets (the one `Faded` holds, not one inside it).
+struct Read {
+    seen: Option<Seen>,
+    sideways: bool,
+}
+
+impl Operation for Read {
+    fn traverse(&mut self, _: &mut dyn FnMut(&mut dyn Operation)) {}
+
+    fn scrollable(&mut self, _: Option<&Id>, bounds: Rectangle, content: Rectangle, at: Vector, _: &mut dyn operation::Scrollable) {
+        let (full, at) = if self.sideways { (content.width, at.x) } else { (content.height, at.y) };
+        self.seen.get_or_insert(Seen { bounds, full, at });
+    }
+}
+
+/// Scrolls the first list it meets (the one `Faded` holds) to `at`.
+struct Seek {
+    at: f32,
+    sideways: bool,
+}
+
+impl Operation for Seek {
+    fn traverse(&mut self, _: &mut dyn FnMut(&mut dyn Operation)) {}
+
+    fn scrollable(&mut self, _: Option<&Id>, _: Rectangle, _: Rectangle, _: Vector, list: &mut dyn operation::Scrollable) {
+        let at = Some(self.at);
+        list.scroll_to(if self.sideways { scrollable::AbsoluteOffset { x: at, y: None } } else { scrollable::AbsoluteOffset { x: None, y: at } });
+    }
+}
+
+impl<Message> Faded<'_, Message> {
+    /// The pointer's place along the list's way.
+    fn along(&self, p: Point) -> f32 {
+        if self.sideways { p.x } else { p.y }
+    }
+
+    /// The handle held from `grab` along it, the pointer at `p`: the list scrolled to
+    /// match, and redrawn (iced tells the list's `on_scroll` on that redraw).
+    fn drag(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &Renderer, shell: &mut Shell<'_, Message>, p: Point, grab: f32) {
+        let fade = tree.state.downcast_mut::<Fade>();
+        let Some(s) = fade.seen else { return };
+        let at = scrolled_to(s, self.along(p) - grab, self.sideways);
+        fade.seen = Some(Seen { at, ..s });
+        self.content.as_widget_mut().operate(&mut tree.children[0], layout, renderer, &mut Seek { at, sideways: self.sideways });
+        shell.request_redraw();
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn react(&mut self, tree: &mut Tree, event: &Event, layout: Layout<'_>, cursor: mouse::Cursor, renderer: &Renderer, clipboard: &mut dyn Clipboard, shell: &mut Shell<'_, Message>, viewport: &Rectangle) {
+        let b = layout.bounds();
+        let over = cursor.is_over(b);
+        let fade = tree.state.downcast_mut::<Fade>();
+        match event {
+            Event::Mouse(mouse::Event::ButtonPressed(button)) if over => {
+                fade.held = true;
+                let p = cursor.position();
+                let on_bar = p.filter(|p| room(b, self.sideways).contains(*p));
+                fade.from = p.filter(|_| on_bar.is_none());
+                let handle = fade.seen.and_then(|s| rails(s.bounds, s.full, s.at, self.sideways)).map(|(_, h)| h);
+                if let (mouse::Button::Left, Some(p), Some(h)) = (button, on_bar, handle) {
+                    let (start, len) = if self.sideways { (h.x, h.width) } else { (h.y, h.height) };
+                    let at = self.along(p) - start;
+                    // Off the handle: its middle goes to the press, then follows it.
+                    let grab = if (0.0..=len).contains(&at) { at } else { len / 2.0 };
+                    fade.grab = Some(grab);
+                    fade.bar.hover(true, Instant::now());
+                    self.drag(tree, layout, renderer, shell, p, grab);
+                    shell.capture_event();
+                    return;
+                }
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(_)) => (fade.held, fade.from, fade.edge, fade.grab) = (false, None, None, None),
+            Event::Mouse(mouse::Event::CursorMoved { position }) if fade.grab.is_some() => {
+                let grab = fade.grab.unwrap_or_default();
+                self.drag(tree, layout, renderer, shell, *position, grab);
+                shell.capture_event();
+                return;
+            }
+            _ => {}
+        }
+        let fade = tree.state.downcast_mut::<Fade>();
+        let now = if let Event::Window(window::Event::RedrawRequested(now)) = event { *now } else { Instant::now() };
+        fade.bar.hover(over || fade.held, now);
+        if fade.bar.moving(now) {
+            shell.request_redraw();
+        }
+        let turned = match event {
+            Event::Mouse(mouse::Event::WheelScrolled { delta }) if self.sideways => Event::Mouse(mouse::Event::WheelScrolled {
+                delta: match *delta {
+                    ScrollDelta::Lines { x, y } => ScrollDelta::Lines { x: x + y, y: 0.0 },
+                    ScrollDelta::Pixels { x, y } => ScrollDelta::Pixels { x: x + y, y: 0.0 },
+                },
+            }),
+            _ => event.clone(),
+        };
+        self.content.as_widget_mut().update(&mut tree.children[0], &turned, layout, cursor, renderer, clipboard, shell, viewport);
+        let (Event::Window(window::Event::RedrawRequested(now)), Some(p)) = (event, cursor.position()) else { return };
+        let Some((_, by)) = tree.state.downcast_mut::<Fade>().edge(b, p, self.sideways, *now) else { return };
+        shell.request_redraw();
+        let inside = mouse::Cursor::Available(Point::new(p.x.clamp(b.x + 1.0, b.x + b.width - 1.0), p.y.clamp(b.y + 1.0, b.y + b.height - 1.0)));
+        let delta = if self.sideways { ScrollDelta::Pixels { x: by, y: 0.0 } } else { ScrollDelta::Pixels { x: 0.0, y: by } };
+        if by != 0.0 {
+            self.content.as_widget_mut().update(&mut tree.children[0], &Event::Mouse(mouse::Event::WheelScrolled { delta }), layout, inside, renderer, clipboard, shell, viewport);
+        }
+        let moved = Event::Mouse(mouse::Event::CursorMoved { position: inside.position().unwrap_or(p) });
+        self.content.as_widget_mut().update(&mut tree.children[0], &moved, layout, inside, renderer, clipboard, shell, viewport);
+    }
+}
+
 impl<Message> Widget<Message, Theme, Renderer> for Faded<'_, Message> {
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<Fade>()
     }
 
     fn state(&self) -> tree::State {
-        tree::State::new(Fade { bar: Bar::default(), held: false, from: None, edge: None })
+        tree::State::new(Fade { bar: Bar::default(), held: false, from: None, edge: None, seen: None, grab: None, on_handle: false })
     }
 
     fn children(&self) -> Vec<Tree> {
@@ -168,54 +335,35 @@ impl<Message> Widget<Message, Theme, Renderer> for Faded<'_, Message> {
         self.content.as_widget_mut().layout(&mut tree.children[0], renderer, limits)
     }
 
-    fn operate(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &Renderer, operation: &mut dyn iced::advanced::widget::Operation) {
+    fn operate(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &Renderer, operation: &mut dyn Operation) {
         self.content.as_widget_mut().operate(&mut tree.children[0], layout, renderer, operation);
     }
 
     fn update(&mut self, tree: &mut Tree, event: &Event, layout: Layout<'_>, cursor: mouse::Cursor, renderer: &Renderer, clipboard: &mut dyn Clipboard, shell: &mut Shell<'_, Message>, viewport: &Rectangle) {
+        self.react(tree, event, layout, cursor, renderer, clipboard, shell, viewport);
+        let mut read = Read { seen: None, sideways: self.sideways };
+        self.content.as_widget_mut().operate(&mut tree.children[0], layout, renderer, &mut read);
         let fade = tree.state.downcast_mut::<Fade>();
-        let over = cursor.is_over(layout.bounds());
-        match event {
-            Event::Mouse(mouse::Event::ButtonPressed(_)) if over => {
-                fade.held = true;
-                // Not on the bar: dragging the handle scrolls it already.
-                let b = layout.bounds();
-                fade.from = cursor.position().filter(|p| if self.sideways { p.y < b.y + b.height - SCROLL_BAR } else { p.x < b.x + b.width - SCROLL_BAR });
-            }
-            Event::Mouse(mouse::Event::ButtonReleased(_)) => (fade.held, fade.from, fade.edge) = (false, None, None),
-            _ => {}
-        }
-        let now = if let Event::Window(window::Event::RedrawRequested(now)) = event { *now } else { Instant::now() };
-        fade.bar.hover(over || fade.held, now);
-        if fade.bar.moving(now) {
+        let on = cursor.position().zip(read.seen).and_then(|(p, s)| rails(s.bounds, s.full, s.at, self.sideways).map(|(_, h)| h.contains(p))).unwrap_or(false);
+        if (read.seen, on) != (fade.seen, fade.on_handle) {
+            (fade.seen, fade.on_handle) = (read.seen, on);
             shell.request_redraw();
         }
-        let turned = match event {
-            Event::Mouse(mouse::Event::WheelScrolled { delta }) if self.sideways => Event::Mouse(mouse::Event::WheelScrolled {
-                delta: match *delta {
-                    ScrollDelta::Lines { x, y } => ScrollDelta::Lines { x: x + y, y: 0.0 },
-                    ScrollDelta::Pixels { x, y } => ScrollDelta::Pixels { x: x + y, y: 0.0 },
-                },
-            }),
-            _ => event.clone(),
-        };
-        self.content.as_widget_mut().update(&mut tree.children[0], &turned, layout, cursor, renderer, clipboard, shell, viewport);
-        let b = layout.bounds();
-        let (Event::Window(window::Event::RedrawRequested(now)), Some(p)) = (event, cursor.position()) else { return };
-        let Some((_, by)) = tree.state.downcast_mut::<Fade>().edge(b, p, self.sideways, *now) else { return };
-        shell.request_redraw();
-        let inside = mouse::Cursor::Available(Point::new(p.x.clamp(b.x + 1.0, b.x + b.width - 1.0), p.y.clamp(b.y + 1.0, b.y + b.height - 1.0)));
-        let delta = if self.sideways { ScrollDelta::Pixels { x: by, y: 0.0 } } else { ScrollDelta::Pixels { x: 0.0, y: by } };
-        if by != 0.0 {
-            self.content.as_widget_mut().update(&mut tree.children[0], &Event::Mouse(mouse::Event::WheelScrolled { delta }), layout, inside, renderer, clipboard, shell, viewport);
-        }
-        let moved = Event::Mouse(mouse::Event::CursorMoved { position: inside.position().unwrap_or(p) });
-        self.content.as_widget_mut().update(&mut tree.children[0], &moved, layout, inside, renderer, clipboard, shell, viewport);
     }
 
     fn draw(&self, tree: &Tree, renderer: &mut Renderer, theme: &Theme, style: &renderer::Style, layout: Layout<'_>, cursor: mouse::Cursor, viewport: &Rectangle) {
-        self.shown.set(tree.state.downcast_ref::<Fade>().bar.shown(Instant::now()));
         self.content.as_widget().draw(&tree.children[0], renderer, theme, style, layout, cursor, viewport);
+        let fade = tree.state.downcast_ref::<Fade>();
+        let (Some(s), Some(clip)) = (fade.seen, layout.bounds().intersection(viewport)) else { return };
+        let level = if fade.grab.is_some() {
+            SCROLL_HELD
+        } else if fade.on_handle {
+            SCROLL_HOVER
+        } else {
+            SCROLL_REST
+        };
+        // Its own layer: a layer's words paint over its boxes, and the bar goes over the rows.
+        renderer.with_layer(clip, |r| fade.bar.paint(r, s.bounds, s.full, s.at, self.sideways, level, &self.c, Instant::now()));
     }
 
     fn mouse_interaction(&self, tree: &Tree, layout: Layout<'_>, cursor: mouse::Cursor, viewport: &Rectangle, renderer: &Renderer) -> mouse::Interaction {
@@ -227,26 +375,24 @@ impl<Message> Widget<Message, Theme, Renderer> for Faded<'_, Message> {
     }
 }
 
-fn look(c: Colours, shown: Rc<Cell<f32>>) -> impl Fn(&Theme, scrollable::Status) -> scrollable::Style {
-    move |_, _| {
-        let alpha = SCROLL_ALPHA * shown.get();
-        let shown = |colour: Color| Color { a: colour.a * alpha, ..colour };
-        let rail = scrollable::Rail { background: Some(shown(c.outline_variant).into()), border: border::rounded(CORNER_FULL), scroller: scrollable::Scroller { background: shown(c.on_surface_variant).into(), border: border::rounded(CORNER_FULL) } };
-        scrollable::Style {
-            container: container::Style::default(),
-            vertical_rail: rail,
-            horizontal_rail: rail,
-            gap: None,
-            auto_scroll: scrollable::AutoScroll { background: Color::TRANSPARENT.into(), border: border::rounded(0), shadow: Shadow::default(), icon: Color::TRANSPARENT },
-        }
+/// iced's list with nothing of its own drawn: its bar hidden (`Faded` draws Material's),
+/// its middle-click auto scroll marker unseen.
+fn bare(_: &Theme, _: scrollable::Status) -> scrollable::Style {
+    let rail = scrollable::Rail { background: None, border: border::rounded(0), scroller: scrollable::Scroller { background: Color::TRANSPARENT.into(), border: border::rounded(0) } };
+    scrollable::Style {
+        container: container::Style::default(),
+        vertical_rail: rail,
+        horizontal_rail: rail,
+        gap: None,
+        auto_scroll: scrollable::AutoScroll { background: Color::TRANSPARENT.into(), border: border::rounded(0), shadow: Shadow::default(), icon: Color::TRANSPARENT },
     }
 }
 
 /// The bar's fade: in while the pointer is over the list, out once it leaves, on
 /// Caelestia's (`StyledScrollBar.qml`: its opacity on `Anim.DefaultEffects`, our
 /// `motion::EFFECTS`; his pick "Fade in and out"). Every list's, and with `draw` the
-/// bar of a list that draws itself (the side panel's notices, the recorder's lists:
-/// his pick 2026-11-22), painted as iced paints a list's own.
+/// bar of a list that draws itself (the side panel's notices: his pick 2026-11-22),
+/// painted as a list's own.
 pub struct Bar(Tween);
 
 impl Default for Bar {
@@ -270,21 +416,18 @@ impl Bar {
     }
 
     /// Over a list at `list` (on the screen) `full` long in all, scrolled `scrolled`,
-    /// down its right side: the groove its height, the handle its shown share
-    /// (`iced_widget` `scrollable.rs` `Scrollbars::new`, its `margin` 0); nothing while
-    /// it all fits.
+    /// down its right side, the handle at rest (`rails`); nothing while it all fits.
     #[allow(clippy::too_many_arguments)]
     pub fn draw(&self, renderer: &mut Renderer, list: Rectangle, full: f32, scrolled: f32, alpha: f32, c: &Colours, now: Instant) {
-        let a = SCROLL_ALPHA * self.shown(now) * alpha;
-        if full <= list.height || a <= 0.0 {
-            return;
-        }
-        let shown = |colour: Color| Color { a: colour.a * a, ..colour };
-        let quad = |bounds: Rectangle| renderer::Quad { bounds, border: border::rounded(CORNER_FULL), ..renderer::Quad::default() };
-        let (x, ratio) = (list.x + list.width - SCROLL_BAR, list.height / full);
-        renderer.fill_quad(quad(Rectangle { x, y: list.y, width: SCROLL_BAR, height: list.height }), shown(c.outline_variant));
-        let handle = Rectangle { x, y: list.y + scrolled * ratio, width: SCROLL_BAR, height: (list.height * ratio).max(2.0) };
-        renderer.fill_quad(quad(handle), shown(c.on_surface_variant));
+        self.paint(renderer, list, full, scrolled, false, SCROLL_REST * alpha, c, now);
+    }
+
+    /// The handle in `outline` at `level` of the fade's share.
+    #[allow(clippy::too_many_arguments)]
+    fn paint(&self, renderer: &mut Renderer, list: Rectangle, full: f32, at: f32, sideways: bool, level: f32, c: &Colours, now: Instant) {
+        let a = level * self.shown(now);
+        let Some((_, handle)) = rails(list, full, at, sideways).filter(|_| a > 0.0) else { return };
+        renderer.fill_quad(renderer::Quad { bounds: handle, border: border::rounded(CORNER_FULL), ..renderer::Quad::default() }, c.outline.scale_alpha(a));
     }
 }
 
@@ -647,6 +790,27 @@ mod tests {
         g.within(Vector::new(0.0, 60.0), later);
         assert!(!g.moving(later));
         assert_eq!(g.value(later).y, 60.0);
+    }
+
+    #[test]
+    fn the_bar_lies_2_in_its_handle_between_24_and_nine_tenths() {
+        let list = Rectangle { x: 0.0, y: 0.0, width: 100.0, height: 204.0 };
+        // Half shown: the handle half the 200 track, at its top.
+        let (track, h) = rails(list, 408.0, 0.0, false).unwrap();
+        assert_eq!(track, Rectangle { x: 90.0, y: 2.0, width: 8.0, height: 200.0 });
+        assert_eq!((h.y, h.height), (2.0, 100.0));
+        // Scrolled to the end: the handle at the track's end.
+        let (_, h) = rails(list, 408.0, 204.0, false).unwrap();
+        assert_eq!(h.y + h.height, 202.0);
+        // Very long: never shorter than 24; barely longer: never more than 0.9 of the track.
+        assert_eq!(rails(list, 100_000.0, 0.0, false).unwrap().1.height, 24.0);
+        assert_eq!(rails(list, 205.0, 0.0, false).unwrap().1.height, 180.0);
+        assert!(rails(list, 204.0, 0.0, false).is_none(), "all fits: no bar");
+        // Sideways: along the bottom.
+        let wide = Rectangle { width: 204.0, height: 100.0, ..list };
+        assert_eq!(rails(wide, 408.0, 0.0, true).unwrap().1, Rectangle { x: 2.0, y: 90.0, width: 100.0, height: 8.0 });
+        // A handle dragged to a spot scrolls the list to put it there.
+        assert_eq!(scrolled_to(Seen { bounds: list, full: 408.0, at: 0.0 }, 52.0, false), 102.0);
     }
 
     #[test]

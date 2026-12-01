@@ -79,6 +79,7 @@ pub const SPACE_50: f32 = 4.0;
 pub const SPACE_100: f32 = 8.0;
 pub const SPACE_150: f32 = 12.0;
 pub const SPACE_200: f32 = 16.0;
+pub const SPACE_300: f32 = 24.0;
 /// Joined rows apart (Caelestia's `spacing.extraSmall / 2`, its settings pages; the
 /// day's hours; his OK 2026-11-22).
 pub const SPACE_25: f32 = 2.0;
@@ -192,7 +193,16 @@ pub const SECTION_GAP: f32 = SPACE_150;
 pub const SECTION_CORNER: f32 = CORNER_EXTRA_LARGE - crate::drawer::PAD;
 /// A line round a box or a menu: Noctalia's `borderWidth`.
 pub const STROKE: f32 = 1.0;
-/// A scroll bar: Noctalia's `scrollbarWidth` (Windows' too), its groove and handle
-/// drawn at this share of their colours (`scrollbarTrackColor` / `ThumbColor`).
-pub const SCROLL_BAR: f32 = 6.0;
-pub const SCROLL_ALPHA: f32 = 0.5;
+/// A scroll bar: Material's (Compose's `InteractiveScrollbarDefaults` at the Material
+/// Sheet's pinned commit, no token file; his pick 2026-12-01 over Noctalia's 6 with a
+/// groove): the handle only, `SCROLL_BAR` thick, `SCROLL_INSET` in from the list's edge
+/// and from its ends, at least `SCROLL_MIN` long and at most `SCROLL_MOST` of the track,
+/// in `outline` at `SCROLL_REST`, `SCROLL_HOVER` with the pointer on it, `SCROLL_HELD`
+/// while held (switched at once, as Compose does).
+pub const SCROLL_BAR: f32 = 8.0;
+pub const SCROLL_INSET: f32 = 2.0;
+pub const SCROLL_MIN: f32 = 24.0;
+pub const SCROLL_MOST: f32 = 0.9;
+pub const SCROLL_REST: f32 = 0.7;
+pub const SCROLL_HOVER: f32 = 0.8;
+pub const SCROLL_HELD: f32 = 0.95;

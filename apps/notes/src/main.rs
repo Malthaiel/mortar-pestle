@@ -694,8 +694,8 @@ impl Notes {
         out
     }
 
-    /// The side list (the File Explorer's and Settings' row: 38 tall, 12 in, on the
-    /// accent pill resting on the open page), each level one step in (Obsidian's 12 + 4),
+    /// The side list (`pill::row`, Material's drawer row, on the pill resting on the
+    /// open page), each level one step in (Obsidian's 12 + 4),
     /// a folder's arrow before its name; the vault switcher at its foot.
     fn side<'a>(&'a self) -> Element<'a, Message> {
         let c = self.colours;
@@ -705,12 +705,12 @@ impl Notes {
         let draw = |lit: bool| -> Element<'a, Message> {
             Column::with_children(rows.iter().map(|&e| {
                 let arrow: Element<'a, Message> = match e.kind {
-                    Kind::Folder => image(if self.open.contains(&e.path) { pic.open.get(lit) } else { pic.shut.get(lit) }).width(ICON_SM as f32).height(ICON_SM as f32).into(),
+                    Kind::Folder => image((if self.open.contains(&e.path) { &pic.open } else { &pic.shut }).tinted(ICON_SM, pill::ink(lit, &c))).width(ICON_SM as f32).height(ICON_SM as f32).into(),
                     _ => space().width(ICON_SM as f32).into(),
                 };
                 // Its picked picture, after the arrow and before the name (Iconize's).
-                let picture = self.picks.letter(&e.path).map(|l| text(l.to_string()).font(icons::FONT).size(ICON as f32).line_height(Pixels(ICON as f32)).color(c.on_surface).wrapping(text::Wrapping::None));
-                let line = row![space().width(e.depth as f32 * SPACE_200), arrow].push(picture).push(text(e.name.as_str()).size(BODY).line_height(LINE_TIGHT).color(c.on_surface).wrapping(text::Wrapping::None)).spacing(SPACE_50).align_y(Alignment::Center);
+                let picture = self.picks.letter(&e.path).map(|l| text(l.to_string()).font(icons::FONT).size(pill::PICTURE as f32).line_height(Pixels(pill::PICTURE as f32)).color(pill::ink(lit, &c)).wrapping(text::Wrapping::None));
+                let line = row![space().width(e.depth as f32 * SPACE_200), arrow].push(picture).push(pill::name(e.name.as_str(), lit, &c)).spacing(SPACE_50).align_y(Alignment::Center);
                 let cell = pill::row(line);
                 if lit { cell.into() } else { mouse_area(cell).on_press(Message::Pick(e.path.clone(), e.kind)).on_right_press(Message::Context(Some(e.path.clone()))).interaction(mouse::Interaction::Pointer).into() }
             }))
@@ -726,8 +726,8 @@ impl Notes {
         let c = self.colours;
         let name = self.root.as_deref().map_or_else(|| "Open Folder as Vault".to_string(), tree::name);
         let line = row![
-            image(self.pictures.vault.get(false)).width(ICON as f32).height(ICON as f32),
-            text(name).size(BODY).line_height(LINE_TIGHT).color(c.on_surface).wrapping(text::Wrapping::None),
+            pill::picture(&self.pictures.vault, false, &c),
+            pill::name(name, false, &c),
             space::horizontal(),
             image(self.pictures.up.get(false)).width(ICON_SM as f32).height(ICON_SM as f32)
         ]

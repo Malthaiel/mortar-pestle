@@ -16,7 +16,7 @@ use std::time::Instant;
 
 use iced::keyboard::{self, Key, key::Named};
 use iced::mouse::{self, Button};
-use iced::widget::{Id, canvas, column, container, mouse_area, operation, row, space, stack, text};
+use iced::widget::{Id, canvas, column, container, mouse_area, operation, row, space, stack};
 use iced::window::raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Subscription, Task, Theme, Vector, window};
 use mp_ui::colours::{self, Colours};
@@ -24,7 +24,7 @@ use mp_ui::icon::Pair;
 use mp_ui::measured::measured;
 use mp_ui::pill::{self, Highlight};
 use mp_ui::{ask, scroll, search};
-use mp_ui::style::{BODY, SPACE_100, LINE_TIGHT};
+use mp_ui::style::{BODY, SPACE_100};
 use mp_ui::{FONT_TTF, MEDIUM};
 
 /// Search's column of tabs (`Metrics.side`, `driceroland/Search` `Design.swift`).
@@ -403,8 +403,8 @@ impl Browser {
         let c = self.colours;
         let hole = canvas(Hole { card: self.card, corner: self.corner, colour: c.surface }).width(Length::Fill).height(Length::Fill);
         // The tabs: the side list's rows on the pill, its block `secondary_container` (on the frame).
-        let tab = || column![pill::row(text(self.name()).size(BODY).line_height(LINE_TIGHT).color(c.on_surface).wrapping(text::Wrapping::None))];
-        let tabs = Highlight::new(tab(), tab(), Some(0), None, &c).accent(c.secondary_container);
+        let tab = |lit| column![pill::row(pill::name(self.name(), lit, &c))];
+        let tabs = Highlight::new(tab(false), tab(true), Some(0), None, &c);
         let side = container(tabs).width(SIDE).height(Length::Fill).padding([CARD_GAP, CARD_GAP]);
         let page = mouse_area(space().width(Length::Fill).height(Length::Fill)).interaction(interaction(self.cursor));
         let card = container(measured(page, Message::Card)).padding(iced::Padding { top: CARD_GAP, right: CARD_GAP, bottom: CARD_GAP, left: 0.0 });

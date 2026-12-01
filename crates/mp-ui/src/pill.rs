@@ -17,19 +17,46 @@ use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
 use iced::time::Instant;
-use iced::widget::{Container, container};
-use iced::{Alignment, Color, Element, Event, Length, Rectangle, Renderer, Size, Theme, border, window};
+use iced::widget::{Container, Image, Text, container, image, text};
+use iced::{Alignment, Color, Element, Event, Length, Padding, Pixels, Rectangle, Renderer, Size, Theme, border, window};
 
 use crate::colours::Colours;
 use crate::motion::{self, Tween};
+use crate::icon::Pair;
 use crate::paint::mix;
-use crate::style::{CONTROL, HOVER, SPACE_150, CORNER_FULL};
+use crate::style::{CORNER_FULL, HOVER, LABEL_LARGE, SPACE_200, SPACE_300};
 
-/// A side list's row (the File Explorer's places, Notes' pages and vault switcher, the
-/// browser's tabs): `line` 12 in, 38 tall, the list's width, cut at its end; a column
-/// of them goes in a `Highlight` resting on the open one.
+/// A side list's row, Material's navigation drawer item (Material Look step 4, his pick
+/// 2026-12-01; the sheet's `NavigationDrawerTokens`, Compose's `NavigationDrawerItem` at
+/// the sheet's pinned commit for its padding): `line` 16 in at its start and 24 at its
+/// end, `ROW` tall, the list's width, cut at its end; its picture `picture`, then 12
+/// (`SPACE_150`), then its words `name`. The File Explorer's places, Notes' pages and
+/// vault switcher, the browser's tabs. A column of them goes in a `Highlight` resting on
+/// the open one: Material's fully round `secondary_container` pill, sliding (ours).
 pub fn row<'a, Message: 'a>(line: impl Into<Element<'a, Message>>) -> Container<'a, Message> {
-    container(line).padding([0.0, SPACE_150]).height(CONTROL).width(Length::Fill).align_y(Alignment::Center).clip(true)
+    container(line).padding(Padding { left: SPACE_200, right: SPACE_300, ..Padding::ZERO }).height(ROW).width(Length::Fill).align_y(Alignment::Center).clip(true)
+}
+
+/// A side row's height: `ActiveIndicatorHeight`.
+pub const ROW: f32 = 56.0;
+
+/// A side row's words: label large, `on_surface_variant`, `on_secondary_container` on the
+/// pill (`InactiveLabelTextColor` / `ActiveLabelTextColor`), on one line.
+pub fn name<'a>(words: impl text::IntoFragment<'a>, lit: bool, c: &Colours) -> Text<'a> {
+    text(words).size(LABEL_LARGE.size).font(LABEL_LARGE.font()).line_height(Pixels(LABEL_LARGE.line)).color(ink(lit, c)).wrapping(text::Wrapping::None)
+}
+
+/// A side row's picture, 24 (`IconSize`), in its words' colour.
+pub fn picture(pair: &Pair, lit: bool, c: &Colours) -> Image {
+    image(pair.tinted(PICTURE, ink(lit, c))).width(PICTURE as f32).height(PICTURE as f32)
+}
+
+/// A side row's picture size: `IconSize`.
+pub const PICTURE: u32 = 24;
+
+/// A side row's words and pictures: on the pill or not.
+pub fn ink(lit: bool, c: &Colours) -> Color {
+    if lit { c.on_secondary_container } else { c.on_surface_variant }
 }
 
 pub struct Highlight<'a, Message> {
