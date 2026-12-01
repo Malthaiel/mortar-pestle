@@ -163,6 +163,13 @@ impl<M> Press<'_, M> {
         self
     }
 
+    /// `gap` apart instead of `BETWEEN` (the music box's player buttons keep 4, his call
+    /// 2026-12-01).
+    pub fn spacing(mut self, gap: f32) -> Self {
+        self.spacing = gap;
+        self
+    }
+
     /// This tall, what it holds centred down it.
     pub fn height(mut self, height: f32) -> Self {
         self.height = Some(height);

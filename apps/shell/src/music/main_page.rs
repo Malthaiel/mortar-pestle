@@ -536,7 +536,8 @@ impl Library {
                 press::item(picture, look, Some(Message::Player(i)), width)
             })
             .collect();
-        press::row(items, CONTROL_LG).into()
+        // 4 apart, not Material's 12 (his call 2026-12-01: "remove ... farther apart").
+        press::row(items, CONTROL_LG).spacing(SPACE_50).into()
     }
 
     /// The shown record's save to playlist and send to queue, in the big window only (his
