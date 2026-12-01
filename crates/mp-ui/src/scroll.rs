@@ -58,7 +58,7 @@ pub fn clear() -> Padding {
 }
 
 /// How far the bar of a list in a card's `margin` keeps from the card's edge: as far in
-/// from the card's ends (and its round corners, `Water`) as from its side, 3.
+/// from the card's ends (and its round corners, `Water`) as from its side, 4 (with `SCROLL_BAR` 6).
 pub fn card_ends() -> f32 {
     margin().right + SCROLL_INSET
 }
@@ -202,17 +202,27 @@ fn room(list: Rectangle, sideways: bool) -> Rectangle {
 
 /// Where Material's bar lies over a list at `list` (on the screen), `full` long in all
 /// along its way, scrolled `at`: the track `SCROLL_INSET` in from the list's end edge and
-/// `ends` in from its start and end, the handle its shown share of it, at least `SCROLL_MIN`, at most
-/// `SCROLL_MOST` (Compose's `InteractiveScrollbar`); none while it all fits, or while the
-/// track is shorter than the least handle (Compose's too). Track, then handle.
-fn rails(list: Rectangle, full: f32, at: f32, sideways: bool, ends: [f32; 2]) -> Option<(Rectangle, Rectangle)> {
+/// from its start and end (`card_ends` at an end on its card, `card`), the handle its
+/// shown share of it, at least `SCROLL_MIN`, at most `SCROLL_MOST` (Compose's
+/// `InteractiveScrollbar`); none while it all fits, or while the track is shorter than
+/// the least handle (Compose's too). At a card's end the handle squeezes into the corner
+/// (his ask 2026-12-01: "show how long a list is - but not in the corners", his pick
+/// "squeeze in"): `SCROLL_MIN` there on any list, under the same `Water`, growing to its
+/// share as it leaves. Its middle runs evenly (`middles`), so a drag follows it. Track,
+/// then handle.
+fn rails(list: Rectangle, full: f32, at: f32, sideways: bool, card: [bool; 2]) -> Option<(Rectangle, Rectangle)> {
     let (start, view) = if sideways { (list.x, list.width) } else { (list.y, list.height) };
+    let ends = card.map(|on| if on { card_ends() } else { SCROLL_INSET });
     let track = view - ends[0] - ends[1];
     if full <= view || track < SCROLL_MIN {
         return None;
     }
-    let len = (track * view / full).min(track * SCROLL_MOST).max(SCROLL_MIN);
-    let from = start + ends[0] + (track - len) * (at / (full - view)).clamp(0.0, 1.0);
+    let (a, b) = (start + ends[0], start + ends[0] + track);
+    let (lo, hi, most) = middles(a, track, view, full, card);
+    let mid = lo + (hi - lo) * (at / (full - view)).clamp(0.0, 1.0);
+    // Held to twice its middle's way from a card's end: there its near end stays put.
+    let len = [(card[0], mid - a), (card[1], b - mid)].iter().filter(|e| e.0).fold(most, |l, e| l.min(2.0 * e.1)).max(SCROLL_MIN);
+    let from = mid - len / 2.0;
     let across = if sideways { list.y + list.height } else { list.x + list.width } - SCROLL_INSET - SCROLL_BAR;
     Some(if sideways {
         (Rectangle { x: start + ends[0], y: across, width: track, height: SCROLL_BAR }, Rectangle { x: from, y: across, width: len, height: SCROLL_BAR })
@@ -221,13 +231,25 @@ fn rails(list: Rectangle, full: f32, at: f32, sideways: bool, ends: [f32; 2]) ->
     })
 }
 
-/// How far a list `s` is scrolled with its handle starting at `handle` along its way:
+/// Where the handle's middle runs along a track from `a`, `track` long, of a list `view`
+/// long of `full`: from, to, and the handle's unsqueezed length. At a card's end (`card`)
+/// it runs to `SCROLL_MIN / 2` from it, elsewhere to half the handle.
+fn middles(a: f32, track: f32, view: f32, full: f32, card: [bool; 2]) -> (f32, f32, f32) {
+    let most = (track * view / full).min(track * SCROLL_MOST).max(SCROLL_MIN);
+    let half = card.map(|on| if on { SCROLL_MIN } else { most } / 2.0);
+    (a + half[0], a + track - half[1], most)
+}
+
+/// How far a list `s` is scrolled with its handle's middle at `mid` along its way:
 /// `rails` turned round.
-fn scrolled_to(s: Seen, handle: f32, sideways: bool, ends: [f32; 2]) -> f32 {
-    let Some((track, h)) = rails(s.bounds, s.full, s.at, sideways, ends) else { return s.at };
-    let (start, length, len) = if sideways { (track.x, track.width, h.width) } else { (track.y, track.height, h.height) };
-    let view = if sideways { s.bounds.width } else { s.bounds.height };
-    ((handle - start) / (length - len)).clamp(0.0, 1.0) * (s.full - view)
+fn scrolled_to(s: Seen, mid: f32, sideways: bool, card: [bool; 2]) -> f32 {
+    let Some((track, _)) = rails(s.bounds, s.full, s.at, sideways, card) else { return s.at };
+    let (a, length, view) = if sideways { (track.x, track.width, s.bounds.width) } else { (track.y, track.height, s.bounds.height) };
+    let (lo, hi, _) = middles(a, length, view, s.full, card);
+    if hi <= lo {
+        return s.at;
+    }
+    ((mid - lo) / (hi - lo)).clamp(0.0, 1.0) * (s.full - view)
 }
 
 /// Reads the first list it meets (the one `Faded` holds, not one inside it).
@@ -283,7 +305,11 @@ impl Operation for Faces {
     fn custom(&mut self, _: Option<&Id>, bounds: Rectangle, state: &mut dyn Any) {
         if let Some(press::Face(r)) = state.downcast_ref::<press::Face>() {
             // `blob::sd_rounded_box4`'s order: top right, bottom right, bottom left, top left.
-            self.faces.push((bounds - self.scrolled.unwrap_or_default(), [r.top_right, r.bottom_right, r.bottom_left, r.top_left]));
+            // Each cut to half the box as the painter cuts it (`patches/iced_tiny_skia`
+            // `engine.rs`): the calendar's last hour box asks 28 on 43 tall and shows 21.5,
+            // and the water ran into it (his find 2026-12-01).
+            let corners = [r.top_right, r.bottom_right, r.bottom_left, r.top_left].map(|v| v.min(bounds.width / 2.0).min(bounds.height / 2.0));
+            self.faces.push((bounds - self.scrolled.unwrap_or_default(), corners));
         }
     }
 }
@@ -297,6 +323,8 @@ impl Operation for Faces {
 /// the handle leaves the end: the water's top trails the handle's by `SCROLL_BAR` at
 /// rest and catches up as it moves (`line`). The whole bar is kept inside the card's
 /// curve less `card_ends`, so its own round end never runs closer to the corner.
+/// It is thicker at the bend (the two curves differ: 12 and 28); he kept that over an
+/// even band hugging either curve, seen side by side 2026-12-01.
 /// Distances from shapes, drawn dot by dot with a 1-dot edge (as `blob`).
 struct Water<'a> {
     card: Rectangle,
@@ -383,22 +411,17 @@ impl<'a> Water<'a> {
 }
 
 impl<Message> Faded<'_, Message> {
-    /// How far in from the list's start and end its bar runs.
-    fn ends(&self) -> [f32; 2] {
-        self.card.map(|on| if on { card_ends() } else { SCROLL_INSET })
-    }
-
     /// The pointer's place along the list's way.
     fn along(&self, p: Point) -> f32 {
         if self.sideways { p.x } else { p.y }
     }
 
-    /// The handle held from `grab` along it, the pointer at `p`: the list scrolled to
+    /// The handle held `grab` from its middle, the pointer at `p`: the list scrolled to
     /// match, and redrawn (iced tells the list's `on_scroll` on that redraw).
     fn drag(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &Renderer, shell: &mut Shell<'_, Message>, p: Point, grab: f32) {
         let fade = tree.state.downcast_mut::<Fade>();
         let Some(s) = fade.seen else { return };
-        let at = scrolled_to(s, self.along(p) - grab, self.sideways, self.ends());
+        let at = scrolled_to(s, self.along(p) - grab, self.sideways, self.card);
         fade.seen = Some(Seen { at, ..s });
         self.content.as_widget_mut().operate(&mut tree.children[0], layout, renderer, &mut Seek { at, sideways: self.sideways });
         shell.request_redraw();
@@ -415,12 +438,12 @@ impl<Message> Faded<'_, Message> {
                 let p = cursor.position();
                 let on_bar = p.filter(|p| room(b, self.sideways).contains(*p));
                 fade.from = p.filter(|_| on_bar.is_none());
-                let handle = fade.seen.and_then(|s| rails(s.bounds, s.full, s.at, self.sideways, self.ends())).map(|(_, h)| h);
+                let handle = fade.seen.and_then(|s| rails(s.bounds, s.full, s.at, self.sideways, self.card)).map(|(_, h)| h);
                 if let (mouse::Button::Left, Some(p), Some(h)) = (button, on_bar, handle) {
                     let (start, len) = if self.sideways { (h.x, h.width) } else { (h.y, h.height) };
                     let at = self.along(p) - start;
                     // Off the handle: its middle goes to the press, then follows it.
-                    let grab = if (0.0..=len).contains(&at) { at } else { len / 2.0 };
+                    let grab = if (0.0..=len).contains(&at) { at - len / 2.0 } else { 0.0 };
                     fade.grab = Some(grab);
                     fade.bar.hover(true, Instant::now());
                     self.drag(tree, layout, renderer, shell, p, grab);
@@ -514,7 +537,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Faded<'_, Message> {
             fade.faces = faces;
             shell.request_redraw();
         }
-        let on = cursor.position().zip(read.seen).and_then(|(p, s)| rails(s.bounds, s.full, s.at, self.sideways, self.ends()).map(|(_, h)| h.contains(p))).unwrap_or(false);
+        let on = cursor.position().zip(read.seen).and_then(|(p, s)| rails(s.bounds, s.full, s.at, self.sideways, self.card).map(|(_, h)| h.contains(p))).unwrap_or(false);
         if (read.seen, on) != (fade.seen, fade.on_handle) {
             (fade.seen, fade.on_handle) = (read.seen, on);
             shell.request_redraw();
@@ -534,8 +557,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Faded<'_, Message> {
         };
         let now = Instant::now();
         let a = level * fade.bar.shown(now);
-        let ends = self.ends();
-        let Some((track, handle)) = rails(s.bounds, s.full, s.at, self.sideways, ends).filter(|_| a > 0.0) else { return };
+        let Some((track, handle)) = rails(s.bounds, s.full, s.at, self.sideways, self.card).filter(|_| a > 0.0) else { return };
         // Its own layer: a layer's words paint over its boxes, and the bar goes over the rows.
         renderer.with_layer(clip, |r| match Water::new(s.bounds, self.card, track, handle, &fade.faces).filter(|_| !self.sideways) {
             Some(water) => {
@@ -551,7 +573,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Faded<'_, Message> {
                     .collect();
                 r.draw_pixels(area, area.width as u32, dots);
             }
-            None => fade.bar.paint(r, s.bounds, s.full, s.at, self.sideways, ends, level, &self.c, now),
+            None => fade.bar.paint(r, s.bounds, s.full, s.at, self.sideways, self.card, level, &self.c, now),
         });
     }
 
@@ -608,14 +630,14 @@ impl Bar {
     /// down its right side, the handle at rest (`rails`); nothing while it all fits.
     #[allow(clippy::too_many_arguments)]
     pub fn draw(&self, renderer: &mut Renderer, list: Rectangle, full: f32, scrolled: f32, alpha: f32, c: &Colours, now: Instant) {
-        self.paint(renderer, list, full, scrolled, false, [SCROLL_INSET; 2], SCROLL_REST * alpha, c, now);
+        self.paint(renderer, list, full, scrolled, false, [false; 2], SCROLL_REST * alpha, c, now);
     }
 
     /// The handle in `primary` at `level` of the fade's share.
     #[allow(clippy::too_many_arguments)]
-    fn paint(&self, renderer: &mut Renderer, list: Rectangle, full: f32, at: f32, sideways: bool, ends: [f32; 2], level: f32, c: &Colours, now: Instant) {
+    fn paint(&self, renderer: &mut Renderer, list: Rectangle, full: f32, at: f32, sideways: bool, card: [bool; 2], level: f32, c: &Colours, now: Instant) {
         let a = level * self.shown(now);
-        let Some((_, handle)) = rails(list, full, at, sideways, ends).filter(|_| a > 0.0) else { return };
+        let Some((_, handle)) = rails(list, full, at, sideways, card).filter(|_| a > 0.0) else { return };
         renderer.fill_quad(renderer::Quad { bounds: handle, border: border::rounded(CORNER_FULL), ..renderer::Quad::default() }, c.primary.scale_alpha(a));
     }
 }
@@ -985,21 +1007,45 @@ mod tests {
     fn the_bar_lies_2_in_its_handle_between_24_and_nine_tenths() {
         let list = Rectangle { x: 0.0, y: 0.0, width: 100.0, height: 204.0 };
         // Half shown: the handle half the 200 track, at its top.
-        let (track, h) = rails(list, 408.0, 0.0, false, [SCROLL_INSET; 2]).unwrap();
-        assert_eq!(track, Rectangle { x: 90.0, y: 2.0, width: 8.0, height: 200.0 });
+        let (track, h) = rails(list, 408.0, 0.0, false, [false; 2]).unwrap();
+        assert_eq!(track, Rectangle { x: 92.0, y: 2.0, width: 6.0, height: 200.0 });
         assert_eq!((h.y, h.height), (2.0, 100.0));
         // Scrolled to the end: the handle at the track's end.
-        let (_, h) = rails(list, 408.0, 204.0, false, [SCROLL_INSET; 2]).unwrap();
+        let (_, h) = rails(list, 408.0, 204.0, false, [false; 2]).unwrap();
         assert_eq!(h.y + h.height, 202.0);
         // Very long: never shorter than 24; barely longer: never more than 0.9 of the track.
-        assert_eq!(rails(list, 100_000.0, 0.0, false, [SCROLL_INSET; 2]).unwrap().1.height, 24.0);
-        assert_eq!(rails(list, 205.0, 0.0, false, [SCROLL_INSET; 2]).unwrap().1.height, 180.0);
-        assert!(rails(list, 204.0, 0.0, false, [SCROLL_INSET; 2]).is_none(), "all fits: no bar");
+        assert_eq!(rails(list, 100_000.0, 0.0, false, [false; 2]).unwrap().1.height, 24.0);
+        assert_eq!(rails(list, 205.0, 0.0, false, [false; 2]).unwrap().1.height, 180.0);
+        assert!(rails(list, 204.0, 0.0, false, [false; 2]).is_none(), "all fits: no bar");
         // Sideways: along the bottom.
         let wide = Rectangle { width: 204.0, height: 100.0, ..list };
-        assert_eq!(rails(wide, 408.0, 0.0, true, [SCROLL_INSET; 2]).unwrap().1, Rectangle { x: 2.0, y: 90.0, width: 100.0, height: 8.0 });
-        // A handle dragged to a spot scrolls the list to put it there.
-        assert_eq!(scrolled_to(Seen { bounds: list, full: 408.0, at: 0.0 }, 52.0, false, [SCROLL_INSET; 2]), 102.0);
+        assert_eq!(rails(wide, 408.0, 0.0, true, [false; 2]).unwrap().1, Rectangle { x: 2.0, y: 92.0, width: 100.0, height: 6.0 });
+        // A handle dragged to a spot scrolls the list to put it there: its middle halfway.
+        assert_eq!(scrolled_to(Seen { bounds: list, full: 408.0, at: 0.0 }, 102.0, false, [false; 2]), 102.0);
+    }
+
+    #[test]
+    fn on_a_card_the_handle_squeezes_into_the_corners() {
+        // 196 track from 4 to 200, the handle's share 98.
+        let list = Rectangle { x: 0.0, y: 0.0, width: 100.0, height: 204.0 };
+        let h = |at: f32| rails(list, 408.0, at, false, [true; 2]).unwrap().1;
+        // In each corner 24, as on a very long list.
+        assert_eq!((h(0.0).y, h(0.0).height), (4.0, 24.0));
+        assert_eq!((h(204.0).y, h(204.0).height), (176.0, 24.0));
+        assert_eq!(rails(list, 100_000.0, 0.0, false, [true; 2]).unwrap().1, h(0.0));
+        // Leaving a corner its near end stays put as it grows; the middle of the way, its whole share.
+        let out = h(30.0);
+        assert!((out.y - 4.0).abs() < 1e-3 && out.height > 24.0 && out.height < 98.0, "{out:?}");
+        assert!((h(102.0).height - 98.0).abs() < 1e-3);
+        // A drag on its middle anywhere scrolls the list to where it already is.
+        for at in [0.0, 10.0, 30.0, 102.0, 190.0, 204.0] {
+            let got = scrolled_to(Seen { bounds: list, full: 408.0, at }, h(at).center_y(), false, [true; 2]);
+            assert!((got - at).abs() < 1e-3, "{at} gave {got}");
+        }
+        // Only its card's end squeezes.
+        let top = |at: f32| rails(list, 408.0, at, false, [true, false]).unwrap().1;
+        assert_eq!(top(0.0).height, 24.0);
+        assert_eq!((top(204.0).y + top(204.0).height, top(204.0).height), (202.0, 99.0));
     }
 
     #[test]
@@ -1007,10 +1053,10 @@ mod tests {
         // The rows rest `PANEL_PAD` in on every side, the room over and under inside the list.
         let (m, c) = (margin(), clear());
         assert_eq!((m.top, m.bottom, m.left, m.right + c.right, c.top, c.bottom), (0.0, 0.0, PANEL_PAD, PANEL_PAD, PANEL_PAD, PANEL_PAD));
-        // The bar as far in from the card's ends as from its side: 3.
-        assert_eq!(card_ends(), 3.0);
-        let (_, h) = rails(Rectangle { x: 0.0, y: 0.0, width: 100.0, height: 204.0 }, 408.0, 0.0, false, [card_ends(); 2]).unwrap();
-        assert_eq!(h.y, 3.0);
+        // The bar as far in from the card's ends as from its side: 4.
+        assert_eq!(card_ends(), 4.0);
+        let (_, h) = rails(Rectangle { x: 0.0, y: 0.0, width: 100.0, height: 204.0 }, 408.0, 0.0, false, [true; 2]).unwrap();
+        assert_eq!(h.y, 4.0);
     }
 
     #[test]
@@ -1020,27 +1066,36 @@ mod tests {
         let card = Rectangle { x: -PANEL_PAD, width: 200.0 + PANEL_PAD + margin().right, ..list };
         let row = (Rectangle { x: 0.0, y: PANEL_PAD, width: 200.0 - clear().right, height: 45.0 }, [28.0, 4.0, 4.0, 28.0]);
         let faces = [row];
-        let (track, handle) = rails(list, 1200.0, 0.0, false, [card_ends(); 2]).unwrap();
+        let (track, handle) = rails(list, 1200.0, 0.0, false, [true; 2]).unwrap();
         let water = Water::new(list, [true, true], track, handle, &faces).expect("at the top the water shows");
         // Down the corner's slant from the card's top right: the card's 12 curve is 4.97
-        // in, the row's 28 curve 31.4; the water fills between them, 3 from each.
+        // in, the row's 28 curve 31.4; the water fills between them, 4 from each.
         let slant = |d: f32| water.sd(Point::new(card.x + card.width - d / 2f32.sqrt(), card.y + d / 2f32.sqrt()));
-        assert!((slant(4.97 + 3.0)).abs() < 0.05, "3 in from the card's curve: {}", slant(7.97));
-        assert!((slant(31.4 - 3.0)).abs() < 0.1, "3 off the row's curve: {}", slant(28.4));
+        assert!((slant(4.97 + 4.0)).abs() < 0.05, "4 in from the card's curve: {}", slant(8.97));
+        assert!((slant(31.4 - 4.0)).abs() < 0.1, "4 off the row's curve: {}", slant(27.4));
         assert!(slant(18.0) < 0.0, "the corner between is full");
         // Along the top it runs to where the row's curve ends (28 in from its right), round.
         let top = |x: f32| water.sd(Point::new(x, card.y + 7.0));
         assert!(top(row.0.x + row.0.width - 27.0) < 0.0 && top(row.0.x + row.0.width - 40.0) > 0.0);
-        // The same water under a short handle (a long list) as a long one.
-        let (track, short) = rails(list, 12_000.0, 0.0, false, [card_ends(); 2]).unwrap();
-        let other = Water::new(list, [true, true], track, short, &faces).unwrap();
-        assert!(short.height < handle.height);
+        // The same handle and water on a long list as on a short one.
+        let (track, long) = rails(list, 12_000.0, 0.0, false, [true; 2]).unwrap();
+        let other = Water::new(list, [true, true], track, long, &faces).unwrap();
+        assert_eq!(long, handle);
         for (x, y) in [(150.0, 7.0), (190.0, 20.0), (194.0, 34.0)] {
             assert_eq!(water.sd(Point::new(x, y)), other.sd(Point::new(x, y)), "at {x} {y}");
         }
         // Scrolled on: the handle well clear of the corner, no water.
-        let (track, handle) = rails(list, 1200.0, 600.0, false, [card_ends(); 2]).unwrap();
+        let (track, handle) = rails(list, 1200.0, 600.0, false, [true; 2]).unwrap();
         assert!(Water::new(list, [true, true], track, handle, &faces).is_none());
+    }
+
+    #[test]
+    fn a_face_is_read_with_its_corners_cut_as_drawn() {
+        // The calendar's last hour box: 28 asked at its foot, 43 tall, so 21.5 shows.
+        let mut read = Faces { scrolled: None, faces: Vec::new() };
+        let r = border::Radius { top_left: 4.0, top_right: 4.0, bottom_right: 28.0, bottom_left: 28.0 };
+        read.custom(None, Rectangle { x: 0.0, y: 0.0, width: 300.0, height: 43.0 }, &mut press::Face(r));
+        assert_eq!(read.faces[0].1, [4.0, 21.5, 21.5, 4.0]);
     }
 
     #[test]
