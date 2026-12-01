@@ -21,15 +21,19 @@
 //! at an end all of it, one between two half). `joined` gives row `i` of `n` stacked
 //! rows its corners; `Corners` is the easing itself, for a part that draws its own faces
 //! (the calendar's hours).
+//!
+//! `picture` is Caelestia's faceless picture button (the notch's in `card::notched`).
 
+use iced::advanced::image::{self, Renderer as _};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Operation, Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
 use iced::time::Instant;
 use iced::{Border, Color, Element, Event, Length, Padding, Point, Rectangle, Renderer, Size, Theme, Vector, border, window};
 
+use crate::icon::Pair;
 use crate::motion::{self, Tween};
-use crate::style::{HOVER, ROUND_XL};
+use crate::style::{GAP_1, HOVER, ICON, ROUND_XL};
 
 /// How much wider a held button in a `row` grows: Caelestia's `shapeMorphExpansion`
 /// ("Apparently it's always 24px no matter the width of the button").
@@ -371,6 +375,112 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Press<'_, M> {
 impl<'a, M: Clone + 'a> From<Press<'a, M>> for Element<'a, M> {
     fn from(p: Press<'a, M>) -> Self {
         Element::new(p)
+    }
+}
+
+/// Caelestia's picture button (`IconButton.Text`, the settings window's corner button,
+/// `modules/nexus/Nexus.qml` `windowBtn`; Left Panel Full Size step 2): no face, no
+/// hover patch (its `stateLayer.opacity: 0`); the picture eases from `Pair`'s plain copy
+/// to its lit one while the pointer is on it and is drawn at `HELD_SCALE` its size while
+/// held, both on `motion::EFFECTS`; `on` sent on a release over it after a press on it.
+/// As big as Caelestia's: its label's line (Material Symbols: 1.25 its size, 30 at 24) and
+/// 2 round it (`padding: extraSmall / 2`), 34 at 24 (measured on its settings window).
+/// The picture's own blank stays (his pick 2026-11-30: our Boxicons at Caelestia's size,
+/// not grown to its lines).
+pub fn picture<'a, M: Clone + 'a>(pair: &Pair, on: M) -> Element<'a, M> {
+    let plain = pair.get(false);
+    let side = match &plain {
+        image::Handle::Rgba { width, .. } => *width as f32,
+        _ => ICON as f32,
+    };
+    Element::new(Picture { lit: pair.get(true), plain, side, on })
+}
+
+/// Caelestia's `label.scale: pressed ? 0.8 : 1`.
+const HELD_SCALE: f32 = 0.8;
+
+struct Picture<M> {
+    plain: image::Handle,
+    lit: image::Handle,
+    /// The picture's own size, read off it.
+    side: f32,
+    on: M,
+}
+
+impl<M> Picture<M> {
+    fn room(&self) -> f32 {
+        (self.side * 1.25).round() + GAP_1
+    }
+}
+
+struct Shown {
+    /// 0 plain, 1 lit.
+    lit: Tween,
+    scale: Tween,
+    held: bool,
+    now: Instant,
+}
+
+impl<M: Clone> Widget<M, Theme, Renderer> for Picture<M> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<Shown>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(Shown { lit: Tween::new(0.0, motion::EFFECTS), scale: Tween::new(1.0, motion::EFFECTS), held: false, now: Instant::now() })
+    }
+
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fixed(self.room()), Length::Fixed(self.room()))
+    }
+
+    fn layout(&mut self, _tree: &mut Tree, _renderer: &Renderer, _limits: &layout::Limits) -> layout::Node {
+        layout::Node::new(Size::new(self.room(), self.room()))
+    }
+
+    fn update(&mut self, tree: &mut Tree, event: &Event, layout: Layout<'_>, cursor: mouse::Cursor, _renderer: &Renderer, _clipboard: &mut dyn Clipboard, shell: &mut Shell<'_, M>, _viewport: &Rectangle) {
+        let s = tree.state.downcast_mut::<Shown>();
+        s.now = match event {
+            Event::Window(window::Event::RedrawRequested(now)) => *now,
+            _ => Instant::now(),
+        };
+        let over = cursor.is_over(layout.bounds());
+        match event {
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) if over && !shell.is_event_captured() => {
+                s.held = true;
+                shell.capture_event();
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) if s.held => {
+                s.held = false;
+                if over {
+                    shell.publish(self.on.clone());
+                }
+            }
+            _ => {}
+        }
+        let now = s.now;
+        s.lit.go(if over { 1.0 } else { 0.0 }, now);
+        s.scale.go(if s.held { HELD_SCALE } else { 1.0 }, now);
+        if s.lit.moving(now) || s.scale.moving(now) {
+            shell.request_redraw();
+        }
+    }
+
+    fn draw(&self, tree: &Tree, renderer: &mut Renderer, _theme: &Theme, _style: &renderer::Style, layout: Layout<'_>, _cursor: mouse::Cursor, viewport: &Rectangle) {
+        let s = tree.state.downcast_ref::<Shown>();
+        let b = layout.bounds();
+        let side = self.side * s.scale.value(s.now);
+        let spot = Rectangle::new(Point::new(b.center_x() - side / 2.0, b.center_y() - side / 2.0), Size::new(side, side));
+        // The lit copy over the plain one, as see-through as it is far from lit.
+        renderer.draw_image(image::Image::new(self.plain.clone()), spot, *viewport);
+        let lit = s.lit.value(s.now).clamp(0.0, 1.0);
+        if lit > 0.0 {
+            renderer.draw_image(image::Image { opacity: lit, ..image::Image::new(self.lit.clone()) }, spot, *viewport);
+        }
+    }
+
+    fn mouse_interaction(&self, _tree: &Tree, layout: Layout<'_>, cursor: mouse::Cursor, _viewport: &Rectangle, _renderer: &Renderer) -> mouse::Interaction {
+        if cursor.is_over(layout.bounds()) { mouse::Interaction::Pointer } else { mouse::Interaction::None }
     }
 }
 

@@ -30,3 +30,4 @@ Workspace program pictures (2026-11-21, his ask "caelestia's workspaces (icons f
 
 Calendar tasks (Calendar Panel plan step 3, 2026-11-22): a task row's right-click menu (Delete, Duplicate) reuses bx-trash and takes bx-copy (Duplicate), copied as is from `apps/files/assets` (Boxicons v3 Filled); "Add a task" reuses bx-plus-big, the tick bx-check.
 The right panel's Notes top row (Voice Notes, his asks 2026-11-26): the time button reuses bx-clock; the dictionary button takes bx-book, copied from web/src/assets/icons/filled/ (Boxicons v3 Filled); its menu's check reuses bx-check.
+The left panel's hours box corner button (Left Panel Full Size step 2, his pick 2026-11-26: pair A): bx-expand-right on the small panel, bx-shrink-left at full size, copied from web/src/assets/icons/filled/ (Boxicons v3 Filled).

@@ -32,7 +32,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use iced::advanced::image;
 use iced::widget::scrollable::AbsoluteOffset;
-use iced::widget::{Column, Id, Row, container, operation, space, text_editor};
+use iced::widget::{Column, Container, Id, Row, container, operation, space, text_editor};
 use iced::{Element, Length, Point, Rectangle, Size, Task, Vector, window};
 
 use crate::colours::Colours;
@@ -92,6 +92,8 @@ pub enum Act {
     Let,
     /// The hours scrolled by this much (their first picture: to an hour before now, or 8 AM).
     Scroll(f32),
+    /// The hours box's corner button: full size, or back to small.
+    Size,
     /// A new event's name: what is typed so far, Enter.
     Name(String),
     Named,
@@ -143,6 +145,8 @@ pub struct Pictures {
     copy: Pair,
     /// A list's check by its picked row.
     mark: Pair,
+    /// The hours box's corner button, small then full (his pick 2026-11-26: pair A).
+    size: [Pair; 2],
 }
 
 impl Pictures {
@@ -154,6 +158,7 @@ impl Pictures {
             trash: pair(pic!("bx-trash")),
             copy: pair(pic!("bx-copy")),
             mark: pair(pic!("bx-check")),
+            size: [pic!("bx-expand-right"), pic!("bx-shrink-left")].map(|svg| Pair::new(svg, mp_ui::card::NOTCH_ICON, c.muted, c.accent)),
         }
     }
 }
@@ -440,6 +445,7 @@ impl Panel {
                 }
             }
             Act::Month(month) => self.month = month,
+            Act::Size => self.resize(!self.full),
             Act::Back => self.back(store),
             Act::List(field) => {
                 let Some(d) = self.page() else { return Task::none() };
@@ -671,6 +677,8 @@ pub fn view<'a, M: 'a>(p: &'a Panel, store: &Store, (today, minute): (Day, u32),
     let wide = if p.full { rest.width - 2.0 * drawer::PAD - side::inside() - mp_ui::style::SECTION_GAP - 2.0 * style::PANEL_PAD } else { width };
     let hours = day::view(&store.on(p.picked), p.picked, (p.picked == today).then_some(minute), new, &p.name, colours, wide, !p.reopened);
     let card = |inside: Element<'a, Act>| mp_ui::card::section(container(inside).padding(style::PANEL_PAD).center_x(side::inside()), &colours);
+    // The hours box, its corner button growing or shrinking the panel (step 2).
+    let hours_box = |hours: Container<'a, Act>| mp_ui::card::notched(hours.padding(mp_ui::scroll::margin()).height(Length::Fill), mp_ui::press::picture(&pictures.size[p.full as usize], Act::Size), &colours);
     // The details page beside the boxes under the month, which slide over to it.
     let page: Element<'a, Act> = match &p.details {
         Some(d) => card(details::view(d, prev, &pictures.trash, colours)).height(Length::Fill).into(),
@@ -679,10 +687,9 @@ pub fn view<'a, M: 'a>(p: &'a Panel, store: &Store, (today, minute): (Day, u32),
     let insides: Element<'a, Act> = if p.full {
         let lower = mp_ui::slide::slide(vec![card(list).height(Length::Fill).into(), page], p.showing as usize).gap(mp_ui::style::SECTION_GAP);
         let left = Column::with_children([card(month.into()).into(), lower.into()]).spacing(mp_ui::style::SECTION_GAP).width(side::inside()).height(Length::Fill);
-        let hours = mp_ui::card::section(container(hours).padding(mp_ui::scroll::margin()).width(Length::Fill).height(Length::Fill), &colours);
-        Row::with_children([left.into(), hours.into()]).spacing(mp_ui::style::SECTION_GAP).height(Length::Fill).into()
+        Row::with_children([left.into(), hours_box(container(hours).width(Length::Fill))]).spacing(mp_ui::style::SECTION_GAP).height(Length::Fill).into()
     } else {
-        let lower = [card(list).max_height(tasks::tallest() + 2.0 * style::PANEL_PAD).into(), card(hours).padding(mp_ui::scroll::margin()).height(Length::Fill).into()];
+        let lower = [card(list).max_height(tasks::tallest() + 2.0 * style::PANEL_PAD).into(), hours_box(container(hours).center_x(side::inside()))];
         let lower: Element<'a, Act> = Column::with_children(lower).spacing(mp_ui::style::SECTION_GAP).height(Length::Fill).into();
         let lower = mp_ui::slide::slide(vec![lower, page], p.showing as usize).gap(mp_ui::style::SECTION_GAP);
         Column::with_children([card(month.into()).into(), lower.into()]).spacing(mp_ui::style::SECTION_GAP).height(Length::Fill).into()
