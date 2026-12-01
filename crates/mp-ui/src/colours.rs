@@ -7,63 +7,75 @@ use std::{fs, path::PathBuf};
 
 use iced::{Color, Subscription};
 
-/// The desktop's colours, a light and a dark set mp-theme writes: since 2026-11-21
-/// Caelestia's, made from the wallpaper by its own helper, each place the colour
-/// Caelestia paints its twin with (`crates/mp-theme`); the places and their names are
-/// the Search browser's (Search Look, 2026-11-20). Two grounds: `ground`, every card (a
-/// window, a pop-up, a menu, the music box), and `frame` round them (the top bar, the
-/// gaps); the `side_` colours are for parts lying on the frame. Never put a frame
-/// colour on a card.
-#[derive(Debug, Clone, Copy)]
-pub struct Colours {
-    /// Every card: windows, pop-ups, menus (Search's page and popovers).
-    pub ground: Color,
-    /// Round the cards: the top bar, the gaps.
-    pub frame: Color,
-    /// Text.
-    pub ink: Color,
-    /// Quiet text; the pictures and words not picked.
-    pub muted: Color,
-    /// The faintest text; what is off.
-    pub faint: Color,
-    /// Lines only.
-    pub hairline: Color,
-    /// On a card: the picked one's block; a pill's track.
-    pub wash: Color,
-    /// On a card: a row one shade off it (Caelestia's `surfaceContainerHigh`: its
-    /// settings window's rows, the day's hours; `mp_ui::press`).
-    pub raised: Color,
-    /// On a card: under the pointer.
-    pub hover: Color,
-    /// On a card: the live one among squares already in `wash`.
-    pub pin_live: Color,
-    /// On the frame: the picked one's block.
-    pub side_wash: Color,
-    /// On the frame: under the pointer.
-    pub side_hover: Color,
-    /// On the frame: a box or a resting square.
-    pub side_tile: Color,
-    /// On the frame: the live one among `side_tile` squares.
-    pub side_pin_live: Color,
-    /// Green, Search's only colour but one.
-    pub safe: Color,
-    /// Errors and warnings (Caelestia's `error`; Search's amber `unsafe` before).
-    pub warn: Color,
-    /// A mark of where you are: a slider's or progress bar's fill, a ring, the current
-    /// workspace, today, a switch that is on (Caelestia's highlight, `primary`; his
-    /// pick 2026-11-21); a main button's face (Rename, Create, Replace, the music
-    /// wall's play, a connected Bluetooth device's button).
-    pub accent: Color,
-    /// Words and pictures on `accent` (Caelestia's `onPrimary`).
-    pub on_accent: Color,
-    /// Caelestia's one shadow under the frame, the top bar and its menus: black at
-    /// this strength, blurred as Qt's `blurMax` (`shadow`, `shadow-blur`, before the
-    /// first section; the frame's own in mp-wallpaper reads the same two). 0 = none.
-    pub shadow: f32,
-    pub shadow_blur: f32,
-    /// The dark set is on (colours.toml's `mode`): read, never guessed from a colour.
-    pub dark: bool,
+/// One `Colours` from a list of names: every field a colour read by its name, `_` as
+/// `-` in colours.toml (`surface_container` there `surface-container`).
+macro_rules! colours {
+    ($($(#[$doc:meta])* $field:ident),* $(,)?) => {
+        /// The desktop's colours, a light and a dark set mp-theme writes: every Material
+        /// colour role (the Material Sheet's Colour roles; Material Look step 2, his pick
+        /// 2026-11-30), made from the wallpaper by Caelestia's helper (`crates/mp-theme`),
+        /// plus its `success` four and the shades of ours below. Two grounds: `surface`
+        /// round the cards (the frame, the top bar, the gaps) and `surface_container` on
+        /// every card (a window, a pop-up, a menu, the music box); the `side_` colours are
+        /// for parts lying on the frame. Never put `surface` on a card. Each part takes
+        /// its exact Material roles in its own step; until then each keeps the role its
+        /// old slot held (ground `surface_container`, frame `surface`, ink `on_surface`,
+        /// muted `on_surface_variant`, faint `outline`, hairline `outline_variant`, wash
+        /// `secondary_container`, raised `surface_container_high`, accent `primary`,
+        /// on-accent `on_primary`, warn `error`, safe `success`).
+        #[derive(Debug, Clone, Copy)]
+        pub struct Colours {
+            $($(#[$doc])* pub $field: Color,)*
+            /// Caelestia's one shadow under the frame, the top bar and its menus: black at
+            /// this strength, blurred as Qt's `blurMax` (`shadow`, `shadow-blur`, before
+            /// the first section; the frame's own in mp-wallpaper reads the same two). 0 = none.
+            pub shadow: f32,
+            pub shadow_blur: f32,
+            /// The dark set is on (colours.toml's `mode`): read, never guessed from a colour.
+            pub dark: bool,
+        }
+
+        impl Colours {
+            /// Each colour from `get` by its colours.toml name.
+            fn read(get: impl Fn(&str) -> Color, number: impl Fn(&str) -> f32, dark: bool) -> Self {
+                Self {
+                    $($field: get(&stringify!($field).replace('_', "-")),)*
+                    shadow: number("shadow"),
+                    shadow_blur: number("shadow-blur"),
+                    dark,
+                }
+            }
+        }
+    };
 }
+
+colours!(
+    primary, on_primary, primary_container, on_primary_container,
+    primary_fixed, primary_fixed_dim, on_primary_fixed, on_primary_fixed_variant, inverse_primary,
+    secondary, on_secondary, secondary_container, on_secondary_container,
+    secondary_fixed, secondary_fixed_dim, on_secondary_fixed, on_secondary_fixed_variant,
+    tertiary, on_tertiary, tertiary_container, on_tertiary_container,
+    tertiary_fixed, tertiary_fixed_dim, on_tertiary_fixed, on_tertiary_fixed_variant,
+    error, on_error, error_container, on_error_container,
+    success, on_success, success_container, on_success_container,
+    background, on_background, surface, on_surface, surface_variant, on_surface_variant,
+    surface_dim, surface_bright, surface_container_lowest, surface_container_low,
+    surface_container, surface_container_high, surface_container_highest, surface_tint,
+    inverse_surface, inverse_on_surface, outline, outline_variant, scrim,
+    /// On a card: under the pointer (Caelestia's 8% state layer of `on_surface` over
+    /// `surface_container`, worked out by mp-theme; goes with Material's state layers).
+    hover,
+    /// On a card: the live one among squares already in `secondary_container`.
+    pin_live,
+    /// On the frame: the picked one's block.
+    side_wash,
+    /// On the frame: under the pointer.
+    side_hover,
+    /// On the frame: a box or a resting square.
+    side_tile,
+    /// On the frame: the live one among `side_tile` squares.
+    side_pin_live,
+);
 
 /// `$XDG_CONFIG_HOME`, else `~/.config`.
 pub fn config_dir() -> PathBuf {
@@ -77,31 +89,9 @@ pub fn load() -> Colours {
         String::new()
     });
     let mode = value(&file, None, "mode").unwrap_or("dark");
-    let get = |name| value(&file, Some(mode), name).and_then(hex).unwrap_or(Color::from_rgb8(0x80, 0x80, 0x80));
-    let number = |name| value(&file, None, name).and_then(|v| v.parse().ok()).unwrap_or(0.0);
-    Colours {
-        ground: get("ground"),
-        frame: get("frame"),
-        ink: get("ink"),
-        muted: get("muted"),
-        faint: get("faint"),
-        hairline: get("hairline"),
-        wash: get("wash"),
-        raised: get("raised"),
-        hover: get("hover"),
-        pin_live: get("pin-live"),
-        side_wash: get("side-wash"),
-        side_hover: get("side-hover"),
-        side_tile: get("side-tile"),
-        side_pin_live: get("side-pin-live"),
-        safe: get("safe"),
-        warn: get("warn"),
-        accent: get("accent"),
-        on_accent: get("on-accent"),
-        shadow: number("shadow"),
-        shadow_blur: number("shadow-blur"),
-        dark: mode != "light",
-    }
+    let get = |name: &str| value(&file, Some(mode), name).and_then(hex).unwrap_or(Color::from_rgb8(0x80, 0x80, 0x80));
+    let number = |name: &str| value(&file, None, name).and_then(|v| v.parse().ok()).unwrap_or(0.0);
+    Colours::read(get, number, mode != "light")
 }
 
 /// `name = "value"` in `section` (None = before the first section).

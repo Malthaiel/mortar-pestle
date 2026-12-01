@@ -80,7 +80,7 @@ fn main() -> iced::Result {
     iced::application(move || Notes::new(start.clone()), Notes::update, Notes::view)
         .title(|_: &Notes| "Notes".to_string())
         .subscription(Notes::subscription)
-        .style(|s: &Notes, _| iced::theme::Style { background_color: s.colours.ground, text_color: s.colours.ink })
+        .style(|s: &Notes, _| iced::theme::Style { background_color: s.colours.surface_container, text_color: s.colours.on_surface })
         .settings(iced::Settings { fonts: std::iter::once(FONT_TTF).chain(page::FONTS).map(Into::into).collect(), default_font: MEDIUM, default_text_size: BODY.into(), ..Default::default() })
         .window(window::Settings { platform_specific: window::settings::PlatformSpecific { application_id: APP_ID.into(), ..Default::default() }, ..Default::default() })
         .run()
@@ -106,8 +106,8 @@ struct Pictures {
 impl Pictures {
     fn new(c: &Colours) -> Self {
         // Buttons `ink`; the small marks (a folder's arrow, the switcher's) `muted`.
-        let p = |data: &[u8], size: u32| Pair::new(data, size, c.ink, c.ink);
-        let m = |data: &[u8], size: u32| Pair::new(data, size, c.muted, c.ink);
+        let p = |data: &[u8], size: u32| Pair::new(data, size, c.on_surface, c.on_surface);
+        let m = |data: &[u8], size: u32| Pair::new(data, size, c.on_surface_variant, c.on_surface);
         Self {
             back: p(pic!("bx-chevron-left"), ICON),
             forward: p(pic!("bx-chevron-right"), ICON),
@@ -117,9 +117,9 @@ impl Pictures {
             add: p(pic!("bx-folder-plus"), ICON),
             check: p(pic!("bx-check"), ICON),
             up: m(pic!("bx-chevron-up"), ICON_SM),
-            tick: Pair::new(pic!("bx-check"), ICON, c.on_accent, c.on_accent),
-            copy: Pair::new(pic!("bx-copy"), ICON, c.muted, c.ink),
-            copied: Pair::new(pic!("bx-check"), ICON, c.safe, c.safe),
+            tick: Pair::new(pic!("bx-check"), ICON, c.on_primary, c.on_primary),
+            copy: Pair::new(pic!("bx-copy"), ICON, c.on_surface_variant, c.on_surface),
+            copied: Pair::new(pic!("bx-check"), ICON, c.success, c.success),
             glass: search::glass(c),
         }
     }
@@ -709,8 +709,8 @@ impl Notes {
                     _ => space().width(ICON_SM as f32).into(),
                 };
                 // Its picked picture, after the arrow and before the name (Iconize's).
-                let picture = self.picks.letter(&e.path).map(|l| text(l.to_string()).font(icons::FONT).size(ICON as f32).line_height(Pixels(ICON as f32)).color(c.ink).wrapping(text::Wrapping::None));
-                let line = row![space().width(e.depth as f32 * GAP_4), arrow].push(picture).push(text(e.name.as_str()).size(BODY).line_height(LINE_TIGHT).color(c.ink).wrapping(text::Wrapping::None)).spacing(GAP_1).align_y(Alignment::Center);
+                let picture = self.picks.letter(&e.path).map(|l| text(l.to_string()).font(icons::FONT).size(ICON as f32).line_height(Pixels(ICON as f32)).color(c.on_surface).wrapping(text::Wrapping::None));
+                let line = row![space().width(e.depth as f32 * GAP_4), arrow].push(picture).push(text(e.name.as_str()).size(BODY).line_height(LINE_TIGHT).color(c.on_surface).wrapping(text::Wrapping::None)).spacing(GAP_1).align_y(Alignment::Center);
                 let cell = pill::row(line);
                 if lit { cell.into() } else { mouse_area(cell).on_press(Message::Pick(e.path.clone(), e.kind)).on_right_press(Message::Context(Some(e.path.clone()))).interaction(mouse::Interaction::Pointer).into() }
             }))
@@ -727,7 +727,7 @@ impl Notes {
         let name = self.root.as_deref().map_or_else(|| "Open Folder as Vault".to_string(), tree::name);
         let line = row![
             image(self.pictures.vault.get(false)).width(ICON as f32).height(ICON as f32),
-            text(name).size(BODY).line_height(LINE_TIGHT).color(c.ink).wrapping(text::Wrapping::None),
+            text(name).size(BODY).line_height(LINE_TIGHT).color(c.on_surface).wrapping(text::Wrapping::None),
             space::horizontal(),
             image(self.pictures.up.get(false)).width(ICON_SM as f32).height(ICON_SM as f32)
         ]
@@ -775,7 +775,7 @@ impl Notes {
         let words = inner / across as f32 - 2.0 * GAP_2;
         let tile = |i: usize, lit: bool| -> Element<'a, Message> {
             let name = p.shown[i];
-            let picture = container(text(icons::letter(name).map(String::from).unwrap_or_default()).font(icons::FONT).size(TILE_PICTURE).line_height(Pixels(TILE_PICTURE)).color(c.ink)).width(words).align_x(Alignment::Center);
+            let picture = container(text(icons::letter(name).map(String::from).unwrap_or_default()).font(icons::FONT).size(TILE_PICTURE).line_height(Pixels(TILE_PICTURE)).color(c.on_surface)).width(words).align_x(Alignment::Center);
             let cell = container(mp_ui::tile::named(picture, name, words, Message::PickerPick(Some(i)), &c)).padding([GAP_4, GAP_2]).width(Length::Fill);
             if lit {
                 return cell.into();
@@ -823,7 +823,7 @@ impl Notes {
         };
         let mut parts: Vec<Element<'a, Message>> = Vec::new();
         if p.shown.is_empty() {
-            parts.push(container(text("No results").size(BODY).line_height(LINE_TIGHT).color(c.muted)).padding([GAP_4, GAP_2]).into());
+            parts.push(container(text("No results").size(BODY).line_height(LINE_TIGHT).color(c.on_surface_variant)).padding([GAP_4, GAP_2]).into());
         } else if p.recent > 0 {
             section(Some("Recently Used"), 0, p.recent, &mut parts);
             section(Some("All Icons"), p.recent, loaded, &mut parts);
@@ -854,7 +854,7 @@ impl Notes {
         .across()
         .skip(skip);
         let (folders, name) = self.place();
-        let place = row![text(folders).size(BODY).line_height(LINE_TIGHT).color(c.muted).wrapping(text::Wrapping::None), text(name).size(BODY).line_height(LINE_TIGHT).color(c.ink).wrapping(text::Wrapping::None)];
+        let place = row![text(folders).size(BODY).line_height(LINE_TIGHT).color(c.on_surface_variant).wrapping(text::Wrapping::None), text(name).size(BODY).line_height(LINE_TIGHT).color(c.on_surface).wrapping(text::Wrapping::None)];
         row![history, container(place).clip(true)].spacing(GAP_3).align_y(Alignment::Center).height(bar::THICK).into()
     }
 
@@ -870,7 +870,7 @@ impl Notes {
     fn page<'a>(&'a self) -> Element<'a, Message> {
         let c = self.colours;
         if self.root.is_none() {
-            return container(ask::choice("Open Folder as Vault", c.accent, c.on_accent, Some(Message::AddVault))).center(Length::Fill).into();
+            return container(ask::choice("Open Folder as Vault", c.primary, c.on_primary, Some(Message::AddVault))).center(Length::Fill).into();
         }
         match &self.shown {
             Shown::Nothing => space().into(),
@@ -880,7 +880,7 @@ impl Notes {
                 scroll::list(drawn, c).id(page_id()).height(Length::Fill).into()
             }
             Shown::Picture(h) => container(image(h.clone()).content_fit(ContentFit::ScaleDown)).center(Length::Fill).into(),
-            Shown::Unread(why) => container(text(why.as_str()).size(BODY).color(c.muted)).center(Length::Fill).into(),
+            Shown::Unread(why) => container(text(why.as_str()).size(BODY).color(c.on_surface_variant)).center(Length::Fill).into(),
         }
     }
 }

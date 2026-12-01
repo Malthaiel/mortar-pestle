@@ -117,14 +117,14 @@ impl Switch {
         let shade = |colour: Color| Color { a: colour.a * alpha, ..colour };
         let size = size();
         let track = Rectangle::new(at, size);
-        renderer.fill_quad(renderer::Quad { bounds: track, border: border::rounded(size.height / 2.0), ..Default::default() }, shade(crate::paint::mix(c.faint, c.accent, lit)));
+        renderer.fill_quad(renderer::Quad { bounds: track, border: border::rounded(size.height / 2.0), ..Default::default() }, shade(crate::paint::mix(c.outline, c.primary, lit)));
 
         let thumb = Rectangle { x: (at.x + self.x.value(now)).round(), y: at.y + (size.height - THUMB) / 2.0, width: self.w.value(now).round(), height: THUMB };
         let round = border::rounded(THUMB / 2.0);
-        renderer.fill_quad(renderer::Quad { bounds: thumb, border: round, ..Default::default() }, shade(c.ground));
+        renderer.fill_quad(renderer::Quad { bounds: thumb, border: round, ..Default::default() }, shade(c.surface_container));
         let patch = self.patch.value(now).clamp(0.0, 1.0);
         if patch > 0.0 {
-            renderer.fill_quad(renderer::Quad { bounds: thumb, border: round, ..Default::default() }, Color { a: patch * alpha, ..c.ink });
+            renderer.fill_quad(renderer::Quad { bounds: thumb, border: round, ..Default::default() }, Color { a: patch * alpha, ..c.on_surface });
         }
 
         // The lines, in the mark's square at the thumb's centre.
@@ -136,7 +136,7 @@ impl Switch {
             b.move_to(point(lines[2]));
             b.line_to(point(lines[3]));
         });
-        let stroke = Stroke::default().with_color(shade(crate::paint::mix(c.faint, c.accent, lit))).with_width((MARK * 0.15).round()).with_line_cap(LineCap::Round);
+        let stroke = Stroke::default().with_color(shade(crate::paint::mix(c.outline, c.primary, lit))).with_width((MARK * 0.15).round()).with_line_cap(LineCap::Round);
         let mut frame = Frame::new(renderer, Size::new(MARK, MARK));
         frame.stroke(&path, stroke);
         let o = Vector::new(thumb.center_x() - MARK / 2.0, thumb.center_y() - MARK / 2.0);
@@ -151,7 +151,7 @@ impl Switch {
 pub fn tick<'a, Message: 'a>(done: bool, check: &Pair, c: &Colours) -> Element<'a, Message> {
     let side = ICON as f32;
     let inside: Element<'a, Message> = if done { image(check.get(true)).width(side).height(side).into() } else { space().into() };
-    let (accent, faint) = (c.accent, c.faint);
+    let (accent, faint) = (c.primary, c.outline);
     container(inside)
         .width(side)
         .height(side)

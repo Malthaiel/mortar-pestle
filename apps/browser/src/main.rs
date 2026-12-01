@@ -50,7 +50,7 @@ fn main() -> iced::Result {
     let first = std::env::args().skip(1).find(|a| !a.starts_with("--"));
     let folder = mp_ui::desktop::xdg("XDG_DATA_HOME", ".local/share").join("mp-browser").to_string_lossy().into_owned();
     let c = colours::load();
-    if !engine::start(&folder, first.as_deref().unwrap_or("about:blank"), refresh(), c.dark, c.ground) {
+    if !engine::start(&folder, first.as_deref().unwrap_or("about:blank"), refresh(), c.dark, c.surface_container) {
         eprintln!("mp-browser: the engine did not start");
         return Ok(());
     }
@@ -60,7 +60,7 @@ fn main() -> iced::Result {
     let done = iced::daemon(move || Browser::new(first.is_none()), Browser::update, Browser::view)
         .title(Browser::title)
         .subscription(Browser::subscription)
-        .style(|s: &Browser, _| iced::theme::Style { background_color: Color::TRANSPARENT, text_color: s.colours.ink })
+        .style(|s: &Browser, _| iced::theme::Style { background_color: Color::TRANSPARENT, text_color: s.colours.on_surface })
         .settings(iced::Settings { fonts: vec![FONT_TTF.into()], default_font: MEDIUM, default_text_size: BODY.into(), ..Default::default() })
         .run();
     engine::stop();
@@ -401,9 +401,9 @@ impl Browser {
 
     fn view(&self, _: window::Id) -> Element<'_, Message> {
         let c = self.colours;
-        let hole = canvas(Hole { card: self.card, corner: self.corner, colour: c.frame }).width(Length::Fill).height(Length::Fill);
+        let hole = canvas(Hole { card: self.card, corner: self.corner, colour: c.surface }).width(Length::Fill).height(Length::Fill);
         // The tabs: the side list's rows on the pill, its block `side_wash` (on the frame).
-        let tab = || column![pill::row(text(self.name()).size(BODY).line_height(LINE_TIGHT).color(c.ink).wrapping(text::Wrapping::None))];
+        let tab = || column![pill::row(text(self.name()).size(BODY).line_height(LINE_TIGHT).color(c.on_surface).wrapping(text::Wrapping::None))];
         let tabs = Highlight::new(tab(), tab(), Some(0), None, &c).accent(c.side_wash);
         let side = container(tabs).width(SIDE).height(Length::Fill).padding([CARD_GAP, CARD_GAP]);
         let page = mouse_area(space().width(Length::Fill).height(Length::Fill)).interaction(interaction(self.cursor));

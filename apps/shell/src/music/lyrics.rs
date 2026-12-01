@@ -239,13 +239,13 @@ impl<Message> Widget<Message, Theme, Renderer> for Lyrics<'_> {
         let lines = self.lines();
         if lines.is_empty() {
             let (words, colour) = match (self.now, self.words) {
-                (None, _) => ("Nothing playing", c.muted),
-                (_, Some(Words::None)) => ("No words for this song", c.faint),
-                (_, Some(Words::Failed)) => ("Couldn't get the words", c.ink),
-                _ => ("Finding words", c.muted),
+                (None, _) => ("Nothing playing", c.on_surface_variant),
+                (_, Some(Words::None)) => ("No words for this song", c.outline),
+                (_, Some(Words::Failed)) => ("Couldn't get the words", c.on_surface),
+                _ => ("Finding words", c.on_surface_variant),
             };
             let d = Rectangle::new(Point::new((b.center_x() - DOT / 2.0).round(), b.y + GAP_3), Size::new(DOT, DOT));
-            renderer.fill_quad(quad(d, DOT / 2.0), c.faint.scale_alpha(0.5));
+            renderer.fill_quad(quad(d, DOT / 2.0), c.outline.scale_alpha(0.5));
             let t = text::Text { align_x: text::Alignment::Center, wrapping: text::Wrapping::None, ..words_text(words.to_string(), b.width) };
             renderer.fill_text(t, Point::new(b.center_x(), d.y + DOT + GAP_3), colour, b);
             return;
@@ -259,7 +259,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Lyrics<'_> {
                 let (top, w, h) = (s.lit[0].value(now), s.lit[1].value(now), s.lit[2].value(now));
                 let pill = Rectangle::new(Point::new(b.x, (b.y + top - scroll).round()), Size::new(w.round(), h.round()));
                 if !out(pill.y, pill.height) {
-                    renderer.fill_quad(quad(pill, pill.height.min(pill.width) / 2.0), c.wash.scale_alpha(lit));
+                    renderer.fill_quad(quad(pill, pill.height.min(pill.width) / 2.0), c.secondary_container.scale_alpha(lit));
                 }
             }
             for (i, (line, &(top, h, _))) in lines.iter().zip(&s.laid.2).enumerate() {
@@ -272,13 +272,13 @@ impl<Message> Widget<Message, Theme, Renderer> for Lyrics<'_> {
                 // (iced_tiny_skia masks a text only when its clip isn't inside).
                 let say = |renderer: &mut Renderer, colour: Color, a: f32| renderer.fill_text(words_text(line.text.clone(), b.width), at, colour.scale_alpha(a), *viewport);
                 if !synced {
-                    say(renderer, c.ink, 1.0);
+                    say(renderer, c.on_surface, 1.0);
                     continue;
                 }
                 // The colour eased by opacity (the glyph cache keys by colour): the last
                 // colour fully there drawn whole, the ones over it as far as they came.
                 let [on, lift] = s.glow.get(i).map_or([0.0; 2], |g| [g[0].value(now), g[1].value(now)]);
-                let layers = [(c.muted, 1.0), (c.ink, lift), (c.ink, on)];
+                let layers = [(c.on_surface_variant, 1.0), (c.on_surface, lift), (c.on_surface, on)];
                 let base = layers.iter().rposition(|&(_, a)| a >= 0.999).unwrap_or(0);
                 for &(colour, a) in &layers[base..] {
                     if a > 0.001 {
@@ -291,7 +291,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Lyrics<'_> {
         let band = (0.12 * b.height).round();
         renderer.with_layer(cut, |renderer| {
             for (r, (edge, inner)) in [(Rectangle::new(b.position(), Size::new(b.width, band)), (1.0, 0.0)), (Rectangle::new(Point::new(b.x, b.y + b.height - band), Size::new(b.width, band)), (0.0, 1.0))] {
-                let fade = Linear::new(Radians(std::f32::consts::PI)).add_stop(0.0, c.ground.scale_alpha(edge)).add_stop(1.0, c.ground.scale_alpha(inner));
+                let fade = Linear::new(Radians(std::f32::consts::PI)).add_stop(0.0, c.surface_container.scale_alpha(edge)).add_stop(1.0, c.surface_container.scale_alpha(inner));
                 renderer.fill_quad(renderer::Quad { bounds: r, ..Default::default() }, Background::Gradient(fade.into()));
             }
         });

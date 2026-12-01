@@ -67,7 +67,7 @@ impl<'a, Message> Highlight<'a, Message> {
 
     /// The hover patch alone, no pill ever (a drop menu's rows): no lit copy is built.
     pub fn hover(plain: impl Into<Element<'a, Message>>, c: &Colours) -> Self {
-        let (accent, patch) = (c.wash, c.hover);
+        let (accent, patch) = (c.secondary_container, c.hover);
         Self { plain: plain.into(), lit: None, rest: None, held: None, accent, patch, across: false, thick: None, corner: None, off: false, skip: Vec::new(), under: None, grid: false }
     }
 

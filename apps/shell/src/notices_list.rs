@@ -123,11 +123,11 @@ pub struct Pictures {
 impl Pictures {
     pub fn new(c: &Colours) -> Self {
         Self {
-            dino: icon::svg(include_bytes!("../assets/bx-dino.svg"), dino(), c.faint),
-            clear: icon::svg(pic!("bx-list-x"), style::ICON, c.ink),
+            dino: icon::svg(include_bytes!("../assets/bx-dino.svg"), dino(), c.outline),
+            clear: icon::svg(pic!("bx-list-x"), style::ICON, c.on_surface),
             pin: side::pair(pic!("bx-pin"), c),
-            down: icon::svg(pic!("bx-chevron-down"), style::ICON_SM, c.muted),
-            up: icon::svg(pic!("bx-chevron-up"), style::ICON_SM, c.muted),
+            down: icon::svg(pic!("bx-chevron-down"), style::ICON_SM, c.on_surface_variant),
+            up: icon::svg(pic!("bx-chevron-up"), style::ICON_SM, c.on_surface_variant),
         }
     }
 }
@@ -510,7 +510,7 @@ impl Body for List<'_> {
             n => format!("{n} notifications"),
         };
         let row = at(Rectangle { x: 0.0, y: 0.0, width: gw(), height: ROW });
-        say(renderer, bold(words::text(&title, style::BODY, f32::INFINITY, false)), Point::new(row.x + SMALL, row.center_y()), fade(col.muted), row, clip);
+        say(renderer, bold(words::text(&title, style::BODY, f32::INFINITY, false)), Point::new(row.x + SMALL, row.center_y()), fade(col.on_surface_variant), row, clip);
 
         let list = at(Self::list_rect(s));
         if d.list.is_empty() {
@@ -520,7 +520,7 @@ impl Body for List<'_> {
             picture(renderer, &p.dino, Rectangle { x: (list.x + (list.width - side) / 2.0).round(), y: top, width: side, height: side });
             let words_w = width("All up to date!", style::TITLE);
             let to = Point::new((list.x + (list.width - words_w) / 2.0).round(), top + side + style::GAP_3 + line / 2.0);
-            say(renderer, words::text("All up to date!", style::TITLE, f32::INFINITY, false), to, fade(col.faint), list, clip);
+            say(renderer, words::text("All up to date!", style::TITLE, f32::INFINITY, false), to, fade(col.outline), list, clip);
         } else {
             if let Some(shown) = list.intersection(&clip) {
                 renderer.with_layer(shown, |renderer| {
@@ -531,17 +531,17 @@ impl Body for List<'_> {
                 });
             }
             let b = at(Self::clear_rect());
-            renderer.fill_quad(quad(b), fade(col.wash));
+            renderer.fill_quad(quad(b), fade(col.secondary_container));
             if s.over == Over::Clear {
-                renderer.fill_quad(quad(b), hover(col.ink));
+                renderer.fill_quad(quad(b), hover(col.on_surface));
             }
             picture(renderer, &p.clear, centred(b, style::ICON as f32));
         }
         // The pin: clear-all's look; pinned, `pin_live` (Search's live pin).
         let b = at(Self::pin_rect());
-        renderer.fill_quad(quad(b), fade(if self.pinned { col.pin_live } else { col.wash }));
+        renderer.fill_quad(quad(b), fade(if self.pinned { col.pin_live } else { col.secondary_container }));
         if s.over == Over::Pin {
-            renderer.fill_quad(quad(b), hover(col.ink));
+            renderer.fill_quad(quad(b), hover(col.on_surface));
         }
         picture(renderer, &p.pin[self.pinned as usize], centred(b, style::ICON as f32));
     }
@@ -713,7 +713,7 @@ impl List<'_> {
         let by = (1.0 - s.gx.get(g.app).map_or(0.0, |t| t.value(now)).abs() / gw()).clamp(0.0, 1.0);
         let fade = |colour: Color, f: f32| Color { a: colour.a * alpha * by * f, ..colour };
         let quad = |b: Rectangle, radius: f32| renderer::Quad { bounds: b, border: border::rounded(radius), ..Default::default() };
-        renderer.fill_quad(quad(card, style::ROUND_LARGE), fade(col.wash, 1.0));
+        renderer.fill_quad(quad(card, style::ROUND_LARGE), fade(col.secondary_container, 1.0));
 
         let spot = Rectangle { x: card.x + PAD, y: card.y + PAD, width: PICTURE, height: PICTURE };
         let (face, badge) = d.faces.get(g.app).map_or((None, None), |(f, b)| (f.as_ref(), b.as_ref()));
@@ -723,15 +723,15 @@ impl List<'_> {
         if let Some(head) = s.heads.get(g.app) {
             let line = card.y + PAD + HEAD / 2.0;
             let x = card.x + COL_X;
-            say(renderer, words::text(&head.name, style::SMALL, f32::INFINITY, false), Point::new(x, line), fade(col.muted, 1.0), card, shown);
+            say(renderer, words::text(&head.name, style::SMALL, f32::INFINITY, false), Point::new(x, line), fade(col.on_surface_variant, 1.0), card, shown);
             let w = head.pill_w();
             let pill = Rectangle { x: card.x + gw() - PAD - w, y: card.y + PAD, width: w, height: PILL_H };
             let age = pill.x - SMALL - head.age_w;
-            say(renderer, words::text(&head.age, style::SMALL, f32::INFINITY, false), Point::new(age, line), fade(col.faint, 1.0), card, shown);
-            let patch = |by: f32| Color { a: style::HOVER * by, ..col.ink };
+            say(renderer, words::text(&head.age, style::SMALL, f32::INFINITY, false), Point::new(age, line), fade(col.outline, 1.0), card, shown);
+            let patch = |by: f32| Color { a: style::HOVER * by, ..col.on_surface };
             renderer.fill_quad(quad(pill, PILL_H / 2.0), fade(patch(if s.over == Over::Pill(g.app.into()) { 2.0 } else { 1.0 }), 1.0));
             let count_x = pill.x + style::GAP_3 / 2.0;
-            say(renderer, words::text(&head.count, style::SMALL, f32::INFINITY, false), Point::new(count_x, line), fade(col.muted, 1.0), card, shown);
+            say(renderer, words::text(&head.count, style::SMALL, f32::INFINITY, false), Point::new(count_x, line), fade(col.on_surface_variant, 1.0), card, shown);
             let arrow = style::ICON_SM as f32;
             let spot = Rectangle { x: count_x + head.count_w + SMALL, y: (pill.center_y() - arrow / 2.0).round(), width: arrow, height: arrow };
             // Opened, the arrow points up (Caelestia turns it).
@@ -748,27 +748,27 @@ impl List<'_> {
             let fade = |colour: Color| Color { a: colour.a * alpha * by * row_by, ..colour };
             if !open {
                 let line = b.y + TITLE_LINE / 2.0;
-                say(renderer, words::text(&l.title, style::BODY, f32::INFINITY, false), Point::new(b.x, line), fade(col.ink), card, shown);
+                say(renderer, words::text(&l.title, style::BODY, f32::INFINITY, false), Point::new(b.x, line), fade(col.on_surface), card, shown);
                 if !l.preview.is_empty() {
                     let to = Point::new(b.x + l.title_w + SMALL, line);
-                    say(renderer, words::text(&l.preview, style::SMALL, f32::INFINITY, false), to, fade(col.muted), card, shown);
+                    say(renderer, words::text(&l.preview, style::SMALL, f32::INFINITY, false), to, fade(col.on_surface_variant), card, shown);
                 }
                 continue;
             }
             // Opened: its own box, the whole title beside its age, the body, the buttons.
-            renderer.fill_quad(quad(b, style::ROUND_MEDIUM), fade(col.ground));
+            renderer.fill_quad(quad(b, style::ROUND_MEDIUM), fade(col.surface_container));
             let inner = col_w() - 2.0 * PAD;
-            say(renderer, words::text(&n.summary, style::BODY, inner - l.age_w - SMALL, true), Point::new(b.x + PAD, b.y + PAD), fade(col.ink), card, shown);
+            say(renderer, words::text(&n.summary, style::BODY, inner - l.age_w - SMALL, true), Point::new(b.x + PAD, b.y + PAD), fade(col.on_surface), card, shown);
             let age = notices::age(n.at);
             let to = Point::new(b.x + b.width - PAD - l.age_w, b.y + PAD + TITLE_LINE / 2.0);
-            say(renderer, words::text(&age, style::SMALL, f32::INFINITY, false), to, fade(col.faint), card, shown);
+            say(renderer, words::text(&age, style::SMALL, f32::INFINITY, false), to, fade(col.outline), card, shown);
             let body = if n.body.is_empty() { NO_BODY } else { &n.body };
-            say(renderer, words::text(body, style::SMALL, inner, true), Point::new(b.x + PAD, b.y + PAD + l.title_h + SMALL), fade(col.muted), card, shown);
+            say(renderer, words::text(body, style::SMALL, inner, true), Point::new(b.x + PAD, b.y + PAD + l.title_h + SMALL), fade(col.on_surface_variant), card, shown);
             for (i, button) in Self::buttons(n, b.height).into_iter().enumerate() {
                 let button = Rectangle { x: b.x + button.x, y: b.y + button.y, ..button };
-                renderer.fill_quad(quad(button, button.height / 2.0), fade(col.wash));
+                renderer.fill_quad(quad(button, button.height / 2.0), fade(col.secondary_container));
                 if s.over == Over::Button(id, i) {
-                    renderer.fill_quad(quad(button, button.height / 2.0), fade(Color { a: style::HOVER, ..col.ink }));
+                    renderer.fill_quad(quad(button, button.height / 2.0), fade(Color { a: style::HOVER, ..col.on_surface }));
                 }
                 if i == 0 {
                     renderer.draw_image(img::Image { opacity: alpha * by * row_by, ..img::Image::new(self.cards.close.clone()) }, centred(button, style::ICON as f32), shown);
@@ -776,7 +776,7 @@ impl List<'_> {
                     let label = cut(label, style::SMALL, button.width - 2.0 * PAD);
                     let w = width(&label, style::SMALL);
                     let to = Point::new((button.x + (button.width - w) / 2.0).round(), button.center_y());
-                    say(renderer, words::text(&label, style::SMALL, f32::INFINITY, false), to, fade(col.ink), card, shown);
+                    say(renderer, words::text(&label, style::SMALL, f32::INFINITY, false), to, fade(col.on_surface), card, shown);
                 }
             }
         }

@@ -231,7 +231,7 @@ fn look(c: Colours, shown: Rc<Cell<f32>>) -> impl Fn(&Theme, scrollable::Status)
     move |_, _| {
         let alpha = SCROLL_ALPHA * shown.get();
         let shown = |colour: Color| Color { a: colour.a * alpha, ..colour };
-        let rail = scrollable::Rail { background: Some(shown(c.hairline).into()), border: border::rounded(ROUND_FULL), scroller: scrollable::Scroller { background: shown(c.muted).into(), border: border::rounded(ROUND_FULL) } };
+        let rail = scrollable::Rail { background: Some(shown(c.outline_variant).into()), border: border::rounded(ROUND_FULL), scroller: scrollable::Scroller { background: shown(c.on_surface_variant).into(), border: border::rounded(ROUND_FULL) } };
         scrollable::Style {
             container: container::Style::default(),
             vertical_rail: rail,
@@ -282,9 +282,9 @@ impl Bar {
         let shown = |colour: Color| Color { a: colour.a * a, ..colour };
         let quad = |bounds: Rectangle| renderer::Quad { bounds, border: border::rounded(ROUND_FULL), ..renderer::Quad::default() };
         let (x, ratio) = (list.x + list.width - SCROLL_BAR, list.height / full);
-        renderer.fill_quad(quad(Rectangle { x, y: list.y, width: SCROLL_BAR, height: list.height }), shown(c.hairline));
+        renderer.fill_quad(quad(Rectangle { x, y: list.y, width: SCROLL_BAR, height: list.height }), shown(c.outline_variant));
         let handle = Rectangle { x, y: list.y + scrolled * ratio, width: SCROLL_BAR, height: (list.height * ratio).max(2.0) };
-        renderer.fill_quad(quad(handle), shown(c.muted));
+        renderer.fill_quad(quad(handle), shown(c.on_surface_variant));
     }
 }
 

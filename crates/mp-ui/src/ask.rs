@@ -38,9 +38,9 @@ pub fn choice<'a, Message: Clone + 'a>(words: &'a str, face: Color, colour: Colo
 /// only closes is an X, and boxes have none).
 pub fn card<'a, Message: Clone + 'a>(title: impl text::IntoFragment<'a>, words: Option<String>, inside: Option<Element<'a, Message>>, choices: Vec<Element<'a, Message>>, c: &Colours) -> Element<'a, Message> {
     let c = *c;
-    let mut parts: Vec<Element<'a, Message>> = vec![text(title).size(TITLE).line_height(LINE_TIGHT).color(c.ink).into()];
+    let mut parts: Vec<Element<'a, Message>> = vec![text(title).size(TITLE).line_height(LINE_TIGHT).color(c.on_surface).into()];
     if let Some(w) = words {
-        parts.push(text(w).size(BODY).line_height(LINE).color(c.muted).into());
+        parts.push(text(w).size(BODY).line_height(LINE).color(c.on_surface_variant).into());
     }
     parts.extend(inside);
     if !choices.is_empty() {
@@ -61,7 +61,7 @@ pub fn bare<'a, Message: 'a>(inside: impl Into<Element<'a, Message>>, c: &Colour
 /// A card, `ground` (Search's popovers), with the popup shadow (every box, his pick 4 of
 /// the Default Components plan).
 fn card_look(c: Colours) -> container::Style {
-    container::Style { background: Some(c.ground.into()), border: border::rounded(ROUND_XL), shadow: shadow(), ..Default::default() }
+    container::Style { background: Some(c.surface_container.into()), border: border::rounded(ROUND_XL), shadow: shadow(), ..Default::default() }
 }
 
 /// The card centred over the window, faded to the frame colour; a click off it is `close`.
@@ -77,7 +77,7 @@ pub fn over_at<'a, Message: Clone + 'a>(card: Element<'a, Message>, top: f32, cl
 
 /// The window faded to the frame colour round the placed card; a click off it is `close`.
 fn faded<'a, Message: Clone + 'a>(placed: container::Container<'a, Message>, close: Message, c: &Colours) -> Element<'a, Message> {
-    let frame = c.frame;
+    let frame = c.surface;
     opaque(mouse_area(placed.style(move |_| container::background(frame.scale_alpha(1.0 - FADED)))).on_press(close))
 }
 

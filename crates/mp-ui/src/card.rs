@@ -32,7 +32,7 @@ use crate::style::{GAP_1, GAP_2, GAP_3, ROUND_MEDIUM, SECTION_CORNER};
 
 /// `inside` (sized and padded by the caller) on the section's card.
 pub fn section<'a, Message: 'a>(inside: Container<'a, Message>, c: &Colours) -> Container<'a, Message> {
-    let ground = c.ground;
+    let ground = c.surface_container;
     inside.style(move |_| container::Style { background: Some(ground.into()), border: border::rounded(SECTION_CORNER), ..Default::default() })
 }
 
@@ -56,7 +56,7 @@ fn rect(size: Size) -> Rectangle {
 /// `inside` on the section's card (as `section`), `corner` in a notch at its top right
 /// (a `press::picture`). What `inside` draws under the notch is hidden by it.
 pub fn notched<'a, M: 'a>(inside: Container<'a, M>, corner: impl Into<Element<'a, M>>, c: &Colours) -> Element<'a, M> {
-    Stack::with_children([section(inside, c).into(), Element::new(Notch { corner: corner.into(), frame: c.frame })]).into()
+    Stack::with_children([section(inside, c).into(), Element::new(Notch { corner: corner.into(), frame: c.surface })]).into()
 }
 
 struct Notch<'a, M> {

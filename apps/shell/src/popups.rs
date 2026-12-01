@@ -70,11 +70,11 @@ impl Pictures {
     pub fn new(c: &Colours) -> Self {
         let bell = pic!("bx-bell");
         Self {
-            down: icon::svg(pic!("bx-chevron-down"), style::ICON, c.ink),
-            up: icon::svg(pic!("bx-chevron-up"), style::ICON, c.ink),
-            close: icon::svg(pic!("bx-x"), style::ICON, c.ink),
-            bell: icon::svg(bell, style::ICON, c.ink),
-            bell_on_error: icon::svg(bell, style::ICON, c.ground),
+            down: icon::svg(pic!("bx-chevron-down"), style::ICON, c.on_surface),
+            up: icon::svg(pic!("bx-chevron-up"), style::ICON, c.on_surface),
+            close: icon::svg(pic!("bx-x"), style::ICON, c.on_surface),
+            bell: icon::svg(bell, style::ICON, c.on_surface),
+            bell_on_error: icon::svg(bell, style::ICON, c.surface_container),
         }
     }
 }
@@ -408,7 +408,7 @@ impl Body for Popups<'_> {
             let open = card.opened(now);
             renderer.with_layer(cut, |renderer| {
                 let quad = |b: Rectangle, radius: f32| renderer::Quad { bounds: b, border: border::rounded(radius), ..Default::default() };
-                renderer.fill_quad(quad(at, mp_ui::style::SECTION_CORNER), fade(c.ground, 1.0));
+                renderer.fill_quad(quad(at, mp_ui::style::SECTION_CORNER), fade(c.surface_container, 1.0));
 
                 let spot = Rectangle { x: at.x + PAD, y: at.y + PAD, width: PICTURE, height: PICTURE };
                 picture(renderer, spot, (n.face.as_ref(), n.badge.as_ref()), n.critical, c, p, alpha, cut);
@@ -421,38 +421,38 @@ impl Body for Popups<'_> {
                 // program's name in its place (the title moves down to wrap).
                 let dot_age = |renderer: &mut Renderer, from: f32, by: f32| {
                     let dot = from + SMALL_GAP;
-                    say(renderer, words::text("\u{2022}", style::SMALL, f32::INFINITY, false), Point::new(dot, line1), fade(c.muted, by));
+                    say(renderer, words::text("\u{2022}", style::SMALL, f32::INFINITY, false), Point::new(dot, line1), fade(c.on_surface_variant, by));
                     let age = dot + width("\u{2022}", style::SMALL) + SMALL_GAP;
-                    say(renderer, words::text(&l.age, style::SMALL, f32::INFINITY, false), Point::new(age, line1), fade(c.muted, by));
+                    say(renderer, words::text(&l.age, style::SMALL, f32::INFINITY, false), Point::new(age, line1), fade(c.on_surface_variant, by));
                 };
                 if open < 1.0 {
                     let by = 1.0 - open;
-                    say(renderer, words::text(&l.title, style::BODY, f32::INFINITY, false), Point::new(x, line1), fade(c.ink, by));
+                    say(renderer, words::text(&l.title, style::BODY, f32::INFINITY, false), Point::new(x, line1), fade(c.on_surface, by));
                     dot_age(renderer, x + width(&l.title, style::BODY), by);
                     let line2 = at.y + PAD + TITLE_LINE + SMALL_LINE / 2.0;
-                    say(renderer, words::text(&l.preview, style::SMALL, f32::INFINITY, false), Point::new(x, line2), fade(c.muted, by));
+                    say(renderer, words::text(&l.preview, style::SMALL, f32::INFINITY, false), Point::new(x, line2), fade(c.on_surface_variant, by));
                 }
                 if open > 0.0 {
-                    say(renderer, words::text(&l.name, style::SMALL, f32::INFINITY, false), Point::new(x, line1), fade(c.muted, open));
+                    say(renderer, words::text(&l.name, style::SMALL, f32::INFINITY, false), Point::new(x, line1), fade(c.on_surface_variant, open));
                     dot_age(renderer, x + width(&l.name, style::SMALL), open);
                     let title = at.y + PAD + TITLE_LINE + SMALL_GAP;
-                    say(renderer, words::text(&n.summary, style::BODY, text_w(), true), Point::new(x, title), fade(c.ink, open));
+                    say(renderer, words::text(&n.summary, style::BODY, text_w(), true), Point::new(x, title), fade(c.on_surface, open));
                     let body = title + l.title_h + SMALL_GAP;
                     if l.body_h > 0.0 {
-                        say(renderer, words::text(&n.body, style::SMALL, text_w(), true), Point::new(x, body), fade(c.muted, open));
+                        say(renderer, words::text(&n.body, style::SMALL, text_w(), true), Point::new(x, body), fade(c.on_surface_variant, open));
                     }
                     for (i, b) in card.buttons().into_iter().enumerate() {
                         let b = Rectangle { x: at.x + b.x, y: at.y + b.y, ..b };
-                        renderer.fill_quad(quad(b, b.height / 2.0), fade(c.wash, open));
+                        renderer.fill_quad(quad(b, b.height / 2.0), fade(c.secondary_container, open));
                         if s.over == Over::Button(n.id, i) {
-                            renderer.fill_quad(quad(b, b.height / 2.0), fade(Color { a: style::HOVER, ..c.ink }, open));
+                            renderer.fill_quad(quad(b, b.height / 2.0), fade(Color { a: style::HOVER, ..c.on_surface }, open));
                         }
                         if i == 0 {
                             renderer.draw_image(img::Image { opacity: alpha * open, ..img::Image::new(p.close.clone()) }, centred(b, style::ICON as f32), cut);
                         } else if let Some((_, label)) = n.actions.get(i - 1) {
                             let label = words::cut(label, style::SMALL, b.width - 2.0 * PAD);
                             let w = width(&label, style::SMALL);
-                            say(renderer, words::text(&label, style::SMALL, f32::INFINITY, false), Point::new((b.x + (b.width - w) / 2.0).round(), b.center_y()), fade(c.ink, open));
+                            say(renderer, words::text(&label, style::SMALL, f32::INFINITY, false), Point::new((b.x + (b.width - w) / 2.0).round(), b.center_y()), fade(c.on_surface, open));
                         }
                     }
                 }
@@ -461,7 +461,7 @@ impl Body for Popups<'_> {
                 let arrow = Card::arrow();
                 let arrow = Rectangle { x: at.x + arrow.x, y: at.y + arrow.y, ..arrow };
                 if s.over == Over::Arrow(n.id) {
-                    renderer.fill_quad(quad(grow(arrow, SMALL_GAP), ARROW / 2.0 + SMALL_GAP), fade(Color { a: style::HOVER, ..c.ink }, 1.0));
+                    renderer.fill_quad(quad(grow(arrow, SMALL_GAP), ARROW / 2.0 + SMALL_GAP), fade(Color { a: style::HOVER, ..c.on_surface }, 1.0));
                 }
                 let shape = if card.open { &p.up } else { &p.down };
                 renderer.draw_image(img::Image { opacity: alpha, ..img::Image::new(shape.clone()) }, arrow, cut);
@@ -492,7 +492,7 @@ impl Body for Popups<'_> {
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn picture(renderer: &mut Renderer, spot: Rectangle, (face, badge): (Option<&image::Handle>, Option<&image::Handle>), critical: bool, c: &Colours, p: &Pictures, alpha: f32, clip: Rectangle) {
     let quad = |b: Rectangle, radius: f32| renderer::Quad { bounds: b, border: border::rounded(radius), ..Default::default() };
-    let circle = Color { a: alpha, ..if critical { c.warn } else { c.wash } };
+    let circle = Color { a: alpha, ..if critical { c.error } else { c.secondary_container } };
     let draw = |renderer: &mut Renderer, h: &image::Handle, b: Rectangle| {
         renderer.draw_image(img::Image { opacity: alpha, ..img::Image::new(h.clone()) }, b, clip);
     };

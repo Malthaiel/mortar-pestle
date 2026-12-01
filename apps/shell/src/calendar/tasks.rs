@@ -75,13 +75,13 @@ pub fn view<'a>(rows: Vec<Row>, draft: &'a str, typing: bool, plus: &Pair, check
     let field = mp_ui::search::field(field_id(), "Add a task", draft, Act::Draft, Some(Act::Submit), typing, Length::Fill, plus, &c);
     let list = rows.into_iter().map(|r| {
         let taken = ICON as f32 + GAP_2 + r.when.as_deref().map_or(0.0, |w| GAP_2 + mp_ui::words::width(w, SMALL));
-        let when = r.when.map(|w| text(w).size(SMALL).font(MEDIUM).color(c.muted));
+        let when = r.when.map(|w| text(w).size(SMALL).font(MEDIUM).color(c.on_surface_variant));
         let name = mp_ui::words::cut(&r.name, BODY, width - taken);
         let name: Element<'a, Act> = if r.done {
             let struck: [Span<'a>; 1] = [Span::new(name).strikethrough(true)];
-            Rich::with_spans(struck).size(BODY).font(MEDIUM).color(c.faint).into()
+            Rich::with_spans(struck).size(BODY).font(MEDIUM).color(c.outline).into()
         } else {
-            text(name).size(BODY).font(MEDIUM).color(c.ink).into()
+            text(name).size(BODY).font(MEDIUM).color(c.on_surface).into()
         };
         let ticker = mouse_area(mp_ui::switch::tick(r.done, check, &c)).on_press(Act::Tick(r.at, r.day, !r.done)).interaction(mouse::Interaction::Pointer);
         let line = row![ticker, name, space::horizontal()].push(when).spacing(GAP_2).align_y(Alignment::Center).height(CONTROL);

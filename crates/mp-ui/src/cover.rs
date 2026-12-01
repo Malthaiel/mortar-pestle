@@ -10,7 +10,7 @@ use crate::colours::Colours;
 /// own, or half the side for a circle), `inside` in its middle (nothing, a playlist's
 /// picture, an artist's initials).
 pub fn blank<'a, Message: 'a>(inside: impl Into<Element<'a, Message>>, side: f32, corner: f32, c: &Colours) -> Element<'a, Message> {
-    let wash = c.wash;
+    let wash = c.secondary_container;
     container(inside).center(side).style(move |_| container::Style { background: Some(wash.into()), border: border::rounded(corner), ..Default::default() }).into()
 }
 

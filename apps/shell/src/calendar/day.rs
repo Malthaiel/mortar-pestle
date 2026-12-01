@@ -361,7 +361,7 @@ impl Hours {
     /// An event's block, its name and times on it as they fit: two lines, else one.
     fn block(&self, renderer: &mut Renderer, r: Rectangle, named: Option<(&str, u32, u32)>, radius: border::Radius) {
         let c = self.colours;
-        renderer.fill_quad(renderer::Quad { bounds: r, border: iced::Border { radius, ..Default::default() }, ..Default::default() }, c.accent);
+        renderer.fill_quad(renderer::Quad { bounds: r, border: iced::Border { radius, ..Default::default() }, ..Default::default() }, c.primary);
         let Some((name, start, end)) = named else { return };
         let room = r.width - 2.0 * GAP_2;
         let (name_h, time_h) = (BODY * LINE_TIGHT, SMALL * LINE_TIGHT);
@@ -370,11 +370,11 @@ impl Hours {
         let size = |h: f32| Size::new(room, h);
         if two {
             let times = format!("{} \u{2013} {}", clock(start), clock(end % DAY));
-            renderer.fill_text(words(mp_ui::words::cut(name, BODY, room), BODY, size(name_h), text::Alignment::Left), at(first), c.on_accent, r);
-            renderer.fill_text(words(mp_ui::words::cut(&times, SMALL, room), SMALL, size(time_h), text::Alignment::Left), at(first + (name_h + time_h) / 2.0), c.on_accent, r);
+            renderer.fill_text(words(mp_ui::words::cut(name, BODY, room), BODY, size(name_h), text::Alignment::Left), at(first), c.on_primary, r);
+            renderer.fill_text(words(mp_ui::words::cut(&times, SMALL, room), SMALL, size(time_h), text::Alignment::Left), at(first + (name_h + time_h) / 2.0), c.on_primary, r);
         } else {
             let line = format!("{name}, {}", clock(start));
-            renderer.fill_text(words(mp_ui::words::cut(&line, SMALL, room), SMALL, size(time_h), text::Alignment::Left), at(first), c.on_accent, r);
+            renderer.fill_text(words(mp_ui::words::cut(&line, SMALL, room), SMALL, size(time_h), text::Alignment::Left), at(first), c.on_primary, r);
         }
     }
 }
@@ -466,7 +466,7 @@ impl Widget<Act, Theme, Renderer> for Hours {
             let bottom = y((h + 1) * 60) - if h < 23 { GAP_JOIN / 2.0 } else { 0.0 };
             let [top_left, top_right, bottom_right, bottom_left] = press::joined(h as usize, 24, BETWEEN);
             let radius = border::Radius { top_left, top_right, bottom_right, bottom_left };
-            renderer.fill_quad(renderer::Quad { bounds: across(top, bottom - top), border: iced::Border { radius, ..Default::default() }, ..Default::default() }, c.raised);
+            renderer.fill_quad(renderer::Quad { bounds: across(top, bottom - top), border: iced::Border { radius, ..Default::default() }, ..Default::default() }, c.surface_container_high);
         }
         for h in 0..24 {
             if h > 0 {
@@ -475,7 +475,7 @@ impl Widget<Act, Theme, Renderer> for Hours {
                 // scrolled above the box draw over the tasks, 2026-11-22).
                 let at = Point::new(b.x + label.width / 2.0, b.y + y(h * 60));
                 let own = Rectangle::new(Point::new(b.x, at.y - label.height / 2.0), label);
-                renderer.fill_text(words(clock(h * 60), SMALL, label, text::Alignment::Center), at, c.muted, own);
+                renderer.fill_text(words(clock(h * 60), SMALL, label, text::Alignment::Center), at, c.on_surface_variant, own);
             }
         }
         // The blocks, then a drag over empty hours and the new event being named (no
@@ -492,7 +492,7 @@ impl Widget<Act, Theme, Renderer> for Hours {
             self.block(renderer, r, Some((&k.name, start, end)), radius);
         }
         if let Some(now) = self.now {
-            renderer.fill_quad(renderer::Quad { bounds: across(y(now) - NOW / 2.0, NOW), ..Default::default() }, c.accent);
+            renderer.fill_quad(renderer::Quad { bounds: across(y(now) - NOW / 2.0, NOW), ..Default::default() }, c.primary);
         }
     }
 
@@ -513,7 +513,7 @@ impl Widget<Act, Theme, Renderer> for Hours {
 
 /// The new event's name box, over its block: `on_accent` words on the block's accent.
 fn name_box<'a>(name: &'a str, c: Colours) -> iced::widget::TextInput<'a, Act> {
-    mp_ui::field::on("Add a title", name, c.on_accent, &c).id(name_id()).on_input(Act::Name).on_submit(Act::Named).padding([GAP_1, GAP_2])
+    mp_ui::field::on("Add a title", name, c.on_primary, &c).id(name_id()).on_input(Act::Name).on_submit(Act::Named).padding([GAP_1, GAP_2])
 }
 
 /// The hours box's insides: the day's all-day pills (when it has some), then the hours,
@@ -524,8 +524,8 @@ fn name_box<'a>(name: &'a str, c: Colours) -> iced::widget::TextInput<'a, Act> {
 pub fn view<'a>(items: &[Item], day: Day, now: Option<u32>, new: Option<(u32, u32)>, name: &'a str, c: Colours, width: f32, first: bool) -> Element<'a, Act> {
     let gutter = gutter();
     let pills = items.iter().filter(|i| !i.task && i.start.is_some_and(|s| s.min.is_none())).map(|i| {
-        let words = iced::widget::text(mp_ui::words::cut(&i.name, SMALL, width - 2.0 * GAP_3)).size(SMALL).font(MEDIUM).line_height(LINE_TIGHT).color(c.on_accent);
-        let pill = container(words).padding([GAP_1, GAP_3]).style(move |_| container::Style { background: Some(c.accent.into()), border: border::rounded(ROUND_FULL), ..Default::default() });
+        let words = iced::widget::text(mp_ui::words::cut(&i.name, SMALL, width - 2.0 * GAP_3)).size(SMALL).font(MEDIUM).line_height(LINE_TIGHT).color(c.on_primary);
+        let pill = container(words).padding([GAP_1, GAP_3]).style(move |_| container::Style { background: Some(c.primary.into()), border: border::rounded(ROUND_FULL), ..Default::default() });
         mouse_area(pill).on_press(Act::Open(i.at, day)).on_right_press(Act::Menu(i.at, day)).interaction(iced::mouse::Interaction::Pointer).into()
     });
     let pills: Vec<Element<'a, Act>> = pills.collect();

@@ -312,7 +312,7 @@ impl Page {
 
     pub fn view<'a>(&'a self, l: &Look<'a>) -> Element<'a, Act> {
         let c = l.c;
-        let name = |words: String, font: Font| text(words).font(font).size(size(0)).line_height(Pixels(high(size(0), LADDER_LINE[0]))).color(c.ink);
+        let name = |words: String, font: Font| text(words).font(font).size(size(0)).line_height(Pixels(high(size(0), LADDER_LINE[0]))).color(c.on_surface);
         // A picked picture before it, on its first line (Iconize's flex row: a long name
         // wraps beside the picture, not under it).
         let title: Element<'a, Act> = match self.picture {
@@ -326,7 +326,7 @@ impl Page {
         page = page.push(self.blocks(&self.doc.blocks, self.room, l, false, Inside { top: true, ..Inside::default() }));
         if !self.doc.notes.is_empty() {
             let notes = Column::with_children(self.doc.notes.iter().enumerate().map(|(n, blocks)| {
-                let number = container(text(format!("{}.", n + 1)).size(TITLE).line_height(Pixels(high(TITLE, WORDS))).color(c.faint)).width((TITLE * STEP).round()).padding(Padding::default().right(GAP_2)).align_x(Alignment::End);
+                let number = container(text(format!("{}.", n + 1)).size(TITLE).line_height(Pixels(high(TITLE, WORDS))).color(c.outline)).width((TITLE * STEP).round()).padding(Padding::default().right(GAP_2)).align_x(Alignment::End);
                 measured(row![number, self.blocks(blocks, self.room - (TITLE * STEP).round(), l, false, Inside { item: true, ..Inside::default() })], move |r| Act::Spot(Spot::Note(n), r)).into()
             }));
             page = page.push(container(column![rule(c), notes].spacing(GAP_4)).padding(Padding::default().top(GAP_4)));
@@ -408,7 +408,7 @@ impl Page {
             }
             Block::List { start, items } => self.list(*start, items, room, l, inside),
             Block::Quote(blocks) => {
-                let bar = container(space()).width(STROKE).height(Length::Fill).style(move |_| container::Style { background: Some(c.hairline.into()), ..Default::default() });
+                let bar = container(space()).width(STROKE).height(Length::Fill).style(move |_| container::Style { background: Some(c.outline_variant.into()), ..Default::default() });
                 row![bar, container(self.blocks(blocks, room - GAP_4 - STROKE, l, done, Inside { item: false, ..inside })).padding(Padding::default().left(GAP_4))].height(Length::Shrink).into()
             }
             Block::Code { text: words, at } => self.code(words, *at, l),
@@ -427,7 +427,7 @@ impl Page {
     #[allow(clippy::too_many_arguments)]
     fn callout<'a>(&'a self, kind: &str, title: &'a [Inline], fold: Option<bool>, blocks: &'a [Block], at: usize, room: f32, l: &Look<'a>) -> Element<'a, Act> {
         let (picture, warn) = callout_look(kind);
-        let tint = if warn { l.c.warn } else { l.c.accent };
+        let tint = if warn { l.c.error } else { l.c.primary };
         // 1.3 of 16 is 20.8: Obsidian's boxes are 100.8 tall on part pixels and paint 100
         // or 101 by turns; 21 drifts least over a page (+2 after six boxes, 20 drifted -4).
         let tall = high(TITLE, TIGHT);
@@ -469,11 +469,11 @@ impl Page {
         let open = l.open.get(&Fold::Details).copied().unwrap_or(1.0);
         let arrow: Element<'a, Act> = if l.details_over || open < 1.0 {
             let name = if open > 0.5 { "chevron-down" } else { "chevron-right" };
-            text(crate::page::icons::letter(name).map(String::from).unwrap_or_default()).font(crate::page::icons::FONT).size(ICON_SM as f32).line_height(Pixels(DETAILS_HEAD)).color(if open < 1.0 { c.accent } else { c.faint }).into()
+            text(crate::page::icons::letter(name).map(String::from).unwrap_or_default()).font(crate::page::icons::FONT).size(ICON_SM as f32).line_height(Pixels(DETAILS_HEAD)).color(if open < 1.0 { c.primary } else { c.outline }).into()
         } else {
             space().width(ICON_SM as f32).into()
         };
-        let heading = row![container(arrow).width(DETAILS_ARROW), text("Properties").size(TITLE).line_height(Pixels(DETAILS_HEAD)).color(c.ink)];
+        let heading = row![container(arrow).width(DETAILS_ARROW), text("Properties").size(TITLE).line_height(Pixels(DETAILS_HEAD)).color(c.on_surface)];
         let heading = mouse_area(container(heading).padding(Padding { top: GAP_1, bottom: GAP_1, left: -DETAILS_ARROW, right: 0.0 }))
             .on_press(Act::Fold(Fold::Details, open > 0.5))
             .on_enter(Act::DetailsOver(true))
@@ -482,8 +482,8 @@ impl Page {
         let words = self.room - DETAILS_KEY - 2.0 * GAP_2;
         let rows = Column::with_children(self.doc.details.iter().map(|d| {
             let key = row![
-                text(crate::page::icons::letter(detail_picture(d.kind)).map(String::from).unwrap_or_default()).font(crate::page::icons::FONT).size(ICON as f32).line_height(Pixels(ICON as f32)).color(c.muted),
-                text(d.key.as_str()).size(BODY).line_height(Pixels(DETAILS_LINE)).color(c.muted).wrapping(Wrapping::None)
+                text(crate::page::icons::letter(detail_picture(d.kind)).map(String::from).unwrap_or_default()).font(crate::page::icons::FONT).size(ICON as f32).line_height(Pixels(ICON as f32)).color(c.on_surface_variant),
+                text(d.key.as_str()).size(BODY).line_height(Pixels(DETAILS_LINE)).color(c.on_surface_variant).wrapping(Wrapping::None)
             ]
             .spacing(GAP_2)
             .align_y(Alignment::Center);
@@ -502,14 +502,14 @@ impl Page {
         let plain = |t: &'a str, colour: Color| -> Element<'a, Act> { text(t).size(BODY).line_height(Pixels(DETAILS_LINE)).color(colour).into() };
         let pad = |e: Element<'a, Act>, top: f32| -> Element<'a, Act> { container(e).padding([top, GAP_2]).width(Length::Fill).into() };
         match &d.value {
-            doc::Shown::Empty => pad(plain("Empty", c.faint), GAP_1),
-            doc::Shown::Warn(w) => pad(plain(w.as_str(), c.warn), GAP_1),
+            doc::Shown::Empty => pad(plain("Empty", c.outline), GAP_1),
+            doc::Shown::Warn(w) => pad(plain(w.as_str(), c.error), GAP_1),
             doc::Shown::Tick(done) => pad(crate::switch::tick(*done, l.check, &c), (DETAILS_ROW - ICON as f32) / 2.0),
             doc::Shown::Lines(lines) => match d.kind {
                 props::Kind::List | props::Kind::Aliases | props::Kind::Tags => {
                     let tag = d.kind == props::Kind::Tags;
                     let pills = lines.iter().map(|line| {
-                        let (face, ink) = if tag { (Color { a: TAG_TINT, ..c.accent }, c.accent) } else { (c.raised, c.ink) };
+                        let (face, ink) = if tag { (Color { a: TAG_TINT, ..c.primary }, c.primary) } else { (c.surface_container_high, c.on_surface) };
                         let side = (BODY * TAG_SIDE).round();
                         let inside = if tag { self.tinted(line, MEDIUM, (BODY, PILL_LINE), words, false, Some(ink), l) } else { self.line(line, MEDIUM, (BODY, PILL_LINE), words - 2.0 * side, false, l) };
                         container(inside).padding([PILL_ROOM, side]).style(move |_| container::Style { background: Some(face.into()), border: border::rounded(ROUND_FULL), ..Default::default() }).into()
@@ -531,7 +531,7 @@ impl Page {
     /// `line` with its plain words in `tint` (a callout's title).
     #[allow(clippy::too_many_arguments)]
     fn tinted<'a>(&'a self, line: &'a [Inline], font: Font, (size, tall): (f32, f32), room: f32, done: bool, tint: Option<Color>, l: &Look<'a>) -> Element<'a, Act> {
-        let ink = tint.unwrap_or(if done { l.c.muted } else { l.c.ink });
+        let ink = tint.unwrap_or(if done { l.c.on_surface_variant } else { l.c.on_surface });
         let mut parts: Vec<Element<'a, Act>> = Vec::new();
         let mut spans: Vec<Span<'a, usize>> = Vec::new();
         // A word longer than the line breaks at its edge (Obsidian's).
@@ -586,7 +586,7 @@ impl Page {
     #[allow(clippy::too_many_arguments)]
     fn span<'a>(&'a self, r: &'a Run, font: Font, size: f32, tall: f32, done: bool, tint: Option<Color>, c: &Colours) -> (Span<'a, usize>, f32) {
         let m = r.marks;
-        let ink = tint.unwrap_or(if done { c.muted } else { c.ink });
+        let ink = tint.unwrap_or(if done { c.on_surface_variant } else { c.on_surface });
         // Code and tags as tall as the words' line, so a line of only code is as tall as
         // any (Chromium's strut); their faces cut from it (`face`).
         let line = Pixels(tall);
@@ -600,14 +600,14 @@ impl Page {
         let mut side = 0.0;
         if m.code {
             side = small * CODE_SIDE;
-            s = s.font(MONO).size(small).line_height(line).background(c.raised).border(border::rounded(ROUND_XS)).padding(face(tall, size, CODE_FACE, side));
+            s = s.font(MONO).size(small).line_height(line).background(c.surface_container_high).border(border::rounded(ROUND_XS)).padding(face(tall, size, CODE_FACE, side));
         }
         if m.mark {
-            s = s.background(c.accent).color(c.on_accent).padding(face(tall, size, MARK_FACE, 0.0));
+            s = s.background(c.primary).color(c.on_primary).padding(face(tall, size, MARK_FACE, 0.0));
         }
         if m.tag {
             side = small * TAG_SIDE;
-            s = s.size(small).line_height(line).color(c.accent).background(Color { a: TAG_TINT, ..c.accent }).border(border::rounded(ROUND_FULL)).padding(face(tall, size, TAG_FACE, side));
+            s = s.size(small).line_height(line).color(c.primary).background(Color { a: TAG_TINT, ..c.primary }).border(border::rounded(ROUND_FULL)).padding(face(tall, size, TAG_FACE, side));
         }
         if m.note {
             s = s.size(small);
@@ -634,7 +634,7 @@ impl Page {
             return None;
         }
         let arrow = crate::page::icons::letter(crate::page::icons::WEB)?;
-        Some(Span::new(arrow.to_string()).font(crate::page::icons::FONT).size(size * WEB_SIZE).color(c.ink).link(*link))
+        Some(Span::new(arrow.to_string()).font(crate::page::icons::FONT).size(size * WEB_SIZE).color(c.on_surface).link(*link))
     }
 
     /// The picture picked for the page a link goes to, when `line[k]` is the link's first
@@ -651,15 +651,15 @@ impl Page {
             return None;
         }
         let p = self.link_pictures.get(&link)?;
-        Some(Span::new(p.to_string()).font(crate::page::icons::FONT).color(c.accent).link(link))
+        Some(Span::new(p.to_string()).font(crate::page::icons::FONT).color(c.primary).link(link))
     }
 
     /// Words made a link: `accent`, underlined; dimmed and not pressable when it goes nowhere.
     fn span_link<'a>(&self, s: Span<'a, usize>, link: usize, c: &Colours) -> Span<'a, usize> {
         match self.dests.get(link) {
-            Some(Dest::Missing) | None => s.color(Color { a: MISSING, ..c.accent }).underline(true),
-            Some(Dest::Note(_)) => s.color(c.accent).link(link),
-            Some(_) => s.color(c.accent).underline(true).link(link),
+            Some(Dest::Missing) | None => s.color(Color { a: MISSING, ..c.primary }).underline(true),
+            Some(Dest::Note(_)) => s.color(c.primary).link(link),
+            Some(_) => s.color(c.primary).underline(true).link(link),
         }
     }
 
@@ -675,9 +675,9 @@ impl Page {
         Column::with_children(items.iter().enumerate().map(|(n, item)| {
             let (mark, gap): (Element<'a, Act>, f32) = match (item.tick, start) {
                 (Some(done), _) => (crate::switch::tick(done, l.check, &c), GAP_2),
-                (None, Some(first)) => (text(format!("{}.", first + n as u64)).size(TITLE).line_height(Pixels(line)).color(c.faint).into(), GAP_2),
+                (None, Some(first)) => (text(format!("{}.", first + n as u64)).size(TITLE).line_height(Pixels(line)).color(c.outline).into(), GAP_2),
                 (None, None) => {
-                    let dot = container(space()).width(bullet).height(bullet).style(move |_| container::Style { background: Some(c.faint.into()), border: border::rounded(ROUND_FULL), ..Default::default() });
+                    let dot = container(space()).width(bullet).height(bullet).style(move |_| container::Style { background: Some(c.outline.into()), border: border::rounded(ROUND_FULL), ..Default::default() });
                     (dot.into(), (BULLET_AT * TITLE - bullet / 2.0).round())
                 }
             };
@@ -692,10 +692,10 @@ impl Page {
     /// (a green check for a second once pressed: Obsidian's).
     fn code<'a>(&'a self, words: &'a str, at: usize, l: &Look<'a>) -> Element<'a, Act> {
         let c = l.c;
-        let face = container(text(words).font(MONO).size(BODY).line_height(WORDS).color(c.ink))
+        let face = container(text(words).font(MONO).size(BODY).line_height(WORDS).color(c.on_surface))
             .padding([GAP_3, GAP_4])
             .width(Length::Fill)
-            .style(move |_| container::Style { background: Some(c.raised.into()), border: border::rounded(ROUND_XS), ..Default::default() });
+            .style(move |_| container::Style { background: Some(c.surface_container_high.into()), border: border::rounded(ROUND_XS), ..Default::default() });
         let mut layers = stack![face];
         if l.hover == Some(at) || l.done == Some(at) {
             let pic = if l.done == Some(at) { l.copied } else { l.copy };
@@ -727,7 +727,7 @@ impl Page {
             })
             .map(f32::floor)
             .collect();
-        let line = move |w: Length, h: Length| -> Element<'a, Act> { container(space()).width(w).height(h).style(move |_| container::Style { background: Some(c.hairline.into()), ..Default::default() }).into() };
+        let line = move |w: Length, h: Length| -> Element<'a, Act> { container(space()).width(w).height(h).style(move |_| container::Style { background: Some(c.outline_variant.into()), ..Default::default() }).into() };
         let row_of = |cells: &'a [doc::Line], font: Font, tall: f32| -> Element<'a, Act> {
             let mut r = iced::widget::Row::new().push(line(Length::Fixed(STROKE), Length::Fill));
             for (i, w) in widths.iter().enumerate() {
@@ -866,7 +866,7 @@ fn size(level: usize) -> f32 {
 }
 
 fn rule<'a>(c: Colours) -> Element<'a, Act> {
-    container(space()).width(Length::Fill).height(STROKE).style(move |_| container::Style { background: Some(c.hairline.into()), ..Default::default() }).into()
+    container(space()).width(Length::Fill).height(STROKE).style(move |_| container::Style { background: Some(c.outline_variant.into()), ..Default::default() }).into()
 }
 
 /// A picture file drawn: PNG / JPEG as they are, SVG in its own colours, never wider

@@ -55,13 +55,15 @@ pub mod words;
 
 use iced::Font;
 
-/// Rubik, the one font (Search Look, his pick 2026-11-20; every app's before Noctalia
-/// Look): one variable file holds every weight (`assets/README.md`), and every measure
-/// reads it.
+/// Rubik, the one font (Search Look, his pick 2026-11-20; kept over Material's Roboto
+/// Flex, his call 2026-11-30): one variable file holds every weight
+/// (`assets/README.md`), and every measure reads it.
 pub const FONT_TTF: &[u8] = include_bytes!("../assets/Rubik.ttf");
 pub const FONT: Font = Font::with_name("Rubik");
-pub const MEDIUM: Font = Font { weight: style::WEIGHT, ..FONT };
-pub const BOLD: Font = Font { weight: style::MENU_WEIGHT, ..FONT };
+/// What every text draws with until its part takes its exact Material role: label
+/// large's face (Medium, 0.1 of letter spacing), the weight all text had before.
+pub const MEDIUM: Font = style::LABEL_LARGE.font();
+pub const BOLD: Font = Font { weight: style::MENU_WEIGHT, ..MEDIUM };
 
 /// Blocking work (a picture read, the Open window waited for) on a thread of its own,
 /// its answer handed back as a message, `None` if the thread died: the window's thread

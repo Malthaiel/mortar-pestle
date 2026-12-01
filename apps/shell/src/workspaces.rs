@@ -165,7 +165,7 @@ impl<Message> Workspaces<'_, Message> {
             let opacity = d.dot.value(now).clamp(0.0, 1.0);
             if opacity > 0.0 {
                 let spot = Rectangle { x: b.x + x + (TRACK - MARK_EMPTY) / 2.0, y: b.y + (TRACK - MARK_EMPTY) / 2.0, width: MARK_EMPTY, height: MARK_EMPTY };
-                let colour = if lit { c.on_accent } else { c.hairline };
+                let colour = if lit { c.on_primary } else { c.outline_variant };
                 renderer.fill_quad(renderer::Quad { bounds: spot, border: border::rounded(MARK_EMPTY / 2.0), ..Default::default() }, Color { a: colour.a * opacity, ..colour });
             }
             for p in &d.pictures {
@@ -296,7 +296,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Workspaces<'_, Message> {
         let c = &self.colours;
         for ((x, w), slot) in self.drawn(s).into_iter().zip(&self.slots) {
             let bounds = Rectangle { x: b.x + x, width: w, ..b };
-            let fill = if s.over == Some(slot.id) { c.side_hover } else { c.ground };
+            let fill = if s.over == Some(slot.id) { c.side_hover } else { c.surface_container };
             renderer.fill_quad(renderer::Quad { bounds, border: border::rounded(style::ROUND_FULL), ..Default::default() }, fill);
         }
         let Some(now) = s.now else { return };
@@ -306,7 +306,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Workspaces<'_, Message> {
         let (x0, x1) = ((b.x + start.value(now)).round(), (b.x + end.value(now)).round());
         let pill = Rectangle { x: x0, y: b.y, width: (x1 - x0).max(0.0), height: TRACK };
         renderer.with_layer(pill, |renderer| {
-            renderer.fill_quad(renderer::Quad { bounds: pill, border: border::rounded(style::ROUND_FULL), ..Default::default() }, c.accent);
+            renderer.fill_quad(renderer::Quad { bounds: pill, border: border::rounded(style::ROUND_FULL), ..Default::default() }, c.primary);
             self.draw_marks(renderer, s, now, b, true);
         });
     }

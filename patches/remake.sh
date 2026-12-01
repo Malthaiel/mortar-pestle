@@ -7,11 +7,14 @@
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 extras='Cargo.toml.orig .cargo_vcs_info.json .cargo-ok Cargo.lock .cargo .github .gitignore CHANGELOG.md examples benches tests'
+# What a release ships that no build reads, left out of its copy too (cosmic-text's
+# test fonts, sample texts, screenshots and its makers' scripts).
+unused() { case $1 in cosmic-text) echo 'fonts sample screenshots deny.toml ci.sh editor.sh editor-test.sh multiview.sh redoxer.sh rich-text.sh terminal.sh test.sh' ;; esac; }
 original() { ls -d "$HOME"/.cargo/registry/src/*/"$1-$2" | head -1; }
 
 if [ "$1" = --diff ]; then
     cd "$(dirname "$(original "$2" "$3")")"
-    command diff -ruN $(printf -- '-x %s ' $extras README.md) "$2-$3" "$here/$2" \
+    command diff -ruN $(printf -- '-x %s ' $extras README.md $(unused "$2")) "$2-$3" "$here/$2" \
         | sed -e '/^diff /d' -e "s#^--- $2-$3/\([^\t]*\).*#--- a/\1#" -e "s#^+++ $here/$2/\([^\t]*\).*#+++ b/\1#" > "$here/$2.diff" || true
     exit 0
 fi
@@ -21,7 +24,7 @@ rm -rf "$out"
 cp -r "$(original "$1" "$2")" "$out"
 chmod -R u+w "$out"
 cd "$out"
-rm -rf $extras
+rm -rf $extras $(unused "$1")
 # A README stays only where the library reads it at build time.
 grep -q 'include_str!("../README.md")' src/lib.rs || rm -f README.md
 patch -s -p1 --no-backup-if-mismatch < "$here/$1.diff"

@@ -112,10 +112,10 @@ pub struct Pictures {
 impl Pictures {
     pub fn new(c: &Colours) -> Self {
         let svg = |data: &[u8], size: u32, colour: Color| icon::svg(data, size, colour);
-        let face = |data: &[u8]| Pair::new(data, ICON, c.ink, c.on_accent);
+        let face = |data: &[u8]| Pair::new(data, ICON, c.on_surface, c.on_primary);
         Self {
-            tile: svg(pic!("bx-camcoder"), ICON_LG, c.ink),
-            image: svg(pic!("bx-image"), ICON_LG, c.ink),
+            tile: svg(pic!("bx-camcoder"), ICON_LG, c.on_surface),
+            image: svg(pic!("bx-image"), ICON_LG, c.on_surface),
             full: face(pic!("bx-fullscreen")),
             area: face(pic!("bx-square-dashed")),
             save: face(pic!("bx-repeat")),
@@ -128,11 +128,11 @@ impl Pictures {
             moon: face(pic!("bx-moon")),
             bell: face(pic!("bx-bell")),
             quiet: face(pic!("bx-bell-slash")),
-            swatch: Pair::new(pic!("bx-swatch"), ICON, c.ink, c.ink),
-            open: [svg(pic!("bx-play"), ICON, c.muted), svg(pic!("bx-eye"), ICON, c.muted)],
-            folder: svg(pic!("bx-folder"), ICON, c.muted),
-            trash: svg(pic!("bx-trash"), ICON, c.ink),
-            none: svg(pic!("bx-list-x"), ICON_SM, c.faint),
+            swatch: Pair::new(pic!("bx-swatch"), ICON, c.on_surface, c.on_surface),
+            open: [svg(pic!("bx-play"), ICON, c.on_surface_variant), svg(pic!("bx-eye"), ICON, c.on_surface_variant)],
+            folder: svg(pic!("bx-folder"), ICON, c.on_surface_variant),
+            trash: svg(pic!("bx-trash"), ICON, c.on_surface),
+            none: svg(pic!("bx-list-x"), ICON_SM, c.outline),
             menu: capture::Pictures::new(c),
         }
     }
@@ -196,7 +196,7 @@ pub fn view<'a>(t: &Tools<'a>) -> Element<'a, Tool> {
     if wait {
         off.extend([Part::Shutter, Part::Record]);
     }
-    let look = camera::Look { mode, screen, aim: busy || wait, wait, flash: busy || film, locked: busy, off, lamp: live, middle: t.middle, accent: t.colours.accent, on_accent: t.colours.on_accent };
+    let look = camera::Look { mode, screen, aim: busy || wait, wait, flash: busy || film, locked: busy, off, lamp: live, middle: t.middle, accent: t.colours.primary, on_accent: t.colours.on_primary };
     camera::camera(look, side::inside(), move |out| match out {
         Out::Press(Part::Shutter) => Some(Tool::Shot([Shot::Screen, Shot::Region, Shot::Window][mode])),
         Out::Press(Part::Record) if live => Some(Tool::Stop),
@@ -218,7 +218,7 @@ fn full<'a>(t: &Tools<'a>) -> Element<'a, Tool> {
     let (c, p) = (t.colours, t.pictures);
     // A quick toggle: `on` lit, no message out of reach.
     let button = |picture: &Pair, on: bool, tool: Option<Tool>| {
-        let (face, words) = if on { (c.accent, c.on_accent) } else { (c.wash, c.ink) };
+        let (face, words) = if on { (c.primary, c.on_primary) } else { (c.secondary_container, c.on_surface) };
         let picture = image(picture.get(on)).width(ICON as f32).height(ICON as f32).opacity(if tool.is_some() { 1.0 } else { FADED });
         let look = Look { face, words, rest: [if on { ROUND_MEDIUM } else { ROUND_FULL }; 4], held: Some(ROUND_SMALL) };
         press::item(picture, look, tool, Width::Fill)
@@ -258,7 +258,7 @@ fn full<'a>(t: &Tools<'a>) -> Element<'a, Tool> {
 fn head<'a>(t: &Tools<'a>, picture: &image::Handle, title: &'a str, state: Option<String>, l: usize) -> Element<'a, Tool> {
     let c = t.colours;
     let line = |words: String, size: f32, colour: Color| text(words).size(size).font(MEDIUM).line_height(LINE_TIGHT).color(colour);
-    let words = column![line(title.to_string(), BODY, c.ink)].push(state.map(|s| line(s, SMALL, c.muted)));
+    let words = column![line(title.to_string(), BODY, c.on_surface)].push(state.map(|s| line(s, SMALL, c.on_surface_variant)));
     let swatch = &t.pictures.swatch;
     let plain = mouse_area(bar::icon(swatch.get(false))).on_press(Tool::Swatch(l)).interaction(mouse::Interaction::Pointer);
     let swatch = Bar::new(vec![plain.into()], vec![bar::icon(swatch.get(true))], t.shown[l].then_some(0), None, &c).across();
@@ -275,16 +275,16 @@ fn list<'a>(t: &Tools<'a>, l: usize) -> Element<'a, Tool> {
     let rows: Element<'a, Tool> = if saved.is_empty() {
         let none = image(p.none.clone()).width(ICON_SM as f32).height(ICON_SM as f32);
         let empty = ["No recordings found", "No screenshots found"][l];
-        container(row![none, small(empty, c.faint)].spacing(GAP_2).align_y(Alignment::Center)).center_x(Length::Fill).center_y(ROWS * CONTROL).into()
+        container(row![none, small(empty, c.outline)].spacing(GAP_2).align_y(Alignment::Center)).center_x(Length::Fill).center_y(ROWS * CONTROL).into()
     } else {
         // A row's button: a bare face, the hover patch round it.
         let face = |picture: &image::Handle, tool: Tool| {
-            let look = Look { face: Color::TRANSPARENT, words: c.ink, rest: [ROUND_FULL; 4], held: Some(ROUND_SMALL) };
+            let look = Look { face: Color::TRANSPARENT, words: c.on_surface, rest: [ROUND_FULL; 4], held: Some(ROUND_SMALL) };
             container(press::button(image(picture.clone()).width(ICON as f32).height(ICON as f32), look, Some(tool)).height(CONTROL)).width(CONTROL)
         };
         let rows = saved.iter().enumerate().map(|(i, s)| {
             let buttons = [face(&p.open[l], Tool::Open(l, i)), face(&p.folder, Tool::Folder(l, i)), face(&p.trash, Tool::Trash(l, i))];
-            row![small(&s.when, c.muted), space::horizontal()].extend(buttons.map(Element::from)).spacing(GAP_1).align_y(Alignment::Center).height(CONTROL).into()
+            row![small(&s.when, c.on_surface_variant), space::horizontal()].extend(buttons.map(Element::from)).spacing(GAP_1).align_y(Alignment::Center).height(CONTROL).into()
         });
         scroll::list(column(rows), c).height(ROWS * CONTROL).into()
     };

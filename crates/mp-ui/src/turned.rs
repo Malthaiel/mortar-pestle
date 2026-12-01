@@ -3,9 +3,10 @@
 //! once the music box's numbers ran sideways too (Music Tab Redesign step 1).
 //!
 //! Drawn flat by the text engine, then the pixels turned, so it matches every other
-//! text: iced's own turned text (a canvas under a rotation) outlines the letters
-//! without the font's weight, so the font draws Light (iced_tiny_skia 0.14.1
-//! `geometry.rs` `fill_text`, cosmic-text 0.15 `swash_outline_commands`).
+//! text: iced's own turned text (a canvas under a rotation) outlined the letters
+//! without the font's weight, so the font drew Light (iced_tiny_skia 0.14.1
+//! `geometry.rs` `fill_text`, cosmic-text 0.15 `swash_outline_commands`; our
+//! cosmic-text copy gives outlines the weight since Material Look step 2).
 
 use iced::advanced::graphics::text::{cosmic_text as ct, font_system, to_attributes};
 use iced::advanced::image;
@@ -15,7 +16,7 @@ use iced::{Color, Font, Point, Size};
 fn laid(fonts: &mut ct::FontSystem, words: &str, size: f32, line: f32, font: Font) -> ct::Buffer {
     let mut buffer = ct::Buffer::new(fonts, ct::Metrics::new(size, line));
     buffer.set_size(fonts, None, None);
-    buffer.set_text(fonts, words, &to_attributes(font), ct::Shaping::Advanced, None);
+    buffer.set_text(fonts, words, &to_attributes(font, size), ct::Shaping::Advanced, None);
     buffer
 }
 

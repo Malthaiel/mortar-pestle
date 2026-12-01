@@ -64,64 +64,57 @@ fn ratio(a: Rgb, b: Rgb) -> f64 {
     (x.max(y) + 0.05) / (x.min(y) + 0.05)
 }
 
-/// The places every program reads (`mp_ui::colours`, which says what each is for).
-/// Search's names (Search Look, 2026-11-20); `accent` / `on_accent` are Caelestia's
-/// highlight and what is drawn on it.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Colours {
-    ground: Rgb,
-    frame: Rgb,
-    ink: Rgb,
-    muted: Rgb,
-    faint: Rgb,
-    hairline: Rgb,
-    wash: Rgb,
-    raised: Rgb,
-    hover: Rgb,
-    pin_live: Rgb,
-    side_wash: Rgb,
-    side_hover: Rgb,
-    side_tile: Rgb,
-    side_pin_live: Rgb,
-    safe: Rgb,
-    warn: Rgb,
-    accent: Rgb,
-    on_accent: Rgb,
+/// Material's colour roles (the Material Sheet's Colour roles; Material Look step 2)
+/// and Caelestia's `success` four, by their colours.toml names: every program reads
+/// them (`mp_ui::colours`), each the same role in Caelestia's scheme.json (`camel`).
+const ROLES: [&str; 52] = [
+    "primary", "on-primary", "primary-container", "on-primary-container",
+    "primary-fixed", "primary-fixed-dim", "on-primary-fixed", "on-primary-fixed-variant", "inverse-primary",
+    "secondary", "on-secondary", "secondary-container", "on-secondary-container",
+    "secondary-fixed", "secondary-fixed-dim", "on-secondary-fixed", "on-secondary-fixed-variant",
+    "tertiary", "on-tertiary", "tertiary-container", "on-tertiary-container",
+    "tertiary-fixed", "tertiary-fixed-dim", "on-tertiary-fixed", "on-tertiary-fixed-variant",
+    "error", "on-error", "error-container", "on-error-container",
+    "success", "on-success", "success-container", "on-success-container",
+    "background", "on-background", "surface", "on-surface", "surface-variant", "on-surface-variant",
+    "surface-dim", "surface-bright", "surface-container-lowest", "surface-container-low",
+    "surface-container", "surface-container-high", "surface-container-highest", "surface-tint",
+    "inverse-surface", "inverse-on-surface", "outline", "outline-variant", "scrim",
+];
+
+/// Ours, worked out from the roles (`from_caelestia`) until Material's state layers
+/// replace them: hover and the live one over a card, and the frame's four.
+const OURS: [&str; 6] = ["hover", "pin-live", "side-wash", "side-hover", "side-tile", "side-pin-live"];
+
+/// `surface-container-high` as Caelestia's scheme.json names it: `surfaceContainerHigh`.
+fn camel(name: &str) -> String {
+    let mut words = name.split('-');
+    let first = words.next().unwrap_or_default().to_owned();
+    words.fold(first, |s, w| s + &w[..1].to_uppercase() + &w[1..])
 }
+
+/// One set: every role then ours, by name, in that order.
+#[derive(Clone, Debug, PartialEq)]
+struct Colours(Vec<(&'static str, Rgb)>);
 
 /// Caelestia's hover: its text colour laid at 8% over the part (caelestia-dots/shell
 /// `components/StateLayer.qml` `stateOpacity` at `0e6da61`).
 const HOVER_LAYER: f64 = 0.08;
 
-/// Caelestia's colours (its Material role -> colour) in our places, each the role
-/// Caelestia paints its own twin with (shell `0e6da61`; his pick 2026-11-21): the frame
-/// and bar its `surface` (`ContentWindow.qml`, round frame and panels alike), cards and
-/// the bar's boxes `surfaceContainer`, text `onSurface` / `onSurfaceVariant` /
-/// `outline`, lines `outlineVariant`, a picked block or a track `secondaryContainer`,
-/// a row one shade off its card `surfaceContainerHigh` (its settings window's rows,
-/// `modules/nexus/NavLocations.qml`; his OK 2026-11-22), hover its state layer over a card, a live one (typing, pinned) that over a picked
-/// block, OK `success`, errors `error`, a mark of where you are or a main button `primary`, the
-/// words and picture on it `onPrimary`. None when a
-/// role is missing.
+/// Caelestia's colours (its Material role -> colour), every role under its own name,
+/// and ours worked out (his picks 2026-11-21/22): hover its state layer over a card
+/// (`surface-container`), a live one (typing, pinned) that over a picked block
+/// (`secondary-container`); on the frame the same, its resting box the card's colour.
+/// None when a role is missing.
 fn from_caelestia(role: impl Fn(&str) -> Option<Rgb>) -> Option<Colours> {
     let (card, text, picked) = (role("surfaceContainer")?, role("onSurface")?, role("secondaryContainer")?);
     let (hover, live) = (card.mix(text, HOVER_LAYER), picked.mix(role("onSecondaryContainer")?, HOVER_LAYER));
     Colours::by_name(|place| match place {
-        "frame" => role("surface"),
-        "ground" | "side-tile" => Some(card),
-        "ink" => Some(text),
-        "muted" => role("onSurfaceVariant"),
-        "faint" => role("outline"),
-        "hairline" => role("outlineVariant"),
-        "wash" | "side-wash" => Some(picked),
-        "raised" => role("surfaceContainerHigh"),
+        "side-tile" => Some(card),
+        "side-wash" => Some(picked),
         "hover" | "side-hover" => Some(hover),
         "pin-live" | "side-pin-live" => Some(live),
-        "safe" => role("success"),
-        "warn" => role("error"),
-        "accent" => role("primary"),
-        "on-accent" => role("onPrimary"),
-        _ => None,
+        role_name => role(&camel(role_name)),
     })
 }
 
@@ -179,57 +172,24 @@ fn usage() -> ! {
 }
 
 impl Colours {
-    /// Each place from `get`, by its colours.toml name; None when one is missing.
+    /// Each colour from `get`, by its colours.toml name; None when one is missing.
     fn by_name(get: impl Fn(&str) -> Option<Rgb>) -> Option<Self> {
-        Some(Self {
-            ground: get("ground")?,
-            frame: get("frame")?,
-            ink: get("ink")?,
-            muted: get("muted")?,
-            faint: get("faint")?,
-            hairline: get("hairline")?,
-            wash: get("wash")?,
-            raised: get("raised")?,
-            hover: get("hover")?,
-            pin_live: get("pin-live")?,
-            side_wash: get("side-wash")?,
-            side_hover: get("side-hover")?,
-            side_tile: get("side-tile")?,
-            side_pin_live: get("side-pin-live")?,
-            safe: get("safe")?,
-            warn: get("warn")?,
-            accent: get("accent")?,
-            on_accent: get("on-accent")?,
-        })
+        ROLES.iter().chain(&OURS).map(|&n| Some((n, get(n)?))).collect::<Option<_>>().map(Self)
     }
 
-    fn named(&self) -> [(&'static str, Rgb); 18] {
-        [
-            ("ground", self.ground),
-            ("frame", self.frame),
-            ("ink", self.ink),
-            ("muted", self.muted),
-            ("faint", self.faint),
-            ("hairline", self.hairline),
-            ("wash", self.wash),
-            ("raised", self.raised),
-            ("hover", self.hover),
-            ("pin-live", self.pin_live),
-            ("side-wash", self.side_wash),
-            ("side-hover", self.side_hover),
-            ("side-tile", self.side_tile),
-            ("side-pin-live", self.side_pin_live),
-            ("safe", self.safe),
-            ("warn", self.warn),
-            ("accent", self.accent),
-            ("on-accent", self.on_accent),
-        ]
+    fn named(&self) -> &[(&'static str, Rgb)] {
+        &self.0
     }
 
-    /// foot's 16 colours, each made readable on the terminal background (`ground`):
+    /// The colour named `name` (one of `ROLES` or `OURS`).
+    fn get(&self, name: &str) -> Rgb {
+        self.0.iter().find(|(n, _)| *n == name).map_or(Rgb(0, 0, 0), |(_, c)| *c)
+    }
+
+    /// foot's 16 colours, each made readable on the terminal background (`surface-container`):
     /// moved towards black on a light one, white on a dark one, until it reads.
     fn terminal(&self) -> [Rgb; 16] {
-        let bg = self.ground;
+        let bg = self.get("surface-container");
         // 0.179: the luminance where black and white read equally well on it.
         let to = if bg.luminance() < 0.179 { Rgb(255, 255, 255) } else { Rgb(0, 0, 0) };
         let mut out = FOOT_DEFAULTS.map(Rgb::hex);
@@ -271,7 +231,7 @@ fn colours_toml(mode: &str, dark: &Colours, light: &Colours) -> String {
     let mut s = format!("# {HEADER}\nmode = \"{mode}\"\nshadow = {SHADOW}\nshadow-blur = {SHADOW_BLUR}\n");
     for (name, c) in [("dark", dark), ("light", light)] {
         let _ = write!(s, "\n[{name}]\n");
-        for (key, rgb) in c.named() {
+        for (key, rgb) in c.named().iter() {
             let _ = writeln!(s, "{key} = \"#{}\"", rgb.as_hex());
         }
     }
@@ -284,12 +244,12 @@ fn foot_ini(mode: &str, dark: &Colours, light: &Colours) -> String {
         let _ = write!(
             s,
             "\n[{name}]\nbackground={}\nforeground={}\ncursor={} {}\nselection-background={}\nselection-foreground={}\n",
-            c.ground.as_hex(),
-            c.ink.as_hex(),
-            c.ground.as_hex(),
-            c.ink.as_hex(),
-            c.wash.as_hex(),
-            c.ink.as_hex()
+            c.get("surface-container").as_hex(),
+            c.get("on-surface").as_hex(),
+            c.get("surface-container").as_hex(),
+            c.get("on-surface").as_hex(),
+            c.get("secondary-container").as_hex(),
+            c.get("on-surface").as_hex()
         );
         for (i, rgb) in c.terminal().iter().enumerate() {
             let (kind, n) = if i < 8 { ("regular", i) } else { ("bright", i - 8) };
@@ -314,7 +274,8 @@ fn processes() -> HashMap<String, (String, String)> {
 /// Sends the colours to every terminal whose parent is foot (its shell's /dev/pts).
 fn recolour_open_foot_windows(c: &Colours, procs: &HashMap<String, (String, String)>) {
     let osc = |n: &str, rgb: Rgb| format!("\x1b]{n};#{}\x1b\\", rgb.as_hex());
-    let mut codes = osc("10", c.ink) + &osc("11", c.ground) + &osc("12", c.ink) + &osc("17", c.wash) + &osc("19", c.ink);
+    let (ink, card) = (c.get("on-surface"), c.get("surface-container"));
+    let mut codes = osc("10", ink) + &osc("11", card) + &osc("12", ink) + &osc("17", c.get("secondary-container")) + &osc("19", ink);
     for (i, rgb) in c.terminal().iter().enumerate() {
         codes += &osc(&format!("4;{i}"), *rgb);
     }
@@ -417,9 +378,10 @@ mod tests {
     const DARK_JSON: &str = r#"{"name": "dynamic", "mode": "dark", "colours": {"surface": "0e0e0e", "surfaceContainer": "1a1a1a", "onSurface": "e5e5e5", "onSurfaceVariant": "ababab", "outline": "767676", "outlineVariant": "484848", "secondaryContainer": "3b3b3b", "onSecondaryContainer": "bfbfbf", "surfaceContainerHigh": "242424", "success": "B5CCBA", "error": "d98883", "primary": "c6c6c6", "onPrimary": "404040"}}"#;
     const LIGHT_JSON: &str = r#"{"name": "dynamic", "mode": "light", "colours": {"surface": "f9f9f9", "surfaceContainer": "eeeeee", "onSurface": "323232", "onSurfaceVariant": "5f5f5f", "outline": "7b7b7b", "outlineVariant": "b2b2b2", "secondaryContainer": "e3e3e3", "onSecondaryContainer": "515151", "surfaceContainerHigh": "e8e8e8", "success": "4F6354", "error": "8f4b47", "primary": "5e5e5e", "onPrimary": "f7f7f7"}}"#;
 
+    /// The fixtures hold only the roles these tests check; every other role a filler.
     fn set(json: &str) -> Colours {
         let found = roles(json);
-        from_caelestia(|r| found.get(r).copied()).unwrap()
+        from_caelestia(|r| Some(found.get(r).copied().unwrap_or(Rgb(1, 2, 3)))).unwrap()
     }
 
     #[test]
@@ -427,14 +389,14 @@ mod tests {
         // The table he approved 2026-11-21 (dark): hover and the live one are Caelestia's
         // 8% state layer worked out (26 + 0.08 x (229 - 26) = 42 = 0x2a).
         let d = set(DARK_JSON);
-        let want = [("frame", 0x0e0e0e), ("ground", 0x1a1a1a), ("side-tile", 0x1a1a1a), ("ink", 0xe5e5e5), ("muted", 0xababab), ("faint", 0x767676), ("hairline", 0x484848), ("wash", 0x3b3b3b), ("side-wash", 0x3b3b3b), ("raised", 0x242424), ("hover", 0x2a2a2a), ("side-hover", 0x2a2a2a), ("pin-live", 0x464646), ("side-pin-live", 0x464646), ("safe", 0xb5ccba), ("warn", 0xd98883), ("accent", 0xc6c6c6), ("on-accent", 0x404040)];
-        assert_eq!(d.named().len(), want.len());
+        let want = [("surface", 0x0e0e0e), ("surface-container", 0x1a1a1a), ("side-tile", 0x1a1a1a), ("on-surface", 0xe5e5e5), ("on-surface-variant", 0xababab), ("outline", 0x767676), ("outline-variant", 0x484848), ("secondary-container", 0x3b3b3b), ("side-wash", 0x3b3b3b), ("surface-container-high", 0x242424), ("hover", 0x2a2a2a), ("side-hover", 0x2a2a2a), ("pin-live", 0x464646), ("side-pin-live", 0x464646), ("success", 0xb5ccba), ("error", 0xd98883), ("primary", 0xc6c6c6), ("on-primary", 0x404040)];
+        assert_eq!(d.named().len(), ROLES.len() + OURS.len());
         for (name, hex) in want {
-            assert_eq!(d.named().iter().find(|(n, _)| *n == name).unwrap().1, Rgb::hex(hex), "{name}");
+            assert_eq!(d.get(name), Rgb::hex(hex), "{name}");
         }
-        assert_eq!(set(LIGHT_JSON).hover, Rgb::hex(0xdfdfdf));
-        let found = roles(DARK_JSON);
-        assert!(from_caelestia(|r| (r != "primary").then(|| found.get(r).copied()).flatten()).is_none(), "a missing role is no set");
+        assert_eq!(set(LIGHT_JSON).get("hover"), Rgb::hex(0xdfdfdf));
+        assert_eq!(camel("on-primary-fixed-variant"), "onPrimaryFixedVariant");
+        assert!(from_caelestia(|r| (r != "primary").then_some(Rgb(1, 2, 3))).is_none(), "a missing role is no set");
     }
 
     #[test]
@@ -443,7 +405,7 @@ mod tests {
         let text = colours_toml("dark", &d, &l);
         assert_eq!(read_set(&text, "dark"), Some(d));
         assert_eq!(read_set(&text, "light"), Some(l));
-        assert_eq!(read_set("mode = \"dark\"\n[dark]\nground = \"#000000\"\n", "dark"), None);
+        assert_eq!(read_set("mode = \"dark\"\n[dark]\nsurface = \"#000000\"\n", "dark"), None);
     }
 
     #[test]
@@ -461,7 +423,8 @@ mod tests {
             assert_eq!(colours[0], Rgb::hex(FOOT_DEFAULTS[0]));
             for (i, rgb) in colours.iter().enumerate().skip(1) {
                 let min = if i == 8 { 3.0 } else { 4.5 };
-                assert!(ratio(*rgb, c.ground) >= min, "{} colour {i}", c.ground.as_hex());
+                let bg = c.get("surface-container");
+                assert!(ratio(*rgb, bg) >= min, "{} colour {i}", bg.as_hex());
             }
         }
     }

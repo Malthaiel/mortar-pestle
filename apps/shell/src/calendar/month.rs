@@ -313,12 +313,12 @@ impl Body for Calendar {
         // The arrow buttons (`wash`, the one corner), then the hover layers: an 8%
         // patch of the text colour.
         for spot in [Spot::Prev, Spot::Next] {
-            renderer.fill_quad(quad(at(self.spot(s, spot)), None), shade(colours.wash, alpha));
+            renderer.fill_quad(quad(at(self.spot(s, spot)), None), shade(colours.secondary_container, alpha));
         }
         for (tint, spot) in s.tints.iter().zip(SPOTS) {
             let a = tint.value(now).clamp(0.0, 1.0) * alpha;
             if a > 0.0 {
-                renderer.fill_quad(quad(at(self.spot(s, spot)), None), shade(colours.ink, a));
+                renderer.fill_quad(quad(at(self.spot(s, spot)), None), shade(colours.on_surface, a));
             }
         }
         for (picture, spot) in [(&self.prev, Spot::Prev), (&self.next, Spot::Next)] {
@@ -334,14 +334,14 @@ impl Body for Calendar {
         let title = at(self.spot(s, Spot::Title)) + dx;
         let name = format!("{} {}", MONTHS[s.shown.1 as usize], s.shown.0);
         let centred = |r: Rectangle, content: String, size: f32| words(content, size, r.size(), text::Alignment::Center, Vertical::Center);
-        renderer.fill_text(centred(title, name, style::BODY), title.center(), shade(colours.ink, shown_alpha), title);
+        renderer.fill_text(centred(title, name, style::BODY), title.center(), shade(colours.on_surface, shown_alpha), title);
 
         // The weekday row: its own grid, no gaps, so each name centres on a seventh.
         let week_y = c.y + CONTROL + GAP_2;
         let seventh = s.width / 7.0;
         for (i, day) in WEEKDAYS.iter().enumerate() {
             let r = Rectangle { x: c.x + i as f32 * seventh, y: week_y, width: seventh, height: week_row() - GAP_1 };
-            renderer.fill_text(centred(r, day.to_string(), SMALL), r.center(), shade(colours.faint, alpha), r);
+            renderer.fill_text(centred(r, day.to_string(), SMALL), r.center(), shade(colours.outline, alpha), r);
         }
 
         // Six weeks of day boxes: Card, the one corner, the number top left;
@@ -355,20 +355,20 @@ impl Body for Calendar {
             let column = r.width;
             let a = shown_alpha * if (day.0, day.1) == s.shown { 1.0 } else { style::FADED };
             let picked = self.picked == Some(day);
-            let face = if picked { colours.accent } else { colours.ground };
-            renderer.fill_quad(quad(r, (day == self.today).then_some(shade(colours.accent, a))), shade(face, a));
+            let face = if picked { colours.primary } else { colours.surface_container };
+            renderer.fill_quad(quad(r, (day == self.today).then_some(shade(colours.primary, a))), shade(face, a));
             if s.day == Some(i) && !s.leaving {
-                renderer.fill_quad(quad(r, None), shade(colours.ink, style::HOVER * a));
+                renderer.fill_quad(quad(r, None), shade(colours.on_surface, style::HOVER * a));
             }
             let number = Rectangle { x: r.x + GAP_3, y: r.y + DAY_PAD, width: column - 2.0 * GAP_3, height: column - DAY_PAD };
-            let colour = if picked { colours.on_accent } else { colours.ink };
+            let colour = if picked { colours.on_primary } else { colours.on_surface };
             // Body, as the power menu's names (his call 2026-10-29; Windows: small).
             let digits = words(day.2.to_string(), style::BODY, number.size(), text::Alignment::Left, Vertical::Top);
             renderer.fill_text(digits, number.position(), shade(colour, a), r);
             if self.marks.as_ref().is_some_and(|m| m.has(day)) {
                 let under = number.x + width_in(&day.2.to_string(), style::BODY, crate::BOLD) / 2.0;
                 let dot = Rectangle { x: (under - DOT / 2.0).round(), y: r.y + column - GAP_2 - DOT, width: DOT, height: DOT };
-                renderer.fill_quad(quad(dot, None), shade(if picked { colours.on_accent } else { colours.muted }, a));
+                renderer.fill_quad(quad(dot, None), shade(if picked { colours.on_primary } else { colours.on_surface_variant }, a));
             }
         }
     }

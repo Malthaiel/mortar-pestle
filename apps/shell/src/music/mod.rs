@@ -578,7 +578,7 @@ struct Pictures {
 
 impl Pictures {
     fn new(c: &Colours) -> Self {
-        let mark = |svg: &[u8]| Pair::new(svg, ICON, c.ink, c.ink);
+        let mark = |svg: &[u8]| Pair::new(svg, ICON, c.on_surface, c.on_surface);
         Self {
             search: mp_ui::search::glass(c),
             view: [mark(pic!("bx-music")), mark(pic!("bx-file-detail")), mark(pic!("bx-grid"))],
@@ -593,20 +593,20 @@ impl Pictures {
                 mark(pic!("bx-font-family")),
                 mark(pic!("bx-arrow-down-a-z")),
             ],
-            down: Pair::new(pic!("bx-arrow-down"), ICON_SM, c.ink, c.ink),
-            up: Pair::new(pic!("bx-arrow-up"), ICON_SM, c.ink, c.ink),
+            down: Pair::new(pic!("bx-arrow-down"), ICON_SM, c.on_surface, c.on_surface),
+            up: Pair::new(pic!("bx-arrow-up"), ICON_SM, c.on_surface, c.on_surface),
             all: mark(pic!("bx-layers")),
             files: [mark(pic!("bx-arrow-to-bottom")), mark(pic!("bx-globe"))],
-            check: Pair::new(pic!("bx-check"), ICON, c.ink, c.ink),
-            queue: Pair::new(pic!("bx-paper-plane"), ICON, c.ink, c.ink),
-            unlist: Pair::new(pic!("bx-minus"), ICON, c.ink, c.ink),
-            heart_row: Pair::new(pic!("bx-heart"), ICON, c.ink, c.ink),
-            play: mp_ui::icon::svg(pic!("bx-play"), ICON, c.on_accent),
-            youtube: mp_ui::icon::svg(pic!("bx-youtube"), ICON_LG, c.ink),
-            heart: mp_ui::icon::svg(pic!("bx-heart"), ICON_LG, c.ink),
-            download_row: Pair::new(pic!("bx-arrow-big-down"), ICON, c.ink, c.ink),
-            trash_row: Pair::new(pic!("bx-trash"), ICON, c.ink, c.ink),
-            image_row: Pair::new(pic!("bx-image"), ICON, c.ink, c.ink),
+            check: Pair::new(pic!("bx-check"), ICON, c.on_surface, c.on_surface),
+            queue: Pair::new(pic!("bx-paper-plane"), ICON, c.on_surface, c.on_surface),
+            unlist: Pair::new(pic!("bx-minus"), ICON, c.on_surface, c.on_surface),
+            heart_row: Pair::new(pic!("bx-heart"), ICON, c.on_surface, c.on_surface),
+            play: mp_ui::icon::svg(pic!("bx-play"), ICON, c.on_primary),
+            youtube: mp_ui::icon::svg(pic!("bx-youtube"), ICON_LG, c.on_surface),
+            heart: mp_ui::icon::svg(pic!("bx-heart"), ICON_LG, c.on_surface),
+            download_row: Pair::new(pic!("bx-arrow-big-down"), ICON, c.on_surface, c.on_surface),
+            trash_row: Pair::new(pic!("bx-trash"), ICON, c.on_surface, c.on_surface),
+            image_row: Pair::new(pic!("bx-image"), ICON, c.on_surface, c.on_surface),
             player: main_page::Player::new(c),
         }
     }
@@ -2678,7 +2678,7 @@ impl Library {
         // On the small box it sits in the big box, on the card's own `wash` track (his
         // pick 2026-11-24); the big window's on the window's ground.
         let bar = Bar::new(plain, lit, None, held.map(|i| i + 1), &c);
-        let bar = if s == Surface::Window { bar.on(c.ground) } else { bar };
+        let bar = if s == Surface::Window { bar.on(c.surface_container) } else { bar };
         // The big window's bar lies across its column, the words read across in its box
         // over the bar (the box's own, at no width till then, holds the keys).
         if s == Surface::Window {
@@ -2703,7 +2703,7 @@ impl Library {
     fn wall_field(&self) -> Element<'_, Message> {
         let c = self.colours;
         let typing = self.typing_in(Field::Wall, Surface::Drawer);
-        let caret = || container(space()).width((BODY * LINE_TIGHT).round()).height(1.0).style(move |_| container::background(c.ink));
+        let caret = || container(space()).width((BODY * LINE_TIGHT).round()).height(1.0).style(move |_| container::background(c.on_surface));
         let mut inside = column![image(self.pictures.search.get(typing)).width(ICON as f32).height(ICON as f32), space().height(GAP_2)].align_x(Alignment::Center);
         if typing && self.query.is_empty() {
             inside = inside.push(caret());
@@ -2715,7 +2715,7 @@ impl Library {
             inside = inside.push(caret());
         }
         let field = container(inside).padding(Padding { top: (SLOT - ICON as f32) / 2.0, ..Padding::ZERO }).width(SLOT).height(Length::Fill).align_x(Alignment::Center).style(move |_| container::Style {
-            background: Some(if typing { c.pin_live } else { c.wash }.into()),
+            background: Some(if typing { c.pin_live } else { c.secondary_container }.into()),
             border: border::rounded(SLOT / 2.0),
             ..Default::default()
         });
@@ -2745,7 +2745,7 @@ impl Library {
         let long = turned::width(words, BODY, MEDIUM).ceil();
         let shown = long.min(room);
         let mut flat = turned::Flat::new(iced::Size::new(shown, line));
-        flat.write(words, BODY, line, MEDIUM, c.ink, Point::new(shown - long, 0.0));
+        flat.write(words, BODY, line, MEDIUM, c.on_surface, Point::new(shown - long, 0.0));
         self.words_pic = Some((flat.turned(), iced::Size::new(line, shown), key));
     }
 
@@ -2777,7 +2777,7 @@ impl Library {
         let shown = self.shown();
         if shown.is_empty() {
             let words = if self.view == View::Albums && self.albums.is_empty() { "No albums yet." } else { "Nothing matches." };
-            return container(text(words).size(BODY).color(c.faint)).padding(GAP_2 + 2.0).width(Length::Fill).align_x(Alignment::Center).into();
+            return container(text(words).size(BODY).color(c.outline)).padding(GAP_2 + 2.0).width(Length::Fill).align_x(Alignment::Center).into();
         }
         let tile = |t: &Tile<'a>| self.any_tile(t);
         // Under Custom any tile but Saved Tracks and Downloaded Songs (first, outside
@@ -2820,7 +2820,7 @@ impl Library {
             && let Some(on) = play
         {
             let play = container(image(self.pictures.play.clone()).width(ICON as f32).height(ICON as f32)).padding(Padding { left: GAP_1, ..Padding::ZERO }).center(PLAY).style(move |_| container::Style {
-                background: Some(c.accent.into()),
+                background: Some(c.primary.into()),
                 border: border::rounded(PLAY / 2.0),
                 ..Default::default()
             });

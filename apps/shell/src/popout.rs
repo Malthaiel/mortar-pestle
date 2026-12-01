@@ -912,7 +912,7 @@ impl<Message> Popout<'_, Message> {
         // screen and missed one picture in four (measured 2026-11-29).
         let areas: Vec<Rectangle> = areas.into_iter().flat_map(|a| blob::less(a, &middles)).collect();
         s.middles = middles;
-        s.picture = (!areas.is_empty()).then(|| Picture::keep(s.picture.take(), &s.frame, &panels, &areas, self.colours.frame, &shadow));
+        s.picture = (!areas.is_empty()).then(|| Picture::keep(s.picture.take(), &s.frame, &panels, &areas, self.colours.surface, &shadow));
 
         // The parts that take the pointer: what shows of each, while open (Caelestia's mask).
         // The sheet is pinned right, so a change of width moves its left edge. The region
@@ -1224,7 +1224,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
             renderer.draw_pixels(*area + o, area.width as u32, dots.clone());
         }
         for (id, m) in (MIDDLE..).zip(&s.middles).filter(|_| s.picture.is_some()) {
-            renderer.fill_sheet(id, *m + o, self.colours.frame);
+            renderer.fill_sheet(id, *m + o, self.colours.surface);
         }
         // Each part's insides on a sheet of their own, painted once where they rest (as laid
         // out) and placed by niri: slid, stretched by the jelly, cut to what shows
@@ -1280,7 +1280,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
         // along their row, the card showing its part of it.
         let rest = Rectangle { x: look.card.x.round(), y: look.card.y.round(), width: look.card.width.round(), height: look.card.height.round() } - look.slide;
         let card = rest + o;
-        let ground = self.colours.ground;
+        let ground = self.colours.surface_container;
         let (row, view) = (self.row(&s.sizes), s.row.value(now));
         renderer.with_sheet(MENU, all, placed(all, look.shown + o, look.slide, look.pivot + o, look.matrix), |r| {
             r.fill_quad(renderer::Quad { bounds: card, border: border::rounded(mp_ui::style::SECTION_CORNER), ..Default::default() }, ground);

@@ -109,7 +109,7 @@ pub struct Pictures {
 
 impl Pictures {
     pub fn new(c: &Colours) -> Self {
-        let pair = |svg: &[u8]| Pair::new(svg, ICON, c.ink, c.ink);
+        let pair = |svg: &[u8]| Pair::new(svg, ICON, c.on_surface, c.on_surface);
         Self { replay: pair(pic!("bx-repeat")), sound: pair(pic!("bx-volume-full")), length: pair(pic!("bx-clock")), screen: pair(pic!("bx-desktop")), pointer: pair(pic!("bx-mouse")), check: pair(pic!("bx-check")) }
     }
 }
@@ -214,7 +214,7 @@ impl Capture {
                 record::save();
             }
             Kind::Record { region } => {
-                record::start(output, region, self.sound, c.accent, c.frame);
+                record::start(output, region, self.sound, c.primary, c.surface);
                 self.wait = Some(Wait::Start(now, now));
             }
             Kind::Stop => {
@@ -322,7 +322,7 @@ pub fn share<'a>(tabs: [&'a Pair; 2], tab: usize, tiles: Vec<ShareTile<'a>>, pic
     let tall = tall.min(room - 2.0 * mp_ui::style::BAR - rest).max(0.0).ceil();
     let tile = |t: ShareTile<'a>| -> Element<'a, Out> {
         let on = picked == Some(&t.is);
-        let (face, words) = if on { (c.accent, c.on_accent) } else { (c.wash, c.ink) };
+        let (face, words) = if on { (c.primary, c.on_primary) } else { (c.secondary_container, c.on_surface) };
         let picture = container(image(t.picture.get(on)).width(ICON_XL as f32).height(ICON_XL as f32)).center_x(w);
         let face = ask::press(picture, h, 0.0, face, words, Some(Out::Choose(t.is.clone())));
         mp_ui::tile::named(face, t.name, w, Out::Choose(t.is), c)
@@ -332,9 +332,9 @@ pub fn share<'a>(tabs: [&'a Pair; 2], tab: usize, tiles: Vec<ShareTile<'a>>, pic
     while let Some(first) = tiles.next() {
         lines.push(row(std::iter::once(tile(first)).chain(tiles.next().map(tile))).spacing(GAP_4).into());
     }
-    let go = ask::choice("Go Live", c.accent, c.on_accent, picked.is_some().then_some(Out::Go));
-    let buttons = row![space().width(Length::Fill), ask::choice("Cancel", Color::TRANSPARENT, c.ink, Some(Out::Close)), go].spacing(GAP_2);
-    let hairline = c.hairline;
+    let go = ask::choice("Go Live", c.primary, c.on_primary, picked.is_some().then_some(Out::Go));
+    let buttons = row![space().width(Length::Fill), ask::choice("Cancel", Color::TRANSPARENT, c.on_surface, Some(Out::Close)), go].spacing(GAP_2);
+    let hairline = c.outline_variant;
     let line = container(space()).width(Length::Fill).height(STROKE).style(move |_| container::background(hairline));
     let foot = column![line, buttons].spacing(GAP_3);
     let tabs = mp_ui::tabs::tabs(vec![(tabs[0], "Applications"), (tabs[1], "Screens")], tab, Out::Tab, c);

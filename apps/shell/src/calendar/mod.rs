@@ -151,14 +151,14 @@ pub struct Pictures {
 
 impl Pictures {
     pub fn new(c: &Colours) -> Self {
-        let pair = |svg: &[u8]| Pair::new(svg, style::ICON, c.ink, c.ink);
+        let pair = |svg: &[u8]| Pair::new(svg, style::ICON, c.on_surface, c.on_surface);
         Self {
             plus: pair(pic!("bx-plus-big")),
-            check: Pair::new(pic!("bx-check"), style::ICON, c.on_accent, c.on_accent),
+            check: Pair::new(pic!("bx-check"), style::ICON, c.on_primary, c.on_primary),
             trash: pair(pic!("bx-trash")),
             copy: pair(pic!("bx-copy")),
             mark: pair(pic!("bx-check")),
-            size: [pic!("bx-expand-right"), pic!("bx-shrink-left")].map(|svg| Pair::new(svg, mp_ui::card::NOTCH_ICON, c.muted, c.accent)),
+            size: [pic!("bx-expand-right"), pic!("bx-shrink-left")].map(|svg| Pair::new(svg, mp_ui::card::NOTCH_ICON, c.on_surface_variant, c.primary)),
         }
     }
 }

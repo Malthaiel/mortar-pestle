@@ -333,13 +333,13 @@ struct Pictures {
 
 impl Pictures {
     fn new(colours: &Colours) -> Self {
-        let bare = |svg: &[u8]| icon::svg(svg, style::BAR_ICON, colours.muted);
-        let pair = |svg: &[u8]| icon::Pair::new(svg, style::BAR_ICON, colours.muted, colours.ink);
-        let power_buttons = power_pictures().iter().map(|svg| icon::svg(svg, style::ICON_XL, colours.ink)).collect();
+        let bare = |svg: &[u8]| icon::svg(svg, style::BAR_ICON, colours.on_surface_variant);
+        let pair = |svg: &[u8]| icon::Pair::new(svg, style::BAR_ICON, colours.on_surface_variant, colours.on_surface);
+        let power_buttons = power_pictures().iter().map(|svg| icon::svg(svg, style::ICON_XL, colours.on_surface)).collect();
         let plain = |svgs: &[&[u8]]| svgs.iter().map(|svg| bare(svg)).collect();
         let pairs = |svgs: &[&[u8]]| svgs.iter().map(|svg| pair(svg)).collect();
         let (network, bluetooth, speaker, weather, bt_devices) = (plain(&network_pictures()), pairs(&bluetooth_pictures()), pairs(&speaker_pictures()), plain(&weather_pictures()), pairs(&bluetooth_menu::devices()));
-        let arrows = [icon::svg(pic!("bx-chevron-left"), style::ICON, colours.ink), icon::svg(pic!("bx-chevron-right"), style::ICON, colours.ink)];
+        let arrows = [icon::svg(pic!("bx-chevron-left"), style::ICON, colours.on_surface), icon::svg(pic!("bx-chevron-right"), style::ICON, colours.on_surface)];
         let bt_menu = bluetooth_menu::Pictures::new(colours);
         Self {
             power: pair(pic!("bx-power")),
@@ -356,7 +356,7 @@ impl Pictures {
             power_buttons,
             arrows,
             calendar: calendar::Pictures::new(colours),
-            programs: category::pictures().iter().map(|(_, svg)| icon::Pair::new(svg, style::BAR_ICON, colours.muted, colours.on_accent)).collect(),
+            programs: category::pictures().iter().map(|(_, svg)| icon::Pair::new(svg, style::BAR_ICON, colours.on_surface_variant, colours.on_primary)).collect(),
             notices: popups::Pictures::new(colours),
         }
     }
@@ -603,7 +603,7 @@ fn main() -> Result<(), iced_exwlshell::Error> {
         // The big music window's name in its title strip (Music Window plan step 2).
         .title(|shell: &Shell, id| shell.music.as_ref().and_then(|m| m.title(id)))
         // See-through unless painted: the menus' curves need it; the strip paints itself.
-        .style(|shell: &Shell, _: &Theme| theme::Style { background_color: Color::TRANSPARENT, text_color: shell.colours.ink })
+        .style(|shell: &Shell, _: &Theme| theme::Style { background_color: Color::TRANSPARENT, text_color: shell.colours.on_surface })
         .wl_settings(ExWlSettings { layer_settings: LayerShellSettings { start_mode: StartMode::Background, ..Default::default() }, shell_broadcast, ..Default::default() })
         .font(FONT_TTF)
         .default_font(MEDIUM)
@@ -1316,7 +1316,7 @@ impl Shell {
     /// commands; the lock screen in the strip's colour). Started by niri like a
     /// launched program, so a shell restart (its service) can't stop the lock screen.
     fn run(&self, row: usize) {
-        let [r, g, b, _] = self.colours.frame.into_rgba8();
+        let [r, g, b, _] = self.colours.surface.into_rgba8();
         let colour = format!("{r:02x}{g:02x}{b:02x}");
         let command: &[&str] = match row {
             0 => &["swaylock", "-f", "-c", &colour],
@@ -1881,8 +1881,8 @@ impl Shell {
             .collect();
         windows.sort_by(|a, b| a.0.cmp(&b.0));
         let c = &self.colours;
-        let big = |svg: &[u8]| icon::Pair::new(svg, style::ICON_XL, c.ink, c.on_accent);
-        let tab = |svg: &[u8]| icon::Pair::new(svg, style::ICON_LG, c.muted, c.accent);
+        let big = |svg: &[u8]| icon::Pair::new(svg, style::ICON_XL, c.on_surface, c.on_primary);
+        let tab = |svg: &[u8]| icon::Pair::new(svg, style::ICON_LG, c.on_surface_variant, c.primary);
         self.sharing = Some(Sharing {
             id,
             windows: windows.into_iter().map(|(_, w)| w).collect(),
@@ -1961,7 +1961,7 @@ impl Shell {
         }
         if let Some(start) = self.start.as_ref().filter(|s| s.id == id) {
             let body = start::Start { apps: &start.apps, width: start.width, colours: self.colours, pictures: &start.pictures };
-            let menu = Menu::new(vec![(0.0, Box::new(body))], 0, start.open, style::ROUND_XL, self.colours.ground, move |e| Message::Menu(id, e));
+            let menu = Menu::new(vec![(0.0, Box::new(body))], 0, start.open, style::ROUND_XL, self.colours.surface_container, move |e| Message::Menu(id, e));
             return menu.at_bottom().into();
         }
         let Some(s) = self.screens.values().find(|s| s.strip == id || s.menu == Some(id)) else {
@@ -2054,7 +2054,7 @@ impl Shell {
         // A box: `ground`, the grey of Search's page under "Enter a web address" (his pick
         // 2026-11-20; Search's sidebar squares' `side_tile` before), fully round, no line
         // round it (his ask 2026-11-09, late: the line went).
-        let raised = c.ground;
+        let raised = c.surface_container;
         let boxed = move |_: &Theme| container::Style { background: Some(raised.into()), border: border::rounded(style::ROUND_FULL), ..Default::default() };
 
         // Left: Caelestia's workspaces, this screen's in niri's order, each with its
@@ -2157,7 +2157,7 @@ impl Shell {
         let left = row![Space::new().width(workspaces::GAP), measured(left, move |at| Message::GroupAt(id, Group::Left, at))].align_y(Center);
         let left = container(left).width(if s.middle > 0.0 && at > 0.0 { Length::Fixed(at) } else { Length::Fill });
         let bar = row![left, middle, Space::new().width(Fill), right].align_y(Center);
-        let (frame, fg) = (c.frame, c.ink);
+        let (frame, fg) = (c.surface, c.on_surface);
         let bar = container(bar).width(Fill).height(Fill).align_y(Center).style(move |_| container::Style { background: Some(frame.into()), text_color: Some(fg), ..Default::default() });
         // The music zone: the empty bar under the music box, between the workspaces and
         // the middle and between the middle and the right box (his ask and pick 2026-11-22:

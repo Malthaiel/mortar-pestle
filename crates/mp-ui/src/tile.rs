@@ -14,7 +14,7 @@ use crate::style::{GAP_2, LINE_TIGHT, SMALL};
 /// `face`, `width` wide, with `name` under it; a press anywhere on the tile sends `on`.
 pub fn named<'a, M: Clone + 'a>(face: impl Into<Element<'a, M>>, name: &'a str, width: f32, on: M, c: &Colours) -> Element<'a, M> {
     let fits = crate::words::shaped(name, SMALL, text::Shaping::Auto) <= width;
-    let name = text(name).size(SMALL).line_height(LINE_TIGHT).color(c.muted).wrapping(text::Wrapping::None);
+    let name = text(name).size(SMALL).line_height(LINE_TIGHT).color(c.on_surface_variant).wrapping(text::Wrapping::None);
     let name = container(name).width(width).align_x(if fits { Alignment::Center } else { Alignment::Start }).clip(true);
     mouse_area(column![face.into(), name].spacing(GAP_2)).on_press(on).interaction(mouse::Interaction::Pointer).into()
 }

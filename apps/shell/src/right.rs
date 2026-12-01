@@ -82,16 +82,16 @@ pub struct Pictures {
 
 impl Pictures {
     pub fn new(c: &Colours) -> Self {
-        let tab = |data: &[u8]| Pair::new(data, mp_ui::style::ICON_LG, c.muted, c.accent);
+        let tab = |data: &[u8]| Pair::new(data, mp_ui::style::ICON_LG, c.on_surface_variant, c.primary);
         Self {
             tabs: [tab(pic!("bx-file-detail")), tab(pic!("bx-globe"))],
-            mic: Pair::new(pic!("bx-microphone"), ICON, c.ink, c.on_accent),
-            clock: Pair::new(pic!("bx-clock"), ICON, c.ink, c.on_accent),
-            book: Pair::new(pic!("bx-book"), ICON, c.ink, c.on_accent),
-            picked: Pair::new(pic!("bx-check"), ICON, c.ink, c.ink),
-            tick: Pair::new(pic!("bx-check"), ICON, c.on_accent, c.on_accent),
-            copy: Pair::new(pic!("bx-copy"), ICON, c.muted, c.ink),
-            copied: Pair::new(pic!("bx-check"), ICON, c.safe, c.safe),
+            mic: Pair::new(pic!("bx-microphone"), ICON, c.on_surface, c.on_primary),
+            clock: Pair::new(pic!("bx-clock"), ICON, c.on_surface, c.on_primary),
+            book: Pair::new(pic!("bx-book"), ICON, c.on_surface, c.on_primary),
+            picked: Pair::new(pic!("bx-check"), ICON, c.on_surface, c.on_surface),
+            tick: Pair::new(pic!("bx-check"), ICON, c.on_primary, c.on_primary),
+            copy: Pair::new(pic!("bx-copy"), ICON, c.on_surface_variant, c.on_surface),
+            copied: Pair::new(pic!("bx-check"), ICON, c.success, c.success),
         }
     }
 }
@@ -406,16 +406,16 @@ pub fn view<'a>(p: &'a Panel, page: Option<&'a Path>, voice: bool, c: Colours) -
 fn notes<'a>(p: &'a Panel, page: Option<&'a Path>, voice: bool, c: Colours) -> Element<'a, Msg> {
     let pictures = &p.pictures;
     let name = page.and_then(Path::file_stem).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let name = text(name).size(BODY).font(MEDIUM).line_height(LINE_TIGHT).color(c.ink).wrapping(text::Wrapping::None);
+    let name = text(name).size(BODY).font(MEDIUM).line_height(LINE_TIGHT).color(c.on_surface).wrapping(text::Wrapping::None);
     // A picture button, `accent` while `on`; `None` greys it.
     let button = |picture: &Pair, on: bool, msg: Option<Msg>| {
-        let (face, ink) = if on { (c.accent, c.on_accent) } else { (c.wash, c.ink) };
+        let (face, ink) = if on { (c.primary, c.on_primary) } else { (c.secondary_container, c.on_surface) };
         ask::press(image(picture.get(on)).width(ICON as f32).height(ICON as f32), CONTROL, GAP_2, face, ink, msg)
     };
     let stamp = button(&pictures.clock, p.stamp && page.is_some(), page.map(|_| Msg::Stamp));
     let book = measured(button(&pictures.book, p.words.is_some(), Some(Msg::Words)), Msg::WordsAt);
     let mic = button(&pictures.mic, voice && page.is_some(), page.map(|_| Msg::Voice));
-    let pick = ask::choice("Pick a Page", c.wash, c.ink, Some(Msg::Pick));
+    let pick = ask::choice("Pick a Page", c.secondary_container, c.on_surface, Some(Msg::Pick));
     let top = row![container(name).width(Length::Fill).clip(true), stamp, book, mic, pick].spacing(GAP_2).align_y(Alignment::Center);
     let body: Element<'a, Msg> = match &p.shown {
         Shown::Nothing => space().into(),
@@ -423,7 +423,7 @@ fn notes<'a>(p: &'a Panel, page: Option<&'a Path>, voice: bool, c: Colours) -> E
             let look = p.reading.look(c, &pictures.tick, &pictures.copy, &pictures.copied);
             scroll::list(page.view(&look).map(Msg::Page), c).id(list()).height(Length::Fill).into()
         }
-        Shown::Unread(why) => container(text(why.as_str()).size(BODY).color(c.muted)).center(Length::Fill).into(),
+        Shown::Unread(why) => container(text(why.as_str()).size(BODY).color(c.on_surface_variant)).center(Length::Fill).into(),
     };
     card::section(container(column![top, body].spacing(GAP_3)).padding(CARD_PAD).width(Length::Fill).height(Length::Fill), &c).into()
 }

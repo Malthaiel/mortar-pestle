@@ -231,9 +231,9 @@ impl Page {
             (None, Some(w)) => space().width(w as f32).height(BIG as f32).into(),
             (None, None) => space().height(BIG as f32).into(),
         };
-        let add = ask::choice("Add pictures", c.wash, c.ink, Some(Message::AddPictures));
+        let add = ask::choice("Add pictures", c.secondary_container, c.on_surface, Some(Message::AddPictures));
         let tiles: Element<'_, Message> = if self.pictures.is_empty() {
-            text("No pictures in Pictures > Wallpapers yet.").size(BODY).line_height(LINE_TIGHT).color(c.faint).into()
+            text("No pictures in Pictures > Wallpapers yet.").size(BODY).line_height(LINE_TIGHT).color(c.outline).into()
         } else {
             row(self.pictures.iter().map(|p| self.tile_view(p, c))).spacing(GAP_4).width(Length::Fill).wrap().vertical_spacing(GAP_3).align_x(Alignment::Center).into()
         };

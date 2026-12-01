@@ -182,14 +182,14 @@ impl<Message> Widget<Message, Theme, Renderer> for Seek<'_> {
         let room = Size::new(times, b.height);
         // The time played starts at the row's left end, its drawing flush with it.
         let lead = from.chars().next().map_or(0.0, |c| metrics(c).1);
-        renderer.fill_text(line(from, room, text::Alignment::Left), Point::new(b.x - lead, b.center_y()), c.muted, b);
-        renderer.fill_text(line(to, room, text::Alignment::Left), Point::new(b.x + b.width - times, b.center_y()), c.muted, b);
+        renderer.fill_text(line(from, room, text::Alignment::Left), Point::new(b.x - lead, b.center_y()), c.on_surface_variant, b);
+        renderer.fill_text(line(to, room, text::Alignment::Left), Point::new(b.x + b.width - times, b.center_y()), c.on_surface_variant, b);
         let g = groove(b, times);
-        renderer.fill_quad(paint::quad(g, 0.0), c.hairline);
+        renderer.fill_quad(paint::quad(g, 0.0), c.outline_variant);
         if self.now.length > 0.0 {
             let fill = (g.width * (pos / self.now.length).clamp(0.0, 1.0) as f32).round();
             if fill > 0.0 {
-                renderer.fill_quad(paint::quad(Rectangle { width: fill, ..g }, 0.0), c.accent);
+                renderer.fill_quad(paint::quad(Rectangle { width: fill, ..g }, 0.0), c.primary);
             }
         }
     }
@@ -269,10 +269,10 @@ impl<Message> Widget<Message, Theme, Renderer> for Volume<Message> {
     fn draw(&self, _: &Tree, renderer: &mut Renderer, _: &Theme, _: &renderer::Style, layout: Layout<'_>, _: mouse::Cursor, _: &Rectangle) {
         let b = layout.bounds();
         let g = Rectangle::new(Point::new(b.x, (b.center_y() - GROOVE / 2.0).round()), Size::new(b.width, GROOVE));
-        renderer.fill_quad(paint::quad(g, 0.0), self.colours.hairline);
+        renderer.fill_quad(paint::quad(g, 0.0), self.colours.outline_variant);
         let fill = (g.width * self.volume.clamp(0.0, 1.0) as f32).round();
         if fill > 0.0 {
-            renderer.fill_quad(paint::quad(Rectangle { width: fill, ..g }, 0.0), self.colours.accent);
+            renderer.fill_quad(paint::quad(Rectangle { width: fill, ..g }, 0.0), self.colours.primary);
         }
     }
 

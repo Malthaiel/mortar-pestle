@@ -14,11 +14,11 @@ use crate::style::{BAR_BOX, GAP_1, GAP_2, LINE_TIGHT, ROUND_MEDIUM, SMALL};
 pub fn caps<'a, Message: 'a>(caps: &[String], c: &Colours) -> Element<'a, Message> {
     let c = *c;
     Row::with_children(caps.iter().map(|cap| {
-        container(text(cap.clone()).size(SMALL).font(MEDIUM).line_height(LINE_TIGHT).color(c.ink))
+        container(text(cap.clone()).size(SMALL).font(MEDIUM).line_height(LINE_TIGHT).color(c.on_surface))
             .padding([0.0, GAP_2])
             .height(BAR_BOX)
             .align_y(Alignment::Center)
-            .style(move |_| container::Style { background: Some(c.wash.into()), border: border::rounded(ROUND_MEDIUM), ..Default::default() })
+            .style(move |_| container::Style { background: Some(c.secondary_container.into()), border: border::rounded(ROUND_MEDIUM), ..Default::default() })
             .into()
     }))
     .spacing(GAP_1)

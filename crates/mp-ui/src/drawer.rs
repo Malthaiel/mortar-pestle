@@ -353,7 +353,7 @@ impl<Message> Drawer<'_, Message> {
         let shadow = Shadow::of(&self.colours);
         let panel = Panel { bounds: body, radius: style::ROUND_XL, jelly: matrix };
         let area = whole(panel.reach(&shadow)).intersection(&surface).filter(|_| out > 0.0 || moving);
-        let colour = self.colours.frame;
+        let colour = self.colours.surface;
         // Dots only round the edges: the solid middle is one flat box (`draw`). Blending a
         // body-sized dot picture every picture held the full-size grow to ~48 a second
         // on the small screen (20 ms gaps, measured 2026-11-26; the shape's own paint
@@ -506,7 +506,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Drawer<'_, Message> {
             renderer.draw_pixels(*area + o, area.width as u32, dots.clone());
         }
         if let Some(m) = s.middle.filter(|_| s.picture.is_some()) {
-            renderer.fill_sheet(MIDDLE, m + o, self.colours.frame);
+            renderer.fill_sheet(MIDDLE, m + o, self.colours.surface);
         }
         // Shut and still: nothing to show or keep painted.
         if !self.open && !look.moving {

@@ -80,7 +80,7 @@ fn main() -> iced::Result {
     iced::daemon(move || Files::new(start.clone()), Files::update, Files::view)
         .title(Files::title)
         .subscription(Files::subscription)
-        .style(|s: &Files, _| iced::theme::Style { background_color: s.colours.ground, text_color: s.colours.ink })
+        .style(|s: &Files, _| iced::theme::Style { background_color: s.colours.surface_container, text_color: s.colours.on_surface })
         .settings(iced::Settings { fonts: vec![FONT_TTF.into()], default_font: MEDIUM, default_text_size: BODY.into(), ..Default::default() })
         .run()
 }
@@ -119,7 +119,7 @@ struct Pictures {
 
 impl Pictures {
     fn new(c: &Colours, size: u32) -> Self {
-        let p = |data: &[u8]| Pair::new(data, ICON, c.ink, c.ink);
+        let p = |data: &[u8]| Pair::new(data, ICON, c.on_surface, c.on_surface);
         let kinds = KINDS.iter().map(|&kind| kind_picture(kind, size, c)).collect();
         Self {
             kinds,
@@ -183,7 +183,7 @@ fn kind_picture(kind: Kind, size: u32, c: &Colours) -> Pair {
         Kind::Package => pic!("bx-package"),
         Kind::File => pic!("bx-file"),
     };
-    Pair::new(data, size, c.muted, c.ink)
+    Pair::new(data, size, c.on_surface_variant, c.on_surface)
 }
 
 const SORTS: [(Sort, &str); 6] = [(Sort::Az, "A-Z"), (Sort::Za, "Z-A"), (Sort::Newest, "Last Modified"), (Sort::Oldest, "First Modified"), (Sort::Size, "Size"), (Sort::Type, "Type")];
@@ -1023,8 +1023,8 @@ impl Files {
         }
         if let Some(b) = &w.band {
             let r = Band::rect(b.from, b.to);
-            let fill = Color { a: HOVER, ..c.ink };
-            let shape = container(space().width(r.width).height(r.height)).style(move |_| container::Style { background: Some(fill.into()), border: border::width(1).color(c.hairline), ..Default::default() });
+            let fill = Color { a: HOVER, ..c.on_surface };
+            let shape = container(space().width(r.width).height(r.height)).style(move |_| container::Style { background: Some(fill.into()), border: border::width(1).color(c.outline_variant), ..Default::default() });
             let placed = container(shape).padding(iced::Padding { left: r.x + w.area.x, top: r.y + w.area.y - w.offset, ..iced::Padding::ZERO });
             layers.push(container(placed).width(Length::Fill).height(Length::Fill).into());
         }
@@ -1074,14 +1074,14 @@ impl Files {
             .enumerate()
             .map(|(i, (name, path))| {
                 let spot = (w.page == Page::Folder).then(|| Spot::Folder(path.clone()));
-                let m = mouse_area(bar::word(name.clone(), if i == last { c.ink } else { c.muted })).on_press(Message::Go(id, path.clone())).interaction(mouse::Interaction::Pointer);
+                let m = mouse_area(bar::word(name.clone(), if i == last { c.on_surface } else { c.on_surface_variant })).on_press(Message::Go(id, path.clone())).interaction(mouse::Interaction::Pointer);
                 match spot {
                     Some(s) => m.on_enter(Message::Spot(id, s.clone(), true)).on_exit(Message::Spot(id, s, false)).into(),
                     None => m.into(),
                 }
             })
             .collect();
-        let lit: Vec<Element<'a, Message>> = pieces.iter().map(|(name, _)| bar::word(name.clone(), c.ink)).collect();
+        let lit: Vec<Element<'a, Message>> = pieces.iter().map(|(name, _)| bar::word(name.clone(), c.on_surface)).collect();
         let path: Element<'a, Message> = match &w.address {
             Some(t) => self.address_box(id, w, t),
             None => container(Bar::new(plain, lit, None, None, &c).across()).width(Length::Fill).clip(true).into(),
@@ -1112,14 +1112,14 @@ impl Files {
     /// words start where the first piece's did; `warn` when Enter found nothing.
     fn address_box<'a>(&'a self, id: window::Id, w: &'a Win, typed: &'a str) -> Element<'a, Message> {
         let c = self.colours;
-        let (face, words) = if w.bad { (c.warn, c.ground) } else { (c.ground, c.ink) };
+        let (face, words) = if w.bad { (c.error, c.surface_container) } else { (c.surface_container, c.on_surface) };
         let input = mp_ui::field::on("", typed, words, &c).id(w.address_id.clone()).on_input(move |t| Message::Typed(id, t)).on_submit(Message::Submit(id));
         let field = container(input).padding([0.0, GAP_2]).width(Length::Fill).height(bar::SLOT).align_y(Alignment::Center).style(move |_| container::Style {
             background: Some(face.into()),
             border: border::rounded(bar::SLOT / 2.0),
             ..Default::default()
         });
-        container(field).padding(GAP_1).width(Length::Fill).height(bar::THICK).style(move |_| container::Style { background: Some(c.wash.into()), border: border::rounded(bar::THICK / 2.0), ..Default::default() }).into()
+        container(field).padding(GAP_1).width(Length::Fill).height(bar::THICK).style(move |_| container::Style { background: Some(c.secondary_container.into()), border: border::rounded(bar::THICK / 2.0), ..Default::default() }).into()
     }
 
     fn menu_items(&self, id: window::Id) -> Vec<Item<'_, Message>> {
@@ -1139,7 +1139,7 @@ impl Files {
     /// built; a word when it's empty or can't be read.
     fn page<'a>(&'a self, id: window::Id, w: &'a Win) -> Element<'a, Message> {
         let c = self.colours;
-        let note = |s: String| -> Element<'a, Message> { container(text(s).size(BODY).color(c.faint)).center(Length::Fill).into() };
+        let note = |s: String| -> Element<'a, Message> { container(text(s).size(BODY).color(c.outline)).center(Length::Fill).into() };
         let inside: Element<'a, Message> = if w.page == Page::Recents {
             self.recents_view(id, w)
         } else if w.page == Page::Bin {
@@ -1157,7 +1157,7 @@ impl Files {
         let inside = mouse_area(inside).on_press(Message::BandStart(id)).on_right_press(Message::Right(id, None));
         // A drag would land in the shown folder itself: the whole box is outlined.
         let whole = w.drag.as_ref().is_some_and(|d| d.over.as_ref() == Some(&Spot::Folder(w.folder.clone())));
-        container(inside).width(Length::Fill).height(Length::Fill).style(move |_| container::Style { background: Some(c.ground.into()), border: landing(whole, c), ..Default::default() }).into()
+        container(inside).width(Length::Fill).height(Length::Fill).style(move |_| container::Style { background: Some(c.surface_container.into()), border: landing(whole, c), ..Default::default() }).into()
     }
 
     /// The folder in this window's list a drag would land on, by name.
@@ -1189,7 +1189,7 @@ impl Files {
     fn face<'a>(&self, picked: bool, hover: bool, target: bool, inside: impl Into<Element<'a, Message>>) -> container::Container<'a, Message> {
         let c = self.colours;
         let back = if picked {
-            Some(c.wash)
+            Some(c.secondary_container)
         } else if hover {
             Some(c.hover)
         } else {
@@ -1219,7 +1219,7 @@ impl Files {
         self.long(id, w, n.div_ceil(columns), line, move |l| {
             let cells = (l * columns..((l + 1) * columns).min(n)).map(|at| {
                 let (kind, name, picked, opacity, target) = thing(at);
-                let colour = c.ink;
+                let colour = c.on_surface;
                 let picture = image(self.pictures.kinds[kind as usize].get(picked)).width(side as f32).height(side as f32).opacity(opacity);
                 let name = container(text(name).size(SMALL).line_height(LINE_TIGHT).color(colour).align_x(Alignment::Center).wrapping(text::Wrapping::WordOrGlyph))
                     .width(Length::Fill)
@@ -1238,13 +1238,13 @@ impl Files {
         let c = self.colours;
         let side = ROWS[self.rows_zoom];
         let line = row_height(side);
-        let head = |s: &'static str, width: Length| container(text(s).size(SMALL).color(c.faint)).width(width);
+        let head = |s: &'static str, width: Length| container(text(s).size(SMALL).color(c.outline)).width(width);
         let header = row![space().width(side as f32), head("Name", Length::Fill), head("Size", Length::Fixed(SIZE_W)), head("Modified", Length::Fixed(DATE_W))].spacing(GAP_3).padding([GAP_2, GAP_3]);
         let over = self.landing_name(w);
         let list = self.long(id, w, w.shown.len(), line, move |at| {
             let e = &w.entries[w.shown[at]];
             let picked = w.picked.contains(&e.name);
-            let (strong, soft) = if picked { (c.ink, c.ink) } else { (c.ink, c.muted) };
+            let (strong, soft) = if picked { (c.on_surface, c.on_surface) } else { (c.on_surface, c.on_surface_variant) };
             let cell = |s: String, width: Length, colour: Color| container(text(s).size(BODY).line_height(LINE_TIGHT).color(colour).wrapping(text::Wrapping::None)).width(width).clip(true);
             let (size, date) = match e.details {
                 Some(d) => (folder::size(&d, e.dir), d.modified.map(folder::date).unwrap_or_default()),
@@ -1279,7 +1279,7 @@ fn grid_cells(width: f32, side: u32) -> (usize, f32, f32) {
 /// The corner, with an `ink` line round it where a drag would land (GTK's drop
 /// look, 2 px).
 fn landing(on: bool, c: Colours) -> iced::Border {
-    border::rounded(ROUND_LARGE).width(if on { 2.0 } else { 0.0 }).color(c.ink)
+    border::rounded(ROUND_LARGE).width(if on { 2.0 } else { 0.0 }).color(c.on_surface)
 }
 
 /// A row: the control height, or the picture's when it's taller (GNOME's 32 and 64).

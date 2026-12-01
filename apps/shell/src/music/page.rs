@@ -116,8 +116,8 @@ pub struct Pictures {
 
 impl Pictures {
     pub fn new(c: &mp_ui::colours::Colours) -> Self {
-        let pair = |svg: &[u8]| Pair::new(svg, ICON, c.ink, c.ink);
-        let readout = |svg: &[u8]| Pair::new(svg, ICON_LG, c.ink, c.on_accent);
+        let pair = |svg: &[u8]| Pair::new(svg, ICON, c.on_surface, c.on_surface);
+        let readout = |svg: &[u8]| Pair::new(svg, ICON_LG, c.on_surface, c.on_primary);
         Self {
             year: readout(pic!("bx-calendar")),
             save: pair(pic!("bx-bookmark-alt")),
@@ -175,9 +175,9 @@ impl Library {
         let lead = release.and_then(lead_artist);
         let photo: Element<'a, Message> = match lead.and_then(|p| self.photos.get(&p.id)).and_then(Option::as_ref) {
             Some(photo) => image(photo.clone()).width(side).height(side).into(),
-            None => mp_ui::cover::blank(text(initials(lead.map_or(&a.artist, |p| &p.name))).size(SMALL).line_height(LINE_TIGHT).color(c.muted), side, side / 2.0, &c),
+            None => mp_ui::cover::blank(text(initials(lead.map_or(&a.artist, |p| &p.name))).size(SMALL).line_height(LINE_TIGHT).color(c.on_surface_variant), side, side / 2.0, &c),
         };
-        let name = rich_text![span::<(), _>(&a.artist).underline(lead.is_some() && self.hovered.as_deref() == Some(ARTIST_NAME))].size(BODY).line_height(LINE_TIGHT).color(c.ink);
+        let name = rich_text![span::<(), _>(&a.artist).underline(lead.is_some() && self.hovered.as_deref() == Some(ARTIST_NAME))].size(BODY).line_height(LINE_TIGHT).color(c.on_surface);
         let link = row![photo, name].spacing(GAP_2).align_y(Alignment::Center);
         let Some(p) = lead else { return link.into() };
         let open = Message::Artist(Artist { id: p.id.clone(), name: p.name.clone(), about: String::new() });
@@ -222,7 +222,7 @@ impl Library {
 
     /// A record's name, at the title size.
     pub fn title<'a>(&self, s: &'a str) -> Element<'a, Message> {
-        text(s).size(TITLE).line_height(LINE_TIGHT).color(self.colours.ink).into()
+        text(s).size(TITLE).line_height(LINE_TIGHT).color(self.colours.on_surface).into()
     }
 
     /// Year · N tracks · length (his Decision "year · songs · length").
@@ -285,7 +285,7 @@ impl Library {
         let rows: Vec<Element<'a, Message>> = (0..n)
             .map(|i| {
                 let on = rest == Some(i);
-                let (fill, words) = if on { (c.accent, c.on_accent) } else { (c.raised, c.ink) };
+                let (fill, words) = if on { (c.primary, c.on_primary) } else { (c.surface_container_high, c.on_surface) };
                 // The playing row round all over, as Settings' picked row (his ask 2026-11-24).
                 let rest = if on { [ROUND_XLARGER; 4] } else { press::joined(i, n, ROUND_XS) };
                 let look = Look { face: fill, words, rest, held: Some(ROUND_MEDIUM) };
@@ -314,7 +314,7 @@ impl Library {
     #[allow(clippy::too_many_arguments)]
     pub fn line<'a>(&'a self, number: Option<u32>, cover: Option<Element<'a, Message>>, title: &'a str, sub: &'a str, readouts: Vec<(&'a Pair, String)>, after: Vec<Element<'a, Message>>, on: bool) -> Element<'a, Message> {
         let c = self.colours;
-        let (bright, muted) = if on { (c.on_accent, c.on_accent) } else { (c.ink, c.muted) };
+        let (bright, muted) = if on { (c.on_primary, c.on_primary) } else { (c.on_surface, c.on_surface_variant) };
         let words = |s: &'a str, size: f32, colour: Color| text(s).size(size).line_height(LINE_TIGHT).color(colour).wrapping(text::Wrapping::None);
         let side = ICON_LG as f32;
         let count = |icon: &Pair, s: String| -> Element<'a, Message> { row![image(icon.get(on)).width(side).height(side), text(s).size(TITLE).line_height(LINE_TIGHT).color(muted)].spacing(GAP_1).align_y(Alignment::Center).into() };
@@ -332,13 +332,13 @@ impl Library {
     /// rows' words (`list`'s side pad).
     pub fn heading<'a>(&self, words: String, first: bool) -> Element<'a, Message> {
         let c = self.colours;
-        let words = container(text(words).size(SMALL).line_height(LINE_TIGHT).color(c.faint)).padding(Padding { top: if first { GAP_1 } else { GAP_3 }, right: GAP_3, bottom: GAP_2, left: GAP_3 });
-        column![words, container(space()).height(1).width(Length::Fill).style(move |_| container::background(c.hairline))].into()
+        let words = container(text(words).size(SMALL).line_height(LINE_TIGHT).color(c.outline)).padding(Padding { top: if first { GAP_1 } else { GAP_3 }, right: GAP_3, bottom: GAP_2, left: GAP_3 });
+        column![words, container(space()).height(1).width(Length::Fill).style(move |_| container::background(c.outline_variant))].into()
     }
 
     /// Faint words where a list goes: loading, nothing found, no answer.
     pub fn note<'a>(&self, words: impl text::IntoFragment<'a>) -> Element<'a, Message> {
-        container(text(words).size(BODY).color(self.colours.faint)).padding([GAP_3, GAP_2]).into()
+        container(text(words).size(BODY).color(self.colours.outline)).padding([GAP_3, GAP_2]).into()
     }
 }
 

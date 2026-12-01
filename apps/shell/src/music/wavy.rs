@@ -54,8 +54,8 @@ pub fn playback<'a, Message: 'a>(now: &'a Now, c: Colours) -> Element<'a, Messag
     let (heard, length) = if can { (clock(now.position(at)), clock(now.length)) } else { (clock(0.0), clock(0.0)) };
     let zeros = |s: &str| s.chars().map(|ch| if ch.is_ascii_digit() { '0' } else { ch }).collect::<String>();
     let wide = mp_ui::words::shaped(&zeros(if heard.len() > length.len() { &heard } else { &length }), SMALL, Shaping::Basic).ceil();
-    let time = |s: String| container(text(s).size(SMALL).line_height(LINE_TIGHT).color(c.muted)).width(wide).center_x(wide);
-    row![Element::new(Heard { now, wide, colour: c.muted }), Element::new(Wavy { now, colours: c }), time(length)].spacing(GAP_2).align_y(iced::Alignment::Center).into()
+    let time = |s: String| container(text(s).size(SMALL).line_height(LINE_TIGHT).color(c.on_surface_variant)).width(wide).center_x(wide);
+    row![Element::new(Heard { now, wide, colour: c.on_surface_variant }), Element::new(Wavy { now, colours: c }), time(length)].spacing(GAP_2).align_y(iced::Alignment::Center).into()
 }
 
 /// The time heard, drawn from the song's live spot at each draw and redrawn at the
@@ -208,7 +208,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Wavy<'_> {
                 let speed = s.speed.value(at).clamp(0.0, 1.0);
                 s.phase = (s.phase + speed * dt / WAVE).fract();
                 let c = &self.colours;
-                let key = ((s.fill.value(at) * 10_000.0) as u32, b.width as u32, c.accent.into_rgba8(), c.wash.into_rgba8(), self.can(), (s.handle.value(at) * 10.0) as u32);
+                let key = ((s.fill.value(at) * 10_000.0) as u32, b.width as u32, c.primary.into_rgba8(), c.secondary_container.into_rgba8(), self.can(), (s.handle.value(at) * 10.0) as u32);
                 if speed > 0.0 || s.drawn != Some(key) {
                     s.drawn = Some(key);
                     s.picture = Some(paint(b.width, s.fill.value(at), s.handle.value(at), s.phase, c, self.can()));
@@ -263,8 +263,8 @@ pub(crate) fn skia(c: Color) -> tiny_skia::Color {
 fn paint(w: f32, fill: f32, handle: f32, phase: f32, c: &Colours, can: bool) -> Arc<[u32]> {
     let (wide, tall) = (w.round().max(1.0) as u32, HELD as u32);
     let Some(mut px) = Pixmap::new(wide, tall) else { return Arc::from(Vec::new()) };
-    let faded = |a: f32| Color { a, ..c.ink };
-    let (fg, bg) = if can { (c.accent, c.wash) } else { (faded(0.38), faded(0.1)) };
+    let faded = |a: f32| Color { a, ..c.on_surface };
+    let (fg, bg) = if can { (c.primary, c.secondary_container) } else { (faded(0.38), faded(0.1)) };
     let paint = |colour: Color, alpha: f32| {
         let mut p = Paint { anti_alias: true, ..Paint::default() };
         p.set_color(skia(colour.scale_alpha(alpha)));

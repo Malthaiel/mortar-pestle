@@ -1,5 +1,9 @@
-//! The rulebook: since 2026-11-20 the Search browser's look (Search Look, his picks:
-//! its colours, Rubik; the corners Caelestia's since step 4); the sizes still those
+//! The rulebook: since 2026-11-30 Material 3 Expressive (Material Look, his picks; every
+//! number in the vault's Material Sheet, `Knowledge/Mortar & Pestle/Reference/Material
+//! Sheet.md`; Rubik kept as the font, his call), moving over part by part: the type
+//! scale first (step 2). Before
+//! it the Search browser's look (Search Look, 2026-11-20: its colours; the corners
+//! Caelestia's since step 4); the sizes not yet moved still those
 //! of hooxoo's Noctalia setup (Noctalia Look, his picks 2026-11-08), measured on its
 //! picture (2560x1440 at 1:1) and Noctalia's own code numbers (`noctalia-dev/noctalia`
 //! at `2f3e3c4f`, `lib/ui/style.h`), as the repo's CLAUDE.md § Native UI rulebook
@@ -8,20 +12,61 @@
 //! mp-theme's `colours.toml` (`colours.rs`). A value not here gets asked for,
 //! never invented.
 
+use iced::Font;
 use iced::font::Weight;
 
-/// Text: Noctalia's mini, caption, body, title, header (`fontSize*`: 11 / 13 / 14 /
-/// 16 / 20). `SMALL`, `BODY`, `TITLE` keep their names on caption, body, title.
-pub const MINI: f32 = 11.0;
-pub const SMALL: f32 = 13.0;
-pub const BODY: f32 = 14.0;
-pub const TITLE: f32 = 16.0;
-pub const HEADER: f32 = 20.0;
-/// The top bar's text: 15 on the Noctalia picture (its font drew 9 px a letter);
-/// Rubik at the same size.
+/// One of Material's type roles (the sheet's Type scale, Compose's `TypeScaleTokens`):
+/// its size, line height and letter spacing in pixels, and its weight. Each part takes
+/// its exact role in its own Material Look step; `font()` is what it draws with.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Role {
+    pub size: f32,
+    pub line: f32,
+    pub weight: Weight,
+    pub tracking: f32,
+}
+
+impl Role {
+    const fn new(size: f32, line: f32, weight: Weight, tracking: f32) -> Self {
+        Self { size, line, weight, tracking }
+    }
+
+    /// Rubik (kept over Material's Roboto Flex, his call 2026-11-30) at the role's
+    /// weight and letter spacing.
+    pub const fn font(self) -> Font {
+        Font { weight: self.weight, letter_spacing: self.tracking, ..crate::FONT }
+    }
+}
+
+pub const DISPLAY_LARGE: Role = Role::new(57.0, 64.0, Weight::Normal, -0.25);
+pub const DISPLAY_MEDIUM: Role = Role::new(45.0, 52.0, Weight::Normal, 0.0);
+pub const DISPLAY_SMALL: Role = Role::new(36.0, 44.0, Weight::Normal, 0.0);
+pub const HEADLINE_LARGE: Role = Role::new(32.0, 40.0, Weight::Normal, 0.0);
+pub const HEADLINE_MEDIUM: Role = Role::new(28.0, 36.0, Weight::Normal, 0.0);
+pub const HEADLINE_SMALL: Role = Role::new(24.0, 32.0, Weight::Normal, 0.0);
+pub const TITLE_LARGE: Role = Role::new(22.0, 28.0, Weight::Normal, 0.0);
+pub const TITLE_MEDIUM: Role = Role::new(16.0, 24.0, Weight::Medium, 0.15);
+pub const TITLE_SMALL: Role = Role::new(14.0, 20.0, Weight::Medium, 0.1);
+pub const BODY_LARGE: Role = Role::new(16.0, 24.0, Weight::Normal, 0.5);
+pub const BODY_MEDIUM: Role = Role::new(14.0, 20.0, Weight::Normal, 0.25);
+pub const BODY_SMALL: Role = Role::new(12.0, 16.0, Weight::Normal, 0.4);
+pub const LABEL_LARGE: Role = Role::new(14.0, 20.0, Weight::Medium, 0.1);
+pub const LABEL_MEDIUM: Role = Role::new(12.0, 16.0, Weight::Medium, 0.5);
+pub const LABEL_SMALL: Role = Role::new(11.0, 16.0, Weight::Medium, 0.5);
+
+/// Text sizes, each its nearest Material role's (Material Look step 2's map: Noctalia's
+/// 11 / 13 / 14 / 16 / 20 before); a part drops these for its exact role in its own step.
+pub const MINI: f32 = LABEL_SMALL.size;
+pub const SMALL: f32 = BODY_SMALL.size;
+pub const BODY: f32 = BODY_MEDIUM.size;
+pub const TITLE: f32 = TITLE_MEDIUM.size;
+pub const HEADER: f32 = TITLE_LARGE.size;
+/// The top bar's text: 15 on the Noctalia picture (its font drew 9 px a letter); an
+/// app part, moved to a Material role in its own step.
 pub const BAR_TEXT: f32 = 15.0;
-/// Rubik Medium everywhere (500, as Noctalia's bar `font_weight` and Search's website's
-/// middle weight); Bold in the strip's menus (his calls 2026-10-29, not yet redone).
+/// Medium everywhere (500, as Noctalia's bar `font_weight` and Search's website's
+/// middle weight) until each part takes its role's weight; Bold in the strip's menus
+/// (his calls 2026-10-29, not yet redone).
 pub const WEIGHT: Weight = Weight::Medium;
 pub const MENU_WEIGHT: Weight = Weight::Bold;
 /// Line heights: running text (`body`), and rows + the strip clock (`row`, `.strip-clock`).

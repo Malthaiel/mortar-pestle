@@ -85,7 +85,7 @@ pub fn layer<'a, M: Clone + 'a>(items: Vec<Item<'a, M>>, check: Option<&Pair>, c
     let x = at.x.clamp(0.0, (window.width - wide).max(0.0)).round();
     let y = at.y.clamp(0.0, (window.height - tall).max(0.0)).round();
     let chrome = move |_: &iced::Theme| container::Style {
-        background: Some(c.ground.into()),
+        background: Some(c.surface_container.into()),
         border: border::rounded(ROUND_LARGE),
         shadow: shadow(),
         ..Default::default()
@@ -191,7 +191,7 @@ pub fn show<T>(i: usize) -> Task<T> {
 }
 
 pub fn menu<'a, M: Clone + 'a>(items: Vec<Item<'a, M>>, check: Option<&Pair>, c: Colours) -> Element<'a, M> {
-    container(rows(items, check, c)).padding(MENU_INSET).style(move |_| container::Style { background: Some(c.ground.into()), border: border::rounded(ROUND_LARGE), ..Default::default() }).into()
+    container(rows(items, check, c)).padding(MENU_INSET).style(move |_| container::Style { background: Some(c.surface_container.into()), border: border::rounded(ROUND_LARGE), ..Default::default() }).into()
 }
 
 /// The menu's rows, sections and headers, with nothing round them.
@@ -205,11 +205,11 @@ fn rows<'a, M: Clone + 'a>(items: Vec<Item<'a, M>>, check: Option<&Pair>, c: Col
         }
         let rows = std::mem::take(group);
         let plain: Element<'a, M> = column(rows.iter().map(|r| {
-            let words = label(r.label).size(SMALL).font(MEDIUM).line_height(LINE_TIGHT).color(c.ink).wrapping(label::Wrapping::None);
+            let words = label(r.label).size(SMALL).font(MEDIUM).line_height(LINE_TIGHT).color(c.on_surface).wrapping(label::Wrapping::None);
             let picture = r.icon.as_ref().map(|icon| -> Element<'a, M> {
                 match icon {
                     Picture::Drawn(p) => image(p.get(false)).width(ICON as f32).height(ICON as f32).into(),
-                    Picture::Letter(l, font) => label(l.to_string()).font(*font).size(ICON as f32).line_height(Pixels(ICON as f32)).color(c.ink).width(ICON as f32).wrapping(label::Wrapping::None).into(),
+                    Picture::Letter(l, font) => label(l.to_string()).font(*font).size(ICON as f32).line_height(Pixels(ICON as f32)).color(c.on_surface).width(ICON as f32).wrapping(label::Wrapping::None).into(),
                 }
             });
             let mut name = Across::new().push(picture).push(words).spacing(GAP_1).align_y(Alignment::Center);
@@ -237,7 +237,7 @@ fn rows<'a, M: Clone + 'a>(items: Vec<Item<'a, M>>, check: Option<&Pair>, c: Col
                 if !first {
                     // A section break draws one line (Windows' separator + header), on a
                     // whole pixel of Noctalia's 10 (it centres it at 4.5).
-                    let line = container(space()).height(STROKE).width(Length::Fill).style(move |_| container::background(c.hairline));
+                    let line = container(space()).height(STROKE).width(Length::Fill).style(move |_| container::background(c.outline_variant));
                     parts.push(container(line).padding(Padding { top: GAP_1, ..Padding::ZERO }).height(MENU_RULE).into());
                 }
                 parts.push(header(h, &c));
@@ -254,7 +254,7 @@ pub const HEADER: f32 = CONTROL_SM;
 /// A section's name: Noctalia's header, bold in the second text colour, `HEADER` high, a
 /// gap in (a menu's, a list of choices' such as Notes' picture picker).
 pub fn header<'a, M: 'a>(words: &'a str, c: &Colours) -> Element<'a, M> {
-    container(label(words).size(SMALL).font(BOLD).line_height(LINE_TIGHT).color(c.muted)).padding([0.0, GAP_2]).height(HEADER).align_y(Alignment::Center).into()
+    container(label(words).size(SMALL).font(BOLD).line_height(LINE_TIGHT).color(c.on_surface_variant)).padding([0.0, GAP_2]).height(HEADER).align_y(Alignment::Center).into()
 }
 
 #[cfg(test)]

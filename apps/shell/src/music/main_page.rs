@@ -99,7 +99,7 @@ impl Player {
             pic!("bx-repeat-one"),
         ];
         // Each player picture `ink` on its `wash` button, `on_accent` on an `accent` one.
-        Self(svgs.map(|d| [c.ink, c.on_accent].map(|colour| mp_ui::icon::svg(d, ICON_LG, colour))), crate::speaker_pictures().map(|d| mp_ui::icon::svg(d, ICON, c.ink)))
+        Self(svgs.map(|d| [c.on_surface, c.on_primary].map(|colour| mp_ui::icon::svg(d, ICON_LG, colour))), crate::speaker_pictures().map(|d| mp_ui::icon::svg(d, ICON, c.on_surface)))
     }
 }
 
@@ -338,9 +338,9 @@ impl Library {
         let (c, n) = (self.colours, &self.now);
         let cover = self.song_picture().and_then(|(key, _)| self.song_art.as_ref().filter(|a| a.key == key)).and_then(|a| a.cookie.clone());
         let one = |s: &str, none: &str, size: f32, colour: iced::Color| -> Element<'_, Message> { centred(if s.is_empty() { none } else { s }.to_string(), size, colour) };
-        let names: Element<'_, Message> = if n.loaded() { column![one(&n.title, "Unknown title", TITLE, c.ink), one(&n.artist, "Unknown artist", BODY, c.muted)].spacing(GAP_1).into() } else { space().into() };
+        let names: Element<'_, Message> = if n.loaded() { column![one(&n.title, "Unknown title", TITLE, c.on_surface), one(&n.artist, "Unknown artist", BODY, c.on_surface_variant)].spacing(GAP_1).into() } else { space().into() };
         let details = column![names, space().height(OVER_BAR), wavy::playback(n, c), space().height(UNDER_BAR), self.player_bar()].align_x(Alignment::Center);
-        let inside = row![cookie::cookie(cover, n.playing, n.volume, c.accent, c.wash), container(details).width(Length::Fill).height(Length::Fill).align_y(Alignment::Center)].spacing(GAP_3);
+        let inside = row![cookie::cookie(cover, n.playing, n.volume, c.primary, c.secondary_container), container(details).width(Length::Fill).height(Length::Fill).align_y(Alignment::Center)].spacing(GAP_3);
         let card = boxed(container(inside).padding(GAP_3).width(Length::Fill).height(PAGE), c);
         let area = mouse_area(card).on_scroll(|d| Message::Wheel(mp_ui::scroll::notches(d)));
         if n.loaded() { area.on_right_press(Message::SongMenu(Target::Playing)).into() } else { area.into() }
@@ -367,7 +367,7 @@ impl Library {
         let left = column![self.wall_bar(s), tiles].spacing(mp_ui::style::SECTION_GAP).width(column_w);
         let right = column![self.record(&shown, s), row![self.big_box(&shown, s), self.button_column(s)].spacing(mp_ui::style::SECTION_GAP).height(Length::Fill)].spacing(mp_ui::style::SECTION_GAP);
         let body = column![row![left, right].spacing(mp_ui::style::SECTION_GAP).height(Length::Fill), self.playing_bar(s)].spacing(mp_ui::style::SECTION_GAP);
-        let panel = c.ground;
+        let panel = c.surface_container;
         let content = container(body).padding(mp_ui::drawer::PAD).width(Length::Fill).height(Length::Fill).style(move |_| container::background(panel));
         let content = measured(content, |at| Message::Window(Surface::Window, at));
         let over = measured(self.over(s), |at| Message::Room(Surface::Window, at));
@@ -380,7 +380,7 @@ impl Library {
         let c = self.colours;
         let Some(artist) = &self.artist else { return self.note("Loading") };
         let covers = self.found(&artist.groups, "MusicBrainz", "No albums found.", |list| self.cover_grid(list.iter().collect()));
-        let name = text(name).size(TITLE).line_height(LINE_TIGHT).color(c.ink);
+        let name = text(name).size(TITLE).line_height(LINE_TIGHT).color(c.on_surface);
         let id = lists(Surface::Window)[3].clone();
         let list = mp_ui::scroll::list(container(column![name, covers].spacing(GAP_3)).padding(GAP_3), c).id(id.clone()).on_scroll(move |v| Message::Spot(id.clone(), spot(v)));
         list.width(Length::Fill).height(Length::Fill).into()
@@ -430,13 +430,13 @@ impl Library {
     fn download_bar(&self, key: &str, side: f32) -> Option<Element<'_, Message>> {
         let c = self.colours;
         let (part, colour) = match &self.loading {
-            Some(f) if f.key == key => (f.done as f32 / f.total.max(1) as f32, c.accent),
-            _ if self.queue.iter().any(|k| k == key) => (0.0, c.accent),
-            _ if self.failed.contains(key) => (1.0, c.warn),
+            Some(f) if f.key == key => (f.done as f32 / f.total.max(1) as f32, c.primary),
+            _ if self.queue.iter().any(|k| k == key) => (0.0, c.primary),
+            _ if self.failed.contains(key) => (1.0, c.error),
             _ => return None,
         };
         let strip = move |w: f32, colour: iced::Color| container(space()).width(w).height(GAP_1).style(move |_| container::background(colour));
-        Some(stack![strip(side, c.wash), strip((side * part).round(), colour)].into())
+        Some(stack![strip(side, c.secondary_container), strip((side * part).round(), colour)].into())
     }
 
     /// The record's names (title, artist, facts) over its buttons, centred both ways
@@ -448,11 +448,11 @@ impl Library {
         let names: Vec<Element<'_, Message>> = match shown {
             Shown::Album(a) => {
                 let r = self.release(a);
-                vec![one(a.title.clone(), TITLE, c.ink), middle(self.artist_link(a, r)), one(self.facts(a, r).join(" · "), BODY, c.muted)]
+                vec![one(a.title.clone(), TITLE, c.on_surface), middle(self.artist_link(a, r)), one(self.facts(a, r).join(" · "), BODY, c.on_surface_variant)]
             }
             Shown::Playlist(_) => {
                 let (artists, facts) = self.playlist_facts();
-                vec![middle(self.playlist_title(s)), one(artists, BODY, c.ink), one(facts, BODY, c.muted)]
+                vec![middle(self.playlist_title(s)), one(artists, BODY, c.on_surface), one(facts, BODY, c.on_surface_variant)]
             }
             Shown::Nothing => Vec::new(),
         };
@@ -481,7 +481,7 @@ impl Library {
         let art = self.song_picture().and_then(|(key, _)| self.song_art.as_ref().filter(|a| a.key == key)).and_then(|a| a.picture.as_ref());
         // Too long for its third, a name slides (his pick 2026-11-04).
         let one = |s: &str, none: &str, size: f32, colour: iced::Color| -> Element<'_, Message> { sliding(if s.is_empty() { none } else { s }.to_string(), size, colour) };
-        let names: Element<'_, Message> = if n.loaded() { column![one(&n.title, "Unknown title", BODY, c.ink), one(&n.artist, "Unknown artist", SMALL, c.muted)].spacing(GAP_1).into() } else { space().into() };
+        let names: Element<'_, Message> = if n.loaded() { column![one(&n.title, "Unknown title", BODY, c.on_surface), one(&n.artist, "Unknown artist", SMALL, c.on_surface_variant)].spacing(GAP_1).into() } else { space().into() };
         let names = container(names).width(Length::Fill).height(SONG).align_y(Alignment::Center);
         // The middle `MIDDLE` of the box's width, the song and the volume the rest
         // evenly; in the big window the same shares of its width.
@@ -525,7 +525,7 @@ impl Library {
         let items = (0..5)
             .map(|i| {
                 let lit = on(i) || i == PLAY;
-                let (face, words) = if lit { (c.accent, c.on_accent) } else { (c.wash, c.ink) };
+                let (face, words) = if lit { (c.primary, c.on_primary) } else { (c.secondary_container, c.on_surface) };
                 let picture = image(self.pictures.player.0[pictures[i]][lit as usize].clone()).width(ICON_LG as f32).height(ICON_LG as f32);
                 let look = Look { face, words, rest: [if on(i) { ROUND_MEDIUM } else { ROUND_FULL }; 4], held: Some(ROUND_SMALL) };
                 let width = match i {
@@ -551,7 +551,7 @@ impl Library {
         let c = self.colours;
         let p = &self.page_pictures;
         let end = page::end_pad();
-        let face = |kind: usize| -> Element<'_, Message> { page::cell(if kind == SAVE { &p.save } else { &p.queue }, None::<(&str, f32)>, false, c.ink, end) };
+        let face = |kind: usize| -> Element<'_, Message> { page::cell(if kind == SAVE { &p.save } else { &p.queue }, None::<(&str, f32)>, false, c.on_surface, end) };
         let press = |kind: usize| match kind {
             SAVE => Message::SaveMenu(target.clone(), SAVE),
             _ => Message::Send(target.clone()),
@@ -629,7 +629,7 @@ impl Library {
             WALL_PAGE => Some(0),
             _ => tabs.iter().position(|(t, _)| *t == self.tab).map(|i| i + lead),
         };
-        Bar::new(plain, lit, rest, None, &self.colours).on(self.colours.ground).skip(skip).into()
+        Bar::new(plain, lit, rest, None, &self.colours).on(self.colours.surface_container).skip(skip).into()
     }
 }
 

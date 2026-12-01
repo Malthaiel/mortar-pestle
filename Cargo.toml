@@ -56,7 +56,7 @@ inherits = "release"
 lto = false
 codegen-units = 16
 
-# Our edited copies of four outside libraries (patches/README.md: what each is, its
+# Our edited copies of seven outside libraries (patches/README.md: what each is, its
 # licence, `patches/<name>.diff` = exactly our edits, `patches/remake.sh` = a copy made
 # again from its maker's release + that diff). Checked against the makers' newest on
 # 2026-11-10 (iced master = 0.15.0-dev, softbuffer master, exwlshell 0.21.4): NO copy
@@ -174,8 +174,23 @@ codegen-units = 16
 # it out whole, since dropping an `InputRegion` destroys its region and wayland-rs
 # silently sends nothing that names a destroyed one (the first try kept a clone, every
 # sheet kept the default region, the whole sheet).
+# Material Look step 2 (2026-11-30): Material's letter spacing (tracking), and Rubik's
+# weights right (he kept Rubik over Roboto Flex, so its optical size and slant needed
+# no patch). KEEP all three: iced master (0.15.0-dev) passes no letter spacing.
+# - iced_core: `Font::letter_spacing` (pixels; Eq and Hash by its bits).
+# - iced_graphics: `to_attributes(font, size)` turns it into cosmic-text's ems.
+# - cosmic-text: 0.19's `variable_weight_match` carried back (GOES at 0.19: Rubik,
+#   listed at 300, lost Medium text to any 500 fallback face; the desktop's tiny fonts
+#   folder hid it); the basic shaper (iced's `Auto` on plain ASCII, most of our text)
+#   reads widths at the font's real weight, not its default Light (KEEP: 0.19 still
+#   passes no coords); the weight set as normalized coords, outlines too (0.19's
+#   stale-axes fix; outlines drew every weight Light). Test: `mp_ui::words`
+#   `letter_spacing_and_weight_reach_the_shaper`.
 [patch.crates-io]
 softbuffer = { path = "patches/softbuffer" }
 iced_tiny_skia = { path = "patches/iced_tiny_skia" }
 exwlshellev = { path = "patches/exwlshellev" }
 iced_exwlshell = { path = "patches/iced_exwlshell" }
+iced_core = { path = "patches/iced_core" }
+iced_graphics = { path = "patches/iced_graphics" }
+cosmic-text = { path = "patches/cosmic-text" }

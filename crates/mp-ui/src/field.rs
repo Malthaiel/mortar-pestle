@@ -15,13 +15,13 @@ use crate::style::{BODY, CONTROL, FADED, GAP_2, LINE, LINE_TIGHT, ROUND_LARGE};
 
 /// The line on a card: the hint `muted` (his pick 2026-11-22), the typed words `ink`.
 pub fn bare<'a, Message: Clone + 'a>(placeholder: &str, value: &str, c: &Colours) -> TextInput<'a, Message> {
-    line(placeholder, value, c.muted, c.ink, c.faint)
+    line(placeholder, value, c.on_surface_variant, c.on_surface, c.outline)
 }
 
 /// Lines on a card, wrapping: `bare`'s look, at running text's line height. The caller
 /// adds `on_action`, `height` and an `id`.
 pub fn area<'a, Message: Clone + 'a>(placeholder: &'a str, content: &'a text_editor::Content, c: &Colours) -> TextEditor<'a, PlainText, Message> {
-    let (hint, words, picked) = (c.muted, c.ink, c.faint);
+    let (hint, words, picked) = (c.on_surface_variant, c.on_surface, c.outline);
     text_editor(content).placeholder(placeholder).size(BODY).font(MEDIUM).line_height(LINE).padding(0).style(move |_, _| text_editor::Style {
         background: Color::TRANSPARENT.into(),
         border: border::rounded(0),
@@ -36,13 +36,13 @@ pub fn area<'a, Message: Clone + 'a>(placeholder: &'a str, content: &'a text_edi
 /// `muted`: Caelestia makes it as bright as `accent` on every wallpaper (measured
 /// 2026-11-22: 1.0 to 1.35 against it, two colour sets), so it would not show.
 pub fn on<'a, Message: Clone + 'a>(placeholder: &str, value: &str, words: Color, c: &Colours) -> TextInput<'a, Message> {
-    line(placeholder, value, Color { a: FADED, ..words }, words, c.faint)
+    line(placeholder, value, Color { a: FADED, ..words }, words, c.outline)
 }
 
 /// A box's text field (rename, new folder): the line in `wash`, `CONTROL` tall, corner
 /// `ROUND_LARGE`, its words `GAP_2` in from the sides.
 pub fn boxed<'a, Message: Clone + 'a>(line: TextInput<'a, Message>, c: &Colours) -> Element<'a, Message> {
-    let wash = c.wash;
+    let wash = c.secondary_container;
     container(line).padding([0.0, GAP_2]).height(CONTROL).width(Length::Fill).align_y(Alignment::Center).style(move |_| container::Style { background: Some(wash.into()), border: border::rounded(ROUND_LARGE), ..Default::default() }).into()
 }
 

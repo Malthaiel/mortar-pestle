@@ -548,10 +548,10 @@ impl Body for Buttons {
         for (i, picture) in self.pictures.iter().enumerate() {
             let b = self.button(i) + Vector::new(c.x, c.y);
             let round = border::rounded(s.corner[i].value(now).max(0.0));
-            renderer.fill_quad(renderer::Quad { bounds: b, border: round, ..Default::default() }, Color { a: alpha, ..self.colours.wash });
+            renderer.fill_quad(renderer::Quad { bounds: b, border: round, ..Default::default() }, Color { a: alpha, ..self.colours.secondary_container });
             let patch = s.patch[i].value(now).clamp(0.0, 1.0) * PATCH * alpha;
             if patch > 0.0 {
-                renderer.fill_quad(renderer::Quad { bounds: b, border: round, ..Default::default() }, Color { a: patch, ..self.colours.ink });
+                renderer.fill_quad(renderer::Quad { bounds: b, border: round, ..Default::default() }, Color { a: patch, ..self.colours.on_surface });
             }
             let spot = Rectangle { x: (b.center_x() - side / 2.0).round(), y: (b.center_y() - side / 2.0).round(), width: side, height: side };
             renderer.draw_image(image::Image { opacity: alpha, ..image::Image::new(picture.clone()) }, spot, full);

@@ -247,18 +247,18 @@ pub fn view<'a>(d: &'a Details, back: &image::Handle, trash: &Pair, c: Colours) 
     let now = &d.now;
     let side = ICON as f32;
     let words = |s: String, colour| text(s).size(BODY).font(MEDIUM).line_height(LINE_TIGHT).color(colour);
-    let button = |inside: Element<'a, Act>, act| ask::press(inside, CONTROL, GAP_2, c.wash, c.ink, Some(act));
+    let button = |inside: Element<'a, Act>, act| ask::press(inside, CONTROL, GAP_2, c.secondary_container, c.on_surface, Some(act));
     let back = button(picture(back.clone()).width(side).height(side).into(), Act::Back);
     let trash = button(picture(trash.get(false)).width(side).height(side).into(), Act::Trash);
     let hint = if d.task { "Add a task" } else { "Add a title" };
     let name = field::bare(hint, &now.name, &c).id(title_id()).on_input(Act::Title).size(TITLE).width(Length::Fill);
     let mut rows: Vec<Element<'a, Act>> = vec![row![back, name, trash].spacing(GAP_3).align_y(Alignment::Center).into()];
-    let line = |label: &str, right: Element<'a, Act>| -> Element<'a, Act> { row![words(label.to_string(), c.ink), space::horizontal(), right].align_y(Alignment::Center).height(CONTROL).into() };
-    let pick = |value: String, field| ask::press(words(value, c.ink), CONTROL_SM, GAP_3, c.wash, c.ink, Some(Act::List(field)));
+    let line = |label: &str, right: Element<'a, Act>| -> Element<'a, Act> { row![words(label.to_string(), c.on_surface), space::horizontal(), right].align_y(Alignment::Center).height(CONTROL).into() };
+    let pick = |value: String, field| ask::press(words(value, c.on_surface), CONTROL_SM, GAP_3, c.secondary_container, c.on_surface, Some(Act::List(field)));
     if d.task {
         // A repeating task keeps its day.
         let switch = now.rule.is_none().then(|| switch::toggle(now.day.is_some(), &c, Act::HasDay(now.day.is_none())));
-        let right = row![words(now.day.map_or("No day".into(), named), c.muted)].push(switch).spacing(GAP_3).align_y(Alignment::Center);
+        let right = row![words(now.day.map_or("No day".into(), named), c.on_surface_variant)].push(switch).spacing(GAP_3).align_y(Alignment::Center);
         rows.push(line("Day", right.into()));
         if now.day.is_some() {
             rows.push(line("Time", pick(if now.all_day { "No Time".into() } else { clock(now.start) }, Field::Time)));
@@ -276,7 +276,7 @@ pub fn view<'a>(d: &'a Details, back: &image::Handle, trash: &Pair, c: Colours) 
         rows.push(line("Repeat", pick(repeat.into(), Field::Repeat)));
         rows.push(line("Reminder", pick(remind.into(), Field::Remind)));
     }
-    let hairline = c.hairline;
+    let hairline = c.outline_variant;
     let rule = container(space()).height(STROKE).width(Length::Fill).style(move |_| container::background(hairline));
     let notes = field::area("Add notes", &d.notes, &c).id(notes_id()).on_action(Act::Notes).height(Length::Fill);
     column(rows).push(container(rule).padding([GAP_2, 0.0])).push(notes).height(Length::Fill).into()

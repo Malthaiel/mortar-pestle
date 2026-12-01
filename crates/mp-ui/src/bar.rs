@@ -46,7 +46,7 @@ impl<'a, Message: 'a> Bar<'a, Message> {
     /// `rest`: the item the accent pill rests on (none: no pill);
     /// `held`: the item whose menu shows.
     pub fn new(plain: Vec<Element<'a, Message>>, lit: Vec<Element<'a, Message>>, rest: Option<usize>, held: Option<usize>, c: &Colours) -> Self {
-        Self { plain, lit, rest, held, colours: *c, track: c.wash, across: false, lead: None, tail: None, skip: Vec::new() }
+        Self { plain, lit, rest, held, colours: *c, track: c.secondary_container, across: false, lead: None, tail: None, skip: Vec::new() }
     }
 
     pub fn across(mut self) -> Self {
@@ -103,7 +103,7 @@ impl<'a, Message: 'a> From<Bar<'a, Message>> for Element<'a, Message> {
         };
         // The pick stands off its track: `ground` on Search's `wash` track, `wash` on the card.
         let c = b.colours;
-        let pick = if b.track == c.ground { c.wash } else { c.ground };
+        let pick = if b.track == c.surface_container { c.secondary_container } else { c.surface_container };
         let mut pill = Highlight::new(line(b.plain), line(b.lit), b.rest, b.held, &c).accent(pick).thick(SLOT).skip(b.skip);
         if across {
             pill = pill.across();

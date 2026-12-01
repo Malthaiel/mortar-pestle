@@ -84,11 +84,11 @@ impl Pictures {
         let draw = |svg: &[u8], colour| icon::svg(svg, style::ICON, colour);
         let set = |svgs: &[&[u8]], colour: Color| svgs.iter().map(|svg| draw(svg, colour)).collect::<Vec<_>>();
         Self {
-            devices: set(&devices(), c.ink),
-            battery: [set(&battery_pictures(), c.muted), set(&battery_pictures(), c.warn)],
-            link: draw(pic!("bx-link"), c.ink),
-            unlink: draw(pic!("bx-unlink"), c.on_accent),
-            trash: draw(pic!("bx-trash"), c.ink),
+            devices: set(&devices(), c.on_surface),
+            battery: [set(&battery_pictures(), c.on_surface_variant), set(&battery_pictures(), c.error)],
+            link: draw(pic!("bx-link"), c.on_surface),
+            unlink: draw(pic!("bx-unlink"), c.on_primary),
+            trash: draw(pic!("bx-trash"), c.on_surface),
         }
     }
 }
@@ -337,10 +337,10 @@ impl Body for Menu<'_> {
                 renderer.fill_text(words(what, size, r.size()), Point::new(r.x, r.center_y()), shade(colour, alpha), r);
             };
             match part {
-                Part::Title => say(renderer, "Bluetooth".into(), style::BODY, colours.ink, line),
+                Part::Title => say(renderer, "Bluetooth".into(), style::BODY, colours.on_surface, line),
                 Part::Switch(i) => {
                     let size = switch::size();
-                    say(renderer, ["Enabled", "Discovering"][i].into(), style::BODY, colours.ink, Rectangle { width: c.width - size.width - GAP_3, ..line });
+                    say(renderer, ["Enabled", "Discovering"][i].into(), style::BODY, colours.on_surface, Rectangle { width: c.width - size.width - GAP_3, ..line });
                     s.switches[i].draw(renderer, Point::new(c.x + c.width - size.width, y + (h - size.height) / 2.0), colours, alpha, now);
                 }
                 Part::Count => {
@@ -350,7 +350,7 @@ impl Body for Menu<'_> {
                     if connected > 0 {
                         count += &format!(" ({connected} connected)");
                     }
-                    say(renderer, count, style::SMALL, colours.muted, line);
+                    say(renderer, count, style::SMALL, colours.on_surface_variant, line);
                 }
                 Part::Device(i) => {
                     let (path, d) = listed[i];
@@ -368,7 +368,7 @@ impl Body for Menu<'_> {
                         picture(renderer, &self.pictures.devices[kind(&d.icon)], square(0.0, ICON), a);
                         let name = s.names.get(path).map_or(d.name.clone(), |(_, _, shown)| shown.clone());
                         let r = Rectangle { x: c.x + at.name.0, y, width: at.name.1, height: ROW };
-                        renderer.fill_text(words(name, style::BODY, r.size()), Point::new(r.x, r.center_y()), shade(colours.ink, a), r);
+                        renderer.fill_text(words(name, style::BODY, r.size()), Point::new(r.x, r.center_y()), shade(colours.on_surface, a), r);
                         if let (Some(x), Some(percent)) = (at.battery, d.battery) {
                             picture(renderer, &self.pictures.battery[(percent < 20) as usize][battery(percent)], square(x, ICON), a);
                         }
@@ -382,12 +382,12 @@ impl Body for Menu<'_> {
                                 renderer.fill_quad(renderer::Quad { bounds: r, border: border::rounded(ROW / 2.0), ..Default::default() }, shade(patch, a * p));
                             }
                         };
-                        let (fill, patch) = if d.connected { (Some(colours.accent), colours.on_accent) } else { (None, colours.ink) };
+                        let (fill, patch) = if d.connected { (Some(colours.primary), colours.on_primary) } else { (None, colours.on_surface) };
                         round(renderer, at.connect, fill, patch, Spot::Connect(path.into()));
                         match d.busy {
                             Some(since) => {
                                 let mut frame = Frame::new(renderer, Size::new(ROW, ROW));
-                                ring(&mut frame, ROW, since, now, shade(colours.accent, a), shade(colours.wash, a));
+                                ring(&mut frame, ROW, since, now, shade(colours.primary, a), shade(colours.secondary_container, a));
                                 let o = Vector::new(c.x + at.connect, y);
                                 renderer.with_translation(o, |renderer| renderer.draw_geometry(frame.into_geometry()));
                             }
@@ -397,7 +397,7 @@ impl Body for Menu<'_> {
                             }
                         }
                         if let Some(x) = at.forget {
-                            round(renderer, x, None, colours.ink, Spot::Forget(path.into()));
+                            round(renderer, x, None, colours.on_surface, Spot::Forget(path.into()));
                             picture(renderer, &self.pictures.trash, square(x + (ROW - ICON) / 2.0, ICON), a);
                         }
                     });

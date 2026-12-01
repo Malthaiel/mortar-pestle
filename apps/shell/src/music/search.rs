@@ -215,7 +215,7 @@ impl Library {
             let covers = container(row(columns).spacing(GAP_2)).padding(iced::Padding { top: 0.0, right: GAP_2, bottom: GAP_2, left: GAP_2 }).height(Length::Fill).align_y(Alignment::Center);
             mp_ui::scroll::sideways(covers, c).id(crate::music::lists(Surface::Drawer)[3].clone()).width(Length::Fill).height(Length::Fill).into()
         });
-        let name = container(text(name).size(TITLE).line_height(LINE_TIGHT).color(c.ink)).padding(iced::Padding { top: GAP_2, right: GAP_2, bottom: 0.0, left: GAP_2 });
+        let name = container(text(name).size(TITLE).line_height(LINE_TIGHT).color(c.on_surface)).padding(iced::Padding { top: GAP_2, right: GAP_2, bottom: 0.0, left: GAP_2 });
         column![name, covers].spacing(GAP_3).into()
     }
 
@@ -236,7 +236,7 @@ impl Library {
     fn arrow<'a>(&'a self, v: &Video, on: bool) -> Option<Element<'a, Message>> {
         let c = self.colours;
         if self.singles.contains(&v.id) {
-            return Some(text("Downloading").size(TITLE).line_height(LINE_TIGHT).color(if on { c.on_accent } else { c.muted }).into());
+            return Some(text("Downloading").size(TITLE).line_height(LINE_TIGHT).color(if on { c.on_primary } else { c.on_surface_variant }).into());
         }
         if self.have.contains(&v.id) {
             return None;

@@ -21,5 +21,5 @@ pub fn inside() -> f32 {
 
 /// A picture plain and lit (both `ink`), at the button size.
 pub fn pair(svg: &[u8], c: &Colours) -> [image::Handle; 2] {
-    [icon::svg(svg, style::ICON, c.ink), icon::svg(svg, style::ICON, c.ink)]
+    [icon::svg(svg, style::ICON, c.on_surface), icon::svg(svg, style::ICON, c.on_surface)]
 }

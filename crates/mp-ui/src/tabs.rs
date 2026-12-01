@@ -36,7 +36,7 @@ pub fn tabs<'a, M: Clone + 'a>(tabs: Vec<(&'a Pair, &'a str)>, picked: usize, pi
             let on = i == picked;
             let face = column![
                 image(picture.get(on)).width(ICON_LG as f32).height(ICON_LG as f32),
-                text(*name).size(SMALL).font(MEDIUM).line_height(LINE_TIGHT).color(if on { c.accent } else { c.muted }),
+                text(*name).size(SMALL).font(MEDIUM).line_height(LINE_TIGHT).color(if on { c.primary } else { c.on_surface_variant }),
             ]
             .align_x(Alignment::Center);
             let tab = container(face).padding(Padding { top: SPACE, bottom: SPACE + LINE, ..Padding::ZERO });
@@ -48,7 +48,7 @@ pub fn tabs<'a, M: Clone + 'a>(tabs: Vec<(&'a Pair, &'a str)>, picked: usize, pi
     };
     // The spaces round each tab are no tab: no patch on them.
     let spaces = (0..tabs.len()).flat_map(|i| [3 * i, 3 * i + 2]).collect();
-    let bar = Highlight::new(items(*c), items(*c), Some(3 * picked + 1), None, c).across().accent(c.accent).under(LINE).corner(ROUND_MEDIUM).skip(spaces);
+    let bar = Highlight::new(items(*c), items(*c), Some(3 * picked + 1), None, c).across().accent(c.primary).under(LINE).corner(ROUND_MEDIUM).skip(spaces);
     let (last, wheel) = (tabs.len().saturating_sub(1), picks.clone());
     let bar = mouse_area(bar).on_scroll(move |delta| {
         let y = match delta {
@@ -57,6 +57,6 @@ pub fn tabs<'a, M: Clone + 'a>(tabs: Vec<(&'a Pair, &'a str)>, picked: usize, pi
         wheel[if y < 0.0 { (picked + 1).min(last) } else { picked.saturating_sub(1) }].clone()
     });
     let c = *c;
-    let line = container(Space::new()).width(Length::Fill).height(STROKE).style(move |_| container::background(c.hairline));
+    let line = container(Space::new()).width(Length::Fill).height(STROKE).style(move |_| container::background(c.outline_variant));
     column![bar, line].padding(Padding { top: SPACE, ..Padding::ZERO }).into()
 }
