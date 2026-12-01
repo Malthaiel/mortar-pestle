@@ -71,7 +71,12 @@ pub struct Corners([Tween; 4]);
 
 impl Corners {
     pub fn new(rest: [f32; 4]) -> Self {
-        Self(rest.map(|r| Tween::new(r, motion::EFFECTS)))
+        Self::on(rest, motion::EFFECTS)
+    }
+
+    /// `new` on another motion (a menu section's corners: fast-spatial, `elevation`).
+    pub fn on(rest: [f32; 4], motion: motion::Motion) -> Self {
+        Self(rest.map(|r| Tween::new(r, motion)))
     }
 
     /// To `rest`, or every corner to `held` while it is `Some`; both cut to `cap`, half
@@ -199,6 +204,16 @@ impl<M> Press<'_, M> {
         slot.width.min(slot.height) / 2.0
     }
 
+    /// The button `p` is on as drawn (`paint::on`), each corner the tighter of its rest
+    /// and held ones, so the easing never moves the pointer off and on again.
+    fn at(&self, s: &State, corner: Vector, p: Point) -> Option<usize> {
+        s.slots.iter().zip(&self.items).position(|(&slot, item)| {
+            let cap = Self::cap(slot);
+            let held = item.look.held.unwrap_or(f32::MAX);
+            crate::paint::on(p, slot + corner, item.look.rest.map(|r| r.min(held).min(cap)))
+        })
+    }
+
     /// Each button's width: its own or a share of the room left, the held one grown and
     /// its neighbours narrower by as much (`ButtonRow::relayout`).
     fn widths(&self, room: f32, grown: impl Fn(usize) -> f32) -> Vec<f32> {
@@ -302,7 +317,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Press<'_, M> {
         };
         s.now = now;
         let corner = layout.bounds().position() - Point::ORIGIN;
-        let over = cursor.position().and_then(|p| s.slots.iter().position(|r| (*r + corner).contains(p))).filter(|&i| self.items.get(i).is_some_and(|it| it.on.is_some()));
+        let over = cursor.position().and_then(|p| self.at(s, corner, p)).filter(|&i| self.items.get(i).is_some_and(|it| it.on.is_some()));
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) if !taken && over.is_some() => {
                 s.held = over;
@@ -368,7 +383,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Press<'_, M> {
         let s = tree.state.downcast_ref::<State>();
         let corner = layout.bounds().position() - Point::ORIGIN;
         let inside = self.items.iter().zip(&tree.children).zip(layout.children()).map(|((item, child), l)| item.inside.as_widget().mouse_interaction(child, l, cursor, viewport, renderer)).max().unwrap_or_default();
-        let on = cursor.position().and_then(|p| s.slots.iter().position(|r| (*r + corner).contains(p))).is_some_and(|i| self.items[i].on.is_some());
+        let on = cursor.position().and_then(|p| self.at(s, corner, p)).is_some_and(|i| self.items[i].on.is_some());
         if inside == mouse::Interaction::None && on { mouse::Interaction::Pointer } else { inside }
     }
 

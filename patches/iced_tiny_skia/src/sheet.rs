@@ -411,7 +411,7 @@ impl Entry {
         };
 
         let age = buffer.age();
-        let last = match &p.back {
+        let held = match &p.back {
             Some(back) => Some(back),
             None => {
                 p.max_age = p.max_age.max(age);
@@ -419,16 +419,43 @@ impl Entry {
                 (age > 0).then(|| p.stack.get(age as usize - 1)).flatten()
             }
         };
-        let damage: Vec<Rectangle> = last
-            .map_or_else(
-                || vec![bounds],
-                |last| {
-                    damage::diff(last, &layers, Layer::footprint, Layer::damage)
-                },
-            )
-            .into_iter()
-            .filter_map(|r| r.intersection(&bounds))
-            .collect();
+        // Painted: since the buffer at hand; told: since what niri shows
+        // (`compositor::changes`).
+        let (damage, since_shown) = crate::window::compositor::changes(
+            held.map(Vec::as_slice),
+            p.stack.front().map(Vec::as_slice),
+            &layers,
+            bounds,
+        );
+        let within = |damage: Vec<Rectangle>| -> Vec<Rectangle> {
+            damage.into_iter().filter_map(|r| r.intersection(&bounds)).collect()
+        };
+        let damage = within(damage);
+
+        let size = Size::new(w, h);
+        let rects: Vec<softbuffer::Rect> = if attach {
+            physical(Rectangle::with_size(Size::new(w as f32, h as f32)), size)
+                .into_iter()
+                .collect()
+        } else {
+            within(since_shown)
+                .iter()
+                .filter_map(|r| {
+                    physical(
+                        *r * scale
+                            - crate::core::Vector::new(x as f32, y as f32),
+                        size,
+                    )
+                })
+                .collect()
+        };
+
+        // Nothing told: a buffer handed over so is copied whole by niri, and
+        // what shows is already this picture; the back buffer keeps its paint
+        // (and its place in `stack`) for its turn.
+        if show && rects.is_empty() {
+            return;
+        }
 
         // The window's patches, not one round all: the music box's turning cover,
         // its playback bar and a picture 1,400 dots apart repainted ~0.43 Mpx a
@@ -455,30 +482,6 @@ impl Entry {
 
         if !show {
             p.back = Some(layers);
-            return;
-        }
-
-        let size = Size::new(w, h);
-        let rects: Vec<softbuffer::Rect> = if attach {
-            physical(Rectangle::with_size(Size::new(w as f32, h as f32)), size)
-                .into_iter()
-                .collect()
-        } else {
-            damage
-                .iter()
-                .filter_map(|r| {
-                    physical(
-                        *r * scale
-                            - crate::core::Vector::new(x as f32, y as f32),
-                        size,
-                    )
-                })
-                .collect()
-        };
-
-        // Nothing told: a buffer handed over so is copied whole by niri;
-        // the back buffer keeps its paint for its turn.
-        if rects.is_empty() {
             return;
         }
 

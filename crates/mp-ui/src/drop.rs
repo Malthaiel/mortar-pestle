@@ -10,13 +10,17 @@
 //! corners 16 at the menu's ends and 8 where two meet; a section after the first starts
 //! at a `Header`, its name (`DropdownMenuGroupLabel`). A row is Material's menu item on
 //! the shared button (`press::button`): 44 tall, a picture 20, its name in body large,
-//! 16 in from both sides and 12 from its pictures, 4 in from its card's sides; Material's
+//! 16 in from both sides and 12 from its pictures, 4 in from its card's sides and ends
+//! (his pick 2026-12-01, even all round; Compose's group ends are 2); Material's
 //! hover and press layers on it in place; corners 12 at its section's ends and 4 between
 //! (4 all round when alone); a picked row `tertiary_container`, its words and pictures
 //! `on_tertiary_container`, corners 12 (one with no picture takes the check as its
 //! picture, Compose's `selectedLeadingIcon`). It acts on the release, as Material's.
-//! Not copied: a section's corners tightening to 8 once the pointer has been in it and
-//! left (`MenuGroupShapes.inactiveShape`).
+//! A section's corners are 8 all round while the pointer is off it and ease to its own
+//! (16 at the menu's ends) while the pointer is in it (`elevation::raised_hover`, on
+//! fast-spatial). Compose starts at its own and takes 8 only once the pointer has been in
+//! and left (`MenuGroupShapes.inactiveShape`); ours starts at 8 so a menu opened beside
+//! the pointer moves as the pointer comes in (his pick 2026-12-01).
 //!
 //! It opens where its caller puts it (under its button, or at the pointer for a
 //! right-click, Windows' `openContextMenu`), whole at once, and shuts at once: not
@@ -54,10 +58,11 @@ const ROW_GAP: f32 = SPACE_150;
 const PICTURE: u32 = ICON_LG;
 /// Its words (`ItemLabelTextFont`).
 const NAME: Role = BODY_LARGE;
-/// The rows in from their card's sides and ends (Compose's
-/// `DropdownMenuSelectableItemPadding`, `DropdownMenuGroupVerticalPadding`).
+/// The rows in from their card's sides and ends: Compose's
+/// `DropdownMenuSelectableItemPadding` 4 at the sides, and at the ends too (his pick
+/// 2026-12-01: even all round, so a row's corner 12 sits evenly in the card's 16; Compose's
+/// `DropdownMenuGroupVerticalPadding` is 2).
 const SIDE: f32 = SPACE_50;
-const END: f32 = SPACE_25;
 /// Sections apart (`SegmentedGap`).
 const GAP: f32 = SPACE_25;
 /// A row at least and at most this wide (Compose's `DropdownMenuItemDefaultMinWidth`,
@@ -199,7 +204,7 @@ pub fn width<M>(items: &[Item<'_, M>]) -> f32 {
 /// The menu's height as `layer` shows it: every section's ends, headers and rows, and
 /// the gaps between sections; at most `MOST` rows.
 pub fn height<M>(items: &[Item<'_, M>]) -> f32 {
-    full(items).min(2.0 * END + MOST as f32 * ROW)
+    full(items).min(2.0 * SIDE + MOST as f32 * ROW)
 }
 
 /// The menu's height with every row shown.
@@ -207,7 +212,7 @@ fn full<M>(items: &[Item<'_, M>]) -> f32 {
     let headers = items.iter().filter(|i| matches!(i, Item::Header(_))).count();
     let sections = 1 + items.iter().skip(1).filter(|i| matches!(i, Item::Header(_))).count();
     let rows = items.len() - headers;
-    sections as f32 * 2.0 * END + (sections - 1) as f32 * GAP + headers as f32 * HEADER + rows as f32 * ROW
+    sections as f32 * 2.0 * SIDE + (sections - 1) as f32 * GAP + headers as f32 * HEADER + rows as f32 * ROW
 }
 
 /// A long menu's scrolling rows: one menu shows at a time, so one name.
@@ -252,12 +257,13 @@ fn sections<'a, M: Clone + 'a>(items: Vec<Item<'a, M>>, check: Option<&Pair>, c:
             let count = lines.len();
             let rows: Element<'a, M> = column(lines.into_iter().enumerate().map(|(i, line)| row(line, i, count, check, &c))).padding([0.0, SIDE]).into();
             let rows = match most {
-                Some(most) if n == 1 => scroll::smooth(scroll::list(rows, c).id(list_id()).height(most - 2.0 * END - if name.is_some() { HEADER } else { 0.0 })),
+                Some(most) if n == 1 => scroll::smooth(scroll::list(rows, c).id(list_id()).height(most - 2.0 * SIDE - if name.is_some() { HEADER } else { 0.0 })),
                 _ => rows,
             };
-            let inside = column![name.map(|h| header(h, &c)), rows].padding([END, 0.0]).width(wide);
+            let inside = column![name.map(|h| header(h, &c)), rows].padding([SIDE, 0.0]).width(wide);
             let [top_left, top_right, bottom_right, bottom_left] = press::joined_ends(g, n, CORNER_LARGE, CORNER_SMALL);
-            elevation::raised(inside, c.surface_container_low, border::Radius { top_left, top_right, bottom_right, bottom_left }, elevation::MENU)
+            // Pointer off it: `SegmentedMenuTokens.InactiveContainerShape`.
+            elevation::raised_hover(inside, c.surface_container_low, border::Radius { top_left, top_right, bottom_right, bottom_left }, CORNER_SMALL, elevation::MENU)
         })
         .collect();
     let all = column(cards).spacing(GAP);
@@ -315,7 +321,7 @@ mod tests {
     #[test]
     fn height_counts_sections_headers_and_rows() {
         let plain = |label| Item::Plain(Plain { label, picked: false, pick: () });
-        let edge = 2.0 * END;
+        let edge = 2.0 * SIDE;
         assert_eq!(height::<()>(&[]), edge);
         // A first header names the first section; each later one starts a section.
         assert_eq!(height(&[Item::Header("a"), plain("x")]), edge + HEADER + ROW);

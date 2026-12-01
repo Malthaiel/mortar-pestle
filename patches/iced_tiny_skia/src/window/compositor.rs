@@ -218,29 +218,25 @@ pub fn present(
         }
     };
 
-    let damage = last_layers
-        .and_then(|(last_layers, last_background)| {
-            (*last_background == background_color).then(|| {
-                damage::diff(
-                    last_layers,
-                    &layers,
-                    // M&P: a stretched layer reaches past its bounds.
-                    Layer::footprint,
-                    Layer::damage,
-                )
-            })
-        })
-        .unwrap_or_else(|| vec![Rectangle::with_size(viewport.logical_size())]);
+    fn painted_with(last: Option<&(Vec<Layer>, Color)>, background: Color) -> Option<&[Layer]> {
+        last.filter(|(_, last)| *last == background).map(|(layers, _)| layers.as_slice())
+    }
+    let (damage, since_shown) = changes(
+        painted_with(last_layers, background_color),
+        painted_with(surface.layer_stack.front(), background_color),
+        &layers,
+        Rectangle::with_size(viewport.logical_size()),
+    );
 
     // M&P: niri is told only what changed (`present` told it all, so it took
     // the whole picture again every frame: ~19 MB a frame on a full-size
     // panel); what is painted is the one patch round it, below.
-    let told: Vec<softbuffer::Rect> = damage
+    let told: Vec<softbuffer::Rect> = since_shown
         .iter()
         .filter_map(|r| sheet::physical(*r * viewport.scale_factor(), physical_size))
         .collect();
 
-    // M&P: nothing changed: no buffer goes, a bare commit carries the sheets'
+    // M&P: nothing changed since the picture niri shows: no buffer goes, a bare commit carries the sheets'
     // changes and the frame callback. A buffer handed over with nothing told is
     // copied WHOLE by niri (smithay's `import_shm_buffer` uploads in full on
     // empty damage): a self-drive handed it ~12.6 GB of such copies, 254 of
@@ -277,15 +273,12 @@ pub fn present(
     let layer_count = layers.len();
     let mut painted = (0, 0.0, 0.0);
 
-    if damage.is_empty() {
-        if let Some(last_layers) = last_layers {
-            surface.layer_stack.push_front(last_layers.clone());
-        }
-    } else {
-        surface
-            .layer_stack
-            .push_front((layers, background_color));
+    // The buffer at hand holds these layers once painted, whatever it held.
+    surface
+        .layer_stack
+        .push_front((layers, background_color));
 
+    if !damage.is_empty() {
         let damage = patches(damage, Rectangle::with_size(viewport.logical_size()));
         let drawing = timed.map(|_| Instant::now());
 
@@ -364,6 +357,29 @@ fn sheets<'a>(
 /// M&P: milliseconds since `start` (`FRAME_TIMES`).
 fn ms(start: Instant) -> f64 {
     start.elapsed().as_secs_f64() * 1e3
+}
+
+/// M&P: what to paint, and what to tell niri. Two buffers take turns, so the one
+/// at hand holds the picture from two presents ago (`held`) while niri shows the
+/// last one presented (`shown`): what changed since `held` is painted, what
+/// changed since `shown` is told. Telling the first left a menu row's hover light
+/// on screen: pointer on New Folder, then Pin, then New Folder again matched
+/// `held`, so nothing went to niri and Pin stayed lit (Files, filmed 2026-12-01).
+/// `None` (no picture, another background): the whole of `all`.
+pub(crate) fn changes(
+    held: Option<&[Layer]>,
+    shown: Option<&[Layer]>,
+    layers: &[Layer],
+    all: Rectangle,
+) -> (Vec<Rectangle>, Vec<Rectangle>) {
+    let since = |last: Option<&[Layer]>| {
+        last.map_or_else(
+            || vec![all],
+            // A stretched layer reaches past its bounds (`footprint`).
+            |last| damage::diff(last, layers, Layer::footprint, Layer::damage),
+        )
+    };
+    (since(held), since(shown))
 }
 
 /// M&P: the patches painted: iced's groups, then any two joined whose one patch
@@ -450,8 +466,27 @@ pub fn screenshot(
 
 #[cfg(test)]
 mod tests {
-    use super::patches;
+    use super::{changes, patches};
     use crate::core::Rectangle;
+
+    #[test]
+    fn a_light_lit_in_the_picture_shown_is_told_when_it_goes() {
+        use crate::core::{Background, Color, Transformation, renderer::Quad};
+        use crate::graphics::Layer as _;
+        let all = Rectangle { x: 0.0, y: 0.0, width: 200.0, height: 200.0 };
+        let row = |i: usize| Rectangle { x: 10.0, y: 10.0 + 44.0 * i as f32, width: 170.0, height: 44.0 };
+        // A menu of rows, row `lit` under the hover light.
+        let menu = |lit: usize| {
+            let mut layer = crate::Layer::with_bounds(all);
+            layer.draw_quad(Quad { bounds: row(lit), ..Quad::default() }, Background::Color(Color::WHITE), Transformation::IDENTITY);
+            vec![layer]
+        };
+        // New Folder (0), Pin (1), New Folder again: the buffer at hand holds
+        // the first picture, niri shows the second.
+        let (painted, told) = changes(Some(menu(0).as_slice()), Some(menu(1).as_slice()), &menu(0), all);
+        assert!(painted.is_empty(), "{painted:?}");
+        assert!(told.iter().any(|r| r.intersection(&row(1)) == Some(row(1))), "{told:?}");
+    }
 
     #[test]
     fn patches_far_apart_stay_apart_and_many_become_one() {

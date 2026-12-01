@@ -775,8 +775,9 @@ fn sd_rounded_box(x: f32, y: f32, hw: f32, hh: f32, radius: f32) -> f32 {
     dx.max(0.0).hypot(dy.max(0.0)) + dx.max(dy).min(0.0) - radius
 }
 
-/// Radii top right, bottom right, bottom left, top left (down the screen is +y).
-fn sd_rounded_box4(x: f32, y: f32, hw: f32, hh: f32, radii: [f32; 4]) -> f32 {
+/// Radii top right, bottom right, bottom left, top left (down the screen is +y). Also
+/// `elevation`'s hit test.
+pub(crate) fn sd_rounded_box4(x: f32, y: f32, hw: f32, hh: f32, radii: [f32; 4]) -> f32 {
     let (top, bottom) = if x > 0.0 { (radii[0], radii[1]) } else { (radii[3], radii[2]) };
     let r = if y > 0.0 { bottom } else { top };
     let (qx, qy) = (x.abs() - hw + r, y.abs() - hh + r);
