@@ -67,7 +67,7 @@ impl Tab {
 /// only (and 6 exactly so the spacing is even)").
 const SHOWN: f32 = 6.0;
 /// A list row's height: `SHOWN` fill the big box's page inside the list's margin
-/// (`mp_ui::scroll::margin`, `PANEL_PAD` over and under: the calendar's hours), `SPACE_25`
+/// (`mp_ui::scroll::clear`, `PANEL_PAD` over and under: the calendar's hours), `SPACE_25`
 /// apart (his ask 2026-11-24, the calendar's hour boxes): 45.
 pub const ROW: f32 = (crate::music::main_page::PAGE - 2.0 * PANEL_PAD - (SHOWN - 1.0) * SPACE_25) / SHOWN;
 /// A playlist row's cover (his ask 2026-11-06, Spotify's): the row less a gap-1 over and
@@ -394,7 +394,7 @@ mod tests {
 
     #[test]
     fn six_rows_fill_the_big_box_on_whole_dots() {
-        let m = mp_ui::scroll::margin();
+        let m = mp_ui::scroll::clear();
         assert_eq!(ROW.fract(), 0.0, "a row lands on whole dots");
         assert_eq!(m.top + SHOWN * ROW + (SHOWN - 1.0) * SPACE_25 + m.bottom, crate::music::main_page::PAGE);
     }

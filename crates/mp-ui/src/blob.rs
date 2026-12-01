@@ -791,7 +791,7 @@ fn sd_box(x: f32, y: f32, hw: f32, hh: f32) -> f32 {
 
 /// The circular smooth min: the fillet is a true circle `k` round, touching both
 /// shapes; it differs from the plain min only where both are nearer than `k`.
-fn smin(a: f32, b: f32, k: f32) -> f32 {
+pub(crate) fn smin(a: f32, b: f32, k: f32) -> f32 {
     k.max(a.min(b)) - (k - a).max(0.0).hypot((k - b).max(0.0))
 }
 

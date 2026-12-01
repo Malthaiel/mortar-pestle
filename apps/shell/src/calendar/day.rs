@@ -26,7 +26,7 @@ use std::sync::OnceLock;
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::text::{self, Renderer as _};
-use iced::advanced::widget::{Tree, Widget, tree};
+use iced::advanced::widget::{Operation, Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
 use iced::alignment::Vertical;
 use iced::widget::{Id, column, container, mouse_area, pin, row, space, stack};
@@ -238,6 +238,16 @@ struct Hours {
 }
 
 impl Hours {
+    /// Hour `h`'s `raised` box on the hours at `b`, joined to the next (small corners
+    /// where they meet, Settings' middle rows): the gap between them is the hour's line.
+    fn hour(&self, b: Rectangle, h: u32) -> (Rectangle, border::Radius) {
+        let top = y(h * 60) + if h > 0 { SPACE_25 / 2.0 } else { 0.0 };
+        let bottom = y((h + 1) * 60) - if h < 23 { SPACE_25 / 2.0 } else { 0.0 };
+        let [top_left, top_right, bottom_right, bottom_left] = press::joined(h as usize, 24, BETWEEN);
+        let at = Rectangle { x: b.x + self.gutter, y: (b.y + top).round(), width: b.width - self.gutter, height: bottom - top };
+        (at, border::Radius { top_left, top_right, bottom_right, bottom_left })
+    }
+
     /// The blocks' room across: the hour boxes' whole width (his ask 2026-11-22: to
     /// their edges, so a held block, its corners eased to the boxes', fills them).
     fn room(&self, b: Rectangle) -> (f32, f32) {
@@ -388,6 +398,15 @@ impl Widget<Act, Theme, Renderer> for Hours {
         tree::State::new(State::default())
     }
 
+    /// The first and last hour's boxes, for the list's bar where it meets the card's
+    /// corners (`mp_ui::scroll`, `press::Face`).
+    fn operate(&mut self, _: &mut Tree, layout: Layout<'_>, _: &Renderer, operation: &mut dyn Operation) {
+        for h in [0, 23] {
+            let (at, radius) = self.hour(layout.bounds(), h);
+            operation.custom(None, at, &mut press::Face(radius));
+        }
+    }
+
     fn size(&self) -> Size<Length> {
         Size::new(Length::Fill, Length::Fixed(y(DAY)))
     }
@@ -459,14 +478,9 @@ impl Widget<Act, Theme, Renderer> for Hours {
         let c = self.colours;
         let across = |top: f32, h: f32| Rectangle { x: b.x + self.gutter, y: (b.y + top).round(), width: b.width - self.gutter, height: h };
         let label = Size::new(widest(), SMALL * LINE_TIGHT);
-        // Each hour a `raised` box joined to the next, small corners where they meet
-        // (Settings' middle rows): the gap between them is the hour's line.
         for h in 0..24 {
-            let top = y(h * 60) + if h > 0 { SPACE_25 / 2.0 } else { 0.0 };
-            let bottom = y((h + 1) * 60) - if h < 23 { SPACE_25 / 2.0 } else { 0.0 };
-            let [top_left, top_right, bottom_right, bottom_left] = press::joined(h as usize, 24, BETWEEN);
-            let radius = border::Radius { top_left, top_right, bottom_right, bottom_left };
-            renderer.fill_quad(renderer::Quad { bounds: across(top, bottom - top), border: iced::Border { radius, ..Default::default() }, ..Default::default() }, c.surface_container_high);
+            let (bounds, radius) = self.hour(b, h);
+            renderer.fill_quad(renderer::Quad { bounds, border: iced::Border { radius, ..Default::default() }, ..Default::default() }, c.surface_container_high);
         }
         for h in 0..24 {
             if h > 0 {
@@ -544,7 +558,7 @@ pub fn view<'a>(items: &[Item], day: Day, now: Option<u32>, new: Option<(u32, u3
         None => space().into(),
     };
     let hours = Element::new(Hours { blocks: shown, day, now, top: first.then(|| now.map_or(8 * 60, |n| n.saturating_sub(60))), new, gutter, colours: c });
-    let list = mp_ui::scroll::list(container(stack![hours, field]).padding(mp_ui::scroll::clear()), c).id(scroll_id()).height(Length::Fill);
+    let list = mp_ui::scroll::list(container(stack![hours, field]).padding(iced::Padding { top: 0.0, ..mp_ui::scroll::clear() }), c).id(scroll_id()).height(Length::Fill).card(false);
     column![top, list].into()
 }
 

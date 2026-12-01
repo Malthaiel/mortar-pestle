@@ -53,9 +53,9 @@ impl Library {
     pub fn search_page(&self, s: Surface) -> Element<'_, Message> {
         let c = self.colours;
         let bar = Bar::new(Vec::new(), Vec::new(), None, None, &c).across().lead(self.field(Field::Web, s));
-        let bar = container(bar).padding(clear());
+        let bar = container(bar).padding(iced::Padding { bottom: 0.0, ..clear() });
         let id = crate::music::lists(s)[2].clone();
-        let mut list = mp_ui::scroll::list(container(self.found_lists()).padding(iced::Padding { top: SPACE_100, ..clear() }), c).id(id.clone());
+        let mut list = mp_ui::scroll::list(container(self.found_lists()).padding(iced::Padding { top: SPACE_100, ..clear() }), c).id(id.clone()).card(false);
         if s == Surface::Window {
             list = list.on_scroll(move |v| Message::Spot(id.clone(), crate::music::spot(v)));
         }

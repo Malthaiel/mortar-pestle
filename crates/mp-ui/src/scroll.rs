@@ -8,8 +8,9 @@
 //!
 //! The bar Material's (Compose's `InteractiveScrollbar`, Material Look step 4, his pick
 //! 2026-12-01 after seeing it beside Noctalia's 6 wide groove and handle): the handle
-//! only, 8 thick, 2 in from the list's edge and ends, round ends, in `outline` at 0.7,
-//! 0.8 with the pointer on it, 0.95 held (`style::SCROLL_*`). We paint it and move it
+//! only, 8 thick, 2 in from the list's edge and ends, round ends, at 0.7, 0.8 with the
+//! pointer on it, 0.95 held (`style::SCROLL_*`), in `primary` (his ask 2026-12-01,
+//! "accent colored", over Compose's `outline`). We paint it and move it
 //! ourselves (`Faded`): iced's own bar has no inset at the ends, no least length but 2
 //! and lights the whole rail, not the handle, so its bar is hidden. Drawn only while the
 //! list is longer than its box, and fading in only while the pointer is over the list
@@ -28,37 +29,52 @@ use iced::time::Instant;
 use iced::widget::{Id, Scrollable, container, scrollable};
 use iced::{Color, Element, Event, Length, Padding, Point, Rectangle, Renderer, Shadow, Size, Theme, Vector, border, keyboard, window};
 
+use std::any::Any;
+use std::sync::Arc;
+
+use crate::blob::{sd_rounded_box4, smin};
 use crate::colours::Colours;
 use crate::motion::{self, Tween};
-use crate::style::{CONTROL, CORNER_FULL, PANEL_PAD, SCROLL_BAR, SCROLL_HELD, SCROLL_HOVER, SCROLL_INSET, SCROLL_MIN, SCROLL_MOST, SCROLL_REST};
+use crate::press;
+use crate::style::{CONTROL, CORNER_FULL, PANEL_PAD, SECTION_CORNER, SCROLL_BAR, SCROLL_HELD, SCROLL_HOVER, SCROLL_INSET, SCROLL_MIN, SCROLL_MOST, SCROLL_REST};
 
 /// The padding round a list filling a card, its bar in the card's right margin (the
 /// calendar's hours, then the music box's lists: his ask 2026-11-24, "the same thing"):
 /// the card's `PANEL_PAD`, but on the right only what puts the bar (`SCROLL_INSET` in
 /// from the list's edge) in the middle of that room, clear of the rows (his ask
-/// 2026-11-22: it lay over them). The list's own rows take `clear` inside it.
+/// 2026-11-22: it lay over them), and nothing over or under: the list runs the card's
+/// whole height, so its rows scroll up to the card's edge and its bar runs the card's
+/// length (his ask 2026-12-01: "i want the scrollbar to fill that gap"; Compose's
+/// `contentPadding`). The list's own rows take `clear` inside it; chain `List::card`.
 pub fn margin() -> Padding {
-    Padding { right: ((PANEL_PAD - SCROLL_BAR) / 2.0 - SCROLL_INSET).round(), ..Padding::new(PANEL_PAD) }
+    Padding { top: 0.0, bottom: 0.0, left: PANEL_PAD, right: ((PANEL_PAD - SCROLL_BAR) / 2.0 - SCROLL_INSET).round() }
 }
 
-/// The padding inside a list in a `margin`: the rest of the right margin, so its rows
-/// end `PANEL_PAD` from the card's edge as on its other sides.
+/// The padding inside a list in a `margin`: the card's `PANEL_PAD` over and under, and
+/// the rest of the right margin, so its rows rest `PANEL_PAD` from the card's edge on
+/// every side.
 pub fn clear() -> Padding {
-    Padding { right: PANEL_PAD - margin().right, ..Padding::ZERO }
+    Padding { top: PANEL_PAD, bottom: PANEL_PAD, right: PANEL_PAD - margin().right, left: 0.0 }
+}
+
+/// How far the bar of a list in a card's `margin` keeps from the card's edge: as far in
+/// from the card's ends (and its round corners, `Water`) as from its side, 3.
+pub fn card_ends() -> f32 {
+    margin().right + SCROLL_INSET
 }
 
 /// A list scrolling up and down, with its bar and the wheel's glide. Chain `id`,
 /// `on_scroll`, `width` and `height` as on iced's own list; it goes wherever an
 /// element goes.
 pub fn list<'a, Message: 'a>(content: impl Into<Element<'a, Message>>, c: Colours) -> List<'a, Message> {
-    List { list: scrollable(content), c, sideways: false }
+    List { list: scrollable(content), c, sideways: false, card: [false; 2] }
 }
 
 /// `list` turned: a list that scrolls sideways, the wheel's up and down moving it
 /// left and right (iced turns them only with Shift held; a mouse wheel has no other).
 /// The music box's cover wall (his ask 2026-11-08: "scroll goes sideways").
 pub fn sideways<'a, Message: 'a>(content: impl Into<Element<'a, Message>>, c: Colours) -> List<'a, Message> {
-    List { list: scrollable(content), c, sideways: true }
+    List { list: scrollable(content), c, sideways: true, card: [false; 2] }
 }
 
 /// A list from `list` or `sideways`, still taking iced's list's settings.
@@ -66,9 +82,18 @@ pub struct List<'a, Message> {
     list: Scrollable<'a, Message>,
     c: Colours,
     sideways: bool,
+    /// Its start and end on the card's own (`card`).
+    card: [bool; 2],
 }
 
 impl<'a, Message: 'a> List<'a, Message> {
+    /// A list filling a card in its `margin`, its end on the card's bottom and, when
+    /// `top`, its start on the card's top: the bar keeps `card_ends` from the card's edge
+    /// there and flows into its corner (`Water`).
+    pub fn card(self, top: bool) -> Self {
+        Self { card: [top, true], ..self }
+    }
+
     pub fn id(self, id: impl Into<Id>) -> Self {
         Self { list: self.list.id(id), ..self }
     }
@@ -92,7 +117,7 @@ impl<'a, Message: 'a> From<List<'a, Message>> for Element<'a, Message> {
         let bar = scrollable::Scrollbar::hidden();
         let direction = if l.sideways { scrollable::Direction::Horizontal(bar) } else { scrollable::Direction::Vertical(bar) };
         let list = l.list.direction(direction).style(bare);
-        smooth(Element::new(Faded { content: list.into(), c: l.c, sideways: l.sideways }))
+        smooth(Element::new(Faded { content: list.into(), c: l.c, sideways: l.sideways, card: l.card }))
     }
 }
 
@@ -107,6 +132,8 @@ struct Faded<'a, Message> {
     c: Colours,
     /// The wheel's up and down turned into left and right.
     sideways: bool,
+    /// The list's start and end on its card's (`List::card`).
+    card: [bool; 2],
 }
 
 struct Fade {
@@ -123,6 +150,8 @@ struct Fade {
     grab: Option<f32>,
     /// The pointer on the handle.
     on_handle: bool,
+    /// The faces drawn near a card list's ends (`Faces`), as they show.
+    faces: Vec<(Rectangle, [f32; 4])>,
 }
 
 /// A list's box, how long it is in all along its way, and how far it is scrolled.
@@ -173,29 +202,29 @@ fn room(list: Rectangle, sideways: bool) -> Rectangle {
 
 /// Where Material's bar lies over a list at `list` (on the screen), `full` long in all
 /// along its way, scrolled `at`: the track `SCROLL_INSET` in from the list's end edge and
-/// from its ends, the handle its shown share of it, at least `SCROLL_MIN`, at most
+/// `ends` in from its start and end, the handle its shown share of it, at least `SCROLL_MIN`, at most
 /// `SCROLL_MOST` (Compose's `InteractiveScrollbar`); none while it all fits, or while the
 /// track is shorter than the least handle (Compose's too). Track, then handle.
-fn rails(list: Rectangle, full: f32, at: f32, sideways: bool) -> Option<(Rectangle, Rectangle)> {
+fn rails(list: Rectangle, full: f32, at: f32, sideways: bool, ends: [f32; 2]) -> Option<(Rectangle, Rectangle)> {
     let (start, view) = if sideways { (list.x, list.width) } else { (list.y, list.height) };
-    let track = view - 2.0 * SCROLL_INSET;
+    let track = view - ends[0] - ends[1];
     if full <= view || track < SCROLL_MIN {
         return None;
     }
     let len = (track * view / full).min(track * SCROLL_MOST).max(SCROLL_MIN);
-    let from = start + SCROLL_INSET + (track - len) * (at / (full - view)).clamp(0.0, 1.0);
+    let from = start + ends[0] + (track - len) * (at / (full - view)).clamp(0.0, 1.0);
     let across = if sideways { list.y + list.height } else { list.x + list.width } - SCROLL_INSET - SCROLL_BAR;
     Some(if sideways {
-        (Rectangle { x: start + SCROLL_INSET, y: across, width: track, height: SCROLL_BAR }, Rectangle { x: from, y: across, width: len, height: SCROLL_BAR })
+        (Rectangle { x: start + ends[0], y: across, width: track, height: SCROLL_BAR }, Rectangle { x: from, y: across, width: len, height: SCROLL_BAR })
     } else {
-        (Rectangle { x: across, y: start + SCROLL_INSET, width: SCROLL_BAR, height: track }, Rectangle { x: across, y: from, width: SCROLL_BAR, height: len })
+        (Rectangle { x: across, y: start + ends[0], width: SCROLL_BAR, height: track }, Rectangle { x: across, y: from, width: SCROLL_BAR, height: len })
     })
 }
 
 /// How far a list `s` is scrolled with its handle starting at `handle` along its way:
 /// `rails` turned round.
-fn scrolled_to(s: Seen, handle: f32, sideways: bool) -> f32 {
-    let Some((track, h)) = rails(s.bounds, s.full, s.at, sideways) else { return s.at };
+fn scrolled_to(s: Seen, handle: f32, sideways: bool, ends: [f32; 2]) -> f32 {
+    let Some((track, h)) = rails(s.bounds, s.full, s.at, sideways, ends) else { return s.at };
     let (start, length, len) = if sideways { (track.x, track.width, h.width) } else { (track.y, track.height, h.height) };
     let view = if sideways { s.bounds.width } else { s.bounds.height };
     ((handle - start) / (length - len)).clamp(0.0, 1.0) * (s.full - view)
@@ -231,7 +260,134 @@ impl Operation for Seek {
     }
 }
 
+/// How far from a card list's ends a face is read (`Faces`): past the corner's room
+/// (`PANEL_PAD` + a row's round end) with some to spare.
+const NEAR: f32 = 64.0;
+
+/// The faces drawn in the first list it meets (`press::Face`), where they show: iced
+/// tells a list's insides unscrolled, so less its scroll.
+struct Faces {
+    scrolled: Option<Vector>,
+    faces: Vec<(Rectangle, [f32; 4])>,
+}
+
+impl Operation for Faces {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+
+    fn scrollable(&mut self, _: Option<&Id>, _: Rectangle, _: Rectangle, at: Vector, _: &mut dyn operation::Scrollable) {
+        self.scrolled.get_or_insert(at);
+    }
+
+    fn custom(&mut self, _: Option<&Id>, bounds: Rectangle, state: &mut dyn Any) {
+        if let Some(press::Face(r)) = state.downcast_ref::<press::Face>() {
+            // `blob::sd_rounded_box4`'s order: top right, bottom right, bottom left, top left.
+            self.faces.push((bounds - self.scrolled.unwrap_or_default(), [r.top_right, r.bottom_right, r.bottom_left, r.top_left]));
+        }
+    }
+}
+
+/// A card list's bar where its handle meets the card's round corner (his ask
+/// 2026-12-01: "the scrollbar also needs to take up the space to the left of it as well
+/// (fills it up like water) - that whole corner"; his pick of a drawn page, "gaps are
+/// all even"): the handle flows into the room between the card's curve and the faces
+/// at that corner, `card_ends` from both (the card's curve less it, the faces grown by
+/// it), out along the card's edge as far as the nearest face's round end. It drains as
+/// the handle leaves the end: the water's top trails the handle's by `SCROLL_BAR` at
+/// rest and catches up as it moves (`line`). The whole bar is kept inside the card's
+/// curve less `card_ends`, so its own round end never runs closer to the corner.
+/// Distances from shapes, drawn dot by dot with a 1-dot edge (as `blob`).
+struct Water<'a> {
+    card: Rectangle,
+    handle: Rectangle,
+    faces: &'a [(Rectangle, [f32; 4])],
+    /// Each end's water, while it shows: where the nearest face's round end stops
+    /// across (`x`) and down (`y`), and the water's top (`line`).
+    ends: [Option<End>; 2],
+}
+
+#[derive(Clone, Copy)]
+struct End {
+    x: f32,
+    y: f32,
+    line: f32,
+}
+
+/// The distance from `p` to a box `r` with corners `radii` (top right, bottom right,
+/// bottom left, top left), less than 0 inside.
+fn sd(p: Point, r: Rectangle, radii: [f32; 4]) -> f32 {
+    sd_rounded_box4(p.x - r.center_x(), p.y - r.center_y(), r.width / 2.0, r.height / 2.0, radii)
+}
+
+/// Two shapes' meeting, its edges turned round a `k` circle (`blob::smin` turned).
+fn smax(a: f32, b: f32, k: f32) -> f32 {
+    -smin(-a, -b, k)
+}
+
+impl<'a> Water<'a> {
+    /// A list at `list` whose ends `card` lie on its card's, its bar's `track` and
+    /// `handle` (`rails`), the `faces` near its ends; none while the handle is clear of
+    /// both corners and no water shows.
+    fn new(list: Rectangle, card: [bool; 2], track: Rectangle, handle: Rectangle, faces: &'a [(Rectangle, [f32; 4])]) -> Option<Self> {
+        let m = margin();
+        let far = list.height;
+        let (top, bottom) = (if card[0] { list.y } else { list.y - far }, if card[1] { list.y + list.height } else { list.y + list.height + far });
+        let card_box = Rectangle { x: list.x - m.left, y: top, width: list.width + m.left + m.right, height: bottom - top };
+        let side = track.x - PANEL_PAD;
+        // The face nearest each corner, at or above its resting place (`clear`).
+        let first = faces.iter().filter(|(r, _)| r.x + r.width >= side && r.y + r.height > top && r.y <= top + PANEL_PAD + 1.0).min_by(|a, b| a.0.y.total_cmp(&b.0.y));
+        let last = faces.iter().filter(|(r, _)| r.x + r.width >= side && r.y < bottom && r.y + r.height >= bottom - PANEL_PAD - 1.0).max_by(|a, b| (a.0.y + a.0.height).total_cmp(&(b.0.y + b.0.height)));
+        let start = first.filter(|_| card[0]).map(|(r, radii)| End { x: r.x + r.width - radii[0], y: r.y + radii[0], line: handle.y - (SCROLL_BAR - (handle.y - track.y)).max(0.0) }).filter(|e| e.line < e.y);
+        let end = last.filter(|_| card[1]).map(|(r, radii)| {
+            let (b, h) = (r.y + r.height, handle.y + handle.height);
+            End { x: r.x + r.width - radii[1], y: b - radii[1], line: h + (SCROLL_BAR - (track.y + track.height - h)).max(0.0) }
+        });
+        let end = end.filter(|e| e.line > e.y);
+        // The handle's own round end by a corner: kept inside the curve too.
+        let near = (card[0] && handle.y < top + SECTION_CORNER) || (card[1] && handle.y + handle.height > bottom - SECTION_CORNER);
+        (start.is_some() || end.is_some() || near).then_some(Self { card: card_box, handle, faces, ends: [start, end] })
+    }
+
+    /// The bar's distance at `p`, less than 0 on it.
+    fn sd(&self, p: Point) -> f32 {
+        let (g, cap) = (card_ends(), SCROLL_BAR / 2.0);
+        let inside = sd(p, self.card, [SECTION_CORNER; 4]) + g;
+        let pill = sd(p, self.handle, [cap; 4]);
+        let water = |end: End, down: f32| {
+            let faces = self.faces.iter().map(|&(r, radii)| sd(p, r, radii)).fold(f32::MAX, f32::min);
+            // The same shape however long the handle (his ask 2026-12-01: "always be the
+            // same size even no matter how long or short the lists are"): only the drain
+            // reads the handle, its end nearest the corner.
+            let room = smax(inside.max(g - faces), down * (p.y - end.y), cap);
+            let room = smax(room, end.x - p.x, cap);
+            smax(room, down * (end.line - p.y), cap)
+        };
+        let flows = [self.ends[0].map(|e| water(e, 1.0)), self.ends[1].map(|e| water(e, -1.0))];
+        inside.max(flows.into_iter().flatten().fold(pill, f32::min))
+    }
+
+    /// The dots round the bar and its water, on whole dots, each its share covered.
+    fn dots(&self) -> (Rectangle, Vec<f32>) {
+        let mut area = self.handle;
+        for (k, e) in self.ends.iter().enumerate().filter_map(|(k, e)| e.map(|e| (k, e))) {
+            let (y0, y1) = if k == 0 { (self.card.y, e.y) } else { (e.y, self.card.y + self.card.height) };
+            let room = Rectangle { x: e.x - SCROLL_BAR, y: y0, width: self.card.x + self.card.width - e.x + SCROLL_BAR, height: y1 - y0 };
+            area = area.union(&room);
+        }
+        let (x0, y0) = (area.x.floor(), area.y.floor());
+        let (w, h) = ((area.x + area.width).ceil() - x0, (area.y + area.height).ceil() - y0);
+        let cover = (0..h as u32).flat_map(|j| (0..w as u32).map(move |i| (i, j))).map(|(i, j)| (0.5 - self.sd(Point::new(x0 + i as f32 + 0.5, y0 + j as f32 + 0.5))).clamp(0.0, 1.0)).collect();
+        (Rectangle { x: x0, y: y0, width: w, height: h }, cover)
+    }
+}
+
 impl<Message> Faded<'_, Message> {
+    /// How far in from the list's start and end its bar runs.
+    fn ends(&self) -> [f32; 2] {
+        self.card.map(|on| if on { card_ends() } else { SCROLL_INSET })
+    }
+
     /// The pointer's place along the list's way.
     fn along(&self, p: Point) -> f32 {
         if self.sideways { p.x } else { p.y }
@@ -242,7 +398,7 @@ impl<Message> Faded<'_, Message> {
     fn drag(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &Renderer, shell: &mut Shell<'_, Message>, p: Point, grab: f32) {
         let fade = tree.state.downcast_mut::<Fade>();
         let Some(s) = fade.seen else { return };
-        let at = scrolled_to(s, self.along(p) - grab, self.sideways);
+        let at = scrolled_to(s, self.along(p) - grab, self.sideways, self.ends());
         fade.seen = Some(Seen { at, ..s });
         self.content.as_widget_mut().operate(&mut tree.children[0], layout, renderer, &mut Seek { at, sideways: self.sideways });
         shell.request_redraw();
@@ -259,7 +415,7 @@ impl<Message> Faded<'_, Message> {
                 let p = cursor.position();
                 let on_bar = p.filter(|p| room(b, self.sideways).contains(*p));
                 fade.from = p.filter(|_| on_bar.is_none());
-                let handle = fade.seen.and_then(|s| rails(s.bounds, s.full, s.at, self.sideways)).map(|(_, h)| h);
+                let handle = fade.seen.and_then(|s| rails(s.bounds, s.full, s.at, self.sideways, self.ends())).map(|(_, h)| h);
                 if let (mouse::Button::Left, Some(p), Some(h)) = (button, on_bar, handle) {
                     let (start, len) = if self.sideways { (h.x, h.width) } else { (h.y, h.height) };
                     let at = self.along(p) - start;
@@ -316,7 +472,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Faded<'_, Message> {
     }
 
     fn state(&self) -> tree::State {
-        tree::State::new(Fade { bar: Bar::default(), held: false, from: None, edge: None, seen: None, grab: None, on_handle: false })
+        tree::State::new(Fade { bar: Bar::default(), held: false, from: None, edge: None, seen: None, grab: None, on_handle: false, faces: Vec::new() })
     }
 
     fn children(&self) -> Vec<Tree> {
@@ -343,8 +499,22 @@ impl<Message> Widget<Message, Theme, Renderer> for Faded<'_, Message> {
         self.react(tree, event, layout, cursor, renderer, clipboard, shell, viewport);
         let mut read = Read { seen: None, sideways: self.sideways };
         self.content.as_widget_mut().operate(&mut tree.children[0], layout, renderer, &mut read);
+        let faces = match read.seen.filter(|_| self.card.contains(&true)) {
+            Some(s) => {
+                let mut faces = Faces { scrolled: None, faces: Vec::new() };
+                self.content.as_widget_mut().operate(&mut tree.children[0], layout, renderer, &mut faces);
+                // Only those by the card's ends: what `Water` reads.
+                let near = |r: &Rectangle| r.y < s.bounds.y + NEAR || r.y + r.height > s.bounds.y + s.bounds.height - NEAR;
+                faces.faces.into_iter().filter(|(r, _)| near(r)).collect()
+            }
+            None => Vec::new(),
+        };
         let fade = tree.state.downcast_mut::<Fade>();
-        let on = cursor.position().zip(read.seen).and_then(|(p, s)| rails(s.bounds, s.full, s.at, self.sideways).map(|(_, h)| h.contains(p))).unwrap_or(false);
+        if faces != fade.faces {
+            fade.faces = faces;
+            shell.request_redraw();
+        }
+        let on = cursor.position().zip(read.seen).and_then(|(p, s)| rails(s.bounds, s.full, s.at, self.sideways, self.ends()).map(|(_, h)| h.contains(p))).unwrap_or(false);
         if (read.seen, on) != (fade.seen, fade.on_handle) {
             (fade.seen, fade.on_handle) = (read.seen, on);
             shell.request_redraw();
@@ -362,8 +532,27 @@ impl<Message> Widget<Message, Theme, Renderer> for Faded<'_, Message> {
         } else {
             SCROLL_REST
         };
+        let now = Instant::now();
+        let a = level * fade.bar.shown(now);
+        let ends = self.ends();
+        let Some((track, handle)) = rails(s.bounds, s.full, s.at, self.sideways, ends).filter(|_| a > 0.0) else { return };
         // Its own layer: a layer's words paint over its boxes, and the bar goes over the rows.
-        renderer.with_layer(clip, |r| fade.bar.paint(r, s.bounds, s.full, s.at, self.sideways, level, &self.c, Instant::now()));
+        renderer.with_layer(clip, |r| match Water::new(s.bounds, self.card, track, handle, &fade.faces).filter(|_| !self.sideways) {
+            Some(water) => {
+                let (area, cover) = water.dots();
+                let ink = self.c.primary;
+                let dots: Arc<[u32]> = cover
+                    .iter()
+                    .map(|&k| {
+                        let alpha = a * k * ink.a;
+                        let byte = |v: f32| (v * alpha * 255.0).round() as u32;
+                        byte(1.0) << 24 | byte(ink.r) << 16 | byte(ink.g) << 8 | byte(ink.b)
+                    })
+                    .collect();
+                r.draw_pixels(area, area.width as u32, dots);
+            }
+            None => fade.bar.paint(r, s.bounds, s.full, s.at, self.sideways, ends, level, &self.c, now),
+        });
     }
 
     fn mouse_interaction(&self, tree: &Tree, layout: Layout<'_>, cursor: mouse::Cursor, viewport: &Rectangle, renderer: &Renderer) -> mouse::Interaction {
@@ -419,15 +608,15 @@ impl Bar {
     /// down its right side, the handle at rest (`rails`); nothing while it all fits.
     #[allow(clippy::too_many_arguments)]
     pub fn draw(&self, renderer: &mut Renderer, list: Rectangle, full: f32, scrolled: f32, alpha: f32, c: &Colours, now: Instant) {
-        self.paint(renderer, list, full, scrolled, false, SCROLL_REST * alpha, c, now);
+        self.paint(renderer, list, full, scrolled, false, [SCROLL_INSET; 2], SCROLL_REST * alpha, c, now);
     }
 
-    /// The handle in `outline` at `level` of the fade's share.
+    /// The handle in `primary` at `level` of the fade's share.
     #[allow(clippy::too_many_arguments)]
-    fn paint(&self, renderer: &mut Renderer, list: Rectangle, full: f32, at: f32, sideways: bool, level: f32, c: &Colours, now: Instant) {
+    fn paint(&self, renderer: &mut Renderer, list: Rectangle, full: f32, at: f32, sideways: bool, ends: [f32; 2], level: f32, c: &Colours, now: Instant) {
         let a = level * self.shown(now);
-        let Some((_, handle)) = rails(list, full, at, sideways).filter(|_| a > 0.0) else { return };
-        renderer.fill_quad(renderer::Quad { bounds: handle, border: border::rounded(CORNER_FULL), ..renderer::Quad::default() }, c.outline.scale_alpha(a));
+        let Some((_, handle)) = rails(list, full, at, sideways, ends).filter(|_| a > 0.0) else { return };
+        renderer.fill_quad(renderer::Quad { bounds: handle, border: border::rounded(CORNER_FULL), ..renderer::Quad::default() }, c.primary.scale_alpha(a));
     }
 }
 
@@ -796,21 +985,62 @@ mod tests {
     fn the_bar_lies_2_in_its_handle_between_24_and_nine_tenths() {
         let list = Rectangle { x: 0.0, y: 0.0, width: 100.0, height: 204.0 };
         // Half shown: the handle half the 200 track, at its top.
-        let (track, h) = rails(list, 408.0, 0.0, false).unwrap();
+        let (track, h) = rails(list, 408.0, 0.0, false, [SCROLL_INSET; 2]).unwrap();
         assert_eq!(track, Rectangle { x: 90.0, y: 2.0, width: 8.0, height: 200.0 });
         assert_eq!((h.y, h.height), (2.0, 100.0));
         // Scrolled to the end: the handle at the track's end.
-        let (_, h) = rails(list, 408.0, 204.0, false).unwrap();
+        let (_, h) = rails(list, 408.0, 204.0, false, [SCROLL_INSET; 2]).unwrap();
         assert_eq!(h.y + h.height, 202.0);
         // Very long: never shorter than 24; barely longer: never more than 0.9 of the track.
-        assert_eq!(rails(list, 100_000.0, 0.0, false).unwrap().1.height, 24.0);
-        assert_eq!(rails(list, 205.0, 0.0, false).unwrap().1.height, 180.0);
-        assert!(rails(list, 204.0, 0.0, false).is_none(), "all fits: no bar");
+        assert_eq!(rails(list, 100_000.0, 0.0, false, [SCROLL_INSET; 2]).unwrap().1.height, 24.0);
+        assert_eq!(rails(list, 205.0, 0.0, false, [SCROLL_INSET; 2]).unwrap().1.height, 180.0);
+        assert!(rails(list, 204.0, 0.0, false, [SCROLL_INSET; 2]).is_none(), "all fits: no bar");
         // Sideways: along the bottom.
         let wide = Rectangle { width: 204.0, height: 100.0, ..list };
-        assert_eq!(rails(wide, 408.0, 0.0, true).unwrap().1, Rectangle { x: 2.0, y: 90.0, width: 100.0, height: 8.0 });
+        assert_eq!(rails(wide, 408.0, 0.0, true, [SCROLL_INSET; 2]).unwrap().1, Rectangle { x: 2.0, y: 90.0, width: 100.0, height: 8.0 });
         // A handle dragged to a spot scrolls the list to put it there.
-        assert_eq!(scrolled_to(Seen { bounds: list, full: 408.0, at: 0.0 }, 52.0, false), 102.0);
+        assert_eq!(scrolled_to(Seen { bounds: list, full: 408.0, at: 0.0 }, 52.0, false, [SCROLL_INSET; 2]), 102.0);
+    }
+
+    #[test]
+    fn a_card_list_runs_its_whole_height_its_bar_clear_of_the_corners() {
+        // The rows rest `PANEL_PAD` in on every side, the room over and under inside the list.
+        let (m, c) = (margin(), clear());
+        assert_eq!((m.top, m.bottom, m.left, m.right + c.right, c.top, c.bottom), (0.0, 0.0, PANEL_PAD, PANEL_PAD, PANEL_PAD, PANEL_PAD));
+        // The bar as far in from the card's ends as from its side: 3.
+        assert_eq!(card_ends(), 3.0);
+        let (_, h) = rails(Rectangle { x: 0.0, y: 0.0, width: 100.0, height: 204.0 }, 408.0, 0.0, false, [card_ends(); 2]).unwrap();
+        assert_eq!(h.y, 3.0);
+    }
+
+    #[test]
+    fn the_bar_fills_the_corner_evenly_and_drains_as_it_leaves() {
+        // A card list at the top, its first row at rest (`clear`), round 28 at its ends.
+        let list = Rectangle { x: 0.0, y: 0.0, width: 200.0, height: 300.0 };
+        let card = Rectangle { x: -PANEL_PAD, width: 200.0 + PANEL_PAD + margin().right, ..list };
+        let row = (Rectangle { x: 0.0, y: PANEL_PAD, width: 200.0 - clear().right, height: 45.0 }, [28.0, 4.0, 4.0, 28.0]);
+        let faces = [row];
+        let (track, handle) = rails(list, 1200.0, 0.0, false, [card_ends(); 2]).unwrap();
+        let water = Water::new(list, [true, true], track, handle, &faces).expect("at the top the water shows");
+        // Down the corner's slant from the card's top right: the card's 12 curve is 4.97
+        // in, the row's 28 curve 31.4; the water fills between them, 3 from each.
+        let slant = |d: f32| water.sd(Point::new(card.x + card.width - d / 2f32.sqrt(), card.y + d / 2f32.sqrt()));
+        assert!((slant(4.97 + 3.0)).abs() < 0.05, "3 in from the card's curve: {}", slant(7.97));
+        assert!((slant(31.4 - 3.0)).abs() < 0.1, "3 off the row's curve: {}", slant(28.4));
+        assert!(slant(18.0) < 0.0, "the corner between is full");
+        // Along the top it runs to where the row's curve ends (28 in from its right), round.
+        let top = |x: f32| water.sd(Point::new(x, card.y + 7.0));
+        assert!(top(row.0.x + row.0.width - 27.0) < 0.0 && top(row.0.x + row.0.width - 40.0) > 0.0);
+        // The same water under a short handle (a long list) as a long one.
+        let (track, short) = rails(list, 12_000.0, 0.0, false, [card_ends(); 2]).unwrap();
+        let other = Water::new(list, [true, true], track, short, &faces).unwrap();
+        assert!(short.height < handle.height);
+        for (x, y) in [(150.0, 7.0), (190.0, 20.0), (194.0, 34.0)] {
+            assert_eq!(water.sd(Point::new(x, y)), other.sd(Point::new(x, y)), "at {x} {y}");
+        }
+        // Scrolled on: the handle well clear of the corner, no water.
+        let (track, handle) = rails(list, 1200.0, 600.0, false, [card_ends(); 2]).unwrap();
+        assert!(Water::new(list, [true, true], track, handle, &faces).is_none());
     }
 
     #[test]

@@ -678,7 +678,7 @@ pub fn view<'a, M: 'a>(p: &'a Panel, store: &Store, (today, minute): (Day, u32),
     let hours = day::view(&store.on(p.picked), p.picked, (p.picked == today).then_some(minute), new, &p.name, colours, wide, !p.reopened);
     let card = |inside: Element<'a, Act>| mp_ui::card::section(container(inside).padding(style::PANEL_PAD).center_x(side::inside()), &colours);
     // The hours box, its corner button growing or shrinking the panel (step 2).
-    let hours_box = |hours: Container<'a, Act>| mp_ui::card::notched(hours.padding(mp_ui::scroll::margin()).height(Length::Fill), mp_ui::press::picture(&pictures.size[p.full as usize], Act::Size), &colours);
+    let hours_box = |hours: Container<'a, Act>| mp_ui::card::notched(hours.padding(iced::Padding { top: style::PANEL_PAD, ..mp_ui::scroll::margin() }).height(Length::Fill), mp_ui::press::picture(&pictures.size[p.full as usize], Act::Size), &colours);
     // The details page beside the boxes under the month, which slide over to it.
     let page: Element<'a, Act> = match &p.details {
         Some(d) => card(details::view(d, prev, &pictures.trash, colours)).height(Length::Fill).into(),

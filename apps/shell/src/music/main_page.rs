@@ -588,14 +588,14 @@ impl Library {
     }
 
     /// A list filling the big box, in the lists' margin (`mp_ui::scroll::margin`: the
-    /// calendar's hours', its bar in the card's right margin), so `page::ROW`'s six rows
-    /// fill it evenly.
+    /// calendar's hours', its bar in the card's right margin, running the card's height),
+    /// so `page::ROW`'s six rows fill it evenly.
     fn scrolled<'a>(&self, content: Element<'a, Message>, s: Surface) -> Element<'a, Message> {
         let list = mp_ui::scroll::list(container(content).padding(mp_ui::scroll::clear()), self.colours).id(box_scroll(s)).on_scroll(move |v| {
             let y = v.absolute_offset().y;
             Message::Scrolled(s, spot(v), v.content_bounds().height - v.bounds().height - y <= playlist::MORE)
         });
-        container(list.width(Length::Fill).height(Length::Fill)).padding(mp_ui::scroll::margin()).into()
+        container(list.card(true).width(Length::Fill).height(Length::Fill)).padding(mp_ui::scroll::margin()).into()
     }
 
     /// Search, then the big box's tabs, in one pill down a column (`bar::Bar`, on the card;

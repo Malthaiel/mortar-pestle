@@ -65,6 +65,11 @@ pub fn joined_ends(i: usize, n: usize, ends: f32, between: f32) -> [f32; 4] {
     [top, top, bottom, bottom]
 }
 
+/// A drawn face's place and corners as they show this picture, told to an operation
+/// (`Operation::custom`): a list's bar reads the rows at its card's corners
+/// (`scroll`). A part drawing its own faces tells its own (the calendar's hours).
+pub struct Face(pub border::Radius);
+
 /// Four corners, each gliding to where it is aimed.
 #[derive(Debug, Clone, Copy)]
 pub struct Corners([Tween; 4]);
@@ -388,6 +393,11 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Press<'_, M> {
     }
 
     fn operate(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &Renderer, operation: &mut dyn Operation) {
+        let s = tree.state.downcast_ref::<State>();
+        let corner = layout.bounds().position() - Point::ORIGIN;
+        for (slot, one) in s.slots.iter().zip(&s.ones) {
+            operation.custom(None, *slot + corner, &mut Face(one.corners.radius(s.now)));
+        }
         for ((item, child), l) in self.items.iter_mut().zip(&mut tree.children).zip(layout.children()) {
             item.inside.as_widget_mut().operate(child, l, renderer, operation);
         }
