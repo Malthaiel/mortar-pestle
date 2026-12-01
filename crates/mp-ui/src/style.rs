@@ -139,9 +139,12 @@ pub const PRESS: f32 = 0.1;
 pub const DRAG: f32 = 0.16;
 /// Material's disabled content: a part out of reach, at this opacity.
 pub const DISABLED: f32 = 0.38;
-/// Not a state: a hint in a field on a coloured face, the backdrop behind a box, a cut
-/// file, another month's day (`opacity: 0.4`); each takes Material's own when its part
-/// is redone.
+/// A disabled button's face: `on_surface` at this (`BaselineButtonTokens.DisabledContainerOpacity`).
+pub const DISABLED_FACE: f32 = 0.1;
+/// Material's scrim behind a box: `scrim` at this (`ScrimTokens.ContainerOpacity`).
+pub const SCRIM: f32 = 0.32;
+/// Not a state: a hint in a field on a coloured face, a cut file, another month's day
+/// (`opacity: 0.4`); each takes Material's own when its part is redone.
 pub const FADED: f32 = 0.4;
 /// The top bar at Caelestia's sizes (his ask 2026-11-21: "the top strip, the pills
 /// inside it, and icons inside it the same size as caelestia"; caelestia-dots/shell
@@ -196,7 +199,8 @@ pub const STROKE: f32 = 1.0;
 /// A scroll bar: Material's (Compose's `InteractiveScrollbarDefaults` at the Material
 /// Sheet's pinned commit, no token file; his pick 2026-12-01 over Noctalia's 6 with a
 /// groove): the handle only, `SCROLL_BAR` thick, `SCROLL_INSET` in from the list's edge
-/// and from its ends, at least `SCROLL_MIN` long and at most `SCROLL_MOST` of the track,
+/// and from its ends, at least `SCROLL_MIN` long and at most `SCROLL_MOST` of the track
+/// (`SCROLL_MIN` in a card's corner, `scroll::rails`),
 /// in `primary` (his ask 2026-12-01, "accent colored"; Compose's `outline`) at `SCROLL_REST`, `SCROLL_HOVER` with the pointer on it, `SCROLL_HELD`
 /// while held (switched at once, as Compose does).
 pub const SCROLL_BAR: f32 = 8.0;

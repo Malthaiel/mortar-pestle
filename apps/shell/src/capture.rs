@@ -23,10 +23,10 @@ use std::time::Duration;
 
 use iced::time::Instant;
 use iced::widget::{column, container, image, row, space};
-use iced::{Color, Element, Length, Point, Rectangle, Size, Subscription};
+use iced::{Element, Length, Point, Rectangle, Size, Subscription};
 use mp_ui::pic;
 use mp_ui::drop::{self, Item, Pair};
-use mp_ui::style::{CONTROL, SPACE_50, SPACE_100, SPACE_150, SPACE_200, ICON, ICON_XL, STROKE};
+use mp_ui::style::{SPACE_50, SPACE_100, SPACE_150, SPACE_200, ICON, ICON_XL, STROKE};
 use mp_ui::ask;
 use serde_json::json;
 
@@ -302,23 +302,27 @@ pub struct ShareTile<'a> {
     pub is: Shared,
 }
 
+/// The share card's width: the pop-up box's before Material Look step 6 (his pick 2026-12-01:
+/// the no-title boxes keep their room).
+const WIDE: f32 = 440.0;
+
 /// The share card (his picks 2026-11-22, Discord's Screen Share window for its layout):
 /// Applications and Screens as Caelestia's tabs (`mp_ui::tabs`), the shown tab's tiles two
 /// across (the program's or a screen's picture on a face in the screen's own `shape`, its
 /// name under it: no live pictures, his pick), a hairline, Cancel and Go Live at the foot. A
-/// click picks a tile (its face `accent`); Go Live shares it, greyed till one is picked. A
-/// box's width (`ask::WIDTH`); Esc or a click off it cancels. The tiles' room is as tall as
+/// click picks a tile (its face `accent`); Go Live shares it, greyed till one is picked.
+/// `WIDE` wide; Esc or a click off it cancels. The tiles' room is as tall as
 /// the longer tab's (`most` tiles) on both, so the card keeps its size and the tabs stay under
 /// the pointer (his ask 2026-11-22); taller than the screen (`room`) less the bar above and
 /// below, it scrolls.
 #[allow(clippy::too_many_arguments, reason = "the card's eight inputs are each its own fact from main.rs; a struct would only rename them")]
 pub fn share<'a>(tabs: [&'a Pair; 2], tab: usize, tiles: Vec<ShareTile<'a>>, picked: Option<&Shared>, shape: f32, most: usize, room: f32, c: &Colours) -> Element<'a, Out> {
-    let wide = ask::WIDTH - 2.0 * SPACE_150;
+    let wide = WIDE - 2.0 * ask::BARE_PAD;
     let (w, h) = (((wide - SPACE_200) / 2.0).floor(), (((wide - SPACE_200) / 2.0).floor() * shape).round());
     let rows = most.div_ceil(2) as f32;
     let tall = rows * mp_ui::tile::height(h) + (rows - 1.0).max(0.0) * SPACE_150;
     // The rest of the card: tabs, foot (hairline, buttons), the gaps between, its padding.
-    let rest = mp_ui::tabs::height() + STROKE + CONTROL + 3.0 * SPACE_150 + 2.0 * SPACE_150;
+    let rest = mp_ui::tabs::height() + STROKE + ask::BUTTON + 3.0 * SPACE_150 + 2.0 * ask::BARE_PAD;
     let tall = tall.min(room - 2.0 * mp_ui::style::BAR - rest).max(0.0).ceil();
     let tile = |t: ShareTile<'a>| -> Element<'a, Out> {
         let on = picked == Some(&t.is);
@@ -332,8 +336,8 @@ pub fn share<'a>(tabs: [&'a Pair; 2], tab: usize, tiles: Vec<ShareTile<'a>>, pic
     while let Some(first) = tiles.next() {
         lines.push(row(std::iter::once(tile(first)).chain(tiles.next().map(tile))).spacing(SPACE_200).into());
     }
-    let go = ask::choice("Go Live", c.primary, c.on_primary, picked.is_some().then_some(Out::Go));
-    let buttons = row![space().width(Length::Fill), ask::choice("Cancel", Color::TRANSPARENT, c.on_surface, Some(Out::Close)), go].spacing(SPACE_100);
+    let go = ask::choice("Go Live", ask::Kind::Filled, picked.is_some().then_some(Out::Go), c);
+    let buttons = row![space().width(Length::Fill), ask::choice("Cancel", ask::Kind::Text, Some(Out::Close), c), go].spacing(SPACE_100);
     let hairline = c.outline_variant;
     let line = container(space()).width(Length::Fill).height(STROKE).style(move |_| container::background(hairline));
     let foot = column![line, buttons].spacing(SPACE_150);

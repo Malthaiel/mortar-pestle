@@ -37,7 +37,7 @@ macro_rules! colours {
 
         impl Colours {
             /// Each colour from `get` by its colours.toml name.
-            fn read(get: impl Fn(&str) -> Color, number: impl Fn(&str) -> f32, dark: bool) -> Self {
+            pub(crate) fn read(get: impl Fn(&str) -> Color, number: impl Fn(&str) -> f32, dark: bool) -> Self {
                 Self {
                     $($field: get(&stringify!($field).replace('_', "-")),)*
                     shadow: number("shadow"),

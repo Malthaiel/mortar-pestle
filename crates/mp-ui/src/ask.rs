@@ -1,98 +1,184 @@
-//! The one pop-up box (File Explorer plan step 2): Discord's "Delete Message" window
-//! (his pick 2026-11-01). A `ground` card `WIDTH` wide (`bare`: no title, as wide as what it holds): a title, its words, what it's
-//! about (a look at a message, a text box), and its buttons at the bottom right.
-//! `over` centres it on the window faded to the frame colour (a click off it
-//! closes it); `over_at` hangs it a given way down instead (Obsidian's prompt, whose
-//! top stays put as its list grows and shrinks); `under` hangs it below a spot with
-//! nothing faded (GNOME Files' rename box under the file).
+//! The one pop-up box: Material's dialog (the Material Sheet's Dialogs rows,
+//! `DialogTokens`; the room round its parts from Compose's `AlertDialog.kt` at the
+//! sheet's pinned commit; Material Look step 6, his picks 2026-12-01: the website's
+//! sizes, not Compose's mouse ones, and as wide as its words). A `surface_container_high`
+//! card, corners 28, raised to level 3, `PAD` in: a headline, its words, what it's about
+//! (a text box, a tick), its choices at the bottom right; as wide as the widest of them,
+//! `LEAST` to `MOST`. `bare` holds only what it's given, `BARE_PAD` in, as wide as it
+//! (his pick after a page of both: the no-title boxes keep their room).
+//! `over` centres it on the window under Material's scrim (a click off it closes it);
+//! `over_at` hangs it a given way down instead (Obsidian's prompt, whose top stays put
+//! as its list grows and shrinks); `under` hangs it below a spot with no scrim (GNOME
+//! Files' rename box under the file).
 
-use iced::widget::{button, column, container, mouse_area, opaque, row, space, stack, text};
-use iced::{Alignment, Color, Element, Length, Padding, Point, Size, border};
+use iced::widget::{button, column, container, float, mouse_area, opaque, row, space, stack, text};
+use iced::{Alignment, Color, Element, Length, Padding, Pixels, Point, Vector, border};
 
 use crate::colours::Colours;
 use crate::elevation;
-use crate::style::{BODY, CONTROL, DISABLED, FADED, SPACE_50, SPACE_100, SPACE_150, HOVER, LINE, LINE_TIGHT, PRESS, CORNER_LARGE, CORNER_EXTRA_LARGE, TITLE};
+use crate::style::{BODY_MEDIUM, CORNER_EXTRA_LARGE, CORNER_LARGE, DISABLED, DISABLED_FACE, HEADLINE_SMALL, HOVER, LABEL_LARGE, PRESS, SCRIM, SPACE_50, SPACE_100, SPACE_150, SPACE_200, SPACE_300};
 
-pub const WIDTH: f32 = 440.0;
+/// Round a box's parts: Compose's `dialogPadding` (with a finger; 20 with a mouse).
+pub const PAD: f32 = SPACE_300;
+/// A box's narrowest and widest: Compose's `DialogMinWidth` / `DialogMaxWidth`.
+pub const LEAST: f32 = 280.0;
+pub const MOST: f32 = 560.0;
+/// Round a `bare` box's parts (his pick 2026-12-01: the share card, Notes' picture
+/// picker and the browser's address box keep 12).
+pub const BARE_PAD: f32 = SPACE_150;
+/// A choice's height: Material's small button (`ButtonSmallTokens.ContainerHeight`).
+pub const BUTTON: f32 = 40.0;
+/// Under the headline, and between the words and what the box is about (`TitlePadding`).
+const PARTS_GAP: f32 = SPACE_200;
+/// Over the choices (`textPadding`, with a finger; 16 with a mouse).
+const CHOICES_GAP: f32 = SPACE_300;
 
 /// A pill button: `inside` on `face`, `high` tall, `pad` each side, the hover patch
-/// of its own `words` colour (Chat's buttons and reactions, the boxes' choices). No
-/// `on`: it can't be used, so it is still and its face greyed (`DISABLED`, every app the
-/// same: Default Components plan, pick 7).
+/// of its own `words` colour (the side panel's picture buttons, the share card's tiles,
+/// the calendar's details). No `on`: it can't be used, so it is still and its face
+/// greyed (`DISABLED`, every app the same: Default Components plan, pick 7).
 pub fn press<'a, Message: Clone + 'a>(inside: impl Into<Element<'a, Message>>, high: f32, pad: f32, face: Color, words: Color, on: Option<Message>) -> Element<'a, Message> {
     let face = if on.is_some() { face } else { face.scale_alpha(DISABLED) };
+    pill(inside, high, pad, CORNER_LARGE, face, words, on)
+}
+
+fn pill<'a, Message: Clone + 'a>(inside: impl Into<Element<'a, Message>>, high: f32, pad: f32, round: f32, face: Color, words: Color, on: Option<Message>) -> Element<'a, Message> {
     let pill = button(container(inside).center_y(Length::Fill)).height(high).padding(Padding { left: pad, right: pad, ..Padding::ZERO }).on_press_maybe(on).style(move |_, s| button::Style {
         background: match s {
             button::Status::Hovered => Some(words.scale_alpha(HOVER).into()),
             button::Status::Pressed => Some(words.scale_alpha(PRESS).into()),
             _ => None,
         },
-        border: border::rounded(CORNER_LARGE),
+        border: border::rounded(round),
         ..Default::default()
     });
-    container(pill).style(move |_| container::Style { background: Some(face.into()), border: border::rounded(CORNER_LARGE), ..Default::default() }).into()
+    container(pill).style(move |_| container::Style { background: Some(face.into()), border: border::rounded(round), ..Default::default() }).into()
 }
 
-/// A box's choice: its words on `face` (clear for Cancel), control height.
-pub fn choice<'a, Message: Clone + 'a>(words: &'a str, face: Color, colour: Color, on: Option<Message>) -> Element<'a, Message> {
-    press(text(words).size(BODY).line_height(LINE_TIGHT).color(colour), CONTROL, SPACE_150, face, colour, on)
+/// Which of Material's buttons a choice is, each its face and words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// The box's main choice: `FilledButton`, `primary` / `on_primary`.
+    Filled,
+    /// A choice beside it: `FilledTonalButton`, `secondary_container` / `on_secondary_container`.
+    Tonal,
+    /// Cancel: Material's `TextButton`, no face, its words `on_surface` (Material's are
+    /// `primary`; his rule 2026-12-01: words are never accent, only a face is).
+    Text,
+    /// A choice that loses something (Delete): a filled button in `error` / `on_error`.
+    Danger,
 }
 
-/// The card: title, words (muted), what it's about, the choices at the right. No
-/// choices: a box that only tells, closed by a click off it or Esc (a button that
-/// only closes is an X, and boxes have none).
+/// A box's choice: Material's small button (`ButtonSmallTokens`: 40 tall, fully round,
+/// label large, 16 each side; a text button 12, `TextButtonHorizontalPadding`). No `on`:
+/// Material's disabled button (`on_surface` face at 0.1, words at 0.38; a text button no face).
+pub fn choice<'a, Message: Clone + 'a>(words: &'a str, kind: Kind, on: Option<Message>, c: &Colours) -> Element<'a, Message> {
+    let (face, ink) = look(kind, on.is_some(), c);
+    let pad = if kind == Kind::Text { SPACE_150 } else { SPACE_200 };
+    let label = text(words).size(LABEL_LARGE.size).font(LABEL_LARGE.font()).line_height(Pixels(LABEL_LARGE.line)).color(ink);
+    pill(label, BUTTON, pad, BUTTON / 2.0, face, ink, on)
+}
+
+/// A choice's face and words, `live` or greyed.
+fn look(kind: Kind, live: bool, c: &Colours) -> (Color, Color) {
+    match (kind, live) {
+        (Kind::Filled, true) => (c.primary, c.on_primary),
+        (Kind::Tonal, true) => (c.secondary_container, c.on_secondary_container),
+        (Kind::Text, true) => (Color::TRANSPARENT, c.on_surface),
+        (Kind::Danger, true) => (c.error, c.on_error),
+        (Kind::Text, false) => (Color::TRANSPARENT, c.on_surface.scale_alpha(DISABLED)),
+        (_, false) => (c.on_surface.scale_alpha(DISABLED_FACE), c.on_surface.scale_alpha(DISABLED)),
+    }
+}
+
+/// The card: headline, words, what it's about, the choices at the right. No choices: a
+/// box that only tells, closed by a click off it or Esc (a button that only closes is an
+/// X, and boxes have none).
 pub fn card<'a, Message: Clone + 'a>(title: impl text::IntoFragment<'a>, words: Option<String>, inside: Option<Element<'a, Message>>, choices: Vec<Element<'a, Message>>, c: &Colours) -> Element<'a, Message> {
     let c = *c;
-    let mut parts: Vec<Element<'a, Message>> = vec![text(title).size(TITLE).line_height(LINE_TIGHT).color(c.on_surface).into()];
-    if let Some(w) = words {
-        parts.push(text(w).size(BODY).line_height(LINE).color(c.on_surface_variant).into());
+    // Material's narrowest, holding no height.
+    let mut head: Vec<Element<'a, Message>> = vec![space().width(LEAST - 2.0 * PAD).into()];
+    head.push(text(title).size(HEADLINE_SMALL.size).font(HEADLINE_SMALL.font()).line_height(Pixels(HEADLINE_SMALL.line)).color(c.on_surface).into());
+    let words = words.map(|w| text(w).size(BODY_MEDIUM.size).font(BODY_MEDIUM.font()).line_height(Pixels(BODY_MEDIUM.line)).color(c.on_surface_variant).into());
+    for part in words.into_iter().chain(inside) {
+        head.push(space().height(PARTS_GAP).into());
+        head.push(part);
     }
-    parts.extend(inside);
+    let mut parts: Vec<Element<'a, Message>> = vec![column(head).into()];
     if !choices.is_empty() {
-        let mut line = vec![space().width(Length::Fill).into()];
-        line.extend(choices);
-        parts.push(row(line).spacing(SPACE_100).into());
+        parts.push(space().height(CHOICES_GAP).into());
+        parts.push(row(choices).spacing(SPACE_100).into());
     }
-    raised(column(parts).spacing(SPACE_150).padding(SPACE_150).width(WIDTH), c)
+    // Both counted in its width, so the choices stay whole and lie at its right.
+    // shortcut: choices wider than the words would push the words right too; none are
+    // (four choices sit under Files' clash words, wider still), a measuring layout if one is.
+    raised(column(parts).align_x(Alignment::End).padding(PAD).max_width(MOST), c)
 }
 
-/// The card holding only `inside`, no title, as wide as it (the shell's capture pop-ups:
-/// a row of picture tiles, its settings page sliding in).
+/// The card holding only `inside`, no title, as wide as it (the share card, Notes'
+/// picture picker, the browser's address box).
 pub fn bare<'a, Message: 'a>(inside: impl Into<Element<'a, Message>>, c: &Colours) -> Element<'a, Message> {
     let c = *c;
-    raised(container(inside).padding(SPACE_150), c)
+    raised(container(inside).padding(BARE_PAD), c)
 }
 
-/// A card, `surface_container` (Search's popovers), raised to Material's dialog level
-/// (every box, his pick 4 of the Default Components plan).
+/// A card on Material's dialog face (`DialogTokens.ContainerColor`), corners and level.
 fn raised<'a, Message: 'a>(inside: impl Into<Element<'a, Message>>, c: Colours) -> Element<'a, Message> {
-    elevation::raised(inside, c.surface_container, CORNER_EXTRA_LARGE, elevation::DIALOG)
+    elevation::raised(inside, c.surface_container_high, CORNER_EXTRA_LARGE, elevation::DIALOG)
 }
 
-/// The card centred over the window, faded to the frame colour; a click off it is `close`.
+/// The card centred over the window under the scrim; a click off it is `close`.
 pub fn over<'a, Message: Clone + 'a>(card: Element<'a, Message>, close: Message, c: &Colours) -> Element<'a, Message> {
-    faded(container(opaque(card)).center(Length::Fill), close, c)
+    scrim(container(opaque(card)).center(Length::Fill), close, c)
 }
 
 /// `over`, the card's top `top` down the window, centred across (Notes' picture
 /// picker: Obsidian's prompt sits 15% down, `top: calc((100vh - 70vh) / 2)`).
 pub fn over_at<'a, Message: Clone + 'a>(card: Element<'a, Message>, top: f32, close: Message, c: &Colours) -> Element<'a, Message> {
-    faded(container(opaque(card)).width(Length::Fill).height(Length::Fill).align_x(Alignment::Center).padding(Padding { top, ..Padding::ZERO }), close, c)
+    scrim(container(opaque(card)).width(Length::Fill).height(Length::Fill).align_x(Alignment::Center).padding(Padding { top, ..Padding::ZERO }), close, c)
 }
 
-/// The window faded to the frame colour round the placed card; a click off it is `close`.
-fn faded<'a, Message: Clone + 'a>(placed: container::Container<'a, Message>, close: Message, c: &Colours) -> Element<'a, Message> {
-    let frame = c.surface;
-    opaque(mouse_area(placed.style(move |_| container::background(frame.scale_alpha(1.0 - FADED)))).on_press(close))
-}
-
-/// The card hung a gap below `at` (its top centre), moved in to stay inside `window`
-/// (`tall` its height, to go above `above` when there's no room below); a click off
+/// Material's scrim (`ScrimTokens`: `scrim` at 0.32) round the placed card; a click off
 /// it is `close`.
-pub fn under<'a, Message: Clone + 'a>(card: Element<'a, Message>, at: Point, above: f32, tall: f32, window: Size, close: Message) -> Element<'a, Message> {
-    let x = (at.x - WIDTH / 2.0).clamp(SPACE_100, (window.width - WIDTH - SPACE_100).max(SPACE_100));
-    let below = at.y + SPACE_50;
-    let y = if below + tall + SPACE_100 <= window.height { below } else { (above - SPACE_50 - tall).max(SPACE_100) };
-    let placed = container(opaque(card)).padding(Padding { left: x, top: y, ..Padding::ZERO });
+fn scrim<'a, Message: Clone + 'a>(placed: container::Container<'a, Message>, close: Message, c: &Colours) -> Element<'a, Message> {
+    let shade = c.scrim.scale_alpha(SCRIM);
+    opaque(mouse_area(placed.style(move |_| container::background(shade))).on_press(close))
+}
+
+/// The card hung a gap below `at` (its top centre), or above `above` when there's no
+/// room below, kept inside the window; a click off it is `close`. Placed by its own
+/// measured size (iced's `float`), as wide and tall as its words make it.
+pub fn under<'a, Message: Clone + 'a>(card: Element<'a, Message>, at: Point, above: f32, close: Message) -> Element<'a, Message> {
+    let placed = float(opaque(card)).translate(move |card, window| {
+        let (left, top) = (window.x + SPACE_100, window.y + SPACE_100);
+        let x = (at.x - card.width / 2.0).clamp(left, (window.x + window.width - card.width - SPACE_100).max(left));
+        let below = at.y + SPACE_50;
+        let y = if below + card.height + SPACE_100 <= window.y + window.height { below } else { (above - SPACE_50 - card.height).max(top) };
+        Vector::new(x - card.x, y - card.y)
+    });
     stack![opaque(mouse_area(space().width(Length::Fill).height(Length::Fill)).on_press(close)), placed].into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A colour of its own for each role, so a swapped pair shows.
+    fn colours() -> Colours {
+        Colours::read(|name| Color::from_rgb8(name.len() as u8, name.bytes().map(u32::from).sum::<u32>() as u8, name.as_bytes()[0]), |_| 0.0, true)
+    }
+
+    #[test]
+    fn each_choice_takes_its_material_pair_and_greys_as_material_does() {
+        let c = colours();
+        assert_eq!(look(Kind::Filled, true, &c), (c.primary, c.on_primary));
+        assert_eq!(look(Kind::Tonal, true, &c), (c.secondary_container, c.on_secondary_container));
+        assert_eq!(look(Kind::Text, true, &c), (Color::TRANSPARENT, c.on_surface), "Cancel: no face, never accent words");
+        assert_eq!(look(Kind::Danger, true, &c), (c.error, c.on_error));
+        let grey = (c.on_surface.scale_alpha(0.1), c.on_surface.scale_alpha(0.38));
+        for kind in [Kind::Filled, Kind::Tonal, Kind::Danger] {
+            assert_eq!(look(kind, false, &c), grey, "{kind:?} greyed");
+        }
+        assert_eq!(look(Kind::Text, false, &c), (Color::TRANSPARENT, grey.1));
+    }
 }

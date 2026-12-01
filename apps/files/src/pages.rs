@@ -12,7 +12,7 @@ use mp_ui::drag::{self, Reorder};
 use mp_ui::drop::{self, Item};
 use mp_ui::icon::Pair;
 use mp_ui::pill::{self, Highlight};
-use mp_ui::style::{BODY, CONTROL, DISABLED, SPACE_50, SPACE_100, SPACE_150, SPACE_200, ICON, LINE, LINE_TIGHT, CORNER_MEDIUM, SMALL, TITLE, TITLE_SMALL};
+use mp_ui::style::{BODY, DISABLED, SPACE_50, SPACE_100, SPACE_150, SPACE_200, ICON, LINE, LINE_TIGHT, CORNER_MEDIUM, SMALL, TITLE_SMALL};
 
 use crate::acts::{key, name_note};
 use crate::ops::{Kind, Pick};
@@ -278,12 +278,13 @@ impl Files {
     /// The text box in a box (rename, new folder): the shared one (`field::boxed`).
     fn field<'a>(&self, id: window::Id, w: &'a Win, value: &'a str, placeholder: &'a str) -> Element<'a, Message> {
         let line = mp_ui::field::bare(placeholder, value, &self.colours).id(w.field_id.clone()).on_input(move |t| Message::Field(id, t)).on_submit(Message::Confirm(id));
-        mp_ui::field::boxed(line, &self.colours)
+        // A box with a field is Material's widest, so the words under it never resize it.
+        container(mp_ui::field::boxed(line, &self.colours)).width(ask::MOST - 2.0 * ask::PAD).into()
     }
 
     pub(crate) fn ask_view<'a>(&'a self, id: window::Id, w: &'a Win, a: &'a Ask) -> Element<'a, Message> {
         let c = self.colours;
-        let cancel = || ask::choice("Cancel", Color::TRANSPARENT, c.on_surface, Some(Message::Ask(id)));
+        let cancel = || ask::choice("Cancel", ask::Kind::Text, Some(Message::Ask(id)), &c);
         let things = |n: usize, one: &dyn Fn() -> String| if n == 1 { format!("\u{201c}{}\u{201d}", one()) } else { format!("{n} Items") };
         let note = |s: Option<String>, colour: Color| -> Option<Element<'a, Message>> { s.map(|s| text(s).size(BODY).line_height(LINE).color(colour).into()) };
         match a {
@@ -292,32 +293,31 @@ impl Files {
                 let dir = w.folder.join(old).is_dir();
                 let mut inside = vec![self.field(id, w, typed, "Name")];
                 inside.extend(note(error.clone(), c.error).or_else(|| note(said, if ok { c.on_surface_variant } else { c.error })));
-                let card = ask::card(if dir { "Rename Folder" } else { "Rename File" }, None, Some(column(inside).spacing(SPACE_100).into()), vec![ask::choice("Rename", c.primary, c.on_primary, ok.then_some(Message::Confirm(id)))], &c);
+                let card = ask::card(if dir { "Rename Folder" } else { "Rename File" }, None, Some(column(inside).spacing(SPACE_100).into()), vec![ask::choice("Rename", ask::Kind::Filled, ok.then_some(Message::Confirm(id)), &c)], &c);
                 // Under the file, as GNOME's: its box in the window.
                 let at = (0..self.count(w)).find(|&i| self.key_at(w, i).as_deref() == Some(old.as_str())).map(|i| self.rect(w, i));
                 let r = at.map(|r| iced::Rectangle { x: r.x + w.area.x, y: r.y + w.area.y - w.offset, ..r }).unwrap_or(iced::Rectangle { x: w.size.width / 2.0, y: w.size.height / 3.0, width: 0.0, height: 0.0 });
-                let tall = 2.0 * SPACE_150 + TITLE * LINE_TIGHT + 2.0 * SPACE_150 + 2.0 * CONTROL + SPACE_100 + BODY * LINE;
-                ask::under(card, Point::new(r.center_x(), r.y + r.height), r.y, tall, w.size, Message::Ask(id))
+                ask::under(card, Point::new(r.center_x(), r.y + r.height), r.y, Message::Ask(id))
             }
             Ask::NewFolder { text: typed, error } => {
                 let (said, ok) = name_note(typed, &w.folder, None);
                 let mut inside = vec![self.field(id, w, typed, "Folder name")];
                 inside.extend(note(error.clone(), c.error).or_else(|| note(said, if ok { c.on_surface_variant } else { c.error })));
-                let card = ask::card("New Folder", None, Some(column(inside).spacing(SPACE_100).into()), vec![cancel(), ask::choice("Create", c.primary, c.on_primary, ok.then_some(Message::Confirm(id)))], &c);
+                let card = ask::card("New Folder", None, Some(column(inside).spacing(SPACE_100).into()), vec![cancel(), ask::choice("Create", ask::Kind::Filled, ok.then_some(Message::Confirm(id)), &c)], &c);
                 ask::over(card, Message::Ask(id), &c)
             }
             Ask::Delete(paths) => {
                 let title = format!("Permanently Delete {}?", things(paths.len(), &|| show_name(&paths[0])));
-                let card = ask::card(title, Some("If you delete an item, it will be permanently lost.".into()), None, vec![cancel(), ask::choice("Delete", c.error, c.surface_container, Some(Message::Confirm(id)))], &c);
+                let card = ask::card(title, Some("If you delete an item, it will be permanently lost.".into()), None, vec![cancel(), ask::choice("Delete", ask::Kind::Danger, Some(Message::Confirm(id)), &c)], &c);
                 ask::over(card, Message::Ask(id), &c)
             }
             Ask::Forget(items) => {
                 let title = format!("Permanently Delete {}?", things(items.len(), &|| show_name(&items[0].from)));
-                let card = ask::card(title, Some("If you delete an item, it will be permanently lost.".into()), None, vec![cancel(), ask::choice("Delete", c.error, c.surface_container, Some(Message::Confirm(id)))], &c);
+                let card = ask::card(title, Some("If you delete an item, it will be permanently lost.".into()), None, vec![cancel(), ask::choice("Delete", ask::Kind::Danger, Some(Message::Confirm(id)), &c)], &c);
                 ask::over(card, Message::Ask(id), &c)
             }
             Ask::Empty => {
-                let card = ask::card("Empty the Bin?", Some("All items in the Bin will be permanently deleted.".into()), None, vec![cancel(), ask::choice("Empty Bin", c.error, c.surface_container, Some(Message::Confirm(id)))], &c);
+                let card = ask::card("Empty the Bin?", Some("All items in the Bin will be permanently deleted.".into()), None, vec![cancel(), ask::choice("Empty Bin", ask::Kind::Danger, Some(Message::Confirm(id)), &c)], &c);
                 ask::over(card, Message::Ask(id), &c)
             }
             // GNOME Files' Select App joins it with Open With (step 6); its OK only
@@ -325,7 +325,7 @@ impl Files {
             Ask::Note(title, words) => ask::over(ask::card(title.as_str(), Some(words.clone()), None, Vec::new(), &c), Message::Ask(id), &c),
             // GNOME Files' words (`show_confirm_multiple`); no tabs yet, so all windows.
             Ask::OpenAll(_, n) => {
-                let card = ask::card("Are you sure you want to open all files?", Some(format!("This will open {n} separate windows.")), None, vec![cancel(), ask::choice("Open All", c.on_surface, c.surface_container, Some(Message::Confirm(id)))], &c);
+                let card = ask::card("Are you sure you want to open all files?", Some(format!("This will open {n} separate windows.")), None, vec![cancel(), ask::choice("Open All", ask::Kind::Filled, Some(Message::Confirm(id)), &c)], &c);
                 ask::over(card, Message::Ask(id), &c)
             }
             Ask::Clash { to, dir, bins, all, .. } => {
@@ -345,10 +345,10 @@ impl Files {
                     .on_press(Message::All(id))
                     .interaction(mouse::Interaction::Pointer);
                 let choices = vec![
-                    ask::choice("Stop", Color::TRANSPARENT, c.on_surface, Some(Message::Clash(id, None))),
-                    ask::choice("Skip", c.secondary_container, c.on_surface, Some(Message::Clash(id, Some(Pick::Skip)))),
-                    ask::choice("Keep Both", c.secondary_container, c.on_surface, Some(Message::Clash(id, Some(Pick::Both)))),
-                    ask::choice(main, c.primary, c.on_primary, Some(Message::Clash(id, Some(Pick::Replace)))),
+                    ask::choice("Stop", ask::Kind::Text, Some(Message::Clash(id, None)), &c),
+                    ask::choice("Skip", ask::Kind::Tonal, Some(Message::Clash(id, Some(Pick::Skip))), &c),
+                    ask::choice("Keep Both", ask::Kind::Tonal, Some(Message::Clash(id, Some(Pick::Both))), &c),
+                    ask::choice(main, ask::Kind::Filled, Some(Message::Clash(id, Some(Pick::Replace))), &c),
                 ];
                 ask::over(ask::card(title, Some(words), Some(toggle.into()), choices, &c), Message::Nothing, &c)
             }

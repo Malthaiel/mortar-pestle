@@ -768,7 +768,7 @@ impl Notes {
         let c = self.colours;
         let wide = (self.size.width * PROMPT_MOST).min(PROMPT);
         let across = if self.size.width <= NARROW { 3 } else { 5 };
-        let inner = wide - 2.0 * SPACE_150;
+        let inner = wide - 2.0 * ask::BARE_PAD;
         // Each tile the shared one (`tile::named`: its name on one line, cut at its edge,
         // his pick 2026-11-24 over Iconize's wrapped names), Iconize's room round it, the
         // whole cell pressable and taking the cursor as the pointer comes onto it.
@@ -833,7 +833,7 @@ impl Notes {
         let list = scroll::list(Column::with_children(parts), c).id(picker_list()).on_scroll(|v| Message::PickerScrolled(v.absolute_offset().y, v.absolute_offset().y + 2.0 * v.bounds().height >= v.content_bounds().height)).height(Length::Shrink);
         let field = search::field(picker_field(), "Search Icons", &p.query, Message::PickerType, Some(Message::PickerPick(None)), true, Length::Fill, &self.pictures.glass, &c);
         let body = column![field, measured(list, Message::PickerList)].spacing(SPACE_150).width(inner);
-        let card = ask::bare(container(body).max_height(self.size.height * PROMPT_HIGH - 2.0 * SPACE_150), &c);
+        let card = ask::bare(container(body).max_height(self.size.height * PROMPT_HIGH - 2.0 * ask::BARE_PAD), &c);
         ask::over_at(card, (self.size.height * (1.0 - PROMPT_HIGH) / 2.0).round(), Message::PickerClose, &c)
     }
 
@@ -870,7 +870,7 @@ impl Notes {
     fn page<'a>(&'a self) -> Element<'a, Message> {
         let c = self.colours;
         if self.root.is_none() {
-            return container(ask::choice("Open Folder as Vault", c.primary, c.on_primary, Some(Message::AddVault))).center(Length::Fill).into();
+            return container(ask::choice("Open Folder as Vault", ask::Kind::Filled, Some(Message::AddVault), &c)).center(Length::Fill).into();
         }
         match &self.shown {
             Shown::Nothing => space().into(),

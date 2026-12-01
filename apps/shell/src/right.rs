@@ -415,7 +415,7 @@ fn notes<'a>(p: &'a Panel, page: Option<&'a Path>, voice: bool, c: Colours) -> E
     let stamp = button(&pictures.clock, p.stamp && page.is_some(), page.map(|_| Msg::Stamp));
     let book = measured(button(&pictures.book, p.words.is_some(), Some(Msg::Words)), Msg::WordsAt);
     let mic = button(&pictures.mic, voice && page.is_some(), page.map(|_| Msg::Voice));
-    let pick = ask::choice("Pick a Page", c.secondary_container, c.on_surface, Some(Msg::Pick));
+    let pick = ask::choice("Pick a Page", ask::Kind::Tonal, Some(Msg::Pick), &c);
     let top = row![container(name).width(Length::Fill).clip(true), stamp, book, mic, pick].spacing(SPACE_100).align_y(Alignment::Center);
     let body: Element<'a, Msg> = match &p.shown {
         Shown::Nothing => space().into(),

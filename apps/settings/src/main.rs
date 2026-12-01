@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 use iced::widget::{Column, Id, column, container, image, mouse_area, row, space, stack, text};
 use iced::border;
-use iced::{Alignment, Color, Element, Length, Size, Subscription, Task, keyboard, mouse, window};
+use iced::{Alignment, Element, Length, Size, Subscription, Task, keyboard, mouse, window};
 use mp_ui::bar::{self, Bar};
 use mp_ui::colours::{self, Colours};
 use mp_ui::icon::Pair;
@@ -779,7 +779,7 @@ impl Settings {
         let field = search::field(Id::new("keybinds-search"), "Search", &self.query, Message::Query, None, !self.query.is_empty(), Length::Fill, &self.glass, &c);
         let mut page = column![text("Keybinds").size(HEADER).line_height(LINE_TIGHT).color(c.on_surface), field, scroll::list(list, c).height(Length::Fill)].spacing(SPACE_100);
         if self.binds.iter().any(Bind::changed) {
-            page = page.push(row![space::horizontal(), ask::choice("Reset all", c.secondary_container, c.on_surface, Some(Message::AskResetAll))]);
+            page = page.push(row![space::horizontal(), ask::choice("Reset all", ask::Kind::Tonal, Some(Message::AskResetAll), &c)]);
         }
         page.into()
     }
@@ -810,14 +810,14 @@ impl Settings {
     /// asks once for every row.
     fn asking_card(&self) -> Option<Element<'_, Message>> {
         let c = self.colours;
-        let cancel = ask::choice("Cancel", Color::TRANSPARENT, c.on_surface, Some(Message::CancelAsk));
+        let cancel = ask::choice("Cancel", ask::Kind::Text, Some(Message::CancelAsk), &c);
         Some(match self.asking.as_ref()? {
             Asking::Clash { combo, other, .. } => {
                 let title = format!("{} is used by {}", combo.caps().join(" + "), self.binds[*other].name);
                 let words = format!("Replace it? {} will have no key.", self.binds[*other].name);
-                ask::card(title, Some(words), None, vec![cancel, ask::choice("Replace", c.primary, c.on_primary, Some(Message::Replace))], &c)
+                ask::card(title, Some(words), None, vec![cancel, ask::choice("Replace", ask::Kind::Filled, Some(Message::Replace), &c)], &c)
             }
-            Asking::ResetAll => ask::card("Reset all shortcuts?", Some("Every shortcut goes back to the keys it came with.".into()), None, vec![cancel, ask::choice("Reset all", c.primary, c.on_primary, Some(Message::ResetAll))], &c),
+            Asking::ResetAll => ask::card("Reset all shortcuts?", Some("Every shortcut goes back to the keys it came with.".into()), None, vec![cancel, ask::choice("Reset all", ask::Kind::Filled, Some(Message::ResetAll), &c)], &c),
         })
     }
 }
