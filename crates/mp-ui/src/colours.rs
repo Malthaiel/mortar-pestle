@@ -14,10 +14,10 @@ macro_rules! colours {
         /// The desktop's colours, a light and a dark set mp-theme writes: every Material
         /// colour role (the Material Sheet's Colour roles; Material Look step 2, his pick
         /// 2026-11-30), made from the wallpaper by Caelestia's helper (`crates/mp-theme`),
-        /// plus its `success` four and the shades of ours below. Two grounds: `surface`
-        /// round the cards (the frame, the top bar, the gaps) and `surface_container` on
-        /// every card (a window, a pop-up, a menu, the music box); the `side_` colours are
-        /// for parts lying on the frame. Never put `surface` on a card. Each part takes
+        /// plus its `success` four. Two grounds: `surface` round the cards (the frame, the
+        /// top bar, the gaps) and `surface_container` on every card (a window, a pop-up, a
+        /// menu, the music box). Never put `surface` on a card. Hover, focus and press are
+        /// Material's state layers worked out in code (`style::HOVER`). Each part takes
         /// its exact Material roles in its own step; until then each keeps the role its
         /// old slot held (ground `surface_container`, frame `surface`, ink `on_surface`,
         /// muted `on_surface_variant`, faint `outline`, hairline `outline_variant`, wash
@@ -62,19 +62,6 @@ colours!(
     surface_dim, surface_bright, surface_container_lowest, surface_container_low,
     surface_container, surface_container_high, surface_container_highest, surface_tint,
     inverse_surface, inverse_on_surface, outline, outline_variant, scrim,
-    /// On a card: under the pointer (Caelestia's 8% state layer of `on_surface` over
-    /// `surface_container`, worked out by mp-theme; goes with Material's state layers).
-    hover,
-    /// On a card: the live one among squares already in `secondary_container`.
-    pin_live,
-    /// On the frame: the picked one's block.
-    side_wash,
-    /// On the frame: under the pointer.
-    side_hover,
-    /// On the frame: a box or a resting square.
-    side_tile,
-    /// On the frame: the live one among `side_tile` squares.
-    side_pin_live,
 );
 
 /// `$XDG_CONFIG_HOME`, else `~/.config`.

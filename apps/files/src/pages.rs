@@ -12,7 +12,7 @@ use mp_ui::drag::Reorder;
 use mp_ui::drop::{self, Item};
 use mp_ui::icon::Pair;
 use mp_ui::pill::{self, Highlight};
-use mp_ui::style::{BODY, CONTROL, FADED, SPACE_50, SPACE_100, SPACE_150, ICON, LINE, LINE_TIGHT, CORNER_MEDIUM, SMALL, TITLE};
+use mp_ui::style::{BODY, CONTROL, DISABLED, SPACE_50, SPACE_100, SPACE_150, ICON, LINE, LINE_TIGHT, CORNER_MEDIUM, SMALL, TITLE};
 
 use crate::acts::{key, name_note};
 use crate::ops::{Kind, Pick};
@@ -114,7 +114,7 @@ impl Files {
         match on {
             Some(m) => Bar::new(vec![mouse_area(bar::word(words, c.on_surface)).on_press(m).interaction(mouse::Interaction::Pointer).into()], vec![bar::word(words, c.on_surface)], None, None, &c).across().into(),
             // Out of reach: no hover patch on it (`Bar::skip`).
-            None => Bar::new(vec![bar::word(words, c.on_surface.scale_alpha(FADED))], vec![bar::word(words, c.on_surface.scale_alpha(FADED))], None, None, &c).across().skip(vec![0]).into(),
+            None => Bar::new(vec![bar::word(words, c.on_surface.scale_alpha(DISABLED))], vec![bar::word(words, c.on_surface.scale_alpha(DISABLED))], None, None, &c).across().skip(vec![0]).into(),
         }
     }
 

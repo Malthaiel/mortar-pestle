@@ -22,7 +22,7 @@ use iced::{Alignment, Color, Element, Padding, border};
 
 use crate::colours::Colours;
 use crate::pill::Highlight;
-use crate::style::{BODY, FADED, SPACE_50, SPACE_100, ICON, LINE_TIGHT, CORNER_FULL, STRIP_PILL};
+use crate::style::{BODY, DISABLED, SPACE_50, SPACE_100, ICON, LINE_TIGHT, CORNER_FULL, STRIP_PILL};
 
 /// The track's thickness.
 pub const THICK: f32 = STRIP_PILL;
@@ -82,14 +82,14 @@ pub fn icon<'a, Message: 'a>(picture: image::Handle) -> Element<'a, Message> {
     container(image(picture).width(ICON as f32).height(ICON as f32)).center(SLOT).into()
 }
 
-/// An icon item out of reach: its plain picture at the rulebook's `FADED`, the same in
+/// An icon item out of reach: its plain picture at Material's `DISABLED`, the same in
 /// both copies.
 pub fn faded<'a, Message: 'a>(picture: image::Handle) -> Element<'a, Message> {
-    container(image(picture).width(ICON as f32).height(ICON as f32).opacity(FADED)).center(SLOT).into()
+    container(image(picture).width(ICON as f32).height(ICON as f32).opacity(DISABLED)).center(SLOT).into()
 }
 
 /// A word item: `words` in `colour`, 8 each side, `SLOT` thick, on one line (the File
-/// Explorer's Undo and path pieces, Settings' choices); out of reach, `colour` at `FADED`.
+/// Explorer's Undo and path pieces, Settings' choices); out of reach, `colour` at `DISABLED`.
 pub fn word<'a, Message: 'a>(words: impl text::IntoFragment<'a>, colour: Color) -> Element<'a, Message> {
     container(text(words).size(BODY).line_height(LINE_TIGHT).color(colour).wrapping(text::Wrapping::None)).padding([0.0, SPACE_100]).height(SLOT).align_y(Alignment::Center).into()
 }

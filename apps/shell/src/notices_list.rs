@@ -29,6 +29,7 @@ use iced::advanced::{Renderer as _, renderer};
 use iced::time::Instant;
 use iced::widget::image;
 use iced::{Color, Event, Point, Rectangle, Renderer, Size, Vector, border, mouse};
+use mp_ui::paint::mix;
 use mp_ui::{pic, scroll};
 
 use crate::colours::Colours;
@@ -537,9 +538,10 @@ impl Body for List<'_> {
             }
             picture(renderer, &p.clear, centred(b, style::ICON as f32));
         }
-        // The pin: clear-all's look; pinned, `pin_live` (Search's live pin).
+        // The pin: clear-all's look; pinned, the live one (as a field being typed in:
+        // Material's focus layer over its face).
         let b = at(Self::pin_rect());
-        renderer.fill_quad(quad(b), fade(if self.pinned { col.pin_live } else { col.secondary_container }));
+        renderer.fill_quad(quad(b), fade(if self.pinned { mix(col.secondary_container, col.on_secondary_container, style::FOCUS) } else { col.secondary_container }));
         if s.over == Over::Pin {
             renderer.fill_quad(quad(b), hover(col.on_surface));
         }

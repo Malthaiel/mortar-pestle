@@ -7,8 +7,8 @@
 //! `openContextMenu` at the click); a click anywhere off it closes it (`layer`).
 //! Sizes and lines Noctalia's (`lib/ui/controls/context_menu.cpp`, its popup chrome;
 //! his picks 2026-11-09): rows 32, names 13, 8 in from the sides, a picture 4 from
-//! its name, 6 round the rows, a section break 10; `layer`'s menu Noctalia's popup
-//! shadow under it, no line round it (his ask 2026-11-09, late). The pictures stay 16
+//! its name, 6 round the rows, a section break 10; `layer`'s menu raised to Material's
+//! menu level (`elevation::MENU`), no line round it (his ask 2026-11-09, late). The pictures stay 16
 //! (the buttons' own; Noctalia's menu marks are 12). A list of values (the calendar's
 //! times, Calendar Panel step 5) has rows with no picture (`Plain`); a row's picture can
 //! be a letter of a picture font (`Letter`: Notes' Boxicons, Notes Icons plan step 2); a
@@ -25,9 +25,10 @@ use iced::widget::{Id, Row as Across, column, container, image, mouse_area, opaq
 use iced::{Alignment, Element, Font, Length, Padding, Pixels, Point, Size, Task, border};
 
 use crate::colours::Colours;
+use crate::elevation;
 use crate::pill::Highlight;
 use crate::scroll;
-use crate::style::{CONTROL_SM, SPACE_50, SPACE_100, SPACE_150, ICON, ICON_SM, LINE_TIGHT, MENU_INSET, MENU_RULE, CORNER_LARGE, CORNER_MEDIUM, SMALL, STROKE, shadow};
+use crate::style::{CONTROL_SM, SPACE_50, SPACE_100, SPACE_150, ICON, ICON_SM, LINE_TIGHT, MENU_INSET, MENU_RULE, CORNER_LARGE, CORNER_MEDIUM, SMALL, STROKE};
 use crate::{BOLD, MEDIUM};
 
 pub use crate::icon::Pair;
@@ -77,23 +78,17 @@ pub fn at_pointer<M>(items: &[Item<'_, M>], at: Point, window: Size) -> Point {
 }
 
 /// The menu at `at`, kept inside the window, over a layer the size of it: a click
-/// anywhere off the menu sends `close`. A shadow under it (Noctalia's popup chrome);
+/// anywhere off the menu sends `close`. Raised to Material's menu level;
 /// `menu` alone, in a page (the recorder's), has none.
 pub fn layer<'a, M: Clone + 'a>(items: Vec<Item<'a, M>>, check: Option<&Pair>, c: Colours, at: Point, window: Size, close: M) -> Element<'a, M> {
     let wide = width(&items);
     let (whole, tall) = (full(&items), height(&items).min(window.height));
     let x = at.x.clamp(0.0, (window.width - wide).max(0.0)).round();
     let y = at.y.clamp(0.0, (window.height - tall).max(0.0)).round();
-    let chrome = move |_: &iced::Theme| container::Style {
-        background: Some(c.surface_container.into()),
-        border: border::rounded(CORNER_LARGE),
-        shadow: shadow(),
-        ..Default::default()
-    };
     let rows = rows(items, check, c);
     // Longer than it shows: its rows scroll, a gap in from its rounded ends.
     let inside = if whole > tall { scroll::smooth(scroll::list(rows, c).id(list_id()).height(tall - 2.0 * MENU_INSET)) } else { rows };
-    let shown = opaque(container(inside).padding(MENU_INSET).width(wide).style(chrome));
+    let shown = opaque(elevation::raised(container(inside).padding(MENU_INSET).width(wide), c.surface_container, CORNER_LARGE, elevation::MENU));
     mouse_area(pin(shown).x(x).y(y).width(Length::Fill).height(Length::Fill)).on_press(close.clone()).on_right_press(close).into()
 }
 

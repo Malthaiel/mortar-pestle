@@ -27,6 +27,7 @@ use mp_ui::icon::Pair;
 use mp_ui::measured::measured;
 use mp_ui::pic;
 use mp_ui::seam::{self, Seam};
+use mp_ui::paint::mix;
 use mp_ui::style::{BODY, CONTROL, FADED, SPACE_50, SPACE_100, SPACE_150, HOVER, ICON, LINE_TIGHT, CORNER_LARGE, SMALL};
 use mp_ui::{FONT_TTF, MEDIUM};
 
@@ -1191,7 +1192,7 @@ impl Files {
         let back = if picked {
             Some(c.secondary_container)
         } else if hover {
-            Some(c.hover)
+            Some(mix(c.surface_container, c.on_surface, HOVER))
         } else {
             None
         };

@@ -43,7 +43,8 @@ use mp_ui::drag::Reorder;
 use mp_ui::drawer::{self, MUSIC};
 use mp_ui::measured::measured;
 use mp_ui::pic;
-use mp_ui::style::{BODY, CONTROL, SPACE_50, SPACE_100, SPACE_150, ICON, ICON_LG, ICON_SM, LINE_TIGHT};
+use mp_ui::paint::mix;
+use mp_ui::style::{BODY, CONTROL, FOCUS, SPACE_50, SPACE_100, SPACE_150, ICON, ICON_LG, ICON_SM, LINE_TIGHT};
 use mp_ui::{MEDIUM, cover, turned};
 
 use crate::hold::Hold;
@@ -2715,7 +2716,7 @@ impl Library {
             inside = inside.push(caret());
         }
         let field = container(inside).padding(Padding { top: (SLOT - ICON as f32) / 2.0, ..Padding::ZERO }).width(SLOT).height(Length::Fill).align_x(Alignment::Center).style(move |_| container::Style {
-            background: Some(if typing { c.pin_live } else { c.secondary_container }.into()),
+            background: Some(if typing { mix(c.secondary_container, c.on_secondary_container, FOCUS) } else { c.secondary_container }.into()),
             border: border::rounded(SLOT / 2.0),
             ..Default::default()
         });

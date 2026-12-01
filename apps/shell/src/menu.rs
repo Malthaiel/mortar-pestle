@@ -29,20 +29,20 @@ use iced::time::Instant;
 use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector, border, window};
 
 use crate::colours::Colours;
+use mp_ui::elevation;
 use crate::motion::{self, Tween};
 use crate::style;
 
 const PAD: f32 = style::MENU_PAD;
-/// How far a floating panel's shadow reaches past its card, as tiny-skia draws it
-/// (`SHADOW_BLUR` round it, moved `SHADOW_DROP` down): its sides, above. The
-/// surface holds the card and its shadow, as Noctalia's (`panel_surface::bleed`).
-const REACH_X: f32 = style::SHADOW_BLUR;
-const REACH_UP: f32 = style::SHADOW_BLUR - style::SHADOW_DROP;
+/// A floating panel is raised to Material's menu level; the surface holds the card and
+/// its shadows' reach (`Level::reach`), as Noctalia's (`panel_surface::bleed`).
+const LEVEL: elevation::Level = elevation::MENU;
 
 /// The Start menu's surface for its tallest card: the card, its shadow's reach at the
 /// sides and above, and `BAR_GAP` under it to the screen's bottom edge (the windows').
 pub fn bottom_room(card: Size) -> Size {
-    Size::new(card.width + 2.0 * REACH_X, card.height + REACH_UP + style::BAR_GAP)
+    let reach = LEVEL.reach();
+    Size::new(card.width + reach.left + reach.right, card.height + reach.top + style::BAR_GAP)
 }
 
 /// A box's card round content `inside` big (the Start menu's): its padding.
@@ -359,7 +359,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Menu<'_, Message> {
         // The surfaces end at their edge.
         let shown = Rectangle { x: 0.0, y: 0.0, width: room.width, height: room.height } + o;
         renderer.with_layer(shown, |renderer| {
-            renderer.fill_quad(renderer::Quad { bounds: card + o, border: border::rounded(self.r), shadow: style::shadow(), ..Default::default() }, self.ground);
+            elevation::draw(renderer, card + o, self.r, self.ground, LEVEL);
         });
         // The content at its full card's place, moving with the slide (a bottom card's
         // sits on its bottom edge as the card's top glides: Windows' `bottom: 0`), cut to

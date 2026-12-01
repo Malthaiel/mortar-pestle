@@ -97,6 +97,13 @@ codegen-units = 16
 # slid at ~20 ms a frame (4-8 ms with no shadow, Noctalia Look step 7). KEEP: iced
 # master works out the whole shadow (engine.rs:76-110, 2026-11-10).
 #
+# And a see-through box's shadow is laid flat over its own box less its corners'
+# round (2026-11-30, ours, engine.rs): every dot there is one colour (the distance
+# is held at 0), so it is filled, not worked out dot by dot. Material's wide soft
+# shadow is cast by a see-through box as big as the card (`mp_ui::elevation`), so
+# without it every raised card paid for its whole area again each frame. KEEP: as
+# the one above.
+#
 # And it draws a stretched picture at its exact place (2026-11-03, raster.rs):
 # iced cuts the place to a whole pixel of the picture, so a resized picture sat
 # up to one of those off its box, by a different part at each size, and the

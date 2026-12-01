@@ -22,7 +22,8 @@ use iced::{Alignment, Color, Element, Event, Length, Rectangle, Renderer, Size, 
 
 use crate::colours::Colours;
 use crate::motion::{self, Tween};
-use crate::style::{CONTROL, SPACE_150, CORNER_FULL};
+use crate::paint::mix;
+use crate::style::{CONTROL, HOVER, SPACE_150, CORNER_FULL};
 
 /// A side list's row (the File Explorer's places, Notes' pages and vault switcher, the
 /// browser's tabs): `line` 12 in, 38 tall, the list's width, cut at its end; a column
@@ -67,7 +68,7 @@ impl<'a, Message> Highlight<'a, Message> {
 
     /// The hover patch alone, no pill ever (a drop menu's rows): no lit copy is built.
     pub fn hover(plain: impl Into<Element<'a, Message>>, c: &Colours) -> Self {
-        let (accent, patch) = (c.secondary_container, c.hover);
+        let (accent, patch) = (c.secondary_container, mix(c.surface_container, c.on_surface, HOVER));
         Self { plain: plain.into(), lit: None, rest: None, held: None, accent, patch, across: false, thick: None, corner: None, off: false, skip: Vec::new(), under: None, grid: false }
     }
 

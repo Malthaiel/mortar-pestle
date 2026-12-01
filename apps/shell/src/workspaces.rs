@@ -27,6 +27,7 @@ use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
 use iced::time::Instant;
 use iced::{Color, Element, Event, Length, Rectangle, Renderer, Size, Theme, border, window};
 use mp_ui::icon;
+use mp_ui::paint::mix;
 
 use crate::colours::Colours;
 use crate::motion::{self, Tween};
@@ -296,7 +297,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Workspaces<'_, Message> {
         let c = &self.colours;
         for ((x, w), slot) in self.drawn(s).into_iter().zip(&self.slots) {
             let bounds = Rectangle { x: b.x + x, width: w, ..b };
-            let fill = if s.over == Some(slot.id) { c.side_hover } else { c.surface_container };
+            let fill = if s.over == Some(slot.id) { mix(c.surface_container, c.on_surface, style::HOVER) } else { c.surface_container };
             renderer.fill_quad(renderer::Quad { bounds, border: border::rounded(style::CORNER_FULL), ..Default::default() }, fill);
         }
         let Some(now) = s.now else { return };

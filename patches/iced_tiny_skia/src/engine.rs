@@ -150,22 +150,32 @@ impl Engine {
                 // side panel's 430 x 1386 card took ~20 ms a frame for its whole
                 // shadow, against 4-8 ms with none). The hidden part is the box less
                 // its corners' round, whole pixels only.
-                let (hx0, hy0, hx1, hy1) = match background {
-                    Background::Color(color) if color.a >= 1.0 => {
-                        let r = radii.iter().fold(0.0_f32, |a, &b| a.max(b));
-                        let left = (physical_bounds.x + r).ceil().max(0.0) as u32;
-                        let top = (physical_bounds.y + r).ceil().max(0.0) as u32;
-                        let right = (physical_bounds.x + physical_bounds.width - r)
-                            .floor()
-                            .max(0.0) as u32;
-                        let bottom = (physical_bounds.y + physical_bounds.height - r)
-                            .floor()
-                            .max(0.0) as u32;
-                        let (left, top) = (left.clamp(x0, x1), top.clamp(y0, y1));
-                        (left, top, right.clamp(left, x1), bottom.clamp(top, y1))
+                let inner = |b: Rectangle| {
+                    let r = radii.iter().fold(0.0_f32, |a, &b| a.max(b));
+                    let left = (b.x + r).ceil().max(0.0) as u32;
+                    let top = (b.y + r).ceil().max(0.0) as u32;
+                    let right = (b.x + b.width - r).floor().max(0.0) as u32;
+                    let bottom = (b.y + b.height - r).floor().max(0.0) as u32;
+                    let (left, top) = (left.clamp(x0, x1), top.clamp(y0, y1));
+                    (left, top, right.clamp(left, x1), bottom.clamp(top, y1))
+                };
+                // Ours (2026-11-30): a see-through box's shadow is one colour all over
+                // the shadow's own box less its corners' round (the distance is held at
+                // 0 inside it), so that part is laid flat, not worked out dot by dot:
+                // Material's wide soft shadow is cast by a see-through box as big as
+                // the card (`mp_ui::elevation`). `NO_CUT` works out every dot, to compare.
+                #[cfg(test)]
+                let flat_inside = !NO_CUT.get();
+                #[cfg(not(test))]
+                let flat_inside = true;
+                let ((hx0, hy0, hx1, hy1), flat) = match background {
+                    Background::Color(color) if color.a >= 1.0 => (inner(physical_bounds), None),
+                    _ if flat_inside => {
+                        let b = inner(physical_bounds + shadow.offset * transformation.scale_factor());
+                        (b, Some(shade(b.0 as f32, b.1 as f32)))
                     }
-                    // Nothing hidden: the "bottom" strip is the whole shadow.
-                    _ => (x0, y0, x0, y0),
+                    // The "bottom" strip is the whole shadow.
+                    _ => ((x0, y0, x0, y0), None),
                 };
 
                 // M&P: each strip cut to the patch first: its every dot is worked out
@@ -178,7 +188,7 @@ impl Engine {
                 );
                 #[cfg(test)]
                 let (cl, ct, cr, cb) = if NO_CUT.get() { (0, 0, u32::MAX, u32::MAX) } else { (cl, ct, cr, cb) };
-                let mut paint = |x: u32, y: u32, w: u32, h: u32| {
+                let mut paint = |x: u32, y: u32, w: u32, h: u32, colour: &dyn Fn(f32, f32) -> tiny_skia::PremultipliedColorU8| {
                     let (l, t) = (x.max(cl), y.max(ct));
                     let (r, b) = ((x + w).min(cr), (y + h).min(cb));
                     if r <= l || b <= t {
@@ -187,7 +197,7 @@ impl Engine {
                     let (x, y, w, h) = (l, t, r - l, b - t);
                     let colors: Vec<_> = (y..y + h)
                         .flat_map(|y| (x..x + w).map(move |x| (x as f32, y as f32)))
-                        .map(|(x, y)| shade(x, y))
+                        .map(|(x, y)| colour(x, y))
                         .collect();
 
                     if let Some(pixmap) = tiny_skia::IntSize::from_wh(w, h)
@@ -213,10 +223,13 @@ impl Engine {
                     }
                 };
 
-                paint(x0, y0, x1 - x0, hy0 - y0);
-                paint(x0, hy1, x1 - x0, y1 - hy1);
-                paint(x0, hy0, hx0 - x0, hy1 - hy0);
-                paint(hx1, hy0, x1 - hx1, hy1 - hy0);
+                paint(x0, y0, x1 - x0, hy0 - y0, &shade);
+                paint(x0, hy1, x1 - x0, y1 - hy1, &shade);
+                paint(x0, hy0, hx0 - x0, hy1 - hy0, &shade);
+                paint(hx1, hy0, x1 - hx1, hy1 - hy0, &shade);
+                if let Some(c) = flat {
+                    paint(hx0, hy0, hx1 - hx0, hy1 - hy0, &|_, _| c);
+                }
             }
         }
 

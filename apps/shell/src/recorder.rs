@@ -11,7 +11,7 @@
 //! `on_accent` picture, corners `CORNER_MEDIUM` (`components/controls/ButtonBase.qml`:
 //! pressedRadius small, checkedRadius medium). One out of reach (Save Clip while the
 //! replay is off, Fullscreen and Region while a start is awaited) has no message: no
-//! patch, no press, its picture at `FADED` (as `bar::faded`).
+//! patch, no press, its picture at `DISABLED` (as `bar::faded`).
 //!
 //! - The recorder (first built 2026-11-03 from Caelestia's `Record.qml`, back by his ask
 //!   2026-11-05): the camcorder, "Recorder" over its state (Ready, Starting, Recording for
@@ -38,7 +38,7 @@ use mp_ui::bar::{self, Bar};
 use mp_ui::icon::{self, Pair};
 use mp_ui::measured::measured;
 use mp_ui::press::{self, Look, Width};
-use mp_ui::style::{BODY, CONTROL, FADED, SPACE_50, SPACE_100, SPACE_150, ICON, ICON_LG, ICON_SM, LINE_TIGHT, CORNER_FULL, CORNER_MEDIUM, CORNER_SMALL, SECTION_GAP, SMALL};
+use mp_ui::style::{BODY, CONTROL, DISABLED, SPACE_50, SPACE_100, SPACE_150, ICON, ICON_LG, ICON_SM, LINE_TIGHT, CORNER_FULL, CORNER_MEDIUM, CORNER_SMALL, SECTION_GAP, SMALL};
 use mp_ui::{MEDIUM, card, pic, scroll};
 
 use crate::capture::{self, Shot};
@@ -219,7 +219,7 @@ fn full<'a>(t: &Tools<'a>) -> Element<'a, Tool> {
     // A quick toggle: `on` lit, no message out of reach.
     let button = |picture: &Pair, on: bool, tool: Option<Tool>| {
         let (face, words) = if on { (c.primary, c.on_primary) } else { (c.secondary_container, c.on_surface) };
-        let picture = image(picture.get(on)).width(ICON as f32).height(ICON as f32).opacity(if tool.is_some() { 1.0 } else { FADED });
+        let picture = image(picture.get(on)).width(ICON as f32).height(ICON as f32).opacity(if tool.is_some() { 1.0 } else { DISABLED });
         let look = Look { face, words, rest: [if on { CORNER_MEDIUM } else { CORNER_FULL }; 4], held: Some(CORNER_SMALL) };
         press::item(picture, look, tool, Width::Fill)
     };

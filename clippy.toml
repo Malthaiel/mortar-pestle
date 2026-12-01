@@ -26,6 +26,6 @@ disallowed-methods = [
     { path = "libc::pthread_sigmask", reason = "mp-theme's tap and the other signals come through the shared listener", replacement = "mp_ui::signals::hold (mp-theme's: mp_ui::colours::hold)" },
 ]
 disallowed-types = [
-    { path = "iced_core::shadow::Shadow", reason = "one popup shadow, from the rulebook", replacement = "mp_ui::style::shadow()" },
+    { path = "iced_core::shadow::Shadow", reason = "Material's two shadows a level, from the Material Sheet", replacement = "mp_ui::elevation::raised / draw" },
     { path = "iced_core::mouse::ScrollDelta", reason = "the wheel is read one shared way: same notch, same glide", replacement = "mp_ui::scroll::notches / steps / Glide" },
 ]

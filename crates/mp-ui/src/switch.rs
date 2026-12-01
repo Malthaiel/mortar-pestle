@@ -4,8 +4,8 @@
 //! gap-1 in from the end it rests on, gliding across and a fifth wider while pressed;
 //! inside the thumb two round-ended lines, an X while off, a tick while on, one flat
 //! line while pressed. Colours Search's `Switch` (Search Look): the track `ink` on,
-//! `faint` off, the thumb `ground`, the lines the track's colour. The rulebook's hover
-//! patch (`style::HOVER` of `ink`) on the thumb while it is under the pointer or pressed.
+//! `faint` off, the thumb `ground`, the lines the track's colour. Material's state
+//! layer of `ink` on the thumb: `style::HOVER` under the pointer, `PRESS` while pressed.
 //!
 //! Its owner keeps it, tells it what is on, hovered and pressed (`set`), and draws it
 //! where it laid it out (`draw`): a strip menu's page draws itself. In an element tree
@@ -24,7 +24,7 @@ use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Them
 use crate::colours::Colours;
 use crate::icon::Pair;
 use crate::motion::{self, Tween};
-use crate::style::{CONTROL, SPACE_50, SPACE_150, HOVER, ICON, CORNER_FULL};
+use crate::style::{CONTROL, SPACE_50, SPACE_150, HOVER, ICON, PRESS, CORNER_FULL};
 
 /// The track's size: a control's height (Caelestia's: body text and a small padding
 /// each side), 1.7 times as wide, in whole pixels.
@@ -103,7 +103,7 @@ impl Switch {
         self.w.go(w, now);
         self.x.go(Self::left(on, w), now);
         self.lit.go(if on { 1.0 } else { 0.0 }, now);
-        self.patch.go(if hovered || pressed { HOVER } else { 0.0 }, now);
+        self.patch.go(if pressed { PRESS } else if hovered { HOVER } else { 0.0 }, now);
     }
 
     pub fn moving(&self, now: Instant) -> bool {

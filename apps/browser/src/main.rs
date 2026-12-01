@@ -402,9 +402,9 @@ impl Browser {
     fn view(&self, _: window::Id) -> Element<'_, Message> {
         let c = self.colours;
         let hole = canvas(Hole { card: self.card, corner: self.corner, colour: c.surface }).width(Length::Fill).height(Length::Fill);
-        // The tabs: the side list's rows on the pill, its block `side_wash` (on the frame).
+        // The tabs: the side list's rows on the pill, its block `secondary_container` (on the frame).
         let tab = || column![pill::row(text(self.name()).size(BODY).line_height(LINE_TIGHT).color(c.on_surface).wrapping(text::Wrapping::None))];
-        let tabs = Highlight::new(tab(), tab(), Some(0), None, &c).accent(c.side_wash);
+        let tabs = Highlight::new(tab(), tab(), Some(0), None, &c).accent(c.secondary_container);
         let side = container(tabs).width(SIDE).height(Length::Fill).padding([CARD_GAP, CARD_GAP]);
         let page = mouse_area(space().width(Length::Fill).height(Length::Fill)).interaction(interaction(self.cursor));
         let card = container(measured(page, Message::Card)).padding(iced::Padding { top: CARD_GAP, right: CARD_GAP, bottom: CARD_GAP, left: 0.0 });

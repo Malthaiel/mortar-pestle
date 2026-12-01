@@ -127,12 +127,20 @@ pub const MELT: f32 = 20.0;
 pub const CONTROL_SM: f32 = 32.0;
 pub const CONTROL: f32 = 38.0;
 pub const CONTROL_LG: f32 = 44.0;
-/// A hover where the part has no grey of its own yet: a patch of the face's own text
-/// colour, Noctalia's bar hover fill (`kWidgetHoverFillAlpha` 0.1,
-/// `src/shell/bar/bar.cpp`). The default components (`pill::Highlight`) and the
-/// File Explorer's files take Search's `hover` grey instead.
-pub const HOVER: f32 = 0.1;
-/// Out of reach (another month's day): `opacity: 0.4`.
+/// Material's state layers (the Material Sheet's State layers, Material Look step 2 item
+/// 7): a coat of the content's own colour over its face, this see-through, while it is
+/// under the pointer, has the keys, is pressed or is dragged. Drawn over the face as a
+/// patch (`words.scale_alpha(HOVER)`), or worked out as one colour where a part takes a
+/// single fill: `paint::mix(face, words, HOVER)`.
+pub const HOVER: f32 = 0.08;
+pub const FOCUS: f32 = 0.1;
+pub const PRESS: f32 = 0.1;
+pub const DRAG: f32 = 0.16;
+/// Material's disabled content: a part out of reach, at this opacity.
+pub const DISABLED: f32 = 0.38;
+/// Not a state: a hint in a field on a coloured face, the backdrop behind a box, a cut
+/// file, another month's day (`opacity: 0.4`); each takes Material's own when its part
+/// is redone.
 pub const FADED: f32 = 0.4;
 /// The top bar at Caelestia's sizes (his ask 2026-11-21: "the top strip, the pills
 /// inside it, and icons inside it the same size as caelestia"; caelestia-dots/shell
@@ -189,17 +197,6 @@ pub const SECTION_GAP: f32 = SPACE_150;
 pub const SECTION_CORNER: f32 = CORNER_EXTRA_LARGE - crate::drawer::PAD;
 /// A line round a box or a menu: Noctalia's `borderWidth`.
 pub const STROKE: f32 = 1.0;
-/// The shadow under a drop menu: Noctalia's popup shadow (`[shell.shadow]` defaults,
-/// `lib/ui/surface_shadow.h`): black at 0.55, 2 down, blurred 12.
-pub const SHADOW_ALPHA: f32 = 0.55;
-pub const SHADOW_DROP: f32 = 2.0;
-pub const SHADOW_BLUR: f32 = 12.0;
-
-/// That shadow as iced draws one: under every drop menu, the shell's sliding menus and
-/// every `ask` card (the browser's address box among them; Default Components plan).
-pub fn shadow() -> iced::Shadow {
-    iced::Shadow { color: iced::Color { a: SHADOW_ALPHA, ..iced::Color::BLACK }, offset: iced::Vector::new(0.0, SHADOW_DROP), blur_radius: SHADOW_BLUR }
-}
 /// A scroll bar: Noctalia's `scrollbarWidth` (Windows' too), its groove and handle
 /// drawn at this share of their colours (`scrollbarTrackColor` / `ThumbColor`).
 pub const SCROLL_BAR: f32 = 6.0;

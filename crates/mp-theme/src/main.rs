@@ -82,10 +82,6 @@ const ROLES: [&str; 52] = [
     "inverse-surface", "inverse-on-surface", "outline", "outline-variant", "scrim",
 ];
 
-/// Ours, worked out from the roles (`from_caelestia`) until Material's state layers
-/// replace them: hover and the live one over a card, and the frame's four.
-const OURS: [&str; 6] = ["hover", "pin-live", "side-wash", "side-hover", "side-tile", "side-pin-live"];
-
 /// `surface-container-high` as Caelestia's scheme.json names it: `surfaceContainerHigh`.
 fn camel(name: &str) -> String {
     let mut words = name.split('-');
@@ -93,29 +89,15 @@ fn camel(name: &str) -> String {
     words.fold(first, |s, w| s + &w[..1].to_uppercase() + &w[1..])
 }
 
-/// One set: every role then ours, by name, in that order.
+/// One set: every role, by name, in `ROLES`' order.
 #[derive(Clone, Debug, PartialEq)]
 struct Colours(Vec<(&'static str, Rgb)>);
 
-/// Caelestia's hover: its text colour laid at 8% over the part (caelestia-dots/shell
-/// `components/StateLayer.qml` `stateOpacity` at `0e6da61`).
-const HOVER_LAYER: f64 = 0.08;
-
-/// Caelestia's colours (its Material role -> colour), every role under its own name,
-/// and ours worked out (his picks 2026-11-21/22): hover its state layer over a card
-/// (`surface-container`), a live one (typing, pinned) that over a picked block
-/// (`secondary-container`); on the frame the same, its resting box the card's colour.
-/// None when a role is missing.
+/// Caelestia's colours (its Material role -> colour), every role under its own name.
+/// Hover, focus and press are Material's state layers, worked out by each program
+/// (`mp_ui::style::HOVER`). None when a role is missing.
 fn from_caelestia(role: impl Fn(&str) -> Option<Rgb>) -> Option<Colours> {
-    let (card, text, picked) = (role("surfaceContainer")?, role("onSurface")?, role("secondaryContainer")?);
-    let (hover, live) = (card.mix(text, HOVER_LAYER), picked.mix(role("onSecondaryContainer")?, HOVER_LAYER));
-    Colours::by_name(|place| match place {
-        "side-tile" => Some(card),
-        "side-wash" => Some(picked),
-        "hover" | "side-hover" => Some(hover),
-        "pin-live" | "side-pin-live" => Some(live),
-        role_name => role(&camel(role_name)),
-    })
+    Colours::by_name(|name| role(&camel(name)))
 }
 
 /// Every `"name": "rrggbb"` in Caelestia's scheme.json (Python's `json.dumps`, its
@@ -174,14 +156,14 @@ fn usage() -> ! {
 impl Colours {
     /// Each colour from `get`, by its colours.toml name; None when one is missing.
     fn by_name(get: impl Fn(&str) -> Option<Rgb>) -> Option<Self> {
-        ROLES.iter().chain(&OURS).map(|&n| Some((n, get(n)?))).collect::<Option<_>>().map(Self)
+        ROLES.iter().map(|&n| Some((n, get(n)?))).collect::<Option<_>>().map(Self)
     }
 
     fn named(&self) -> &[(&'static str, Rgb)] {
         &self.0
     }
 
-    /// The colour named `name` (one of `ROLES` or `OURS`).
+    /// The colour named `name` (one of `ROLES`).
     fn get(&self, name: &str) -> Rgb {
         self.0.iter().find(|(n, _)| *n == name).map_or(Rgb(0, 0, 0), |(_, c)| *c)
     }
@@ -386,15 +368,13 @@ mod tests {
 
     #[test]
     fn caelestia_s_colours_land_in_their_places() {
-        // The table he approved 2026-11-21 (dark): hover and the live one are Caelestia's
-        // 8% state layer worked out (26 + 0.08 x (229 - 26) = 42 = 0x2a).
+        // The table he approved 2026-11-21 (dark).
         let d = set(DARK_JSON);
-        let want = [("surface", 0x0e0e0e), ("surface-container", 0x1a1a1a), ("side-tile", 0x1a1a1a), ("on-surface", 0xe5e5e5), ("on-surface-variant", 0xababab), ("outline", 0x767676), ("outline-variant", 0x484848), ("secondary-container", 0x3b3b3b), ("side-wash", 0x3b3b3b), ("surface-container-high", 0x242424), ("hover", 0x2a2a2a), ("side-hover", 0x2a2a2a), ("pin-live", 0x464646), ("side-pin-live", 0x464646), ("success", 0xb5ccba), ("error", 0xd98883), ("primary", 0xc6c6c6), ("on-primary", 0x404040)];
-        assert_eq!(d.named().len(), ROLES.len() + OURS.len());
+        let want = [("surface", 0x0e0e0e), ("surface-container", 0x1a1a1a), ("on-surface", 0xe5e5e5), ("on-surface-variant", 0xababab), ("outline", 0x767676), ("outline-variant", 0x484848), ("secondary-container", 0x3b3b3b), ("surface-container-high", 0x242424), ("success", 0xb5ccba), ("error", 0xd98883), ("primary", 0xc6c6c6), ("on-primary", 0x404040)];
+        assert_eq!(d.named().len(), ROLES.len());
         for (name, hex) in want {
             assert_eq!(d.get(name), Rgb::hex(hex), "{name}");
         }
-        assert_eq!(set(LIGHT_JSON).get("hover"), Rgb::hex(0xdfdfdf));
         assert_eq!(camel("on-primary-fixed-variant"), "onPrimaryFixedVariant");
         assert!(from_caelestia(|r| (r != "primary").then_some(Rgb(1, 2, 3))).is_none(), "a missing role is no set");
     }

@@ -70,6 +70,7 @@ use colours::Colours;
 use menu::{Menu, MenuEvent};
 use mp_ui::measured::measured;
 use mp_ui::pic;
+use mp_ui::paint::mix;
 use mp_ui::{BOLD, FONT_TTF, MEDIUM, colours, icon, motion, style};
 use serde_json::json;
 use workspaces::Workspaces;
@@ -2047,12 +2048,12 @@ impl Shell {
         let p = &self.pictures;
         let (end, pad) = (style::BAR_END, style::BAR_PAD);
         let pic = |h: &image::Handle| image(h.clone()).width(style::BAR_ICON).height(style::BAR_ICON);
-        // Search's hover on the frame (Search Look step 2): a `side_hover` patch over what
+        // Material's hover layer over a box (Search Look step 2's place): a patch over what
         // the pointer is on, fully round as its box (Caelestia's bar, `style::CORNER_FULL`).
-        let patch = c.side_hover;
+        let patch = mix(c.surface_container, c.on_surface, style::HOVER);
         let lit = move |on: bool| move |_: &Theme| container::Style { background: on.then(|| patch.into()), border: border::rounded(style::CORNER_FULL), ..Default::default() };
         // A box: `ground`, the grey of Search's page under "Enter a web address" (his pick
-        // 2026-11-20; Search's sidebar squares' `side_tile` before), fully round, no line
+        // 2026-11-20; Search's sidebar squares before), fully round, no line
         // round it (his ask 2026-11-09, late: the line went).
         let raised = c.surface_container;
         let boxed = move |_: &Theme| container::Style { background: Some(raised.into()), border: border::rounded(style::CORNER_FULL), ..Default::default() };

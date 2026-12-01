@@ -4,8 +4,8 @@
 //! `plugin/src/Caelestia/Components/buttonrow.cpp`, `modules/nexus/common/ConnectedRect.qml`):
 //! a face whose corners ease (`motion::EFFECTS`, its `RadiusBehavior`) to `held` while a
 //! press lasts and to new rest corners when they change, its colour easing too
-//! (`StyledRect`'s colour animation); the hover patch, its words' colour at `HOVER`,
-//! while the pointer is on it (Caelestia's state layer: no ease); what it holds on top,
+//! (`StyledRect`'s colour animation); Material's state layer, its words' colour at `HOVER`
+//! while the pointer is on it, `PRESS` while held (no ease); what it holds on top,
 //! centred; its message sent on a release over it after a press on it. A face with no
 //! message is a plain face: no patch, no press (Caelestia's rows with a control inside).
 //! Not copied: the ripple spreading from the press (our renderer can't keep a circle
@@ -33,7 +33,7 @@ use iced::{Border, Color, Element, Event, Length, Padding, Point, Rectangle, Ren
 
 use crate::icon::Pair;
 use crate::motion::{self, Tween};
-use crate::style::{SPACE_50, HOVER, ICON, CORNER_EXTRA_LARGE};
+use crate::style::{SPACE_50, HOVER, ICON, PRESS, CORNER_EXTRA_LARGE};
 
 /// How much wider a held button in a `row` grows: Caelestia's `shapeMorphExpansion`
 /// ("Apparently it's always 24px no matter the width of the button").
@@ -349,8 +349,9 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Press<'_, M> {
                 let radius = one.corners.radius(s.now);
                 let bounds = *slot + corner;
                 renderer.fill_quad(renderer::Quad { bounds, border: Border { radius, ..Default::default() }, ..Default::default() }, one.face.colour(s.now));
-                if s.over == Some(i) || s.held == Some(i) {
-                    renderer.fill_quad(renderer::Quad { bounds, border: Border { radius, ..Default::default() }, ..Default::default() }, item.look.words.scale_alpha(HOVER));
+                let layer = if s.held == Some(i) { PRESS } else if s.over == Some(i) { HOVER } else { 0.0 };
+                if layer > 0.0 {
+                    renderer.fill_quad(renderer::Quad { bounds, border: Border { radius, ..Default::default() }, ..Default::default() }, item.look.words.scale_alpha(layer));
                 }
             }
             item.inside.as_widget().draw(child, renderer, theme, style, l, cursor, viewport);
