@@ -104,7 +104,9 @@ impl Panel {
 /// plus 3 to 5 copies blurred 2, 4, 8, 16, 32 wide, weighted Qt's way. Here each copy
 /// comes from a dot's distance to the shape, as a straight edge blurs (exact along
 /// one), not a blurred copy of the picture; how close that comes is measured in the
-/// tests.
+/// tests. Kept Caelestia's in Material Look step 8 (2026-12-01): mp-wallpaper's frame
+/// casts the same one and the two must meet without a seam, so it changes only with the
+/// frame's own step (Material's standard side sheet casts none, level 0).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Shadow {
     strength: f32,

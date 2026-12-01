@@ -23,6 +23,14 @@
 //! leaves a part-covered edge dot behind as a line), half a dot apart at most while it
 //! moves, none at rest.
 //!
+//! Material (Material Look step 8, his picks 2026-12-01): already Material's standard
+//! side sheet in colour (the frame's `surface`, no scrim; material-components-android
+//! `sidesheet` tokens) and a sheet's corner (28, `extra-large`, which also keeps the
+//! even gap round its 12-cornered boxes 16 in). It slides on default spatial both ways
+//! and keeps the jelly, his picks over Compose's drawer (it shuts on fast-effects and
+//! never stretches). The shadow is the frame's (`blob::Shadow`): it changes only with
+//! the frame's own step.
+//!
 //! Fast at every size (Fast Panel Motion, his pick 2026-11-26): the content and `.over`'s
 //! menus are painted at rest onto a sheet of their own (`Renderer::with_sheet`), and niri
 //! slides, stretches and cuts that sheet, so a moving box is painted again only where
