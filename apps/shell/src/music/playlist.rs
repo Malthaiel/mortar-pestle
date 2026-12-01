@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use iced::widget::{Id, image, mouse_area, space};
-use iced::{Element, Task, mouse};
+use iced::{Color, Element, Task, mouse};
 
 use mp_ui::style::TITLE;
 
@@ -973,7 +973,7 @@ impl Library {
         let rest = entries.iter().take(built).position(|e| self.is_now(e, playing));
         // A song's listens while it streamed count too (its link), as Windows'.
         let plays = |e: &Entry| e.keys.iter().filter_map(|k| self.song_plays.get(k)).sum::<u32>();
-        let face = |i: usize, lit: bool| {
+        let face = |i: usize, lit: Option<Color>| {
             let e = &entries[i];
             self.line(Some(i as u32 + 1), Some(self.row_cover(self.row_pic(e).0)), e.title, e.artist, vec![(&p.ear, plays(e).to_string()), (&p.clock, page::clock(e.length))], Vec::new(), lit)
         };

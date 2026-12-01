@@ -13,8 +13,9 @@
 //! 16 in from both sides and 12 from its pictures, 4 in from its card's sides and ends
 //! (his pick 2026-12-01, even all round; Compose's group ends are 2); Material's
 //! hover and press layers on it in place; corners 12 at its section's ends and 4 between
-//! (4 all round when alone); a picked row `tertiary_container`, its words and pictures
-//! `on_tertiary_container`, corners 12 (one with no picture takes the check as its
+//! (4 all round when alone); a picked row `primary`, its words and pictures `on_primary`
+//! (Material's `tertiary_container` / `on_tertiary_container`; his call 2026-12-01: "i
+//! dont want this light pink anywhere"), corners 12 (one with no picture takes the check as its
 //! picture, Compose's `selectedLeadingIcon`). It acts on the release, as Material's.
 //! A section's corners are 8 all round while the pointer is off it and ease to its own
 //! (16 at the menu's ends) while the pointer is in it (`elevation::raised_hover`, on
@@ -275,7 +276,7 @@ fn sections<'a, M: Clone + 'a>(items: Vec<Item<'a, M>>, check: Option<&Pair>, c:
 
 /// Row `i` of its section's `n`.
 fn row<'a, M: Clone + 'a>(line: Line<'a, M>, i: usize, n: usize, check: Option<&Pair>, c: &Colours) -> Element<'a, M> {
-    let (words, ink) = if line.picked { (c.on_tertiary_container, c.on_tertiary_container) } else { (c.on_surface, c.on_surface_variant) };
+    let (words, ink) = if line.picked { (c.on_primary, c.on_primary) } else { (c.on_surface, c.on_surface_variant) };
     // A picked row with no picture takes the check as one (`selectedLeadingIcon`).
     let icon = match (line.icon, line.picked, check) {
         (None, true, Some(check)) => Some(Picture::Drawn(check.clone())),
@@ -299,7 +300,7 @@ fn row<'a, M: Clone + 'a>(line: Line<'a, M>, i: usize, n: usize, check: Option<&
         (false, _) => press::joined_ends(i, n, CORNER_MEDIUM, CORNER_EXTRA_SMALL),
     };
     // At rest the face is the picked colour see-through, so it fades in only by its alpha.
-    let face = if line.picked { c.tertiary_container } else { Color { a: 0.0, ..c.tertiary_container } };
+    let face = if line.picked { c.primary } else { Color { a: 0.0, ..c.primary } };
     press::button(across, Look { face, words, rest, held: None }, Some(line.pick)).padding([0.0, ROW_IN]).height(ROW).into()
 }
 

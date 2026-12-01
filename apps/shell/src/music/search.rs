@@ -13,7 +13,7 @@
 use std::time::Duration;
 
 use iced::widget::{column, container, image, mouse_area, row, space, text};
-use iced::{Alignment, Element, Length, Task, mouse};
+use iced::{Alignment, Color, Element, Length, Task, mouse};
 use mp_ui::bar::Bar;
 use mp_ui::scroll::{clear, margin};
 use mp_ui::style::{SPACE_100, SPACE_150, ICON_LG, LINE_TIGHT, TITLE};
@@ -83,11 +83,11 @@ impl Library {
                 let link = web::watch(&v.id);
                 playing == Some(&link) || (self.now.playing && self.now.link.as_ref() == Some(&link)) || (self.have.contains(&v.id) && playing == Some(&download::single_key(v)))
             });
-            let face = |i: usize, on| {
+            let face = |i: usize, on: Option<Color>| {
                 let v = &list[i];
-                let after = self.arrow(v, on).into_iter().collect();
+                let after = self.arrow(v, on.is_some()).into_iter().collect();
                 let line = self.line(None, None, &v.title, &v.channel, vec![(&p.clock, page::clock(v.length))], after, on);
-                if on || self.singles.contains(&v.id) || self.have.contains(&v.id) {
+                if on.is_some() || self.singles.contains(&v.id) || self.have.contains(&v.id) {
                     return line;
                 }
                 // The arrow shows on the row under the pointer, over its press area (the

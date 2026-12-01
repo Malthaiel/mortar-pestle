@@ -8,7 +8,7 @@ use iced::widget::{column, container, image, mouse_area, progress_bar, row, spac
 use iced::{Alignment, Color, Element, Length, Pixels, Point, border, mouse, window};
 use mp_ui::ask;
 use mp_ui::bar::{self, Bar};
-use mp_ui::drag::Reorder;
+use mp_ui::drag::{self, Reorder};
 use mp_ui::drop::{self, Item};
 use mp_ui::icon::Pair;
 use mp_ui::pill::{self, Highlight};
@@ -25,7 +25,7 @@ impl Files {
     /// The left column: the title, then Recents, the places, the Bin and the pinned
     /// folders on the accent pill, resting on what's shown. A pin held a moment
     /// lifts and drags into a new place among the pins (`drag::Reorder`, the
-    /// Library playlist's way: the pill stands down, the held row wears the accent).
+    /// Library playlist's way: the pill stands down, the held row floats on its card).
     pub(crate) fn side<'a>(&'a self, id: window::Id, w: &'a Win) -> Element<'a, Message> {
         let c = self.colours;
         let pic = &self.pictures;
@@ -47,13 +47,11 @@ impl Files {
                 .enumerate()
                 .map(|(i, (name, pair, go, right, spot))| {
                     let held = !lit && w.lifted == Some(i);
-                    let line = row![pill::picture(pair, lit || held, &c), pill::name(name.clone(), lit || held, &c)].spacing(SPACE_150).align_y(Alignment::Center);
+                    // The held row on the drag's lifted card (`Reorder::lift` draws it).
+                    let ink = if held { c.on_primary } else { pill::ink(lit, &c) };
+                    let line = row![pill::picture(pair, ink), pill::name(name.clone(), ink)].spacing(SPACE_150).align_y(Alignment::Center);
                     let target = spot.is_some() && spot.as_ref() == over;
-                    let cell = pill::row(line).style(move |_| container::Style {
-                        background: held.then(|| c.secondary_container.into()),
-                        border: landing(target, c),
-                        ..Default::default()
-                    });
+                    let cell = pill::row(line).style(move |_| container::Style { border: landing(target, c), ..Default::default() });
                     if lit || held {
                         return cell.into();
                     }
@@ -70,7 +68,7 @@ impl Files {
                 })
                 .collect()
         };
-        let plain = Reorder::new(draw(false)).pinned(fixed).on_drag(move |i| Message::Lift(id, i), move |from, to| Message::MovePin(id, from.saturating_sub(fixed), to.saturating_sub(fixed)));
+        let plain = Reorder::new(draw(false)).pinned(fixed).lift(c.primary, drag::ROW_CORNER, drag::ROW_LEVEL).on_drag(move |i| Message::Lift(id, i), move |from, to| Message::MovePin(id, from.saturating_sub(fixed), to.saturating_sub(fixed)));
         // Material's drawer headline: title small, `on_surface_variant`, in line with the rows' pictures.
         let title = container(text("File Explorer").size(TITLE_SMALL.size).font(TITLE_SMALL.font()).line_height(Pixels(TITLE_SMALL.line)).color(c.on_surface_variant)).height(bar::THICK).padding([0.0, SPACE_200]).align_y(Alignment::Center);
         column![title, Highlight::new(plain, Reorder::new(draw(true)), here, None, &c).off(w.lifted.is_some())].spacing(SPACE_100).into()

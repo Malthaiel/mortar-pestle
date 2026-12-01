@@ -40,21 +40,22 @@ pub fn row<'a, Message: 'a>(line: impl Into<Element<'a, Message>>) -> Container<
 /// A side row's height: `ActiveIndicatorHeight`.
 pub const ROW: f32 = 56.0;
 
-/// A side row's words: label large, `on_surface_variant`, `on_secondary_container` on the
-/// pill (`InactiveLabelTextColor` / `ActiveLabelTextColor`), on one line.
-pub fn name<'a>(words: impl text::IntoFragment<'a>, lit: bool, c: &Colours) -> Text<'a> {
-    text(words).size(LABEL_LARGE.size).font(LABEL_LARGE.font()).line_height(Pixels(LABEL_LARGE.line)).color(ink(lit, c)).wrapping(text::Wrapping::None)
+/// A side row's words: label large in `ink` (`ink`, or a lifted row's), on one line.
+pub fn name<'a>(words: impl text::IntoFragment<'a>, ink: Color) -> Text<'a> {
+    text(words).size(LABEL_LARGE.size).font(LABEL_LARGE.font()).line_height(Pixels(LABEL_LARGE.line)).color(ink).wrapping(text::Wrapping::None)
 }
 
 /// A side row's picture, 24 (`IconSize`), in its words' colour.
-pub fn picture(pair: &Pair, lit: bool, c: &Colours) -> Image {
-    image(pair.tinted(PICTURE, ink(lit, c))).width(PICTURE as f32).height(PICTURE as f32)
+pub fn picture(pair: &Pair, ink: Color) -> Image {
+    image(pair.tinted(PICTURE, ink)).width(PICTURE as f32).height(PICTURE as f32)
 }
 
 /// A side row's picture size: `IconSize`.
 pub const PICTURE: u32 = 24;
 
-/// A side row's words and pictures: on the pill or not.
+/// A side row's words and pictures: `on_surface_variant`, `on_secondary_container` on the
+/// pill (`InactiveLabelTextColor` / `ActiveLabelTextColor`); a row lifted by
+/// `drag::Reorder::lift` takes `on_primary`.
 pub fn ink(lit: bool, c: &Colours) -> Color {
     if lit { c.on_secondary_container } else { c.on_surface_variant }
 }

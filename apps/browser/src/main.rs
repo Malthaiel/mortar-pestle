@@ -403,7 +403,7 @@ impl Browser {
         let c = self.colours;
         let hole = canvas(Hole { card: self.card, corner: self.corner, colour: c.surface }).width(Length::Fill).height(Length::Fill);
         // The tabs: the side list's rows on the pill, its block `secondary_container` (on the frame).
-        let tab = |lit| column![pill::row(pill::name(self.name(), lit, &c))];
+        let tab = |lit| column![pill::row(pill::name(self.name(), pill::ink(lit, &c)))];
         let tabs = Highlight::new(tab(false), tab(true), Some(0), None, &c);
         let side = container(tabs).width(SIDE).height(Length::Fill).padding([CARD_GAP, CARD_GAP]);
         let page = mouse_area(space().width(Length::Fill).height(Length::Fill)).interaction(interaction(self.cursor));

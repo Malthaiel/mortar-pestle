@@ -2788,6 +2788,7 @@ impl Library {
         // The big window's column: 2 across, scrolling up and down (his picks).
         let mut covers = if s == Surface::Window { covers.across(WINDOW_ACROSS) } else { covers.sideways(wall().0) };
         if self.sort == Sort::Custom {
+            // No lifted card: a held cover's shadow didn't show (his call 2026-12-01).
             covers = covers.on_drag(|_| Message::Lift(Held::Tile), Message::MoveTile);
         }
         let id = lists(s)[1].clone();

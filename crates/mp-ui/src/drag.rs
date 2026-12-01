@@ -11,14 +11,20 @@
 //! `sideways`, columns of `across` filled top to bottom, then left to right, as wide
 //! as they reach (the music box's cover wall, scrolling sideways: his ask
 //! 2026-11-08). The first `pinned` items stay put and nothing lands before them.
+//! `lift`: the held item floats on Material's dragged card, drawn under it (Material
+//! Look step 4, 2026-12-01); the app draws the item's words in that card's colours.
+//! Material's drop zone (`ReorderListTokens.ItemDropZoneColor`) has no place here: the
+//! held item never leaves its slot.
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Operation, Tree, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, overlay, renderer};
 use iced::time::{Duration, Instant};
-use iced::{Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector, window};
+use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector, window};
 
+use crate::elevation::{self, LEVEL_4, Level};
 use crate::motion::{self, Tween};
+use crate::style::CORNER_LARGE;
 
 /// Windows' `HOLD_MS` and `MOVE_THRESHOLD`.
 pub const HOLD: Duration = Duration::from_millis(180);
@@ -27,6 +33,13 @@ const SLIP: f32 = 10.0;
 /// moves still glide.
 const GLIDE: motion::Motion = motion::SPATIAL_FAST;
 const GLIDE_TIME: Duration = Duration::from_millis(300);
+
+/// A lifted list row (Material's `ReorderListTokens.ItemShape`,
+/// `ListTokens.ItemDraggedContainerElevation`): on a `primary` face, its words and
+/// pictures `on_primary` (Material's `ReorderListTokens` say `tertiary_container`; his call
+/// 2026-12-01: "make the colored card accent colored ... i dont want this light pink anywhere").
+pub const ROW_CORNER: f32 = CORNER_LARGE;
+pub const ROW_LEVEL: Level = LEVEL_4;
 
 type OnLift<'a, Message> = Box<dyn Fn(usize) -> Message + 'a>;
 type OnDrop<'a, Message> = Box<dyn Fn(usize, usize) -> Message + 'a>;
@@ -39,11 +52,13 @@ pub struct Reorder<'a, Message> {
     pinned: usize,
     /// An item lifted (its place in `items`); one let go: from, to (its slot).
     on_drag: Option<(OnLift<'a, Message>, OnDrop<'a, Message>)>,
+    /// The held item's card: face, corners, shadow.
+    lift: Option<(Color, f32, Level)>,
 }
 
 impl<'a, Message> Reorder<'a, Message> {
     pub fn new(items: Vec<Element<'a, Message>>) -> Self {
-        Self { items, across: 1, sideways: false, spacing: 0.0, pinned: 0, on_drag: None }
+        Self { items, across: 1, sideways: false, spacing: 0.0, pinned: 0, on_drag: None, lift: None }
     }
 
     /// Rows of `n` side by side.
@@ -71,6 +86,14 @@ impl<'a, Message> Reorder<'a, Message> {
     /// Items lift only with these: told when one lifts, and where it went.
     pub fn on_drag(mut self, lift: impl Fn(usize) -> Message + 'a, drop: impl Fn(usize, usize) -> Message + 'a) -> Self {
         self.on_drag = Some((Box::new(lift), Box::new(drop)));
+        self
+    }
+
+    /// The held item floats on a card of `face`, corners `corner`, at `level`, drawn
+    /// under it (`ROW_CORNER` / `ROW_LEVEL` for a list row). The cover wall takes none: a
+    /// held cover's shadow didn't show (his call 2026-12-01).
+    pub fn lift(mut self, face: Color, corner: f32, level: Level) -> Self {
+        self.lift = Some((face, corner, level));
         self
     }
 }
@@ -352,14 +375,21 @@ impl<Message> iced::advanced::Widget<Message, Theme, Renderer> for Reorder<'_, M
             if !(b + shift).intersects(viewport) {
                 return;
             }
+            if s.held == Some(i)
+                && let Some((face, corner, level)) = self.lift
+            {
+                elevation::draw(renderer, b + shift, corner, face, level);
+            }
             renderer.with_translation(shift, |renderer| item.as_widget().draw(t, renderer, theme, style, l, cursor, viewport));
         };
-        // The held item over the rest.
+        // The held item over the rest, in a layer of its own: in one layer every box is
+        // drawn before any words, so a neighbour gliding past would put its words over
+        // the held item's card.
         for i in (0..self.items.len()).filter(|&i| s.held != Some(i)) {
             draw(i, renderer);
         }
         if let Some(i) = s.held {
-            draw(i, renderer);
+            renderer.with_layer(*viewport, |renderer| draw(i, renderer));
         }
     }
 

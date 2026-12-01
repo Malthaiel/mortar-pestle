@@ -710,7 +710,7 @@ impl Notes {
                 };
                 // Its picked picture, after the arrow and before the name (Iconize's).
                 let picture = self.picks.letter(&e.path).map(|l| text(l.to_string()).font(icons::FONT).size(pill::PICTURE as f32).line_height(Pixels(pill::PICTURE as f32)).color(pill::ink(lit, &c)).wrapping(text::Wrapping::None));
-                let line = row![space().width(e.depth as f32 * SPACE_200), arrow].push(picture).push(pill::name(e.name.as_str(), lit, &c)).spacing(SPACE_50).align_y(Alignment::Center);
+                let line = row![space().width(e.depth as f32 * SPACE_200), arrow].push(picture).push(pill::name(e.name.as_str(), pill::ink(lit, &c))).spacing(SPACE_50).align_y(Alignment::Center);
                 let cell = pill::row(line);
                 if lit { cell.into() } else { mouse_area(cell).on_press(Message::Pick(e.path.clone(), e.kind)).on_right_press(Message::Context(Some(e.path.clone()))).interaction(mouse::Interaction::Pointer).into() }
             }))
@@ -726,8 +726,8 @@ impl Notes {
         let c = self.colours;
         let name = self.root.as_deref().map_or_else(|| "Open Folder as Vault".to_string(), tree::name);
         let line = row![
-            pill::picture(&self.pictures.vault, false, &c),
-            pill::name(name, false, &c),
+            pill::picture(&self.pictures.vault, pill::ink(false, &c)),
+            pill::name(name, pill::ink(false, &c)),
             space::horizontal(),
             image(self.pictures.up.get(false)).width(ICON_SM as f32).height(ICON_SM as f32)
         ]

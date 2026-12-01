@@ -13,7 +13,7 @@ use iced::advanced::text::Shaping;
 use iced::widget::{column, container, image, mouse_area, rich_text, row, space, span, text};
 use iced::{Alignment, Color, Element, Length, Padding, mouse};
 use mp_ui::bar::SLOT;
-use mp_ui::drag::Reorder;
+use mp_ui::drag::{self, Reorder};
 use mp_ui::pic;
 use mp_ui::press::{self, Look};
 use mp_ui::style::{BODY, SPACE_50, SPACE_100, SPACE_150, SPACE_25, ICON, ICON_LG, LINE_TIGHT, PANEL_PAD, CORNER_MEDIUM, CORNER_EXTRA_LARGE_INCREASED, CORNER_EXTRA_SMALL, SMALL, TITLE};
@@ -257,7 +257,7 @@ impl Library {
             }
             let tracks: Vec<(usize, &Track)> = release.tracks.iter().enumerate().filter(|(_, t)| t.disc == disc).collect();
             let rest = tracks.iter().position(|(i, _)| playing.is_some() && keys.get(*i) == playing);
-            let face = |k: usize, on: bool| {
+            let face = |k: usize, on: Option<Color>| {
                 let t = tracks[k].1;
                 let plays = self.plays.get(&(t.disc, t.n)).copied().unwrap_or(0);
                 // The full number, a dash while loading or unknown (Windows').
@@ -279,17 +279,28 @@ impl Library {
     /// ask 2026-11-24), its colour and corners easing from row to row. A row with a message takes
     /// clicks (on release), one with a menu right-clicks; one with neither is a plain
     /// face. `drag`: a row held lifts and is dragged into a new place (piece C, Windows'
-    /// playlist), its face rounding while it is held.
-    pub fn list<'a>(&'a self, n: usize, rest: Option<usize>, face: impl Fn(usize, bool) -> Element<'a, Message>, pick: impl Fn(usize) -> Option<Message>, menu: impl Fn(usize) -> Option<Message>, drag: bool) -> Element<'a, Message> {
+    /// playlist), its face rounding while it is held; lifted, it floats on Material's
+    /// lifted row (`drag::Reorder::lift`, Material Look step 4). `face(i, ink)`: the row's
+    /// words and pictures, `ink` on a coloured face (playing or lifted), else its own.
+    pub fn list<'a>(&'a self, n: usize, rest: Option<usize>, face: impl Fn(usize, Option<Color>) -> Element<'a, Message>, pick: impl Fn(usize) -> Option<Message>, menu: impl Fn(usize) -> Option<Message>, drag: bool) -> Element<'a, Message> {
         let c = self.colours;
+        let lifted = match self.held {
+            Some(Held::Row(i)) if drag => Some(i),
+            _ => None,
+        };
         let rows: Vec<Element<'a, Message>> = (0..n)
             .map(|i| {
                 let on = rest == Some(i);
-                let (fill, words) = if on { (c.primary, c.on_primary) } else { (c.surface_container_high, c.on_surface) };
-                // The playing row round all over, as Settings' picked row (his ask 2026-11-24).
-                let rest = if on { [CORNER_EXTRA_LARGE_INCREASED; 4] } else { press::joined(i, n, CORNER_EXTRA_SMALL) };
-                let look = Look { face: fill, words, rest, held: Some(CORNER_MEDIUM) };
-                let mut row = press::button(face(i, on), look, pick(i)).height(ROW).padding([0.0, SPACE_150]);
+                let (look, ink) = if lifted == Some(i) {
+                    // Its face as the card under it (`lift` below), so the two are one.
+                    (Look { face: c.primary, words: c.on_primary, rest: [drag::ROW_CORNER; 4], held: Some(drag::ROW_CORNER) }, Some(c.on_primary))
+                } else if on {
+                    // The playing row round all over, as Settings' picked row (his ask 2026-11-24).
+                    (Look { face: c.primary, words: c.on_primary, rest: [CORNER_EXTRA_LARGE_INCREASED; 4], held: Some(CORNER_MEDIUM) }, Some(c.on_primary))
+                } else {
+                    (Look { face: c.surface_container_high, words: c.on_surface, rest: press::joined(i, n, CORNER_EXTRA_SMALL), held: Some(CORNER_MEDIUM) }, None)
+                };
+                let mut row = press::button(face(i, ink), look, pick(i)).height(ROW).padding([0.0, SPACE_150]);
                 if drag {
                     row = row.shared();
                 }
@@ -299,7 +310,7 @@ impl Library {
                 }
             })
             .collect();
-        if drag { Reorder::new(rows).spacing(SPACE_25).on_drag(|i| Message::Lift(Held::Row(i)), Message::MoveRow).into() } else { column(rows).spacing(SPACE_25).into() }
+        if drag { Reorder::new(rows).spacing(SPACE_25).lift(c.primary, drag::ROW_CORNER, drag::ROW_LEVEL).on_drag(|i| Message::Lift(Held::Row(i)), Message::MoveRow).into() } else { column(rows).spacing(SPACE_25).into() }
     }
 
     /// One row (Windows' `TrackRow`): a number if it has one, a playlist song's cover
@@ -312,12 +323,13 @@ impl Library {
     /// `on`: the playing row, every word and picture `on_accent` (`muted` can't be read
     /// on the accent, the calendar's blocks).
     #[allow(clippy::too_many_arguments)]
-    pub fn line<'a>(&'a self, number: Option<u32>, cover: Option<Element<'a, Message>>, title: &'a str, sub: &'a str, readouts: Vec<(&'a Pair, String)>, after: Vec<Element<'a, Message>>, on: bool) -> Element<'a, Message> {
+    pub fn line<'a>(&'a self, number: Option<u32>, cover: Option<Element<'a, Message>>, title: &'a str, sub: &'a str, readouts: Vec<(&'a Pair, String)>, after: Vec<Element<'a, Message>>, ink: Option<Color>) -> Element<'a, Message> {
         let c = self.colours;
-        let (bright, muted) = if on { (c.on_primary, c.on_primary) } else { (c.on_surface, c.on_surface_variant) };
+        let (bright, muted) = ink.map_or((c.on_surface, c.on_surface_variant), |ink| (ink, ink));
         let words = |s: &'a str, size: f32, colour: Color| text(s).size(size).line_height(LINE_TIGHT).color(colour).wrapping(text::Wrapping::None);
         let side = ICON_LG as f32;
-        let count = |icon: &Pair, s: String| -> Element<'a, Message> { row![image(icon.get(on)).width(side).height(side), text(s).size(TITLE).line_height(LINE_TIGHT).color(muted)].spacing(SPACE_50).align_y(Alignment::Center).into() };
+        let picture = |icon: &Pair| ink.map_or_else(|| icon.get(false), |ink| icon.tinted(ICON_LG, ink));
+        let count = |icon: &Pair, s: String| -> Element<'a, Message> { row![image(picture(icon)).width(side).height(side), text(s).size(TITLE).line_height(LINE_TIGHT).color(muted)].spacing(SPACE_50).align_y(Alignment::Center).into() };
         let mut parts: Vec<Element<'a, Message>> = Vec::new();
         if let Some(n) = number {
             parts.push(container(text(n.to_string()).size(TITLE).line_height(LINE_TIGHT).color(muted)).width(number_width()).into());
