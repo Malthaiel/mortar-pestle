@@ -47,8 +47,8 @@ pub struct Look {
     /// What is drawn on it: the hover patch takes this colour.
     pub words: Color,
     pub rest: [f32; 4],
-    /// All four while held; `None`: they stay.
-    pub held: Option<f32>,
+    /// Each corner while held, in `rest`'s order (`[r; 4]`: all alike); `None`: they stay.
+    pub held: Option<[f32; 4]>,
 }
 
 /// Row `i` of `n` stacked `style::SPACE_25` apart (Caelestia's `ConnectedRect`): the
@@ -84,11 +84,11 @@ impl Corners {
         Self(rest.map(|r| Tween::new(r, motion)))
     }
 
-    /// To `rest`, or every corner to `held` while it is `Some`; both cut to `cap`, half
+    /// To `rest`, or to `held` while it is `Some`; both cut to `cap`, half
     /// the face's shorter side, so a round end eases from where it shows.
-    pub fn aim(&mut self, rest: [f32; 4], held: Option<f32>, cap: f32, now: Instant) {
-        for (t, r) in self.0.iter_mut().zip(rest) {
-            t.go(held.unwrap_or(r).min(cap), now);
+    pub fn aim(&mut self, rest: [f32; 4], held: Option<[f32; 4]>, cap: f32, now: Instant) {
+        for (t, r) in self.0.iter_mut().zip(held.unwrap_or(rest)) {
+            t.go(r.min(cap), now);
         }
     }
 
@@ -135,6 +135,8 @@ impl Fade {
 pub enum Width {
     Fixed(f32),
     Fill,
+    /// As wide as what it holds and the padding (a word button: `bar::words`).
+    Shrink,
 }
 
 /// One button of a `row`.
@@ -172,6 +174,14 @@ impl<M> Press<'_, M> {
     /// Round what each button holds.
     pub fn padding(mut self, padding: impl Into<Padding>) -> Self {
         self.padding = padding.into();
+        self
+    }
+
+    /// One button's width (a `button` fills its place).
+    pub fn width(mut self, width: Width) -> Self {
+        for item in &mut self.items {
+            item.width = width;
+        }
         self
     }
 
@@ -214,24 +224,25 @@ impl<M> Press<'_, M> {
     fn at(&self, s: &State, corner: Vector, p: Point) -> Option<usize> {
         s.slots.iter().zip(&self.items).position(|(&slot, item)| {
             let cap = Self::cap(slot);
-            let held = item.look.held.unwrap_or(f32::MAX);
-            crate::paint::on(p, slot + corner, item.look.rest.map(|r| r.min(held).min(cap)))
+            let held = item.look.held.unwrap_or([f32::MAX; 4]);
+            crate::paint::on(p, slot + corner, std::array::from_fn(|k| item.look.rest[k].min(held[k]).min(cap)))
         })
     }
 
     /// Each button's width: its own or a share of the room left, the held one grown and
     /// its neighbours narrower by as much (`ButtonRow::relayout`).
-    fn widths(&self, room: f32, grown: impl Fn(usize) -> f32) -> Vec<f32> {
-        let n = self.items.len();
+    /// `kinds`: each button's width, a `Shrink` one measured to `Fixed`.
+    fn widths(&self, kinds: &[Width], room: f32, grown: impl Fn(usize) -> f32) -> Vec<f32> {
+        let n = kinds.len();
         let gaps = self.spacing * n.saturating_sub(1) as f32;
-        let fixed: f32 = self.items.iter().filter_map(|i| if let Width::Fixed(w) = i.width { Some(w) } else { None }).sum();
-        let fills = self.items.iter().filter(|i| i.width == Width::Fill).count().max(1) as f32;
+        let fixed: f32 = kinds.iter().filter_map(|w| if let Width::Fixed(w) = w { Some(w) } else { None }).sum();
+        let fills = kinds.iter().filter(|&&w| w == Width::Fill).count().max(1) as f32;
         let share = ((room - gaps - fixed) / fills).max(0.0);
         (0..n)
             .map(|i| {
-                let own = match self.items[i].width {
+                let own = match kinds[i] {
                     Width::Fixed(w) => w,
-                    Width::Fill => share,
+                    _ => share,
                 };
                 let prev = if i > 0 { grown(i - 1) / if i > 1 { 2.0 } else { 1.0 } } else { 0.0 };
                 let next = if i + 1 < n { grown(i + 1) / if i + 2 < n { 2.0 } else { 1.0 } } else { 0.0 };
@@ -271,12 +282,22 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Press<'_, M> {
         let grown: Vec<f32> = (0..self.items.len()).map(|i| if grow { s.ones.get(i).map_or(0.0, |o| o.grow.value(now)) } else { 0.0 }).collect();
         let n = self.items.len();
         let gaps = self.spacing * n.saturating_sub(1) as f32;
-        let fill = self.items.iter().any(|i| i.width == Width::Fill);
-        let fixed: f32 = self.items.iter().filter_map(|i| if let Width::Fixed(w) = i.width { Some(w) } else { None }).sum();
-        let room = if fill { limits.max().width } else { fixed + gaps };
-        let widths = self.widths(room, |i| grown[i]);
         let p = self.padding;
         let most_inside = self.height.map_or(limits.max().height, |h| h - p.y()).max(0.0);
+        // A `Shrink` button: what it holds laid out first, read, then laid out at that width.
+        let kinds: Vec<Width> = self
+            .items
+            .iter_mut()
+            .zip(&mut tree.children)
+            .map(|(item, child)| match item.width {
+                Width::Shrink => Width::Fixed(item.inside.as_widget_mut().layout(child, renderer, &layout::Limits::new(Size::ZERO, Size::new((limits.max().width - p.x()).max(0.0), most_inside))).size().width + p.x()),
+                w => w,
+            })
+            .collect();
+        let fill = kinds.contains(&Width::Fill);
+        let fixed: f32 = kinds.iter().filter_map(|w| if let Width::Fixed(w) = w { Some(w) } else { None }).sum();
+        let room = if fill { limits.max().width } else { fixed + gaps };
+        let widths = self.widths(&kinds, room, |i| grown[i]);
         // Whole dots: each edge rounded, so the faces don't blur and the gaps stay even.
         let mut edges = Vec::with_capacity(n);
         let mut at = 0.0;
@@ -524,7 +545,8 @@ mod tests {
         let look = Look { face: Color::BLACK, words: Color::WHITE, rest: [0.0; 4], held: None };
         let one = |w| item(iced::widget::space(), look, None::<()>, w);
         let p = row(vec![one(Width::Fixed(30.0)), one(Width::Fixed(40.0)), one(Width::Fill), one(Width::Fixed(40.0)), one(Width::Fixed(30.0))], 4.0, 40.0);
-        p.widths(300.0, |i| if Some(i) == held { GROW } else { 0.0 })
+        let kinds: Vec<Width> = p.items.iter().map(|i| i.width).collect();
+        p.widths(&kinds, 300.0, |i| if Some(i) == held { GROW } else { 0.0 })
     }
 
     #[test]

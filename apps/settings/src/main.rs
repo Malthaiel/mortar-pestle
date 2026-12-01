@@ -665,7 +665,7 @@ impl Settings {
             let words = column![text(name).size(BODY).line_height(LINE_TIGHT).color(c.on_surface), text(note).size(SMALL).line_height(LINE_TIGHT).color(c.on_surface_variant)];
             let inside = row![dot, words].spacing(SPACE_150).align_y(Alignment::Center).width(Length::Fill);
             let rest = if lit { [CORNER_EXTRA_LARGE_INCREASED; 4] } else { press::joined(i, TABS.len(), CORNER_EXTRA_SMALL) };
-            let look = Look { face: if lit { c.secondary_container } else { c.surface_container_high }, words: c.on_surface, rest, held: Some(CORNER_MEDIUM) };
+            let look = Look { face: if lit { c.secondary_container } else { c.surface_container_high }, words: c.on_surface, rest, held: Some([CORNER_MEDIUM; 4]) };
             press::button(inside, look, Some(Message::Tab(tab))).padding(SPACE_200).into()
         });
         container(Column::with_children(rows).spacing(SPACE_50)).width(Length::FillPortion(1)).max_width(SIDE_MOST).into()
@@ -740,10 +740,8 @@ impl Settings {
     /// One setting: its choices on the default button bar (`setting`), the accent on
     /// `lit` (the saved one).
     fn choice_row<'a>(&self, name: &'a str, note: &'a str, choices: Vec<(&'a str, Message)>, lit: Option<usize>) -> Element<'a, Message> {
-        let c = self.colours;
-        let shown = choices.iter().map(|&(words, _)| bar::word(words, c.on_surface)).collect();
-        let plain = choices.into_iter().map(|(words, pick)| mouse_area(bar::word(words, c.on_surface)).on_press(pick).interaction(mouse::Interaction::Pointer).into()).collect();
-        self.setting(name, note, Bar::new(plain, shown, lit, None, &c).across())
+        let items = choices.into_iter().map(|(words, pick)| bar::words(words, Some(pick))).collect();
+        self.setting(name, note, Bar::new(items, lit, &self.colours).across())
     }
 
     /// One setting: its name and note on the left, what changes it on the right.

@@ -293,12 +293,12 @@ impl Library {
                 let on = rest == Some(i);
                 let (look, ink) = if lifted == Some(i) {
                     // Its face as the card under it (`lift` below), so the two are one.
-                    (Look { face: c.primary, words: c.on_primary, rest: [drag::ROW_CORNER; 4], held: Some(drag::ROW_CORNER) }, Some(c.on_primary))
+                    (Look { face: c.primary, words: c.on_primary, rest: [drag::ROW_CORNER; 4], held: Some([drag::ROW_CORNER; 4]) }, Some(c.on_primary))
                 } else if on {
                     // The playing row round all over, as Settings' picked row (his ask 2026-11-24).
-                    (Look { face: c.primary, words: c.on_primary, rest: [CORNER_EXTRA_LARGE_INCREASED; 4], held: Some(CORNER_MEDIUM) }, Some(c.on_primary))
+                    (Look { face: c.primary, words: c.on_primary, rest: [CORNER_EXTRA_LARGE_INCREASED; 4], held: Some([CORNER_MEDIUM; 4]) }, Some(c.on_primary))
                 } else {
-                    (Look { face: c.surface_container_high, words: c.on_surface, rest: press::joined(i, n, CORNER_EXTRA_SMALL), held: Some(CORNER_MEDIUM) }, None)
+                    (Look { face: c.surface_container_high, words: c.on_surface, rest: press::joined(i, n, CORNER_EXTRA_SMALL), held: Some([CORNER_MEDIUM; 4]) }, None)
                 };
                 let mut row = press::button(face(i, ink), look, pick(i)).height(ROW).padding([0.0, SPACE_150]);
                 if drag {

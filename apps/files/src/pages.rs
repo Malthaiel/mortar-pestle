@@ -12,7 +12,7 @@ use mp_ui::drag::{self, Reorder};
 use mp_ui::drop::{self, Item};
 use mp_ui::icon::Pair;
 use mp_ui::pill::{self, Highlight};
-use mp_ui::style::{BODY, DISABLED, SPACE_50, SPACE_100, SPACE_150, SPACE_200, ICON, LINE, LINE_TIGHT, CORNER_MEDIUM, SMALL, TITLE_SMALL};
+use mp_ui::style::{BODY, SPACE_50, SPACE_100, SPACE_150, SPACE_200, ICON, LINE, LINE_TIGHT, CORNER_MEDIUM, SMALL, TITLE_SMALL};
 
 use crate::acts::{key, name_note};
 use crate::ops::{Kind, Pick};
@@ -107,12 +107,7 @@ impl Files {
     /// A small text button on the default bar (Undo, Redo, Empty Bin); faded and
     /// still when it can't be used.
     pub(crate) fn word_button<'a>(&self, words: &'a str, on: Option<Message>) -> Element<'a, Message> {
-        let c = self.colours;
-        match on {
-            Some(m) => Bar::new(vec![mouse_area(bar::word(words, c.on_surface)).on_press(m).interaction(mouse::Interaction::Pointer).into()], vec![bar::word(words, c.on_surface)], None, None, &c).across().into(),
-            // Out of reach: no hover patch on it (`Bar::skip`).
-            None => Bar::new(vec![bar::word(words, c.on_surface.scale_alpha(DISABLED))], vec![bar::word(words, c.on_surface.scale_alpha(DISABLED))], None, None, &c).across().skip(vec![0]).into(),
-        }
+        Bar::new(vec![bar::words(words, on)], None, &self.colours).across().into()
     }
 
     /// Recents: copies at work first (a bar, the share done, a stop button), then
@@ -127,12 +122,11 @@ impl Files {
             let to = j.pairs.first().and_then(|(_, t)| t.parent()).map(show_name).unwrap_or_default();
             let verb = if j.kind == Kind::Copy { "Copying" } else { "Moving" };
             let share = if j.total > 0 { (j.done as f32 / j.total as f32).min(1.0) } else { 0.0 };
-            let stop = mouse_area(bar::icon(pic.stop.get(false))).on_press(Message::Stop(j.id)).interaction(mouse::Interaction::Pointer);
             let top = row![
                 image(if j.kind == Kind::Copy { &pic.copy } else { &pic.cut }.get(false)).width(ICON as f32).height(ICON as f32),
                 text(format!("{verb} {what} to {to}")).size(BODY).line_height(LINE_TIGHT).color(c.on_surface).wrapping(text::Wrapping::None).width(Length::Fill),
                 text(format!("{}%", (share * 100.0) as u32)).size(SMALL).color(c.on_surface_variant),
-                Bar::new(vec![stop.into()], vec![bar::icon(pic.stop.get(true))], None, None, &c).across(),
+                Bar::new(vec![bar::picture(&pic.stop, Some(Message::Stop(j.id)))], None, &c).across(),
             ]
             .spacing(SPACE_150)
             .align_y(Alignment::Center);

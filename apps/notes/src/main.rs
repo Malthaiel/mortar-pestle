@@ -842,17 +842,7 @@ impl Notes {
     fn top<'a>(&'a self) -> Element<'a, Message> {
         let c = self.colours;
         let pic = &self.pictures;
-        let button = |p: &Pair, m: Message, on: bool| -> Element<'a, Message> { if on { mouse_area(bar::icon(p.get(false))).on_press(m).interaction(mouse::Interaction::Pointer).into() } else { bar::faded(p.get(false)) } };
-        let skip = [self.back.is_empty(), self.forward.is_empty()].iter().enumerate().filter(|(_, none)| **none).map(|(i, _)| i).collect();
-        let history = Bar::new(
-            vec![button(&pic.back, Message::Back, !self.back.is_empty()), button(&pic.forward, Message::Forward, !self.forward.is_empty())],
-            vec![bar::icon(pic.back.get(true)), bar::icon(pic.forward.get(true))],
-            None,
-            None,
-            &c,
-        )
-        .across()
-        .skip(skip);
+        let history = Bar::new(vec![bar::picture(&pic.back, (!self.back.is_empty()).then_some(Message::Back)), bar::picture(&pic.forward, (!self.forward.is_empty()).then_some(Message::Forward))], None, &c).across();
         let (folders, name) = self.place();
         let place = row![text(folders).size(BODY).line_height(LINE_TIGHT).color(c.on_surface_variant).wrapping(text::Wrapping::None), text(name).size(BODY).line_height(LINE_TIGHT).color(c.on_surface).wrapping(text::Wrapping::None)];
         row![history, container(place).clip(true)].spacing(SPACE_150).align_y(Alignment::Center).height(bar::THICK).into()

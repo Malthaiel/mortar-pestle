@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use iced::widget::{column, container, image, mouse_area, row, space, text};
 use iced::{Alignment, Color, Element, Length, Task, mouse};
-use mp_ui::bar::Bar;
+use mp_ui::bar;
 use mp_ui::scroll::{clear, margin};
 use mp_ui::style::{SPACE_100, SPACE_150, ICON_LG, LINE_TIGHT, TITLE};
 
@@ -52,7 +52,7 @@ impl Library {
     /// margin (`mp_ui::scroll::margin`, the bar in the card's right margin).
     pub fn search_page(&self, s: Surface) -> Element<'_, Message> {
         let c = self.colours;
-        let bar = Bar::new(Vec::new(), Vec::new(), None, None, &c).across().lead(self.field(Field::Web, s));
+        let bar = bar::track(self.field(Field::Web, s), &c);
         let bar = container(bar).padding(iced::Padding { bottom: 0.0, ..clear() });
         let id = crate::music::lists(s)[2].clone();
         let mut list = mp_ui::scroll::list(container(self.found_lists()).padding(iced::Padding { top: SPACE_100, ..clear() }), c).id(id.clone()).card(false);

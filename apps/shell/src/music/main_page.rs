@@ -527,7 +527,7 @@ impl Library {
                 let lit = on(i) || i == PLAY;
                 let (face, words) = if lit { (c.primary, c.on_primary) } else { (c.secondary_container, c.on_surface) };
                 let picture = image(self.pictures.player.0[pictures[i]][lit as usize].clone()).width(ICON_LG as f32).height(ICON_LG as f32);
-                let look = Look { face, words, rest: [if on(i) { CORNER_MEDIUM } else { CORNER_FULL }; 4], held: Some(CORNER_SMALL) };
+                let look = Look { face, words, rest: [if on(i) { CORNER_MEDIUM } else { CORNER_FULL }; 4], held: Some([CORNER_SMALL; 4]) };
                 let width = match i {
                     SHUFFLE | REPEAT => Width::Fixed(side),
                     PLAY => Width::Fill,
@@ -598,10 +598,9 @@ impl Library {
         container(list.card(true).width(Length::Fill).height(Length::Fill)).padding(mp_ui::scroll::margin()).into()
     }
 
-    /// Search, then the big box's tabs, in one pill down a column (`bar::Bar`, on the card;
-    /// his ask 2026-11-08: the search pill joined to the tabs' pill), its accent resting
-    /// on the shown tab; a tab out of reach greyed out, taking no click and no accent
-    /// (his ask 2026-11-06).
+    /// Search, then the big box's tabs, in one bar down a column (`bar::Bar`; his ask
+    /// 2026-11-08: the search pill joined to the tabs' pill), the shown tab picked; a tab
+    /// out of reach greyed out, taking no click (his ask 2026-11-06).
     ///
     /// The box's column ends in the big window's button (Music Window plan step 2): the
     /// box slides away and the window opens, comes forward or, in front, closes. In the
@@ -609,27 +608,21 @@ impl Library {
     fn button_column(&self, s: Surface) -> Element<'_, Message> {
         let glass = &self.pictures.search;
         let tabs: Vec<_> = std::iter::once((Tab::Search, glass)).chain(Tab::ALL.into_iter().zip(&self.page_pictures.tabs)).collect();
-        let press = |m: Message, face: Element<'static, Message>| -> Element<'static, Message> { mouse_area(face).on_press(m).interaction(mouse::Interaction::Pointer).into() };
-        let mut plain: Vec<_> = tabs.iter().map(|&(t, p)| if self.usable(t) { press(Message::Tab(t), bar::icon(p.get(false))) } else { bar::faded(p.get(false)) }).collect();
-        let mut lit: Vec<_> = tabs.iter().map(|&(t, p)| if self.usable(t) { bar::icon(p.get(true)) } else { bar::faded(p.get(false)) }).collect();
+        let mut items: Vec<_> = tabs.iter().map(|&(t, p)| bar::picture(p, self.usable(t).then_some(Message::Tab(t)))).collect();
         // The small box's ends: the wall's button first (his ask 2026-11-21, his pick "At
         // the top"; till then a press on the cover went there), the big window's last.
         let lead = usize::from(s == Surface::Drawer);
         if s == Surface::Drawer {
-            let (albums, big) = (&self.pictures.albums, &self.pictures.window);
-            plain.insert(0, press(Message::ToWall, bar::icon(albums.get(false))));
-            lit.insert(0, bar::icon(albums.get(true)));
-            plain.push(press(Message::BigWindow, bar::icon(big.get(false))));
-            lit.push(bar::icon(big.get(true)));
+            items.insert(0, bar::picture(&self.pictures.albums, Some(Message::ToWall)));
+            items.push(bar::picture(&self.pictures.window, Some(Message::BigWindow)));
         }
-        let skip = (0..tabs.len()).filter(|&i| !self.usable(tabs[i].0)).map(|i| i + lead).collect();
         // The wall's page lights the wall's button; an artist's albums none.
         let rest = match self.big_page(s) {
             WALL_PAGE if matches!(self.aside, Place::Artist(..)) => None,
             WALL_PAGE => Some(0),
             _ => tabs.iter().position(|(t, _)| *t == self.tab).map(|i| i + lead),
         };
-        Bar::new(plain, lit, rest, None, &self.colours).on(self.colours.surface_container).skip(skip).into()
+        Bar::new(items, rest, &self.colours).into()
     }
 }
 

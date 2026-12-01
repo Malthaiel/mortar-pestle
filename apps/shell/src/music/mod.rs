@@ -37,14 +37,14 @@ use iced::{Alignment, Element, Event, Length, Padding, Point, Rectangle, Subscri
 use iced_exwlshell::actions::{IcedXdgWindowSettings, RegionActionCB};
 use iced_exwlshell::reexport::{Anchor, KeyboardInteractivity, Layer, LayerSize, NewLayerShellSettings, OutputOption};
 use iced_exwlshell::to_layer_message;
-use mp_ui::bar::{self, Bar, SLOT};
+use mp_ui::bar::{self, Bar};
 use mp_ui::colours::{self, Colours};
 use mp_ui::drag::Reorder;
 use mp_ui::drawer::{self, MUSIC};
 use mp_ui::measured::measured;
 use mp_ui::pic;
 use mp_ui::paint::mix;
-use mp_ui::style::{BODY, CONTROL, FOCUS, SPACE_50, SPACE_100, SPACE_150, ICON, ICON_LG, ICON_SM, LINE_TIGHT};
+use mp_ui::style::{BODY, CONTROL, CORNER_FULL, FOCUS, SPACE_50, SPACE_100, SPACE_150, ICON, ICON_LG, ICON_SM, LINE_TIGHT};
 use mp_ui::{MEDIUM, cover, turned};
 
 use crate::hold::Hold;
@@ -77,6 +77,9 @@ struct Geo {
     page_cells: [Rectangle; page::CELLS],
     room: Rectangle,
 }
+
+/// The glass's top in the wall's typing box: where the bar's first button holds it.
+const GLASS_TOP: f32 = (bar::THICK - bar::PICTURE as f32) / 2.0;
 
 /// The big window's cover column: covers across (his pick).
 pub(crate) const WINDOW_ACROSS: usize = 2;
@@ -2658,14 +2661,13 @@ impl Library {
             None => &p.all,
         };
         let pictures = [&p.search, view, sort, filter, &p.new];
-        let cell = |i: usize, lit: bool| -> Element<'_, Message> {
-            let face = bar::icon(pictures[i].get(lit));
-            match i {
-                _ if lit => face,
-                0 => mouse_area(face).on_press(Message::OpenSearch(s)).interaction(mouse::Interaction::Pointer).into(),
-                _ => measured(mouse_area(face).on_press(Message::Bar(i - 1)).interaction(mouse::Interaction::Pointer), move |at| Message::Cell(s, i - 1, at)).into(),
-            }
-        };
+        // A menu opens under its button's face (`Cell`).
+        let items = (0..=CELLS)
+            .map(|i| match i {
+                0 => bar::picture(pictures[i], Some(Message::OpenSearch(s))),
+                _ => bar::picture(pictures[i], Some(Message::Bar(i - 1))).wrap(move |face| measured(face, move |at| Message::Cell(s, i - 1, at)).into()),
+            })
+            .collect();
         let held = self.open.and_then(|m| match m {
             Menu::View => Some(VIEW),
             Menu::Sort => Some(SORT),
@@ -2673,18 +2675,14 @@ impl Library {
             Menu::New => Some(NEW),
             _ => None,
         });
-        let plain = (0..=CELLS).map(|i| cell(i, false)).collect();
-        let lit = (0..=CELLS).map(|i| cell(i, true)).collect();
         let held = held.filter(|_| self.at == s);
-        // On the small box it sits in the big box, on the card's own `wash` track (his
-        // pick 2026-11-24); the big window's on the window's ground.
-        let bar = Bar::new(plain, lit, None, held.map(|i| i + 1), &c);
-        let bar = if s == Surface::Window { bar.on(c.surface_container) } else { bar };
+        let bar = Bar::new(items, held.map(|i| i + 1), &c);
         // The big window's bar lies across its column, the words read across in its box
-        // over the bar (the box's own, at no width till then, holds the keys).
+        // over the bar, on a track hiding the buttons (the box's own, at no width till
+        // then, holds the keys).
         if s == Surface::Window {
             let shown = self.typing_in(Field::Wall, s) || !self.query.is_empty();
-            let keys = container(self.field(Field::Wall, s)).padding(SPACE_50).width(if shown { Length::Fill } else { Length::Fixed(0.0) }).clip(true);
+            let keys = bar::track(self.field(Field::Wall, s), &c).width(if shown { Length::Fill } else { Length::Fixed(0.0) }).clip(true);
             return stack![bar.across(), keys].into();
         }
         let bar = measured(bar, Message::WallBar);
@@ -2696,8 +2694,8 @@ impl Library {
         layers.into()
     }
 
-    /// The glass's box over the bar, a gap-1 in as Windows' (`inset: var(--bar-pad)`):
-    /// the glass where the bar's sits, a gap-2, then the words (or "Search") turned to
+    /// The glass's box over the bar, the bar's width (`bar::THICK`): the glass where the
+    /// bar's sits, a gap-2, then the words (or "Search") turned to
     /// read top to bottom (his pick, chat 58: "in the same pill - text read sideways"),
     /// the caret after them (before "Search"). `wash`, the whole of it `pin_live` while it has
     /// the keys. A click on it keeps the keys there.
@@ -2705,7 +2703,8 @@ impl Library {
         let c = self.colours;
         let typing = self.typing_in(Field::Wall, Surface::Drawer);
         let caret = || container(space()).width((BODY * LINE_TIGHT).round()).height(1.0).style(move |_| container::background(c.on_surface));
-        let mut inside = column![image(self.pictures.search.get(typing)).width(ICON as f32).height(ICON as f32), space().height(SPACE_100)].align_x(Alignment::Center);
+        let glass = self.pictures.search.tinted(bar::PICTURE, c.on_secondary_container);
+        let mut inside = column![image(glass).width(bar::PICTURE as f32).height(bar::PICTURE as f32), space().height(SPACE_100)].align_x(Alignment::Center);
         if typing && self.query.is_empty() {
             inside = inside.push(caret());
         }
@@ -2715,12 +2714,12 @@ impl Library {
         if typing && !self.query.is_empty() {
             inside = inside.push(caret());
         }
-        let field = container(inside).padding(Padding { top: (SLOT - ICON as f32) / 2.0, ..Padding::ZERO }).width(SLOT).height(Length::Fill).align_x(Alignment::Center).style(move |_| container::Style {
+        let field = container(inside).padding(Padding { top: GLASS_TOP, ..Padding::ZERO }).width(bar::THICK).height(Length::Fill).align_x(Alignment::Center).style(move |_| container::Style {
             background: Some(if typing { mix(c.secondary_container, c.on_secondary_container, FOCUS) } else { c.secondary_container }.into()),
-            border: border::rounded(SLOT / 2.0),
+            border: border::rounded(CORNER_FULL),
             ..Default::default()
         });
-        container(mouse_area(field).on_press(Message::OpenSearch(Surface::Drawer)).interaction(mouse::Interaction::Text)).padding(SPACE_50).into()
+        mouse_area(field).on_press(Message::OpenSearch(Surface::Drawer)).interaction(mouse::Interaction::Text).into()
     }
 
     /// The wall's words drawn turned for the bar's box (`wall_field`), made again when
@@ -2729,9 +2728,9 @@ impl Library {
     /// text box keeps its caret in view.
     fn turn_words(&mut self) {
         let typing = self.typing_in(Field::Wall, Surface::Drawer);
-        // The bar's box less the glass at its top and the gap-2 after it, the caret, and
-        // a gap-3 end (Windows' word end, near enough).
-        let room = (self.wall_bar - 2.0 * SPACE_50 - (SLOT - ICON as f32) / 2.0 - ICON as f32 - SPACE_100 - 1.0 - SPACE_150).floor();
+        // The bar less the glass at its top and the gap-2 after it, the caret, and a
+        // gap-3 end (Windows' word end, near enough).
+        let room = (self.wall_bar - GLASS_TOP - bar::PICTURE as f32 - SPACE_100 - 1.0 - SPACE_150).floor();
         if (!typing && self.query.is_empty()) || room < 1.0 {
             self.words_pic = None;
             return;

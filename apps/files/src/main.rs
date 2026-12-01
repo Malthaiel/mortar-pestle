@@ -1045,15 +1045,8 @@ impl Files {
     fn top<'a>(&'a self, id: window::Id, w: &'a Win) -> Element<'a, Message> {
         let c = self.colours;
         let pic = &self.pictures;
-        let button = |p: &Pair, m: Message, on: bool| -> Element<'a, Message> {
-            let item = bar::icon(p.get(false));
-            // Nowhere to go: faded, as another month's day.
-            if on { mouse_area(item).on_press(m).interaction(mouse::Interaction::Pointer).into() } else { bar::faded(p.get(false)) }
-        };
-        let (back, forward) = (!w.back.is_empty(), !w.forward.is_empty());
-        let history = Bar::new(vec![button(&pic.back, Message::Back(id), back), button(&pic.forward, Message::Forward(id), forward)], vec![bar::icon(pic.back.get(true)), bar::icon(pic.forward.get(true))], None, None, &c)
-            .across()
-            .skip([(!back).then_some(0), (!forward).then_some(1)].into_iter().flatten().collect());
+        // Nowhere to go: greyed out.
+        let history = Bar::new(vec![bar::picture(&pic.back, (!w.back.is_empty()).then_some(Message::Back(id))), bar::picture(&pic.forward, (!w.forward.is_empty()).then_some(Message::Forward(id)))], None, &c).across();
         // The path: Home and what's inside it, or the disk's top ("/") down.
         let home = mp_ui::desktop::home();
         let mut pieces: Vec<(String, PathBuf)> = Vec::new();
@@ -1069,37 +1062,24 @@ impl Files {
             at = at.join(part);
             pieces.push((part.to_string_lossy().into_owned(), at.clone()));
         }
-        let last = pieces.len() - 1;
-        let plain: Vec<Element<'a, Message>> = pieces
-            .iter()
-            .enumerate()
-            .map(|(i, (name, path))| {
-                let spot = (w.page == Page::Folder).then(|| Spot::Folder(path.clone()));
-                let m = mouse_area(bar::word(name.clone(), if i == last { c.on_surface } else { c.on_surface_variant })).on_press(Message::Go(id, path.clone())).interaction(mouse::Interaction::Pointer);
-                match spot {
-                    Some(s) => m.on_enter(Message::Spot(id, s.clone(), true)).on_exit(Message::Spot(id, s, false)).into(),
-                    None => m.into(),
+        let items = pieces
+            .into_iter()
+            .map(|(name, path)| {
+                let item = bar::words(name, Some(Message::Go(id, path.clone())));
+                // A drop on a piece moves the dragged files into that folder.
+                match (w.page == Page::Folder).then_some(Spot::Folder(path)) {
+                    Some(s) => item.wrap(move |face| mouse_area(face).on_enter(Message::Spot(id, s.clone(), true)).on_exit(Message::Spot(id, s, false)).into()),
+                    None => item,
                 }
             })
             .collect();
-        let lit: Vec<Element<'a, Message>> = pieces.iter().map(|(name, _)| bar::word(name.clone(), c.on_surface)).collect();
         let path: Element<'a, Message> = match &w.address {
             Some(t) => self.address_box(id, w, t),
-            None => container(Bar::new(plain, lit, None, None, &c).across()).width(Length::Fill).clip(true).into(),
+            None => container(Bar::new(items, None, &c).across()).width(Length::Fill).clip(true).into(),
         };
         // GNOME's split button: the picture swaps the view, the arrow opens its menu.
         let swap = if self.grid { &pic.rows } else { &pic.grid };
-        let view = Bar::new(
-            vec![
-                mouse_area(bar::icon(swap.get(false))).on_press(Message::Toggle).interaction(mouse::Interaction::Pointer).into(),
-                mouse_area(bar::icon(pic.down.get(false))).on_press(Message::Menu(id, !w.menu)).interaction(mouse::Interaction::Pointer).into(),
-            ],
-            vec![bar::icon(swap.get(true)), bar::icon(pic.down.get(true))],
-            None,
-            w.menu.then_some(1),
-            &c,
-        )
-        .across();
+        let view = Bar::new(vec![bar::picture(swap, Some(Message::Toggle)), bar::picture(&pic.down, Some(Message::Menu(id, !w.menu)))], w.menu.then_some(1), &c).across();
         let view = measured(view, move |r| Message::ViewButton(id, r));
         let mut top = row![history, path].spacing(SPACE_100).align_y(Alignment::Center);
         if w.page == Page::Bin {
@@ -1108,19 +1088,19 @@ impl Files {
         top.push(view).into()
     }
 
-    /// The address box (Ctrl+L): the Library's search box, its face `ground` on the
-    /// path bar's `wash` track while typing (as `Bar`'s pick), set in that track so the
-    /// words start where the first piece's did; `warn` when Enter found nothing.
+    /// The address box (Ctrl+L): the Library's search box, its face `surface_container`
+    /// on a `bar::track` while typing, its words 16 in (4 + 12), where the first path
+    /// piece's start; `error` when Enter found nothing.
     fn address_box<'a>(&'a self, id: window::Id, w: &'a Win, typed: &'a str) -> Element<'a, Message> {
         let c = self.colours;
         let (face, words) = if w.bad { (c.error, c.surface_container) } else { (c.surface_container, c.on_surface) };
         let input = mp_ui::field::on("", typed, words, &c).id(w.address_id.clone()).on_input(move |t| Message::Typed(id, t)).on_submit(Message::Submit(id));
-        let field = container(input).padding([0.0, SPACE_100]).width(Length::Fill).height(bar::SLOT).align_y(Alignment::Center).style(move |_| container::Style {
+        let field = container(input).padding([0.0, SPACE_150]).width(Length::Fill).height(bar::SLOT).align_y(Alignment::Center).style(move |_| container::Style {
             background: Some(face.into()),
             border: border::rounded(bar::SLOT / 2.0),
             ..Default::default()
         });
-        container(field).padding(SPACE_50).width(Length::Fill).height(bar::THICK).style(move |_| container::Style { background: Some(c.secondary_container.into()), border: border::rounded(bar::THICK / 2.0), ..Default::default() }).into()
+        bar::track(field, &c).width(Length::Fill).into()
     }
 
     fn menu_items(&self, id: window::Id) -> Vec<Item<'_, Message>> {

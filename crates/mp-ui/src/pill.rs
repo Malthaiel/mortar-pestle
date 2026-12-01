@@ -1,9 +1,10 @@
-//! The strip pills' highlight (his calls 2026-10-30): an accent pill that rests on
-//! one item, or on none (a button bar), and slides, on the rulebook's move as the workspace
+//! The side lists' highlight (his calls 2026-10-30): an accent pill that rests on
+//! one item, or on none, and slides, on the rulebook's move as the workspace
 //! selector's, to the one whose menu shows or to a new pick. The items are drawn plain,
 //! then a second, picked copy inside the pill's clip, so what it covers changes colour
 //! as it moves (the workspace selector's way, Caelestia's `Colouriser`). Down a column (a
-//! song list) or across a row (a button bar: Windows' `IconBar`, M&P Library step 3).
+//! side list) or across a row (the tabs' line, `under`). The button bars were its until
+//! Material Look step 7 (2026-12-01): `bar::Bar` is Material's connected button group.
 //! It moves as the Media tab's buttons pill (his call 2026-10-31): with nothing to rest
 //! on it fades in where it lands and fades out where it was. Since Noctalia Look step 6
 //! (his pick 2026-11-08) it no longer follows the pointer: the item under it gets a
@@ -74,8 +75,6 @@ pub struct Highlight<'a, Message> {
     patch: Color,
     /// Items sit side by side, not stacked.
     across: bool,
-    /// The pill's thickness, centred on the items; none = each item's own.
-    thick: Option<f32>,
     /// Its corner (and the patch's); none = fully round (`style::CORNER_FULL`, Caelestia's tab pill).
     corner: Option<f32>,
     /// Standing down: no pill (an item held to drag wears the accent itself, as
@@ -94,10 +93,10 @@ impl<'a, Message> Highlight<'a, Message> {
         Self { lit: Some(lit.into()), rest, held, ..Self::hover(plain, c) }
     }
 
-    /// The hover patch alone, no pill ever (a drop menu's rows): no lit copy is built.
+    /// The hover patch alone, no pill ever (Notes' vault switcher): no lit copy is built.
     pub fn hover(plain: impl Into<Element<'a, Message>>, c: &Colours) -> Self {
         let (accent, patch) = (c.secondary_container, mix(c.surface_container, c.on_surface, HOVER));
-        Self { plain: plain.into(), lit: None, rest: None, held: None, accent, patch, across: false, thick: None, corner: None, off: false, skip: Vec::new(), under: None, grid: false }
+        Self { plain: plain.into(), lit: None, rest: None, held: None, accent, patch, across: false, corner: None, off: false, skip: Vec::new(), under: None, grid: false }
     }
 
     pub fn across(mut self) -> Self {
@@ -105,14 +104,9 @@ impl<'a, Message> Highlight<'a, Message> {
         self
     }
 
-    /// The pill's colour, when it lies on something other than the card (`bar::Bar`'s track).
+    /// The pill's colour, when not the side lists' `secondary_container` (the tabs' line).
     pub fn accent(mut self, accent: Color) -> Self {
         self.accent = accent;
-        self
-    }
-
-    pub fn thick(mut self, thick: f32) -> Self {
-        self.thick = Some(thick);
         self
     }
 
@@ -255,16 +249,11 @@ impl<Message> Widget<Message, Theme, Renderer> for Highlight<'_, Message> {
         let s = tree.state.downcast_ref::<State>();
         let b = layout.bounds();
         let corner = self.corner.unwrap_or(CORNER_FULL);
-        // Noctalia's hover, under the items: the item's square, the pill's thickness across.
+        // Noctalia's hover, under the items: the item's own box.
         let picked = self.held.or(self.rest);
         let hovered = s.hover.filter(|&i| !self.off && Some(i) != picked).and_then(|i| items(plain, self.grid).get(i).copied());
         if let Some(item) = hovered {
-            let patch = match (self.thick, self.across) {
-                (Some(t), true) => Rectangle { y: b.y + (b.height - t) / 2.0, height: t, ..item },
-                (Some(t), false) => Rectangle { x: b.x + (b.width - t) / 2.0, width: t, ..item },
-                (None, _) => item,
-            };
-            let patch = snap(patch);
+            let patch = snap(item);
             if let Some(view) = patch.intersection(viewport) {
                 renderer.with_layer(snap(view), |renderer| {
                     renderer.fill_quad(renderer::Quad { bounds: patch, border: border::rounded(corner), ..Default::default() }, self.patch);
@@ -278,10 +267,9 @@ impl<Message> Widget<Message, Theme, Renderer> for Highlight<'_, Message> {
             return;
         }
         let (start, along) = (py.value(now), ph.value(now));
-        let (cross, thick) = match (self.thick, &s.across) {
-            (Some(t), _) => ((if self.across { b.height } else { b.width } - t) / 2.0, t),
-            (None, Some((px, pw))) if self.grid => (px.value(now), pw.value(now)),
-            (None, _) => s.cross,
+        let (cross, thick) = match &s.across {
+            Some((px, pw)) if self.grid => (px.value(now), pw.value(now)),
+            _ => s.cross,
         };
         let pill = if self.across { Rectangle { x: b.x + start, y: b.y + cross, width: along, height: thick } } else { Rectangle { x: b.x + cross, y: b.y + start, width: thick, height: along } };
         let (pill, radius) = match self.under {

@@ -334,7 +334,7 @@ impl Hours {
         };
         let r = self.laid(s.drag, b)[i].0;
         let held = s.drag.is_some_and(|d| d.what == Grab::Move(i));
-        corners.aim([BLOCK; 4], held.then_some(BLOCK_HELD), r.width.min(r.height) / 2.0, s.now);
+        corners.aim([BLOCK; 4], held.then_some([BLOCK_HELD; 4]), r.width.min(r.height) / 2.0, s.now);
         if corners.moving(s.now) {
             shell.request_redraw();
         } else if !held {

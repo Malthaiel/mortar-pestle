@@ -32,8 +32,8 @@
 //! Caelestia's, and delete (to the Bin, no question: his call 2026-11-03). Colours as his
 //! Windows box: no red.
 
-use iced::widget::{column, container, image, mouse_area, row, space, text};
-use iced::{Alignment, Color, Element, Length, Point, Rectangle, mouse};
+use iced::widget::{column, container, image, row, space, text};
+use iced::{Alignment, Color, Element, Length, Point, Rectangle};
 use mp_ui::bar::{self, Bar};
 use mp_ui::icon::{self, Pair};
 use mp_ui::measured::measured;
@@ -220,7 +220,7 @@ fn full<'a>(t: &Tools<'a>) -> Element<'a, Tool> {
     let button = |picture: &Pair, on: bool, tool: Option<Tool>| {
         let (face, words) = if on { (c.primary, c.on_primary) } else { (c.secondary_container, c.on_surface) };
         let picture = image(picture.get(on)).width(ICON as f32).height(ICON as f32).opacity(if tool.is_some() { 1.0 } else { DISABLED });
-        let look = Look { face, words, rest: [if on { CORNER_MEDIUM } else { CORNER_FULL }; 4], held: Some(CORNER_SMALL) };
+        let look = Look { face, words, rest: [if on { CORNER_MEDIUM } else { CORNER_FULL }; 4], held: Some([CORNER_SMALL; 4]) };
         press::item(picture, look, tool, Width::Fill)
     };
     // A row of them; a gear's says where it was laid out, for its menu.
@@ -260,8 +260,7 @@ fn head<'a>(t: &Tools<'a>, picture: &image::Handle, title: &'a str, state: Optio
     let line = |words: String, size: f32, colour: Color| text(words).size(size).font(MEDIUM).line_height(LINE_TIGHT).color(colour);
     let words = column![line(title.to_string(), BODY, c.on_surface)].push(state.map(|s| line(s, SMALL, c.on_surface_variant)));
     let swatch = &t.pictures.swatch;
-    let plain = mouse_area(bar::icon(swatch.get(false))).on_press(Tool::Swatch(l)).interaction(mouse::Interaction::Pointer);
-    let swatch = Bar::new(vec![plain.into()], vec![bar::icon(swatch.get(true))], t.shown[l].then_some(0), None, &c).across();
+    let swatch = Bar::new(vec![bar::picture(swatch, Some(Tool::Swatch(l)))], t.shown[l].then_some(0), &c).across();
     let picture = image(picture.clone()).width(ICON_LG as f32).height(ICON_LG as f32);
     row![picture, words, space::horizontal(), swatch].spacing(SPACE_100).align_y(Alignment::Center).into()
 }
@@ -279,7 +278,7 @@ fn list<'a>(t: &Tools<'a>, l: usize) -> Element<'a, Tool> {
     } else {
         // A row's button: a bare face, the hover patch round it.
         let face = |picture: &image::Handle, tool: Tool| {
-            let look = Look { face: Color::TRANSPARENT, words: c.on_surface, rest: [CORNER_FULL; 4], held: Some(CORNER_SMALL) };
+            let look = Look { face: Color::TRANSPARENT, words: c.on_surface, rest: [CORNER_FULL; 4], held: Some([CORNER_SMALL; 4]) };
             container(press::button(image(picture.clone()).width(ICON as f32).height(ICON as f32), look, Some(tool)).height(CONTROL)).width(CONTROL)
         };
         let rows = saved.iter().enumerate().map(|(i, s)| {
