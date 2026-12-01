@@ -151,7 +151,7 @@ pub struct Pictures {
 
 impl Pictures {
     pub fn new(c: &Colours) -> Self {
-        let pair = |svg: &[u8]| Pair::new(svg, style::ICON, c.on_surface, c.on_surface);
+        let pair = |svg: &'static [u8]| Pair::new(svg, style::ICON, c.on_surface, c.on_surface);
         Self {
             plus: pair(pic!("bx-plus-big")),
             check: Pair::new(pic!("bx-check"), style::ICON, c.on_primary, c.on_primary),

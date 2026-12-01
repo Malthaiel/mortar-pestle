@@ -116,8 +116,8 @@ pub struct Pictures {
 
 impl Pictures {
     pub fn new(c: &mp_ui::colours::Colours) -> Self {
-        let pair = |svg: &[u8]| Pair::new(svg, ICON, c.on_surface, c.on_surface);
-        let readout = |svg: &[u8]| Pair::new(svg, ICON_LG, c.on_surface, c.on_primary);
+        let pair = |svg: &'static [u8]| Pair::new(svg, ICON, c.on_surface, c.on_surface);
+        let readout = |svg: &'static [u8]| Pair::new(svg, ICON_LG, c.on_surface, c.on_primary);
         Self {
             year: readout(pic!("bx-calendar")),
             save: pair(pic!("bx-bookmark-alt")),

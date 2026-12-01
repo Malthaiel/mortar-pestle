@@ -104,7 +104,7 @@ const SIDE_MOST: f32 = 600.0;
 /// Each page's picture in the side list, `ink` on its `wash` circle, `on_accent` on the
 /// picked page's `accent` one (`apps/settings/assets/README.md`).
 fn page_pictures(c: &Colours) -> [Pair; 5] {
-    let svgs: [&[u8]; 5] = [pic!("bx-image"), pic!("bx-keyboard"), pic!("bx-desktop"), pic!("bx-sidebar"), pic!("bx-microphone")];
+    let svgs: [&'static [u8]; 5] = [pic!("bx-image"), pic!("bx-keyboard"), pic!("bx-desktop"), pic!("bx-sidebar"), pic!("bx-microphone")];
     svgs.map(|d| Pair::new(d, ICON_LG, c.on_surface, c.on_primary))
 }
 

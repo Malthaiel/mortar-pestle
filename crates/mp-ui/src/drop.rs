@@ -1,37 +1,69 @@
-//! The in-window drop-down (approved 2026-10-31, chat 28): Windows' `CandySelect`
-//! menu, which IS its right-click menu (`ContextMenuRoot`), held to the rulebook and
-//! drawn like the strip's menu rows (`menu::Rows`): an icon and a name a row, the
-//! hover patch under the pointed-at one (`pill::Highlight::hover`), a check on the picked (several can
-//! be), a section header, a line between sections. It opens centred under its
-//! button, 4 below it (`DROP_GAP`), or at the pointer for a right-click (Windows'
-//! `openContextMenu` at the click); a click anywhere off it closes it (`layer`).
-//! Sizes and lines Noctalia's (`lib/ui/controls/context_menu.cpp`, its popup chrome;
-//! his picks 2026-11-09): rows 32, names 13, 8 in from the sides, a picture 4 from
-//! its name, 6 round the rows, a section break 10; `layer`'s menu raised to Material's
-//! menu level (`elevation::MENU`), no line round it (his ask 2026-11-09, late). The pictures stay 16
-//! (the buttons' own; Noctalia's menu marks are 12). A list of values (the calendar's
-//! times, Calendar Panel step 5) has rows with no picture (`Plain`); a row's picture can
-//! be a letter of a picture font (`Letter`: Notes' Boxicons, Notes Icons plan step 2); a
-//! menu longer than `MOST` rows, or than its window, scrolls (the shared list's bar and
-//! glide), and `show` opens it at its picked row. `header` is a section's name, for
-//! another list of choices (Notes' picture picker).
+//! The in-window drop-down and right-click menu (approved 2026-10-31, chat 28: Windows'
+//! `CandySelect` menu, which IS its right-click menu, `ContextMenuRoot`), drawn as
+//! Material 3 Expressive's menu since Material Look step 3 (his picks 2026-12-01; the
+//! Material Sheet's Menus rows, `MenuTokens`, `SegmentedMenuTokens` and
+//! `StandardMenuTokens`; where they leave a number out, Compose's own `Menu.kt` and
+//! `MenuDefaults.kt` at the sheet's pinned androidx commit).
+//!
+//! Its rows come in sections (Compose's `DropdownMenuGroup`): each a card of its own on
+//! `surface_container_low`, raised to the menu level (`elevation::MENU`), 2 apart,
+//! corners 16 at the menu's ends and 8 where two meet; a section after the first starts
+//! at a `Header`, its name (`DropdownMenuGroupLabel`). A row is Material's menu item on
+//! the shared button (`press::button`): 44 tall, a picture 20, its name in body large,
+//! 16 in from both sides and 12 from its pictures, 4 in from its card's sides; Material's
+//! hover and press layers on it in place; corners 12 at its section's ends and 4 between
+//! (4 all round when alone); a picked row `tertiary_container`, its words and pictures
+//! `on_tertiary_container`, corners 12 (one with no picture takes the check as its
+//! picture, Compose's `selectedLeadingIcon`). It acts on the release, as Material's.
+//! Not copied: a section's corners tightening to 8 once the pointer has been in it and
+//! left (`MenuGroupShapes.inactiveShape`).
+//!
+//! It opens where its caller puts it (under its button, or at the pointer for a
+//! right-click, Windows' `openContextMenu`), whole at once, and shuts at once: not
+//! Compose's grow from 80% and fade in (his call 2026-12-01, after seeing it: "just make
+//! it appear instantly"). A click anywhere off it closes it (`layer`). A list of values
+//! (the calendar's times, Calendar Panel step 5) has rows with no picture (`Plain`); a
+//! row's picture can be a letter of a picture font (`Letter`: Notes' Boxicons, Notes
+//! Icons plan step 2); a menu longer than `MOST` rows, or than its window, scrolls (the
+//! shared list's bar and glide), and `show` opens it at its picked row. `header` is a
+//! section's name, for another list of choices too (Notes' picture picker).
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use iced::advanced::text;
 use iced::widget::scrollable::AbsoluteOffset;
-use iced::widget::{Id, Row as Across, column, container, image, mouse_area, opaque, operation, pin, row, space, text as label};
-use iced::{Alignment, Element, Font, Length, Padding, Pixels, Point, Size, Task, border};
+use iced::widget::{Id, Row as Across, column, container, image, mouse_area, opaque, operation, pin, space, text as label};
+use iced::{Alignment, Color, Element, Font, Length, Padding, Pixels, Point, Size, Task, border};
 
 use crate::colours::Colours;
 use crate::elevation;
-use crate::pill::Highlight;
+use crate::press::{self, Look};
 use crate::scroll;
-use crate::style::{CONTROL_SM, SPACE_50, SPACE_100, SPACE_150, ICON, ICON_SM, LINE_TIGHT, MENU_INSET, MENU_RULE, CORNER_LARGE, CORNER_MEDIUM, SMALL, STROKE};
-use crate::{BOLD, MEDIUM};
+use crate::style::{BODY_LARGE, CORNER_EXTRA_SMALL, CORNER_LARGE, CORNER_MEDIUM, CORNER_SMALL, ICON_LG, LABEL_LARGE, Role, SPACE_25, SPACE_50, SPACE_150, SPACE_200};
+use crate::words;
 
 pub use crate::icon::Pair;
+
+/// A row's height (`SegmentedMenuTokens.Item`).
+const ROW: f32 = 44.0;
+/// Its words in from its sides (`ItemLeadingSpace`, `ItemTrailingSpace`).
+const ROW_IN: f32 = SPACE_200;
+/// Between its pictures and its words (`ItemBetweenSpace`).
+const ROW_GAP: f32 = SPACE_150;
+/// Its pictures (`ItemLeadingIconSize`, `ItemTrailingIconSize`).
+const PICTURE: u32 = ICON_LG;
+/// Its words (`ItemLabelTextFont`).
+const NAME: Role = BODY_LARGE;
+/// The rows in from their card's sides and ends (Compose's
+/// `DropdownMenuSelectableItemPadding`, `DropdownMenuGroupVerticalPadding`).
+const SIDE: f32 = SPACE_50;
+const END: f32 = SPACE_25;
+/// Sections apart (`SegmentedGap`).
+const GAP: f32 = SPACE_25;
+/// A row at least and at most this wide (Compose's `DropdownMenuItemDefaultMinWidth`,
+/// `DropdownMenuItemDefaultMaxWidth`); a longer name is cut.
+const NARROWEST: f32 = 112.0;
+const WIDEST: f32 = 280.0;
 
 /// Where the pointer is, kept by the event listener with no message: a right-click's
 /// menu opens there (iced hands a right press no place, and a message a move would
@@ -78,17 +110,13 @@ pub fn at_pointer<M>(items: &[Item<'_, M>], at: Point, window: Size) -> Point {
 }
 
 /// The menu at `at`, kept inside the window, over a layer the size of it: a click
-/// anywhere off the menu sends `close`. Raised to Material's menu level;
-/// `menu` alone, in a page (the recorder's), has none.
+/// anywhere off the menu sends `close`.
 pub fn layer<'a, M: Clone + 'a>(items: Vec<Item<'a, M>>, check: Option<&Pair>, c: Colours, at: Point, window: Size, close: M) -> Element<'a, M> {
     let wide = width(&items);
     let (whole, tall) = (full(&items), height(&items).min(window.height));
     let x = at.x.clamp(0.0, (window.width - wide).max(0.0)).round();
     let y = at.y.clamp(0.0, (window.height - tall).max(0.0)).round();
-    let rows = rows(items, check, c);
-    // Longer than it shows: its rows scroll, a gap in from its rounded ends.
-    let inside = if whole > tall { scroll::smooth(scroll::list(rows, c).id(list_id()).height(tall - 2.0 * MENU_INSET)) } else { rows };
-    let shown = opaque(elevation::raised(container(inside).padding(MENU_INSET).width(wide), c.surface_container, CORNER_LARGE, elevation::MENU));
+    let shown = opaque(sections(items, check, c, wide, (whole > tall).then_some(tall)));
     mouse_area(pin(shown).x(x).y(y).width(Length::Fill).height(Length::Fill)).on_press(close.clone()).on_right_press(close).into()
 }
 
@@ -96,7 +124,7 @@ pub struct Row<'a, M> {
     pub icon: Pair,
     /// Its name: a fixed word, or one of yours (a playlist's).
     pub label: &'a str,
-    /// A small picture right after the name (the sort's direction).
+    /// A picture at the row's end (the sort's direction).
     pub after: Option<Pair>,
     pub picked: bool,
     pub pick: M,
@@ -109,8 +137,7 @@ pub struct Plain<'a, M> {
     pub pick: M,
 }
 
-/// A row whose picture is a letter of a picture font (Notes' Boxicons, `icons::letter`),
-/// drawn the pictures' size in `ink`.
+/// A row whose picture is a letter of a picture font (Notes' Boxicons, `icons::letter`).
 pub struct Letter<'a, M> {
     pub letter: char,
     pub font: Font,
@@ -144,33 +171,43 @@ struct Line<'a, M> {
 /// The most rows a menu shows at once; a longer one scrolls.
 pub const MOST: usize = 12;
 
-/// The menu's width as `layer` shows it: its widest row, measured (a header is
-/// always narrower).
+/// A name's width as drawn.
+fn name_width(s: &str) -> f32 {
+    words::width_in(s, NAME.size, NAME.font())
+}
+
+/// A row's pictures and the gaps beside them: at its start, and at its end.
+fn pictures(start: bool, end: bool) -> f32 {
+    (start as u8 + end as u8) as f32 * (PICTURE as f32 + ROW_GAP)
+}
+
+/// The menu's width as `layer` shows it: its widest row or header, each within
+/// `NARROWEST`..`WIDEST`, and the cards' sides.
 pub fn width<M>(items: &[Item<'_, M>]) -> f32 {
     let widest = items
         .iter()
-        .filter_map(|item| match item {
-            Item::Row(r) => Some(ICON as f32 + SPACE_50 + crate::words::shaped(r.label, SMALL, text::Shaping::Auto) + if r.after.is_some() { SPACE_50 + ICON_SM as f32 } else { 0.0 }),
-            Item::Letter(r) => Some(ICON as f32 + SPACE_50 + crate::words::shaped(r.label, SMALL, text::Shaping::Auto)),
-            Item::Plain(p) => Some(crate::words::shaped(p.label, SMALL, text::Shaping::Auto)),
-            Item::Header(_) => None,
+        .map(|item| match item {
+            Item::Row(r) => 2.0 * ROW_IN + pictures(true, r.after.is_some()) + name_width(r.label),
+            Item::Letter(r) => 2.0 * ROW_IN + pictures(true, false) + name_width(r.label),
+            Item::Plain(p) => 2.0 * ROW_IN + pictures(p.picked, false) + name_width(p.label),
+            Item::Header(h) => SPACE_150 + words::width_in(h, LABEL_LARGE.size, LABEL_LARGE.font()) + SPACE_50 - 2.0 * SIDE,
         })
         .fold(0.0, f32::max);
-    // Inset, row pad, (icon, gap,) name, gap, check, row pad, inset.
-    (2.0 * MENU_INSET + SPACE_100 + widest + SPACE_150 + ICON as f32 + SPACE_100).ceil()
+    (2.0 * SIDE + widest.clamp(NARROWEST, WIDEST)).ceil()
 }
 
-/// The menu's height as `layer` shows it: the inset, a row or header a small
-/// control high, a section break before every header but a first one; at most
-/// `MOST` rows.
+/// The menu's height as `layer` shows it: every section's ends, headers and rows, and
+/// the gaps between sections; at most `MOST` rows.
 pub fn height<M>(items: &[Item<'_, M>]) -> f32 {
-    full(items).min(2.0 * MENU_INSET + MOST as f32 * CONTROL_SM)
+    full(items).min(2.0 * END + MOST as f32 * ROW)
 }
 
 /// The menu's height with every row shown.
 fn full<M>(items: &[Item<'_, M>]) -> f32 {
-    let breaks = items.iter().skip(1).filter(|i| matches!(i, Item::Header(_))).count() as f32;
-    2.0 * MENU_INSET + items.len() as f32 * CONTROL_SM + breaks * MENU_RULE
+    let headers = items.iter().filter(|i| matches!(i, Item::Header(_))).count();
+    let sections = 1 + items.iter().skip(1).filter(|i| matches!(i, Item::Header(_))).count();
+    let rows = items.len() - headers;
+    sections as f32 * 2.0 * END + (sections - 1) as f32 * GAP + headers as f32 * HEADER + rows as f32 * ROW
 }
 
 /// A long menu's scrolling rows: one menu shows at a time, so one name.
@@ -181,75 +218,94 @@ fn list_id() -> Id {
 /// The long menu showing, scrolled to row `i` (a list of values, no headers), it a few
 /// rows from the top: a list of times opens at the time set.
 pub fn show<T>(i: usize) -> Task<T> {
-    let y = i.saturating_sub(MOST / 2 - 1) as f32 * CONTROL_SM;
+    let y = i.saturating_sub(MOST / 2 - 1) as f32 * ROW;
     operation::scroll_to(list_id(), AbsoluteOffset { x: None, y: Some(y) })
 }
 
-pub fn menu<'a, M: Clone + 'a>(items: Vec<Item<'a, M>>, check: Option<&Pair>, c: Colours) -> Element<'a, M> {
-    container(rows(items, check, c)).padding(MENU_INSET).style(move |_| container::Style { background: Some(c.surface_container.into()), border: border::rounded(CORNER_LARGE), ..Default::default() }).into()
-}
-
-/// The menu's rows, sections and headers, with nothing round them.
-fn rows<'a, M: Clone + 'a>(items: Vec<Item<'a, M>>, check: Option<&Pair>, c: Colours) -> Element<'a, M> {
-    let mut parts: Vec<Element<'a, M>> = Vec::new();
-    // A section's rows, pictured or plain.
-    let mut group: Vec<Line<'a, M>> = Vec::new();
-    let flush = |group: &mut Vec<Line<'a, M>>, parts: &mut Vec<Element<'a, M>>| {
-        if group.is_empty() {
-            return;
-        }
-        let rows = std::mem::take(group);
-        let plain: Element<'a, M> = column(rows.iter().map(|r| {
-            let words = label(r.label).size(SMALL).font(MEDIUM).line_height(LINE_TIGHT).color(c.on_surface).wrapping(label::Wrapping::None);
-            let picture = r.icon.as_ref().map(|icon| -> Element<'a, M> {
-                match icon {
-                    Picture::Drawn(p) => image(p.get(false)).width(ICON as f32).height(ICON as f32).into(),
-                    Picture::Letter(l, font) => label(l.to_string()).font(*font).size(ICON as f32).line_height(Pixels(ICON as f32)).color(c.on_surface).width(ICON as f32).wrapping(label::Wrapping::None).into(),
-                }
-            });
-            let mut name = Across::new().push(picture).push(words).spacing(SPACE_50).align_y(Alignment::Center);
-            if let Some(after) = &r.after {
-                name = name.push(image(after.get(false)).width(ICON_SM as f32).height(ICON_SM as f32));
-            }
-            let mut line = row![name, space::horizontal()].align_y(Alignment::Center);
-            if let (true, Some(check)) = (r.picked, check) {
-                line = line.push(container(image(check.get(false)).width(ICON as f32).height(ICON as f32)).padding(Padding { left: SPACE_150, ..Padding::ZERO }));
-            }
-            let cell = container(line).padding([0.0, SPACE_100]).height(CONTROL_SM).width(Length::Fill).align_y(Alignment::Center);
-            mouse_area(cell).on_press(r.pick.clone()).interaction(iced::mouse::Interaction::Pointer).into()
-        }))
-        .into();
-        parts.push(Highlight::hover(plain, &c).corner(CORNER_MEDIUM).into());
-    };
+/// The menu's sections, each a card `wide` across, 2 apart; scrolled within `most` when
+/// it is longer (one section's rows inside its card, several sections whole).
+fn sections<'a, M: Clone + 'a>(items: Vec<Item<'a, M>>, check: Option<&Pair>, c: Colours, wide: f32, most: Option<f32>) -> Element<'a, M> {
+    // Each section: its name, if it has one, and its rows.
+    let mut groups: Vec<(Option<&'static str>, Vec<Line<'a, M>>)> = vec![(None, Vec::new())];
     for item in items {
-        match item {
-            Item::Row(r) => group.push(Line { icon: Some(Picture::Drawn(r.icon)), label: r.label, after: r.after, picked: r.picked, pick: r.pick }),
-            Item::Plain(p) => group.push(Line { icon: None, label: p.label, after: None, picked: p.picked, pick: p.pick }),
-            Item::Letter(l) => group.push(Line { icon: Some(Picture::Letter(l.letter, l.font)), label: l.label, after: None, picked: false, pick: l.pick }),
+        let line = match item {
             Item::Header(h) => {
-                let first = parts.is_empty() && group.is_empty();
-                flush(&mut group, &mut parts);
-                if !first {
-                    // A section break draws one line (Windows' separator + header), on a
-                    // whole pixel of Noctalia's 10 (it centres it at 4.5).
-                    let line = container(space()).height(STROKE).width(Length::Fill).style(move |_| container::background(c.outline_variant));
-                    parts.push(container(line).padding(Padding { top: SPACE_50, ..Padding::ZERO }).height(MENU_RULE).into());
+                let last = groups.last_mut().expect("a section");
+                if last.0.is_none() && last.1.is_empty() {
+                    last.0 = Some(h);
+                } else {
+                    groups.push((Some(h), Vec::new()));
                 }
-                parts.push(header(h, &c));
+                continue;
             }
-        }
+            Item::Row(r) => Line { icon: Some(Picture::Drawn(r.icon)), label: r.label, after: r.after, picked: r.picked, pick: r.pick },
+            Item::Plain(p) => Line { icon: None, label: p.label, after: None, picked: p.picked, pick: p.pick },
+            Item::Letter(l) => Line { icon: Some(Picture::Letter(l.letter, l.font)), label: l.label, after: None, picked: false, pick: l.pick },
+        };
+        groups.last_mut().expect("a section").1.push(line);
     }
-    flush(&mut group, &mut parts);
-    column(parts).into()
+    let n = groups.len();
+    let cards: Vec<Element<'a, M>> = groups
+        .into_iter()
+        .enumerate()
+        .map(|(g, (name, lines))| {
+            let count = lines.len();
+            let rows: Element<'a, M> = column(lines.into_iter().enumerate().map(|(i, line)| row(line, i, count, check, &c))).padding([0.0, SIDE]).into();
+            let rows = match most {
+                Some(most) if n == 1 => scroll::smooth(scroll::list(rows, c).id(list_id()).height(most - 2.0 * END - if name.is_some() { HEADER } else { 0.0 })),
+                _ => rows,
+            };
+            let inside = column![name.map(|h| header(h, &c)), rows].padding([END, 0.0]).width(wide);
+            let [top_left, top_right, bottom_right, bottom_left] = press::joined_ends(g, n, CORNER_LARGE, CORNER_SMALL);
+            elevation::raised(inside, c.surface_container_low, border::Radius { top_left, top_right, bottom_right, bottom_left }, elevation::MENU)
+        })
+        .collect();
+    let all = column(cards).spacing(GAP);
+    match most {
+        Some(most) if n > 1 => scroll::smooth(scroll::list(all, c).id(list_id()).height(most)),
+        _ => all.into(),
+    }
 }
 
-/// A `header`'s height: a small control's.
-pub const HEADER: f32 = CONTROL_SM;
+/// Row `i` of its section's `n`.
+fn row<'a, M: Clone + 'a>(line: Line<'a, M>, i: usize, n: usize, check: Option<&Pair>, c: &Colours) -> Element<'a, M> {
+    let (words, ink) = if line.picked { (c.on_tertiary_container, c.on_tertiary_container) } else { (c.on_surface, c.on_surface_variant) };
+    // A picked row with no picture takes the check as one (`selectedLeadingIcon`).
+    let icon = match (line.icon, line.picked, check) {
+        (None, true, Some(check)) => Some(Picture::Drawn(check.clone())),
+        (icon, ..) => icon,
+    };
+    let room = WIDEST - 2.0 * ROW_IN - pictures(icon.is_some(), line.after.is_some());
+    let picture = icon.map(|icon| -> Element<'a, M> {
+        match icon {
+            Picture::Drawn(p) => image(p.tinted(PICTURE, ink)).width(PICTURE as f32).height(PICTURE as f32).into(),
+            Picture::Letter(l, font) => label(l.to_string()).font(font).size(PICTURE as f32).line_height(Pixels(PICTURE as f32)).color(ink).width(PICTURE as f32).wrapping(label::Wrapping::None).into(),
+        }
+    });
+    let name = label(words::fit(line.label, room, name_width)).size(NAME.size).font(NAME.font()).line_height(Pixels(NAME.line)).color(words).wrapping(label::Wrapping::None);
+    let mut across = Across::new().push(picture).push(name).spacing(ROW_GAP).align_y(Alignment::Center).width(Length::Fill);
+    if let Some(after) = &line.after {
+        across = across.push(space::horizontal()).push(image(after.tinted(PICTURE, ink)).width(PICTURE as f32).height(PICTURE as f32));
+    }
+    let rest = match (line.picked, n) {
+        (true, _) => [CORNER_MEDIUM; 4],
+        (false, 1) => [CORNER_EXTRA_SMALL; 4],
+        (false, _) => press::joined_ends(i, n, CORNER_MEDIUM, CORNER_EXTRA_SMALL),
+    };
+    // At rest the face is the picked colour see-through, so it fades in only by its alpha.
+    let face = if line.picked { c.tertiary_container } else { Color { a: 0.0, ..c.tertiary_container } };
+    press::button(across, Look { face, words, rest, held: None }, Some(line.pick)).padding([0.0, ROW_IN]).height(ROW).into()
+}
 
-/// A section's name: Noctalia's header, bold in the second text colour, `HEADER` high, a
-/// gap in (a menu's, a list of choices' such as Notes' picture picker).
+/// A `header`'s height (Compose's `DropdownMenuGroupDefaultMinHeight`).
+pub const HEADER: f32 = 32.0;
+
+/// A section's name (Compose's `DropdownMenuGroupLabel`): label large in `on_surface`,
+/// `HEADER` high, 12 in from its card's side (a menu's, or a list of choices' such as
+/// Notes' picture picker).
 pub fn header<'a, M: 'a>(words: &'a str, c: &Colours) -> Element<'a, M> {
-    container(label(words).size(SMALL).font(BOLD).line_height(LINE_TIGHT).color(c.on_surface_variant)).padding([0.0, SPACE_100]).height(HEADER).align_y(Alignment::Center).into()
+    let name = label(words).size(LABEL_LARGE.size).font(LABEL_LARGE.font()).line_height(Pixels(LABEL_LARGE.line)).color(c.on_surface).wrapping(label::Wrapping::None);
+    container(name).padding(Padding { left: SPACE_150, right: SPACE_50, ..Padding::ZERO }).height(HEADER).align_y(Alignment::Center).into()
 }
 
 #[cfg(test)]
@@ -257,10 +313,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn height_counts_items_and_a_break_before_each_later_header() {
-        let edge = 2.0 * MENU_INSET;
+    fn height_counts_sections_headers_and_rows() {
+        let plain = |label| Item::Plain(Plain { label, picked: false, pick: () });
+        let edge = 2.0 * END;
         assert_eq!(height::<()>(&[]), edge);
-        assert_eq!(height::<()>(&[Item::Header("a")]), edge + CONTROL_SM);
-        assert_eq!(height::<()>(&[Item::Header("a"), Item::Header("b"), Item::Header("c")]), edge + 3.0 * CONTROL_SM + 2.0 * MENU_RULE);
+        // A first header names the first section; each later one starts a section.
+        assert_eq!(height(&[Item::Header("a"), plain("x")]), edge + HEADER + ROW);
+        assert_eq!(height(&[plain("x"), Item::Header("b"), plain("y"), Item::Header("c"), plain("z")]), 3.0 * edge + 2.0 * GAP + 2.0 * HEADER + 3.0 * ROW);
+        let long: Vec<Item<'_, ()>> = (0..40).map(|_| plain("x")).collect();
+        assert_eq!(height(&long), edge + MOST as f32 * ROW, "a long one shows MOST rows");
     }
 }

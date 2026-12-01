@@ -579,7 +579,7 @@ struct Pictures {
 
 impl Pictures {
     fn new(c: &Colours) -> Self {
-        let mark = |svg: &[u8]| Pair::new(svg, ICON, c.on_surface, c.on_surface);
+        let mark = |svg: &'static [u8]| Pair::new(svg, ICON, c.on_surface, c.on_surface);
         Self {
             search: mp_ui::search::glass(c),
             view: [mark(pic!("bx-music")), mark(pic!("bx-file-detail")), mark(pic!("bx-grid"))],

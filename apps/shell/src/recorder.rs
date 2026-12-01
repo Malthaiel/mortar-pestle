@@ -112,7 +112,7 @@ pub struct Pictures {
 impl Pictures {
     pub fn new(c: &Colours) -> Self {
         let svg = |data: &[u8], size: u32, colour: Color| icon::svg(data, size, colour);
-        let face = |data: &[u8]| Pair::new(data, ICON, c.on_surface, c.on_primary);
+        let face = |data: &'static [u8]| Pair::new(data, ICON, c.on_surface, c.on_primary);
         Self {
             tile: svg(pic!("bx-camcoder"), ICON_LG, c.on_surface),
             image: svg(pic!("bx-image"), ICON_LG, c.on_surface),

@@ -106,8 +106,8 @@ struct Pictures {
 impl Pictures {
     fn new(c: &Colours) -> Self {
         // Buttons `ink`; the small marks (a folder's arrow, the switcher's) `muted`.
-        let p = |data: &[u8], size: u32| Pair::new(data, size, c.on_surface, c.on_surface);
-        let m = |data: &[u8], size: u32| Pair::new(data, size, c.on_surface_variant, c.on_surface);
+        let p = |data: &'static [u8], size: u32| Pair::new(data, size, c.on_surface, c.on_surface);
+        let m = |data: &'static [u8], size: u32| Pair::new(data, size, c.on_surface_variant, c.on_surface);
         Self {
             back: p(pic!("bx-chevron-left"), ICON),
             forward: p(pic!("bx-chevron-right"), ICON),

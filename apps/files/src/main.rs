@@ -120,7 +120,7 @@ struct Pictures {
 
 impl Pictures {
     fn new(c: &Colours, size: u32) -> Self {
-        let p = |data: &[u8]| Pair::new(data, ICON, c.on_surface, c.on_surface);
+        let p = |data: &'static [u8]| Pair::new(data, ICON, c.on_surface, c.on_surface);
         let kinds = KINDS.iter().map(|&kind| kind_picture(kind, size, c)).collect();
         Self {
             kinds,

@@ -82,7 +82,7 @@ pub struct Pictures {
 
 impl Pictures {
     pub fn new(c: &Colours) -> Self {
-        let tab = |data: &[u8]| Pair::new(data, mp_ui::style::ICON_LG, c.on_surface_variant, c.primary);
+        let tab = |data: &'static [u8]| Pair::new(data, mp_ui::style::ICON_LG, c.on_surface_variant, c.primary);
         Self {
             tabs: [tab(pic!("bx-file-detail")), tab(pic!("bx-globe"))],
             mic: Pair::new(pic!("bx-microphone"), ICON, c.on_surface, c.on_primary),

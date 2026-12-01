@@ -69,14 +69,38 @@ pub fn side_blank(picture: &image::Handle) -> (f32, f32) {
 pub struct Pair {
     plain: image::Handle,
     lit: image::Handle,
+    /// Its drawing (`pic!`), for a part that draws it in its own colours (`tinted`).
+    data: &'static [u8],
 }
 
+/// The pictures `Pair::tinted` drew: drawing, size, colour, picture.
+type Tinted = Vec<(usize, u32, [u8; 4], image::Handle)>;
+static TINTED: std::sync::Mutex<Tinted> = std::sync::Mutex::new(Vec::new());
+
 impl Pair {
-    pub fn new(data: &[u8], size: u32, plain: Color, lit: Color) -> Self {
-        Self { plain: svg(data, size, plain), lit: svg(data, size, lit) }
+    pub fn new(data: &'static [u8], size: u32, plain: Color, lit: Color) -> Self {
+        Self { plain: svg(data, size, plain), lit: svg(data, size, lit), data }
     }
 
     pub fn get(&self, lit: bool) -> image::Handle {
         if lit { self.lit.clone() } else { self.plain.clone() }
+    }
+
+    /// The picture at `size` in `colour`: a part's own colours, not the app's (a drop
+    /// menu's Material picture colours, `drop`). Drawn once and kept, as the drawing is
+    /// the app's own, never freed (`pic!`).
+    pub fn tinted(&self, size: u32, colour: Color) -> image::Handle {
+        let key = (self.data.as_ptr() as usize, size, colour.into_rgba8());
+        let mut kept = TINTED.lock().unwrap();
+        if let Some((.., handle)) = kept.iter().find(|(d, s, c, _)| (*d, *s, *c) == key) {
+            return handle.clone();
+        }
+        // A new colour set each time the theme changes: the old ones go.
+        if kept.len() >= 256 {
+            kept.clear();
+        }
+        let handle = svg(self.data, size, colour);
+        kept.push((key.0, key.1, key.2, handle.clone()));
+        handle
     }
 }

@@ -109,7 +109,7 @@ pub struct Pictures {
 
 impl Pictures {
     pub fn new(c: &Colours) -> Self {
-        let pair = |svg: &[u8]| Pair::new(svg, ICON, c.on_surface, c.on_surface);
+        let pair = |svg: &'static [u8]| Pair::new(svg, ICON, c.on_surface, c.on_surface);
         Self { replay: pair(pic!("bx-repeat")), sound: pair(pic!("bx-volume-full")), length: pair(pic!("bx-clock")), screen: pair(pic!("bx-desktop")), pointer: pair(pic!("bx-mouse")), check: pair(pic!("bx-check")) }
     }
 }

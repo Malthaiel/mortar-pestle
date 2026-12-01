@@ -54,8 +54,14 @@ pub struct Look {
 /// Row `i` of `n` stacked `style::SPACE_25` apart (Caelestia's `ConnectedRect`): the
 /// first `CORNER_EXTRA_LARGE` on top, the last underneath, `between` where two meet.
 pub fn joined(i: usize, n: usize, between: f32) -> [f32; 4] {
-    let top = if i == 0 { CORNER_EXTRA_LARGE } else { between };
-    let bottom = if i + 1 == n { CORNER_EXTRA_LARGE } else { between };
+    joined_ends(i, n, CORNER_EXTRA_LARGE, between)
+}
+
+/// `joined` with `ends` on the first's top and the last's bottom (Material's menu rows
+/// and sections, `drop`).
+pub fn joined_ends(i: usize, n: usize, ends: f32, between: f32) -> [f32; 4] {
+    let top = if i == 0 { ends } else { between };
+    let bottom = if i + 1 == n { ends } else { between };
     [top, top, bottom, bottom]
 }
 

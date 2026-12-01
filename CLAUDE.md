@@ -9,7 +9,7 @@ the tree and flag the drift.
 Native Linux apps (the live work since 2026-10-28; Linux Native Apps plan):
 
 - Build one app: `cargo build --release -p <package>` (`mp-shell`, `mp-player`, `mp-files`, `mp-settings`, `mp-notes`, `mp-browser`, `mp-replay`, `mp-voice`; shared crates `mp-theme`, `mp-ui`). `~/.local/bin/mp-*` are links into `target/release`, so the build is the install; `mp-theme` and `mp-wallpaper` are copies, re-install them.
-- Restart: the strip via `systemctl --user restart mp-shell` (never `setsid`), its log via `journalctl --user -u mp-shell`; other apps close + reopen.
+- Restart: the strip via `systemctl --user restart mp-shell` (never `setsid`), its log via `journalctl --user -u mp-shell`; other apps close + reopen, every window: Files and Notes run one program for all their windows, so a reopen while one is open only adds a window to the old build (2026-12-01). Check: `readlink /proc/$(pgrep -x mp-files)/exe` ends in `(deleted)` while an old build runs; close its windows with `niri msg action close-window --id <id>` (ids from `niri msg --json windows`) and start it with `niri msg action spawn -- mp-files`.
 - Tests: `cargo test -p <crate>` (e.g. `cargo test -p mp-files`). `mp-ui` alone does not build (no drawing engine is picked without an app): `cargo test --release -p mp-ui -p mp-shell`.
 - Memory gate: `ram_check` (limits in `~/.config/ram_check/limits`).
 - Closeout: `Infrastructure/Template/Close the Loop — Mortar & Pestle.md` in the Citadel vault.

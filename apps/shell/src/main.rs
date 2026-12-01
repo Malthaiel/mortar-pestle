@@ -335,10 +335,10 @@ struct Pictures {
 impl Pictures {
     fn new(colours: &Colours) -> Self {
         let bare = |svg: &[u8]| icon::svg(svg, style::BAR_ICON, colours.on_surface_variant);
-        let pair = |svg: &[u8]| icon::Pair::new(svg, style::BAR_ICON, colours.on_surface_variant, colours.on_surface);
+        let pair = |svg: &'static [u8]| icon::Pair::new(svg, style::BAR_ICON, colours.on_surface_variant, colours.on_surface);
         let power_buttons = power_pictures().iter().map(|svg| icon::svg(svg, style::ICON_XL, colours.on_surface)).collect();
         let plain = |svgs: &[&[u8]]| svgs.iter().map(|svg| bare(svg)).collect();
-        let pairs = |svgs: &[&[u8]]| svgs.iter().map(|svg| pair(svg)).collect();
+        let pairs = |svgs: &[&'static [u8]]| svgs.iter().map(|svg| pair(svg)).collect();
         let (network, bluetooth, speaker, weather, bt_devices) = (plain(&network_pictures()), pairs(&bluetooth_pictures()), pairs(&speaker_pictures()), plain(&weather_pictures()), pairs(&bluetooth_menu::devices()));
         let arrows = [icon::svg(pic!("bx-chevron-left"), style::ICON, colours.on_surface), icon::svg(pic!("bx-chevron-right"), style::ICON, colours.on_surface)];
         let bt_menu = bluetooth_menu::Pictures::new(colours);
@@ -1882,8 +1882,8 @@ impl Shell {
             .collect();
         windows.sort_by(|a, b| a.0.cmp(&b.0));
         let c = &self.colours;
-        let big = |svg: &[u8]| icon::Pair::new(svg, style::ICON_XL, c.on_surface, c.on_primary);
-        let tab = |svg: &[u8]| icon::Pair::new(svg, style::ICON_LG, c.on_surface_variant, c.primary);
+        let big = |svg: &'static [u8]| icon::Pair::new(svg, style::ICON_XL, c.on_surface, c.on_primary);
+        let tab = |svg: &'static [u8]| icon::Pair::new(svg, style::ICON_LG, c.on_surface_variant, c.primary);
         self.sharing = Some(Sharing {
             id,
             windows: windows.into_iter().map(|(_, w)| w).collect(),

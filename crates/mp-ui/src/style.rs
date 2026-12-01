@@ -182,11 +182,6 @@ pub const MENU_PAD: f32 = SPACE_100;
 /// The inset round a floating bar panel's insides: Noctalia's `panelPadding` (Noctalia
 /// Look step 7).
 pub const PANEL_PAD: f32 = 14.0;
-/// A drop menu (`drop::menu`, Noctalia's `lib/ui/controls/context_menu.cpp`): the
-/// inset round its rows (`kMenuPadding`) and a section break's height
-/// (`kSeparatorHeight`, the line in it).
-pub const MENU_INSET: f32 = 6.0;
-pub const MENU_RULE: f32 = 10.0;
 /// The gap between a panel's sections (the music box's, the side panel's, the calendar's
 /// boxes, and the music box's pages as they slide): Caelestia's dashboard's
 /// `Tokens.spacing.medium` (`modules/dashboard/Dash.qml` at `0e6da61`), his pick

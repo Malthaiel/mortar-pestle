@@ -45,27 +45,30 @@ impl Level {
     }
 }
 
-/// A card at `bounds`, corners `radius`, filled `face`, with `level`'s two shadows.
-pub fn draw(renderer: &mut Renderer, bounds: Rectangle, radius: f32, face: impl Into<Background>, level: Level) {
+/// A card at `bounds`, corners `radius` (one for all, or each its own), filled `face`,
+/// with `level`'s two shadows.
+pub fn draw(renderer: &mut Renderer, bounds: Rectangle, radius: impl Into<border::Radius>, face: impl Into<Background>, level: Level) {
+    let radius: border::Radius = radius.into();
     let ([kd, kb], [ad, ab, s]) = (level.key, level.ambient);
     let black = |a: f32| Color { a, ..Color::BLACK };
     let ambient = Shadow { color: black(AMBIENT_ALPHA), offset: Vector::new(0.0, ad), blur_radius: ab };
     let key = Shadow { color: black(KEY_ALPHA), offset: Vector::new(0.0, kd), blur_radius: kb };
     // CSS grows the corner by the spread too (each of ours is rounder than its spread).
-    renderer.fill_quad(renderer::Quad { bounds: bounds.expand(s), border: border::rounded(radius + s), shadow: ambient, ..Default::default() }, Color::TRANSPARENT);
+    let spread = border::Radius { top_left: radius.top_left + s, top_right: radius.top_right + s, bottom_right: radius.bottom_right + s, bottom_left: radius.bottom_left + s };
+    renderer.fill_quad(renderer::Quad { bounds: bounds.expand(s), border: border::rounded(spread), shadow: ambient, ..Default::default() }, Color::TRANSPARENT);
     renderer.fill_quad(renderer::Quad { bounds, border: border::rounded(radius), shadow: key, ..Default::default() }, face);
 }
 
 /// `inside` (laid out as it is, its own padding) on a card of `face`, corners `radius`,
 /// raised to `level`.
-pub fn raised<'a, Message: 'a>(inside: impl Into<Element<'a, Message>>, face: Color, radius: f32, level: Level) -> Element<'a, Message> {
-    Element::new(Raised { inside: inside.into(), face, radius, level })
+pub fn raised<'a, Message: 'a>(inside: impl Into<Element<'a, Message>>, face: Color, radius: impl Into<border::Radius>, level: Level) -> Element<'a, Message> {
+    Element::new(Raised { inside: inside.into(), face, radius: radius.into(), level })
 }
 
 struct Raised<'a, Message> {
     inside: Element<'a, Message>,
     face: Color,
-    radius: f32,
+    radius: border::Radius,
     level: Level,
 }
 
