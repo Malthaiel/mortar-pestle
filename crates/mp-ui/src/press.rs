@@ -1,24 +1,25 @@
-//! Caelestia's buttons (his ask 2026-11-22: Settings' side list and rows, the music
-//! box's five player buttons, the calendar's blocks; caelestia-dots/shell @0e6da61
-//! `components/controls/ButtonBase.qml`, `components/StateLayer.qml`,
-//! `plugin/src/Caelestia/Components/buttonrow.cpp`, `modules/nexus/common/ConnectedRect.qml`):
-//! a face whose corners ease (`motion::EFFECTS`, its `RadiusBehavior`) to `held` while a
-//! press lasts and to new rest corners when they change, its colour easing too
-//! (`StyledRect`'s colour animation); Material's state layer, its words' colour at `HOVER`
+//! Material's buttons (Material Look step 9, his picks 2026-12-01; first Caelestia's,
+//! his ask 2026-11-22: Settings' side list and rows, the music box's five player buttons,
+//! the calendar's blocks): a face whose corners ease to `held` while a press lasts and to
+//! new rest corners when they change, on default-effects (Compose `Button.kt` /
+//! `IconButton.kt`'s `shapeByInteraction`: "intentional here to prevent any bounce"), or
+//! on `morph`'s motion (a toggle button's fast-spatial, `ToggleButton.kt`: the bars); its
+//! colour changes at once (Compose animates no button's colour; his pick over the ease
+//! Caelestia's `StyledRect` had); Material's state layer, its words' colour at `HOVER`
 //! while the pointer is on it, `PRESS` while held (no ease); what it holds on top,
 //! centred; its message sent on a release over it after a press on it. A face with no
-//! message is a plain face: no patch, no press (Caelestia's rows with a control inside).
-//! Not copied: the ripple spreading from the press (our renderer can't keep a circle
-//! inside round corners without drawing it dot by dot).
+//! message is a plain face: no patch, no press (rows with a control inside).
+//! Not copied: the ripple (his call 2026-11-30, Material Look pick 18).
 //!
 //! `shared` leaves the press to what holds the face too: a `drag::Reorder` row lifts
 //! on a hold (the music box's playlist songs, his ask 2026-11-24); a release something
 //! else took (the drop) lets go of the face without sending its message.
 //!
-//! `row` lays several side by side as Caelestia's `ButtonRow`: the ones `Width::Fill`
-//! share the room the rest leave, and the one held grows `GROW` wider
-//! (`motion::SPATIAL_FAST`, its `FastSpatial`) while its neighbours give the room (one
-//! at an end all of it, one between two half). `joined` gives row `i` of `n` stacked
+//! `row` lays several side by side as Material's standard button group
+//! (`StandardButtonGroupSmallTokens`, Compose `ButtonGroup.kt`): `BETWEEN` apart, the ones
+//! `Width::Fill` sharing the room the rest leave, and the one held growing by `GROW` of
+//! its own width (`motion::SPATIAL_FAST`) while its neighbours give the room (one at an
+//! end all of it, one between two half). `joined` gives row `i` of `n` stacked
 //! rows its corners; `Corners` is the easing itself, for a part that draws its own faces
 //! (the calendar's hours).
 //!
@@ -33,11 +34,16 @@ use iced::{Border, Color, Element, Event, Length, Padding, Point, Rectangle, Ren
 
 use crate::icon::Pair;
 use crate::motion::{self, Tween};
-use crate::style::{SPACE_50, HOVER, ICON, PRESS, CORNER_EXTRA_LARGE};
+use crate::style::{CORNER_EXTRA_LARGE, HOVER, ICON, PRESS, SPACE_50, SPACE_150};
 
-/// How much wider a held button in a `row` grows: Caelestia's `shapeMorphExpansion`
-/// ("Apparently it's always 24px no matter the width of the button").
-pub const GROW: f32 = 24.0;
+/// How much of its own width a held button in a `row` grows by
+/// (`PressedItemWidthMultiplierPercent` 15, his pick 2026-12-01 over Caelestia's fixed 24).
+/// shortcut: Compose also caps the growth at the neighbour's padding (`animateWidth`'s
+/// compression limit); not copied, add it if a row's buttons ever get narrow.
+pub const GROW: f32 = 0.15;
+
+/// The gap between a `row`'s buttons (`StandardButtonGroupSmallTokens.BetweenSpace`).
+pub const BETWEEN: f32 = SPACE_150;
 
 /// A face's colours and corners. Corners go top left, top right, bottom right, bottom
 /// left; each is cut to half the face's shorter side (`CORNER_FULL` = round ends).
@@ -102,35 +108,6 @@ impl Corners {
     }
 }
 
-/// A colour easing to each new one (Caelestia's `CAnim`, an effects ease).
-#[derive(Debug, Clone, Copy)]
-struct Fade {
-    from: Color,
-    to: Color,
-    t: Tween,
-}
-
-impl Fade {
-    fn new(c: Color) -> Self {
-        Self { from: c, to: c, t: Tween::new(1.0, motion::EFFECTS) }
-    }
-
-    fn colour(&self, now: Instant) -> Color {
-        let t = self.t.value(now).clamp(0.0, 1.0);
-        let (a, b) = (self.from, self.to);
-        Color { r: a.r + (b.r - a.r) * t, g: a.g + (b.g - a.g) * t, b: a.b + (b.b - a.b) * t, a: a.a + (b.a - a.a) * t }
-    }
-
-    fn go(&mut self, c: Color, now: Instant) {
-        if c != self.to {
-            self.from = self.colour(now);
-            self.to = c;
-            self.t.set(0.0);
-            self.t.go(1.0, now);
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Width {
     Fixed(f32),
@@ -158,16 +135,17 @@ pub struct Press<'a, M> {
     padding: Padding,
     grow: bool,
     shared: bool,
+    morph: motion::Motion,
 }
 
 /// One button as wide as its place, as tall as what it holds and `padding` (or `height`).
 pub fn button<'a, M>(inside: impl Into<Element<'a, M>>, look: Look, on: Option<M>) -> Press<'a, M> {
-    Press { items: vec![item(inside, look, on, Width::Fill)], spacing: 0.0, height: None, padding: Padding::ZERO, grow: false, shared: false }
+    Press { items: vec![item(inside, look, on, Width::Fill)], spacing: 0.0, height: None, padding: Padding::ZERO, grow: false, shared: false, morph: motion::EFFECTS }
 }
 
-/// Buttons side by side `spacing` apart, `height` tall, the held one growing.
-pub fn row<'a, M>(items: Vec<Item<'a, M>>, spacing: f32, height: f32) -> Press<'a, M> {
-    Press { items, spacing, height: Some(height), padding: Padding::ZERO, grow: true, shared: false }
+/// Buttons side by side `BETWEEN` apart, `height` tall, the held one growing.
+pub fn row<'a, M>(items: Vec<Item<'a, M>>, height: f32) -> Press<'a, M> {
+    Press { items, spacing: BETWEEN, height: Some(height), padding: Padding::ZERO, grow: true, shared: false, morph: motion::EFFECTS }
 }
 
 impl<M> Press<'_, M> {
@@ -197,11 +175,18 @@ impl<M> Press<'_, M> {
         self.shared = true;
         self
     }
+
+    /// The corners on `motion` instead of default-effects: a toggle button's
+    /// fast-spatial (`ToggleButton.kt`; the button bars, `bar`).
+    pub fn morph(mut self, motion: motion::Motion) -> Self {
+        self.morph = motion;
+        self
+    }
 }
 
 struct One {
     corners: Corners,
-    face: Fade,
+    /// 0 at rest, 1 held: the share of `GROW` it has grown by.
     grow: Tween,
 }
 
@@ -229,24 +214,23 @@ impl<M> Press<'_, M> {
         })
     }
 
-    /// Each button's width: its own or a share of the room left, the held one grown and
-    /// its neighbours narrower by as much (`ButtonRow::relayout`).
-    /// `kinds`: each button's width, a `Shrink` one measured to `Fixed`.
-    fn widths(&self, kinds: &[Width], room: f32, grown: impl Fn(usize) -> f32) -> Vec<f32> {
+    /// Each button's width: its own or a share of the room left, the held one grown by
+    /// `GROW` of it and its neighbours narrower by as much (`ButtonGroup.kt`'s measure).
+    /// `kinds`: each button's width, a `Shrink` one measured to `Fixed`; `held`: how far
+    /// each has grown, 0 to 1.
+    fn widths(&self, kinds: &[Width], room: f32, held: impl Fn(usize) -> f32) -> Vec<f32> {
         let n = kinds.len();
         let gaps = self.spacing * n.saturating_sub(1) as f32;
         let fixed: f32 = kinds.iter().filter_map(|w| if let Width::Fixed(w) = w { Some(w) } else { None }).sum();
         let fills = kinds.iter().filter(|&&w| w == Width::Fill).count().max(1) as f32;
         let share = ((room - gaps - fixed) / fills).max(0.0);
+        let own: Vec<f32> = kinds.iter().map(|k| if let Width::Fixed(w) = k { *w } else { share }).collect();
+        let grown = |i: usize| held(i) * GROW * own[i];
         (0..n)
             .map(|i| {
-                let own = match kinds[i] {
-                    Width::Fixed(w) => w,
-                    _ => share,
-                };
                 let prev = if i > 0 { grown(i - 1) / if i > 1 { 2.0 } else { 1.0 } } else { 0.0 };
                 let next = if i + 1 < n { grown(i + 1) / if i + 2 < n { 2.0 } else { 1.0 } } else { 0.0 };
-                own + grown(i) - prev - next
+                own[i] + grown(i) - prev - next
             })
             .collect()
     }
@@ -279,7 +263,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Press<'_, M> {
         let s = tree.state.downcast_ref::<State>();
         let now = s.now;
         let grow = self.grow;
-        let grown: Vec<f32> = (0..self.items.len()).map(|i| if grow { s.ones.get(i).map_or(0.0, |o| o.grow.value(now)) } else { 0.0 }).collect();
+        let held: Vec<f32> = (0..self.items.len()).map(|i| if grow { s.ones.get(i).map_or(0.0, |o| o.grow.value(now)) } else { 0.0 }).collect();
         let n = self.items.len();
         let gaps = self.spacing * n.saturating_sub(1) as f32;
         let p = self.padding;
@@ -297,7 +281,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Press<'_, M> {
         let fill = kinds.contains(&Width::Fill);
         let fixed: f32 = kinds.iter().filter_map(|w| if let Width::Fixed(w) = w { Some(w) } else { None }).sum();
         let room = if fill { limits.max().width } else { fixed + gaps };
-        let widths = self.widths(&kinds, room, |i| grown[i]);
+        let widths = self.widths(&kinds, room, |i| held[i]);
         // Whole dots: each edge rounded, so the faces don't blur and the gaps stay even.
         let mut edges = Vec::with_capacity(n);
         let mut at = 0.0;
@@ -324,7 +308,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Press<'_, M> {
         }
         let s = tree.state.downcast_mut::<State>();
         if s.ones.len() != n {
-            s.ones = self.items.iter().zip(&slots).map(|(i, &slot)| One { corners: Corners::new(i.look.rest.map(|r| r.min(Self::cap(slot)))), face: Fade::new(i.look.face), grow: Tween::new(0.0, motion::SPATIAL_FAST) }).collect();
+            s.ones = self.items.iter().zip(&slots).map(|(i, &slot)| One { corners: Corners::on(i.look.rest.map(|r| r.min(Self::cap(slot))), self.morph), grow: Tween::new(0.0, motion::SPATIAL_FAST) }).collect();
         }
         s.slots = slots;
         let width = edges.last().map_or(0.0, |&(x, w)| x + w).max(if fill { room } else { 0.0 });
@@ -373,12 +357,11 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Press<'_, M> {
             let held = s.held == Some(i);
             let cap = s.slots.get(i).map_or(f32::MAX, |&r| Self::cap(r));
             one.corners.aim(item.look.rest, item.look.held.filter(|_| held), cap, now);
-            one.face.go(item.look.face, now);
             if self.grow {
-                one.grow.go(if held { GROW } else { 0.0 }, now);
+                one.grow.go(if held { 1.0 } else { 0.0 }, now);
                 resizing |= one.grow.moving(now);
             }
-            moving |= one.corners.moving(now) || one.face.t.moving(now);
+            moving |= one.corners.moving(now);
         }
         if moving || resizing {
             shell.request_redraw();
@@ -395,7 +378,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Press<'_, M> {
             if let (Some(slot), Some(one)) = (s.slots.get(i), s.ones.get(i)) {
                 let radius = one.corners.radius(s.now);
                 let bounds = *slot + corner;
-                renderer.fill_quad(renderer::Quad { bounds, border: Border { radius, ..Default::default() }, ..Default::default() }, one.face.colour(s.now));
+                renderer.fill_quad(renderer::Quad { bounds, border: Border { radius, ..Default::default() }, ..Default::default() }, item.look.face);
                 let layer = if s.held == Some(i) { PRESS } else if s.over == Some(i) { HOVER } else { 0.0 };
                 if layer > 0.0 {
                     renderer.fill_quad(renderer::Quad { bounds, border: Border { radius, ..Default::default() }, ..Default::default() }, item.look.words.scale_alpha(layer));
@@ -544,20 +527,22 @@ mod tests {
     fn widths(held: Option<usize>) -> Vec<f32> {
         let look = Look { face: Color::BLACK, words: Color::WHITE, rest: [0.0; 4], held: None };
         let one = |w| item(iced::widget::space(), look, None::<()>, w);
-        let p = row(vec![one(Width::Fixed(30.0)), one(Width::Fixed(40.0)), one(Width::Fill), one(Width::Fixed(40.0)), one(Width::Fixed(30.0))], 4.0, 40.0);
+        let p = row(vec![one(Width::Fixed(40.0)), one(Width::Fixed(60.0)), one(Width::Fill), one(Width::Fixed(60.0)), one(Width::Fixed(40.0))], 40.0);
         let kinds: Vec<Width> = p.items.iter().map(|i| i.width).collect();
-        p.widths(&kinds, 300.0, |i| if Some(i) == held { GROW } else { 0.0 })
+        p.widths(&kinds, 400.0, |i| if Some(i) == held { 1.0 } else { 0.0 })
     }
 
     #[test]
-    fn the_held_one_grows_and_its_neighbours_give_way() {
-        assert_eq!(widths(None), vec![30.0, 40.0, 144.0, 40.0, 30.0]);
+    fn the_held_one_grows_by_15_percent_and_its_neighbours_give_way() {
+        // 12 apart: 400 - 4 x 12 - 200 fixed leaves 152 to the filling one.
+        assert_eq!(widths(None), vec![40.0, 60.0, 152.0, 60.0, 40.0]);
         // Between two: half from each. At an end: all from its one neighbour.
-        assert_eq!(widths(Some(2)), vec![30.0, 28.0, 168.0, 28.0, 30.0]);
-        assert_eq!(widths(Some(0)), vec![54.0, 16.0, 144.0, 40.0, 30.0]);
-        assert_eq!(widths(Some(1)), vec![18.0, 64.0, 132.0, 40.0, 30.0]);
+        let near = |a: Vec<f32>, b: [f32; 5]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-3);
+        assert!(near(widths(Some(2)), [40.0, 48.6, 174.8, 48.6, 40.0]), "{:?}", widths(Some(2)));
+        assert!(near(widths(Some(0)), [46.0, 54.0, 152.0, 60.0, 40.0]), "{:?}", widths(Some(0)));
+        assert!(near(widths(Some(1)), [35.5, 69.0, 147.5, 60.0, 40.0]), "{:?}", widths(Some(1)));
         for held in [None, Some(0), Some(1), Some(2), Some(3), Some(4)] {
-            assert_eq!(widths(held).iter().sum::<f32>(), 284.0, "the row keeps its width");
+            assert!((widths(held).iter().sum::<f32>() - 352.0).abs() < 1e-3, "the row keeps its width");
         }
     }
 

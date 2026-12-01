@@ -26,8 +26,8 @@ use iced::widget::{column, container, image, row, space};
 use iced::{Element, Length, Point, Rectangle, Size, Subscription};
 use mp_ui::pic;
 use mp_ui::drop::{self, Item, Pair};
-use mp_ui::style::{SPACE_50, SPACE_100, SPACE_150, SPACE_200, ICON, ICON_XL, STROKE};
-use mp_ui::ask;
+use mp_ui::style::{CORNER_LARGE, SPACE_50, SPACE_100, SPACE_150, SPACE_200, ICON, ICON_XL, STROKE};
+use mp_ui::{ask, press};
 use serde_json::json;
 
 use crate::colours::Colours;
@@ -328,7 +328,9 @@ pub fn share<'a>(tabs: [&'a Pair; 2], tab: usize, tiles: Vec<ShareTile<'a>>, pic
         let on = picked == Some(&t.is);
         let (face, words) = if on { (c.primary, c.on_primary) } else { (c.secondary_container, c.on_surface) };
         let picture = container(image(t.picture.get(on)).width(ICON_XL as f32).height(ICON_XL as f32)).center_x(w);
-        let face = ask::press(picture, h, 0.0, face, words, Some(Out::Choose(t.is.clone())));
+        // A tile, not a button: its corners stay 16 (Material Look step 9 rounded the buttons).
+        let look = press::Look { face, words, rest: [CORNER_LARGE; 4], held: None };
+        let face = press::button(picture, look, Some(Out::Choose(t.is.clone()))).width(press::Width::Shrink).height(h);
         mp_ui::tile::named(face, t.name, w, Out::Choose(t.is), c)
     };
     let mut lines: Vec<Element<'a, Out>> = Vec::new();

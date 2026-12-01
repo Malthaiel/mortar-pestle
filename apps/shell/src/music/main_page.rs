@@ -536,7 +536,7 @@ impl Library {
                 press::item(picture, look, Some(Message::Player(i)), width)
             })
             .collect();
-        press::row(items, SPACE_50, CONTROL_LG).into()
+        press::row(items, CONTROL_LG).into()
     }
 
     /// The shown record's save to playlist and send to queue, in the big window only (his

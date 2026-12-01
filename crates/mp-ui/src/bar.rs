@@ -11,9 +11,8 @@
 //! A picture button `THICK` square, its picture `PICTURE` (`IconButtonSmallTokens`, his
 //! pick); a word button label large, 16 each side (`ButtonSmallTokens`). Across a row or
 //! down a column (the music box's; Material's groups lie across only). Picks and actions
-//! alike (his pick 2026-12-01: Material's standard group for actions waits for step 9).
-//! Not copied: the shape morph's fast-spatial spring (the corners ease on `press`'s
-//! motion till step 9) and the colour's snap (it eases, as every `press` face).
+//! alike (his pick 2026-12-01). Since step 9 the shape morphs on fast-spatial
+//! (`press::Press::morph`) and the colour changes at once, as Compose's toggle buttons.
 //!
 //! ```ignore
 //! Bar::new(vec![bar::picture(&back, Some(Message::Back)), bar::words("Undo", None)], None, &colours).across()
@@ -25,6 +24,7 @@ use iced::{Alignment, Element, Pixels, border};
 
 use crate::colours::Colours;
 use crate::icon::Pair;
+use crate::motion;
 use crate::press::{self, Look, Width};
 use crate::style::{CORNER_EXTRA_SMALL, CORNER_FULL, CORNER_SMALL, DISABLED, DISABLED_FACE, ICON, LABEL_LARGE, SPACE_25, SPACE_50, SPACE_200, STRIP_PILL};
 
@@ -119,7 +119,8 @@ impl<'a, Message: Clone + 'a> From<Bar<'a, Message>> for Element<'a, Message> {
             // Held, the press shape wins over the pick's (Compose's `shapeByInteraction`); one
             // alone takes a lone button's (`ButtonSmallTokens.PressedContainerShape`).
             let held = if n == 1 { [CORNER_SMALL; 4] } else { corners(i, n, across, INNER_HELD) };
-            press::button(inside, Look { face, words: ink, rest, held: Some(held) }, item.on).width(Width::Shrink).height(THICK).into()
+            // A toggle button: its shape morphs on fast-spatial (`ToggleButton.kt`).
+            press::button(inside, Look { face, words: ink, rest, held: Some(held) }, item.on).width(Width::Shrink).height(THICK).morph(motion::SPATIAL_FAST).into()
         });
         if across { row(buttons).spacing(SPACE_25).into() } else { column(buttons).spacing(SPACE_25).into() }
     }

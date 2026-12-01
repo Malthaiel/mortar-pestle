@@ -11,12 +11,13 @@
 //! as its list grows and shrinks); `under` hangs it below a spot with no scrim (GNOME
 //! Files' rename box under the file).
 
-use iced::widget::{button, column, container, float, mouse_area, opaque, row, space, stack, text};
-use iced::{Alignment, Color, Element, Length, Padding, Pixels, Point, Vector, border};
+use iced::widget::{column, container, float, mouse_area, opaque, row, space, stack, text};
+use iced::{Alignment, Color, Element, Length, Padding, Pixels, Point, Vector};
 
 use crate::colours::Colours;
 use crate::elevation;
-use crate::style::{BODY_MEDIUM, CORNER_EXTRA_LARGE, CORNER_LARGE, DISABLED, DISABLED_FACE, HEADLINE_SMALL, HOVER, LABEL_LARGE, PRESS, SCRIM, SPACE_50, SPACE_100, SPACE_150, SPACE_200, SPACE_300};
+use crate::press;
+use crate::style::{BODY_MEDIUM, CORNER_EXTRA_LARGE, CORNER_FULL, CORNER_SMALL, DISABLED, DISABLED_FACE, HEADLINE_SMALL, LABEL_LARGE, SCRIM, SPACE_50, SPACE_100, SPACE_150, SPACE_200, SPACE_300};
 
 /// Round a box's parts: Compose's `dialogPadding` (with a finger; 20 with a mouse).
 pub const PAD: f32 = SPACE_300;
@@ -34,25 +35,20 @@ const PARTS_GAP: f32 = SPACE_200;
 const CHOICES_GAP: f32 = SPACE_300;
 
 /// A pill button: `inside` on `face`, `high` tall, `pad` each side, the hover patch
-/// of its own `words` colour (the side panel's picture buttons, the share card's tiles,
-/// the calendar's details). No `on`: it can't be used, so it is still and its face
-/// greyed (`DISABLED`, every app the same: Default Components plan, pick 7).
+/// of its own `words` colour (the side panel's picture buttons, the calendar's details).
+/// No `on`: it can't be used, so it is still and its face greyed (`DISABLED`, every app
+/// the same: Default Components plan, pick 7).
 pub fn press<'a, Message: Clone + 'a>(inside: impl Into<Element<'a, Message>>, high: f32, pad: f32, face: Color, words: Color, on: Option<Message>) -> Element<'a, Message> {
     let face = if on.is_some() { face } else { face.scale_alpha(DISABLED) };
-    pill(inside, high, pad, CORNER_LARGE, face, words, on)
+    pill(inside, high, pad, face, words, on)
 }
 
-fn pill<'a, Message: Clone + 'a>(inside: impl Into<Element<'a, Message>>, high: f32, pad: f32, round: f32, face: Color, words: Color, on: Option<Message>) -> Element<'a, Message> {
-    let pill = button(container(inside).center_y(Length::Fill)).height(high).padding(Padding { left: pad, right: pad, ..Padding::ZERO }).on_press_maybe(on).style(move |_, s| button::Style {
-        background: match s {
-            button::Status::Hovered => Some(words.scale_alpha(HOVER).into()),
-            button::Status::Pressed => Some(words.scale_alpha(PRESS).into()),
-            _ => None,
-        },
-        border: border::rounded(round),
-        ..Default::default()
-    });
-    container(pill).style(move |_| container::Style { background: Some(face.into()), border: border::rounded(round), ..Default::default() }).into()
+/// Material's button shape (Material Look step 9, his pick 2026-12-01; corners 16 before):
+/// fully round, squeezing to 8 while held (`ButtonSmallTokens.PressedContainerShape`,
+/// `IconButtonSmallTokens` the same), on `press::button`.
+fn pill<'a, Message: Clone + 'a>(inside: impl Into<Element<'a, Message>>, high: f32, pad: f32, face: Color, words: Color, on: Option<Message>) -> Element<'a, Message> {
+    let look = press::Look { face, words, rest: [CORNER_FULL; 4], held: Some([CORNER_SMALL; 4]) };
+    press::button(inside, look, on).width(press::Width::Shrink).height(high).padding(Padding { left: pad, right: pad, ..Padding::ZERO }).into()
 }
 
 /// Which of Material's buttons a choice is, each its face and words.
@@ -76,7 +72,7 @@ pub fn choice<'a, Message: Clone + 'a>(words: &'a str, kind: Kind, on: Option<Me
     let (face, ink) = look(kind, on.is_some(), c);
     let pad = if kind == Kind::Text { SPACE_150 } else { SPACE_200 };
     let label = text(words).size(LABEL_LARGE.size).font(LABEL_LARGE.font()).line_height(Pixels(LABEL_LARGE.line)).color(ink);
-    pill(label, BUTTON, pad, BUTTON / 2.0, face, ink, on)
+    pill(label, BUTTON, pad, face, ink, on)
 }
 
 /// A choice's face and words, `live` or greyed.

@@ -224,7 +224,7 @@ fn full<'a>(t: &Tools<'a>) -> Element<'a, Tool> {
         press::item(picture, look, tool, Width::Fill)
     };
     // A row of them; a gear's says where it was laid out, for its menu.
-    let buttons = |l: usize, items| measured(press::row(items, SPACE_50, CONTROL), move |r| Tool::Row(l, r));
+    let buttons = |l: usize, items| measured(press::row(items, CONTROL), move |r| Tool::Row(l, r));
     let section = |inside: Element<'a, Tool>| card::section(container(inside).padding(SPACE_150).width(Length::Fill), &c);
 
     let mut record = match t.live {
@@ -248,7 +248,7 @@ fn full<'a>(t: &Tools<'a>) -> Element<'a, Tool> {
     let screenshot = column![column![head(t, &p.image, "Screenshot", None, 1), buttons(1, shots)].spacing(SPACE_100), list(t, 1)];
 
     let switches = vec![button(if t.dark { &p.moon } else { &p.sun }, false, Some(Tool::Theme)), button(if t.quiet { &p.quiet } else { &p.bell }, t.quiet, Some(Tool::Quiet))];
-    let switches = press::row(switches, SPACE_50, CONTROL);
+    let switches = press::row(switches, CONTROL);
 
     column![section(recorder.into()), section(screenshot.into()), section(switches.into())].spacing(SECTION_GAP).width(side::inside()).into()
 }
