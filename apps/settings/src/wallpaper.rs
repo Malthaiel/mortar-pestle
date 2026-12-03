@@ -12,10 +12,10 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
-use iced::widget::{column, container, image, row, space, text};
+use iced::widget::{column, container, image, row, space};
 use iced::{Alignment, Element, Length, Task};
 use mp_ui::colours::{self, Colours};
-use mp_ui::style::{BODY, SPACE_150, SPACE_200, LINE_TIGHT, CORNER_LARGE, CORNER_LARGE_INCREASED};
+use mp_ui::style::{SPACE_150, SPACE_200, CORNER_LARGE, CORNER_LARGE_INCREASED};
 use mp_ui::{ask, cover};
 
 use crate::Message;
@@ -233,7 +233,9 @@ impl Page {
         };
         let add = ask::choice("Add pictures", ask::Kind::Tonal, Some(Message::AddPictures), c);
         let tiles: Element<'_, Message> = if self.pictures.is_empty() {
-            text("No pictures in Pictures > Wallpapers yet.").size(BODY).line_height(LINE_TIGHT).color(c.outline).into()
+            // The dino in one tile row's room: a room of its own, as the page scrolls (in
+            // a scrolling page it would draw over the sections below).
+            container(mp_ui::empty::view(mp_ui::empty::Kind::Nothing, "No pictures in Pictures > Wallpapers yet.", c)).height(mp_ui::tile::height(TILE as f32)).into()
         } else {
             row(self.pictures.iter().map(|p| self.tile_view(p, c))).spacing(SPACE_200).width(Length::Fill).wrap().vertical_spacing(SPACE_150).align_x(Alignment::Center).into()
         };

@@ -24,7 +24,7 @@ use mp_ui::pill::{self, Highlight};
 use mp_ui::seam::{self, Seam};
 use mp_ui::style::{BODY, SPACE_50, SPACE_100, SPACE_150, SPACE_200, ICON, ICON_SM, LINE_TIGHT, CORNER_MEDIUM};
 use mp_ui::page::{self, doc, icons, links};
-use mp_ui::{FONT_TTF, MEDIUM, ask, pic, scroll, search};
+use mp_ui::{FONT_TTF, MEDIUM, ask, empty, pic, scroll, search};
 
 use links::{Dest, Index};
 use page::reading::Reading;
@@ -822,9 +822,7 @@ impl Notes {
             parts.push(space().height(below).into());
         };
         let mut parts: Vec<Element<'a, Message>> = Vec::new();
-        if p.shown.is_empty() {
-            parts.push(container(text("No results").size(BODY).line_height(LINE_TIGHT).color(c.on_surface_variant)).padding([SPACE_200, SPACE_100]).into());
-        } else if p.recent > 0 {
+        if p.recent > 0 {
             section(Some("Recently Used"), 0, p.recent, &mut parts);
             section(Some("All Icons"), p.recent, loaded, &mut parts);
         } else {
@@ -832,7 +830,10 @@ impl Notes {
         }
         let list = scroll::list(Column::with_children(parts), c).id(picker_list()).on_scroll(|v| Message::PickerScrolled(v.absolute_offset().y, v.absolute_offset().y + 2.0 * v.bounds().height >= v.content_bounds().height)).height(Length::Shrink);
         let field = search::field(picker_field(), "Search Icons", &p.query, Message::PickerType, Some(Message::PickerPick(None)), true, Length::Fill, &self.pictures.glass, &c);
-        let body = column![field, measured(list, Message::PickerList)].spacing(SPACE_150).width(inner);
+        // Nothing found: the dino in the card's whole room under the field (out of the
+        // scrolling list, which shrinks to its rows and would leave it none).
+        let list: Element<'a, Message> = if p.shown.is_empty() { empty::view(empty::Kind::Nothing, "No results", &c) } else { measured(list, Message::PickerList).into() };
+        let body = column![field, list].spacing(SPACE_150).width(inner);
         let card = ask::bare(container(body).max_height(self.size.height * PROMPT_HIGH - 2.0 * ask::BARE_PAD), &c);
         ask::over_at(card, (self.size.height * (1.0 - PROMPT_HIGH) / 2.0).round(), Message::PickerClose, &c)
     }

@@ -9,6 +9,11 @@
 //! `view` is the widget: a room with a height of its own takes all of it; in a scrolling
 //! list (no height of its own) it lays out nothing tall and draws in the room the list
 //! shows below its top, read off the list as drawn, so it never makes the list scroll.
+//! Two rooms free mode can't use: a section with others under it in a scrolling page
+//! (it would draw over them: give it a `container` of a height of its own, Settings'
+//! wallpaper takes one tile row), and a list that shrinks to its rows in a card with a
+//! max height (it gets none: put `view` in the card's column in the list's place, so it
+//! takes the card's room under what is above it, Notes' picture picker).
 //! A part that draws itself (the notices, the Start menu) takes `picture` + `draw`.
 
 use iced::advanced::image::{self, Renderer as _};
