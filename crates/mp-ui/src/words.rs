@@ -47,7 +47,12 @@ pub fn width(s: &str, size: f32) -> f32 {
 /// than `Basic` measured it, and cut its last letter). A drop menu's names, a tile's,
 /// the music box's times.
 pub fn shaped(s: &str, size: f32, shaping: text::Shaping) -> f32 {
-    <Renderer as text::Renderer>::Paragraph::with_text(text::Text { shaping, ..text(s, size, f32::INFINITY, false) }).min_width()
+    shaped_in(s, size, MEDIUM, shaping)
+}
+
+/// `shaped` in `font` (a type role's: `style::Role::font`).
+pub fn shaped_in(s: &str, size: f32, font: Font, shaping: text::Shaping) -> f32 {
+    <Renderer as text::Renderer>::Paragraph::with_text(text::Text { font, shaping, ..text(s, size, f32::INFINITY, false) }).min_width()
 }
 
 /// Wrapped `w` wide, its height on whole pixels (none: 0).
