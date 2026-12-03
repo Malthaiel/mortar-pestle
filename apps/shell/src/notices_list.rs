@@ -68,10 +68,8 @@ const EXPAND: f32 = 20.0;
 /// The title row: as tall as its round buttons; the list a gap-2 under it.
 const ROW: f32 = style::CONTROL;
 const LIST_Y: f32 = ROW + PAD;
-/// The empty list's picture: 80% of the list's width (Caelestia, Windows' `.c-dock-empty`).
-fn dino() -> u32 {
-    (gw() * 0.8) as u32
-}
+/// The empty list's words under its dino (Caelestia's; the picture `mp_ui::empty`'s).
+const UP_TO_DATE: &str = "All up to date!";
 const NO_BODY: &str = "No body here! :/";
 /// The pin's pick (`Reply::Pick`): its only one.
 pub const PIN: usize = 0;
@@ -80,7 +78,7 @@ pub const PIN: usize = 0;
 /// half the screen, his pick 2) less the title row and the menu's insets; empty, the
 /// picture and its words.
 fn list_h(empty: bool, full_h: f32, tall: f32) -> f32 {
-    if empty { dino() as f32 + style::SPACE_150 + style::TITLE * style::LINE_TIGHT } else { full_h.min((tall - 2.0 * popout::INSET - LIST_Y).max(0.0)) }
+    if empty { mp_ui::empty::tall(gw(), UP_TO_DATE) } else { full_h.min((tall - 2.0 * popout::INSET - LIST_Y).max(0.0)) }
 }
 
 fn bold(t: iced::advanced::text::Text<&str>) -> iced::advanced::text::Text<&str> {
@@ -124,7 +122,7 @@ pub struct Pictures {
 impl Pictures {
     pub fn new(c: &Colours) -> Self {
         Self {
-            dino: icon::svg(include_bytes!("../assets/bx-dino.svg"), dino(), c.outline),
+            dino: mp_ui::empty::picture(mp_ui::empty::Kind::Nothing, mp_ui::empty::side(Size::new(gw(), mp_ui::empty::tall(gw(), UP_TO_DATE)), UP_TO_DATE) as u32, c.outline),
             clear: icon::svg(pic!("bx-list-x"), style::ICON, c.on_surface),
             pin: side::pair(pic!("bx-pin"), c),
             down: icon::svg(pic!("bx-chevron-down"), style::ICON_SM, c.on_surface_variant),
@@ -515,13 +513,9 @@ impl Body for List<'_> {
 
         let list = at(Self::list_rect(s));
         if d.list.is_empty() {
-            // Caelestia's empty list: its picture and "All up to date!".
-            let (side, line) = (dino() as f32, style::TITLE * style::LINE_TIGHT);
-            let top = (list.y + (list.height - side - style::SPACE_150 - line) / 2.0).round();
-            picture(renderer, &p.dino, Rectangle { x: (list.x + (list.width - side) / 2.0).round(), y: top, width: side, height: side });
-            let words_w = width("All up to date!", style::TITLE);
-            let to = Point::new((list.x + (list.width - words_w) / 2.0).round(), top + side + style::SPACE_150 + line / 2.0);
-            say(renderer, words::text("All up to date!", style::TITLE, f32::INFINITY, false), to, fade(col.outline), list, clip);
+            // Caelestia's empty list: its dino and "All up to date!" (`mp_ui::empty`, every
+            // empty spot's look since Material Look step 12).
+            mp_ui::empty::draw(renderer, list, &p.dino, UP_TO_DATE, col.outline, alpha, clip);
         } else {
             if let Some(shown) = list.intersection(&clip) {
                 renderer.with_layer(shown, |renderer| {
@@ -798,6 +792,6 @@ mod tests {
         assert_eq!(LIST_Y + most + 2.0 * popout::INSET, tall);
         // Empty: the picture and its words, whatever the cards were.
         assert_eq!(list_h(true, 0.0, tall), list_h(true, 300.0, tall));
-        assert!(list_h(true, 0.0, tall) > dino() as f32);
+        assert!(list_h(true, 0.0, tall) > gw());
     }
 }

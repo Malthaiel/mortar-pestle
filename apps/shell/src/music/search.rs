@@ -66,7 +66,7 @@ impl Library {
     fn found_lists(&self) -> Element<'_, Message> {
         let p = &self.page_pictures;
         let r = &self.results;
-        let albums = self.found(&r.albums, "MusicBrainz", "No albums found.", |list| {
+        let albums = self.listed(&r.albums, "MusicBrainz", "No albums found.", |list| {
             let face = |i: usize, on| {
                 let g: &Group = &list[i];
                 let year = (g.year > 0).then(|| (&p.year, g.year.to_string()));
@@ -74,10 +74,10 @@ impl Library {
             };
             self.list(list.len(), None, face, |i| Some(Message::Group(list[i].clone())), |_| None, false)
         });
-        let artists = self.found(&r.artists, "MusicBrainz", "No artists found.", |list| {
+        let artists = self.listed(&r.artists, "MusicBrainz", "No artists found.", |list| {
             self.list(list.len(), None, |i, on| self.line(None, None, &list[i].name, &list[i].about, Vec::new(), Vec::new(), on), |i| Some(Message::Artist(list[i].clone())), |_| None, false)
         });
-        let songs = self.found(&r.songs, "YouTube", "No songs found.", |list| {
+        let songs = self.listed(&r.songs, "YouTube", "No songs found.", |list| {
             let playing = self.playing();
             let rest = list.iter().position(|v| {
                 let link = web::watch(&v.id);
@@ -101,6 +101,14 @@ impl Library {
         // Nothing typed: no lists yet.
         if self.web_query.trim().is_empty() {
             return space().into();
+        }
+        // All three empty: one dino for the page (his pick 2026-12-03); all three
+        // unanswered: one alert circle.
+        if matches!(&r.albums, Found::Got(l) if l.is_empty()) && matches!(&r.artists, Found::Got(l) if l.is_empty()) && matches!(&r.songs, Found::Got(l) if l.is_empty()) {
+            return self.empty("Nothing found");
+        }
+        if matches!(r.albums, Found::Failed) && matches!(r.artists, Found::Failed) && matches!(r.songs, Found::Failed) {
+            return self.error("Couldn't reach MusicBrainz or YouTube.");
         }
         column![self.heading("Albums".into(), true), albums, self.heading("Artists".into(), false), artists, self.heading("Songs".into(), false), songs].spacing(SPACE_100).into()
     }
@@ -208,7 +216,7 @@ impl Library {
     /// pick); a click opens its page.
     pub fn artist_view<'a>(&'a self, name: &'a str) -> Element<'a, Message> {
         let c = self.colours;
-        let Some(artist) = &self.artist else { return self.note("Loading") };
+        let Some(artist) = &self.artist else { return self.loading() };
         let (rows, side) = crate::music::artist_rows();
         let covers = self.found(&artist.groups, "MusicBrainz", "No albums found.", |list| {
             let columns = list.chunks(rows).map(|col| column(col.iter().map(|g| self.cover_tile(g, side))).spacing(SPACE_100).into());
@@ -247,9 +255,21 @@ impl Library {
     }
 
     /// A list once its answer is in; until then, or without one, faint words.
+    /// A page's one list: the loading shape, the dino, the alert circle or its rows.
     pub fn found<'a, T>(&'a self, found: &'a Found<T>, from: &str, none: &'a str, rows: impl FnOnce(&'a [T]) -> Element<'a, Message>) -> Element<'a, Message> {
         match found {
-            Found::Loading => self.note("Loading"),
+            Found::Loading => self.loading(),
+            Found::Failed => self.error(format!("Couldn't reach {from}.")),
+            Found::Got(list) if list.is_empty() => self.empty(none),
+            Found::Got(list) => rows(list),
+        }
+    }
+
+    /// One of the search's three lists: as `found`, but words where it has none, so an
+    /// empty list never pushes the others' rows away (the whole page empty: the dino).
+    fn listed<'a, T>(&'a self, found: &'a Found<T>, from: &str, none: &'a str, rows: impl FnOnce(&'a [T]) -> Element<'a, Message>) -> Element<'a, Message> {
+        match found {
+            Found::Loading => self.loading(),
             Found::Failed => self.note(format!("Couldn't reach {from}.")),
             Found::Got(list) if list.is_empty() => self.note(none),
             Found::Got(list) => rows(list),

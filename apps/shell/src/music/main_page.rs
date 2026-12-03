@@ -378,7 +378,7 @@ impl Library {
     /// wrapping as the Discography tab's, scrolling up and down.
     fn artist_list<'a>(&'a self, name: &'a str) -> Element<'a, Message> {
         let c = self.colours;
-        let Some(artist) = &self.artist else { return self.note("Loading") };
+        let Some(artist) = &self.artist else { return self.loading() };
         let covers = self.found(&artist.groups, "MusicBrainz", "No albums found.", |list| self.cover_grid(list.iter().collect()));
         let name = text(name).size(TITLE).line_height(LINE_TIGHT).color(c.on_surface);
         let id = lists(Surface::Window)[3].clone();

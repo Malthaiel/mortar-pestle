@@ -38,7 +38,7 @@ use mp_ui::bar::{self, Bar};
 use mp_ui::icon::{self, Pair};
 use mp_ui::measured::measured;
 use mp_ui::press::{self, Look, Width};
-use mp_ui::style::{BODY, CONTROL, DISABLED, SPACE_50, SPACE_100, SPACE_150, ICON, ICON_LG, ICON_SM, LINE_TIGHT, CORNER_FULL, CORNER_MEDIUM, CORNER_SMALL, SECTION_GAP, SMALL};
+use mp_ui::style::{BODY, CONTROL, DISABLED, SPACE_50, SPACE_100, SPACE_150, ICON, ICON_LG, LINE_TIGHT, CORNER_FULL, CORNER_MEDIUM, CORNER_SMALL, SECTION_GAP, SMALL};
 use mp_ui::{MEDIUM, card, pic, scroll};
 
 use crate::capture::{self, Shot};
@@ -104,7 +104,6 @@ pub struct Pictures {
     open: [image::Handle; 2],
     folder: image::Handle,
     trash: image::Handle,
-    none: image::Handle,
     /// The settings menus' (`capture::Capture::menu`).
     pub menu: capture::Pictures,
 }
@@ -132,7 +131,6 @@ impl Pictures {
             open: [svg(pic!("bx-play"), ICON, c.on_surface_variant), svg(pic!("bx-eye"), ICON, c.on_surface_variant)],
             folder: svg(pic!("bx-folder"), ICON, c.on_surface_variant),
             trash: svg(pic!("bx-trash"), ICON, c.on_surface),
-            none: svg(pic!("bx-list-x"), ICON_SM, c.outline),
             menu: capture::Pictures::new(c),
         }
     }
@@ -266,15 +264,15 @@ fn head<'a>(t: &Tools<'a>, picture: &image::Handle, title: &'a str, state: Optio
 }
 
 /// List `l` under its row, gliding open and shut: a gap-2, then its rows (Windows'
-/// `.c-rempty` when none: the picture and the words, centred in the rows' room).
+/// `.c-rempty` when none: since Material Look step 12 the dino over the words, sized to the
+/// rows' room, `mp_ui::empty`).
 fn list<'a>(t: &Tools<'a>, l: usize) -> Element<'a, Tool> {
     let (c, p) = (t.colours, t.pictures);
     let small = |words: &'a str, colour: Color| text(words).size(SMALL).font(MEDIUM).line_height(LINE_TIGHT).color(colour);
     let saved = &t.saved[l];
     let rows: Element<'a, Tool> = if saved.is_empty() {
-        let none = image(p.none.clone()).width(ICON_SM as f32).height(ICON_SM as f32);
         let empty = ["No recordings found", "No screenshots found"][l];
-        container(row![none, small(empty, c.outline)].spacing(SPACE_100).align_y(Alignment::Center)).center_x(Length::Fill).center_y(ROWS * CONTROL).into()
+        container(mp_ui::empty::view(mp_ui::empty::Kind::Nothing, empty, &c)).height(ROWS * CONTROL).into()
     } else {
         // A row's button: a bare face, the hover patch round it.
         let face = |picture: &image::Handle, tool: Tool| {

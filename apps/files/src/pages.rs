@@ -135,7 +135,7 @@ impl Files {
         }
         if self.recents.is_empty() {
             if parts.is_empty() {
-                return container(text("Nothing done yet").size(BODY).color(c.outline)).center(Length::Fill).into();
+                return mp_ui::empty::view(mp_ui::empty::Kind::Nothing, "Nothing done yet", &c);
             }
             return column(parts).into();
         }
@@ -188,7 +188,7 @@ impl Files {
     pub(crate) fn bin_view<'a>(&'a self, id: window::Id, w: &'a Win) -> Element<'a, Message> {
         let c = self.colours;
         if self.binned.is_empty() {
-            return container(text("The Bin is empty").size(BODY).color(c.outline)).center(Length::Fill).into();
+            return mp_ui::empty::view(mp_ui::empty::Kind::Nothing, "The Bin is empty", &c);
         }
         if self.grid {
             return self.grid(id, w, self.binned.len(), move |at| {

@@ -13,6 +13,7 @@ mod cookie;
 mod download;
 mod import;
 mod library;
+mod loading;
 mod lyrics;
 mod main_page;
 mod now;
@@ -32,7 +33,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
 
-use iced::widget::{Id, column, container, image, mouse_area, operation, scrollable, space, stack, text};
+use iced::widget::{Id, column, container, image, mouse_area, operation, scrollable, space, stack};
 use iced::{Alignment, Element, Event, Length, Padding, Point, Rectangle, Subscription, Task, Vector, border, event, keyboard, mouse, window};
 use iced_exwlshell::actions::{IcedXdgWindowSettings, RegionActionCB};
 use iced_exwlshell::reexport::{Anchor, KeyboardInteractivity, Layer, LayerSize, NewLayerShellSettings, OutputOption};
@@ -2777,7 +2778,7 @@ impl Library {
         let shown = self.shown();
         if shown.is_empty() {
             let words = if self.view == View::Albums && self.albums.is_empty() { "No albums yet." } else { "Nothing matches." };
-            return container(text(words).size(BODY).color(c.outline)).padding(SPACE_100 + 2.0).width(Length::Fill).align_x(Alignment::Center).into();
+            return mp_ui::empty::view(mp_ui::empty::Kind::Nothing, words, &c);
         }
         let tile = |t: &Tile<'a>| self.any_tile(t);
         // Under Custom any tile but Saved Tracks and Downloaded Songs (first, outside

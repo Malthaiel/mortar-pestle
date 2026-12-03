@@ -199,25 +199,25 @@ impl Library {
     /// artist page's covers; owned ones open your page, the rest their internet one.
     pub fn discography<'a>(&'a self, a: &'a Album, release: Option<&'a Release>) -> Element<'a, Message> {
         let Some(release) = release else { return self.waiting(a) };
-        let Some(lead) = lead_artist(release) else { return self.note("No other albums found.") };
-        let Some(found) = self.discography.as_ref().filter(|d| d.id == lead.id) else { return self.note("Loading") };
+        let Some(lead) = lead_artist(release) else { return self.empty("No other albums found.") };
+        let Some(found) = self.discography.as_ref().filter(|d| d.id == lead.id) else { return self.loading() };
         self.found(&found.groups, "MusicBrainz", "No other albums found.", |list| {
             let others: Vec<&'a Group> = list.iter().filter(|g| g.id != a.group).collect();
-            if others.is_empty() { self.note("No other albums found.") } else { self.cover_grid(others) }
+            if others.is_empty() { self.empty("No other albums found.") } else { self.cover_grid(others) }
         })
     }
 
-    /// Faint words where an album's list goes while it has none.
+    /// Where an album's list goes while it has none: the loading shape, the dino or the
+    /// alert circle.
     fn waiting<'a>(&'a self, a: &'a Album) -> Element<'a, Message> {
         // An internet album's key is asked for while its release is picked.
-        let words = if self.asking.contains(&a.release) || self.asking.contains(&a.key) {
-            "Loading"
+        if self.asking.contains(&a.release) || self.asking.contains(&a.key) {
+            self.loading()
         } else if a.release.is_empty() && !self.is_web(a) {
-            "No songs on this PC."
+            self.empty("No songs on this PC.")
         } else {
-            "Couldn't reach MusicBrainz."
-        };
-        self.note(words)
+            self.error("Couldn't reach MusicBrainz.")
+        }
     }
 
     /// A record's name, at the title size.
@@ -348,7 +348,25 @@ impl Library {
         column![words, container(space()).height(1).width(Length::Fill).style(move |_| container::background(c.outline_variant))].into()
     }
 
-    /// Faint words where a list goes: loading, nothing found, no answer.
+    /// Where a list goes while it loads: the loading shape, across its middle, as far down
+    /// as the words were (his pick 2026-12-03, Material Look step 12).
+    pub fn loading<'a>(&self) -> Element<'a, Message> {
+        container(crate::music::loading::shape(self.colours.primary)).center_x(Length::Fill).padding([SPACE_150, 0.0]).into()
+    }
+
+    /// A page with nothing to show: the dino over `words` (`mp_ui::empty`, his ask
+    /// 2026-12-03, Material Look step 12).
+    pub fn empty<'a>(&self, words: impl Into<String>) -> Element<'a, Message> {
+        mp_ui::empty::view(mp_ui::empty::Kind::Nothing, words, &self.colours)
+    }
+
+    /// A page that couldn't be had: the alert circle over `words` (his pick).
+    pub fn error<'a>(&self, words: impl Into<String>) -> Element<'a, Message> {
+        mp_ui::empty::view(mp_ui::empty::Kind::Error, words, &self.colours)
+    }
+
+    /// Faint words where one of a page's lists goes (the search's three): nothing found,
+    /// no answer.
     pub fn note<'a>(&self, words: impl text::IntoFragment<'a>) -> Element<'a, Message> {
         container(text(words).size(BODY).color(self.colours.outline)).padding([SPACE_150, SPACE_100]).into()
     }

@@ -1120,15 +1120,17 @@ impl Files {
     /// built; a word when it's empty or can't be read.
     fn page<'a>(&'a self, id: window::Id, w: &'a Win) -> Element<'a, Message> {
         let c = self.colours;
-        let note = |s: String| -> Element<'a, Message> { container(text(s).size(BODY).color(c.outline)).center(Length::Fill).into() };
+        // Nothing to show: the dino, or for an error the alert circle (`mp_ui::empty`,
+        // Material Look step 12, his asks 2026-12-03).
+        let note = |kind, s: String| -> Element<'a, Message> { mp_ui::empty::view(kind, s, &c) };
         let inside: Element<'a, Message> = if w.page == Page::Recents {
             self.recents_view(id, w)
         } else if w.page == Page::Bin {
             self.bin_view(id, w)
         } else if let Some(e) = &w.error {
-            note(e.clone())
+            note(mp_ui::empty::Kind::Error, e.clone())
         } else if w.shown.is_empty() && !w.loading {
-            note("Folder is empty".into())
+            note(mp_ui::empty::Kind::Nothing, "Folder is empty".into())
         } else if self.grid {
             self.grid_view(id, w)
         } else {

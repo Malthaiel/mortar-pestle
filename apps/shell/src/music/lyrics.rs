@@ -24,8 +24,6 @@ use mp_ui::style::{BODY, SPACE_50, SPACE_150, LINE};
 use crate::music::now::{self, Command, Now};
 use crate::music::words::{Line, Words};
 
-/// The words' state mark (Windows' `LyricsState` dot).
-const DOT: f32 = 7.0;
 /// A line of words: Windows' `.lyric-line` padding 4 / 12.
 const PAD: Size = Size::new(SPACE_150, SPACE_50);
 
@@ -50,8 +48,28 @@ pub struct Lyrics<'a> {
     colours: Colours,
 }
 
+/// The words, or while a playing song's are being found the loading shape at the top,
+/// where the state mark sits (his pick 2026-12-03, Material Look step 12: it took the
+/// place of "Finding words").
 pub fn lyrics<'a, Message: 'a>(words: Option<&'a Words>, now: Option<&'a Now>, colours: Colours) -> Element<'a, Message> {
-    Element::new(Lyrics { words, now, colours })
+    use mp_ui::empty::{Kind, view};
+    let empty = match (now, words) {
+        (Some(_), None | Some(Words::Finding)) => {
+            let shape = crate::music::loading::shape(colours.primary);
+            return iced::widget::container(shape).center_x(Length::Fill).padding(iced::Padding { top: SPACE_150, ..iced::Padding::ZERO }).into();
+        }
+        // Nothing to sing: the dino, or the alert circle (`mp_ui::empty`, Material Look
+        // step 12; Windows' state dot and words before).
+        (None, _) => Some((Kind::Nothing, "Nothing playing")),
+        (_, Some(Words::Failed)) => Some((Kind::Error, "Couldn't get the words")),
+        (_, Some(Words::None)) => Some((Kind::Nothing, "No words for this song")),
+        (_, Some(Words::Lines(l))) if l.is_empty() => Some((Kind::Nothing, "No words for this song")),
+        _ => None,
+    };
+    match empty {
+        Some((kind, words)) => view(kind, words, &colours),
+        None => Element::new(Lyrics { words, now, colours }),
+    }
 }
 
 struct State {
@@ -237,17 +255,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Lyrics<'_> {
         let Some(cut) = b.intersection(viewport) else { return };
         let now = Instant::now();
         let lines = self.lines();
+        // `lyrics` shows the dino or the loading shape instead.
         if lines.is_empty() {
-            let (words, colour) = match (self.now, self.words) {
-                (None, _) => ("Nothing playing", c.on_surface_variant),
-                (_, Some(Words::None)) => ("No words for this song", c.outline),
-                (_, Some(Words::Failed)) => ("Couldn't get the words", c.on_surface),
-                _ => ("Finding words", c.on_surface_variant),
-            };
-            let d = Rectangle::new(Point::new((b.center_x() - DOT / 2.0).round(), b.y + SPACE_150), Size::new(DOT, DOT));
-            renderer.fill_quad(quad(d, DOT / 2.0), c.outline.scale_alpha(0.5));
-            let t = text::Text { align_x: text::Alignment::Center, wrapping: text::Wrapping::None, ..words_text(words.to_string(), b.width) };
-            renderer.fill_text(t, Point::new(b.center_x(), d.y + DOT + SPACE_150), colour, b);
             return;
         }
         let synced = self.synced();

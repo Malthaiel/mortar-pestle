@@ -962,7 +962,7 @@ impl Library {
         let list = self.open_playlist();
         let entries = self.entries(list, self.built, self.built);
         if entries.is_empty() {
-            return self.note(match list {
+            return self.empty(match list {
                 None => "Empty playlist. Download songs with the arrow on a search's songs.",
                 Some(l) if is_saved(l) => "Empty playlist. Save songs with Save to Saved Tracks on any song.",
                 Some(_) => "Empty playlist. Add songs with Save to Playlist on any song or album.",

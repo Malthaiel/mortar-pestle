@@ -14,6 +14,7 @@ use iced::keyboard::{self, Key, key::Named};
 use iced::time::Instant;
 use iced::{Color, Event, Font, Point, Rectangle, Renderer, Size, border, mouse, window};
 use mp_ui::pic;
+use mp_ui::empty;
 use mp_ui::sort::score;
 
 use crate::apps::App;
@@ -29,7 +30,8 @@ use crate::{BOLD, MEDIUM};
 const ROWS: usize = 7;
 /// Where a row's text starts: gap-3, the picture, gap-3 (Windows' `12px` pad and gap).
 const TEXT_X: f32 = SPACE_150 + ICON_LG as f32 + SPACE_150;
-const NONE: [&str; 2] = ["No results", "Try searching for something else"];
+/// The empty list's words, under its dino (`mp_ui::empty`, Material Look step 12).
+const NONE: &str = "No results\nTry searching for something else";
 /// `Reply::Pick` for the cog at the search row's end: Settings, not a program.
 pub const SETTINGS: usize = usize::MAX;
 
@@ -43,9 +45,10 @@ fn pitch() -> f32 {
     row() + SPACE_100
 }
 
-/// "No results": its two lines with a gap-3 over and under (Windows' 16).
+/// "No results": the rows' whole room, the dino and its words sized to it (his ask
+/// 2026-12-03: the picture a share of the room it is in).
 fn none_height() -> f32 {
-    (2.0 * SPACE_150 + (BODY + SMALL) * LINE_TIGHT).round()
+    ROWS as f32 * pitch() - SPACE_100
 }
 
 /// The content's height for `n` matches: the rows (at most `ROWS`) or "No
@@ -77,7 +80,7 @@ fn line<T>(content: T, size: f32, font: Font, bounds: Size) -> text::Text<T> {
 /// line, measured, read once on open so the box keeps it while typing.
 pub fn widest(apps: &[App]) -> f32 {
     let lines = |name: &str, about: &str| width(name, BODY, BOLD).max(width(about, SMALL, MEDIUM));
-    let widest = apps.iter().map(|a| lines(&a.name, &a.about)).fold(lines(NONE[0], NONE[1]), f32::max);
+    let widest = apps.iter().map(|a| lines(&a.name, &a.about)).fold(0.0, f32::max);
     (TEXT_X + widest + SPACE_150).ceil()
 }
 
@@ -87,7 +90,8 @@ pub fn widest(apps: &[App]) -> f32 {
 pub struct Pictures {
     fallback: [image::Handle; 2],
     field: image::Handle,
-    none: image::Handle,
+    /// The empty list's dino, made at its side when first drawn.
+    none: std::cell::RefCell<Option<(u32, image::Handle)>>,
     cog: image::Handle,
 }
 
@@ -98,7 +102,7 @@ impl Pictures {
         Self {
             fallback: [icon::svg(window, ICON_LG, c.on_surface_variant), icon::svg(window, ICON_LG, c.on_surface)],
             field: icon::svg(search, ICON, c.on_surface),
-            none: icon::svg(search, ICON_LG, c.on_surface_variant),
+            none: std::cell::RefCell::new(None),
             cog: icon::svg(pic!("bx-cog"), ICON_SM, c.on_surface),
         }
     }
@@ -172,18 +176,16 @@ impl Start<'_> {
         (p.x >= 0.0 && p.x < self.width && p.y >= 0.0 && k < ROWS as f32 && p.y - k * pitch() < row() && i < s.results.len()).then_some(i)
     }
 
-    /// Windows' empty list: the magnifier, then "No results" over its hint, centred.
+    /// The empty list: the dino over "No results" (`mp_ui::empty`).
     fn draw_none(&self, renderer: &mut Renderer, list: Rectangle, alpha: f32) {
-        let muted = Color { a: alpha, ..self.colours.on_surface_variant };
-        let side = ICON_LG as f32;
-        let words = width(NONE[0], BODY, BOLD).max(width(NONE[1], SMALL, MEDIUM));
-        let x = (list.x + (list.width - side - SPACE_150 - words) / 2.0).round();
-        let spot = Rectangle { x, y: (list.center_y() - side / 2.0).round(), width: side, height: side };
-        renderer.draw_image(image::Image { opacity: alpha, ..image::Image::new(self.pictures.none.clone()) }, spot, list);
-        let top = (list.center_y() - (BODY + SMALL) * LINE_TIGHT / 2.0).round();
-        let at = Point::new(x + side + SPACE_150, top);
-        renderer.fill_text(line(NONE[0].to_string(), BODY, BOLD, list.size()), at, muted, list);
-        renderer.fill_text(line(NONE[1].to_string(), SMALL, MEDIUM, list.size()), at + iced::Vector::new(0.0, BODY * LINE_TIGHT), muted, list);
+        let side = empty::side(list.size(), NONE) as u32;
+        let mut none = self.pictures.none.borrow_mut();
+        if none.as_ref().is_none_or(|(at, _)| *at != side) {
+            *none = Some((side, empty::picture(empty::Kind::Nothing, side, self.colours.outline)));
+        }
+        if let Some((_, picture)) = none.as_ref() {
+            empty::draw(renderer, list, picture, NONE, self.colours.outline, alpha, list);
+        }
     }
 }
 
