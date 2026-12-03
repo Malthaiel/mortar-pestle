@@ -439,7 +439,8 @@ pub fn picture<'a, M: Clone + 'a>(pair: &Pair, on: M) -> Element<'a, M> {
     Element::new(Picture { lit: pair.get(true), plain, side, on })
 }
 
-/// Caelestia's `label.scale: pressed ? 0.8 : 1`.
+/// Caelestia's `label.scale: pressed ? 0.8 : 1`, kept at Material Look step 13 (his pick
+/// 2026-12-03) over Material's icon button (a round state layer squeezing while held).
 const HELD_SCALE: f32 = 0.8;
 
 struct Picture<M> {

@@ -1,7 +1,11 @@
 //! A panel's section (the music box's album, songs, playing bar, wall and artist's page;
 //! the calendar's boxes): a flat `ground` card on the panel's `frame`, no line, no
 //! shadow (Search Look step 4, his pick 10: Search's page on its frame), corner
-//! `style::SECTION_CORNER`, `style::SECTION_GAP` apart.
+//! `style::SECTION_CORNER`, `style::SECTION_GAP` apart. Material Look step 13 (his pick
+//! 2026-12-03, off a compare page) kept it: Material's filled card is
+//! `surface_container_highest` (in light mode the same grey as a button bar's faces, which
+//! vanish on it), its elevated card `surface_container_low` with a level 1 shadow; the
+//! corner, 12, is already Material's (`ShapeKeyTokens.CornerMedium`).
 //!
 //! `notched`: a section with Caelestia's settings-window corner button (Left Panel Full
 //! Size step 2, his pick 2026-11-26, frame 01 of the drawing page; `modules/nexus/Nexus.qml`
