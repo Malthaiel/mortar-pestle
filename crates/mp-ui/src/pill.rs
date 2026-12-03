@@ -3,7 +3,8 @@
 //! selector's, to the one whose menu shows or to a new pick. The items are drawn plain,
 //! then a second, picked copy inside the pill's clip, so what it covers changes colour
 //! as it moves (the workspace selector's way, Caelestia's `Colouriser`). Down a column (a
-//! side list) or across a row (the tabs' line, `under`). The button bars were its until
+//! side list) or over a grid (`grid`). The tabs' line was its until Material Look step 15
+//! (`tabs` draws Material's own now); the button bars were its until
 //! Material Look step 7 (2026-12-01): `bar::Bar` is Material's connected button group.
 //! It moves as the Media tab's buttons pill (his call 2026-10-31): with nothing to rest
 //! on it fades in where it lands and fades out where it was. Since Noctalia Look step 6
@@ -73,8 +74,6 @@ pub struct Highlight<'a, Message> {
     accent: Color,
     /// The hovered item's patch.
     patch: Color,
-    /// Items sit side by side, not stacked.
-    across: bool,
     /// Its corner (and the patch's); none = fully round (`style::CORNER_FULL`, Caelestia's tab pill).
     corner: Option<f32>,
     /// Standing down: no pill (an item held to drag wears the accent itself, as
@@ -82,8 +81,6 @@ pub struct Highlight<'a, Message> {
     off: bool,
     /// Items out of reach (greyed out): no patch on them.
     skip: Vec<usize>,
-    /// A line this thick along the items' foot instead of a pill behind them (`under`).
-    under: Option<f32>,
     /// A column of rows, the items the rows' own (`grid`).
     grid: bool,
 }
@@ -96,18 +93,7 @@ impl<'a, Message> Highlight<'a, Message> {
     /// The hover patch alone, no pill ever (Notes' vault switcher): no lit copy is built.
     pub fn hover(plain: impl Into<Element<'a, Message>>, c: &Colours) -> Self {
         let (accent, patch) = (c.secondary_container, mix(c.surface_container, c.on_surface, HOVER));
-        Self { plain: plain.into(), lit: None, rest: None, held: None, accent, patch, across: false, corner: None, off: false, skip: Vec::new(), under: None, grid: false }
-    }
-
-    pub fn across(mut self) -> Self {
-        self.across = true;
-        self
-    }
-
-    /// The pill's colour, when not the side lists' `secondary_container` (the tabs' line).
-    pub fn accent(mut self, accent: Color) -> Self {
-        self.accent = accent;
-        self
+        Self { plain: plain.into(), lit: None, rest: None, held: None, accent, patch, corner: None, off: false, skip: Vec::new(), grid: false }
     }
 
     pub fn corner(mut self, corner: f32) -> Self {
@@ -124,13 +110,6 @@ impl<'a, Message> Highlight<'a, Message> {
         self.skip = skip;
         self
     }
-    /// A line `thick` along the items' foot instead of a pill behind them, its top corners
-    /// round, sliding the same way (Caelestia's tab indicator, `tabs`; across only).
-    pub fn under(mut self, thick: f32) -> Self {
-        self.under = Some(thick);
-        self
-    }
-
     /// A grid: `plain` (and `lit`) a column of rows, the items the rows' own, counted row
     /// by row; the patch on the item under the pointer (none off them: a short last row),
     /// the pill sliding across and down.
@@ -198,7 +177,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Highlight<'_, Message> {
         let items = items(plain, self.grid);
         let b = layout.bounds();
         // Anywhere on the widget: the nearest item along it, gaps included (a grid: the one under it).
-        let along = |r: &Rectangle, p: iced::Point| if self.across { (r.x - p.x).max(p.x - r.x - r.width) } else { (r.y - p.y).max(p.y - r.y - r.height) };
+        let along = |r: &Rectangle, p: iced::Point| (r.y - p.y).max(p.y - r.y - r.height);
         let nearest = |p: iced::Point| if self.grid { items.iter().position(|r| r.contains(p)) } else { (0..items.len()).min_by(|&i, &j| along(&items[i], p).total_cmp(&along(&items[j], p))) };
         let hovered = cursor.position_over(b).and_then(nearest).filter(|i| !self.skip.contains(i));
         if hovered != s.hover {
@@ -213,8 +192,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Highlight<'_, Message> {
             }
             return;
         };
-        let (y, h) = if self.across { (item.x - b.x, item.width) } else { (item.y - b.y, item.height) };
-        s.cross = if self.across { (item.y - b.y, item.height) } else { (item.x - b.x, item.width) };
+        let (y, h) = (item.y - b.y, item.height);
+        s.cross = (item.x - b.x, item.width);
         let (py, ph) = s.pill.get_or_insert_with(|| (Tween::new(y, motion::SPATIAL), Tween::new(h, motion::SPATIAL)));
         // Unseen: it shows where it lands; seen: it slides there.
         if s.alpha.value(now) < 0.01 {
@@ -271,11 +250,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Highlight<'_, Message> {
             Some((px, pw)) if self.grid => (px.value(now), pw.value(now)),
             _ => s.cross,
         };
-        let pill = if self.across { Rectangle { x: b.x + start, y: b.y + cross, width: along, height: thick } } else { Rectangle { x: b.x + cross, y: b.y + start, width: thick, height: along } };
-        let (pill, radius) = match self.under {
-            Some(t) => (Rectangle { y: b.y + b.height - t, height: t, ..pill }, border::Radius { top_left: t, top_right: t, bottom_right: 0.0, bottom_left: 0.0 }),
-            None => (pill, corner.into()),
-        };
+        let pill = Rectangle { x: b.x + cross, y: b.y + start, width: thick, height: along };
         // Whole pixels on screen, not just from the widget's start (a parent can sit on a
         // part pixel, as under a 45.6 header): the CPU renderer redraws a
         // shape's exact bounds, so a part-covered edge pixel stays behind as a line.
@@ -285,7 +260,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Highlight<'_, Message> {
         // pill, lagging on a row gone by, past the list's edge (the music box's Tracks).
         let Some(view) = pill.intersection(viewport) else { return };
         renderer.with_layer(snap(view), |renderer| {
-            renderer.fill_quad(renderer::Quad { bounds: pill, border: border::rounded(radius), ..Default::default() }, self.accent.scale_alpha(alpha));
+            renderer.fill_quad(renderer::Quad { bounds: pill, border: border::rounded(corner), ..Default::default() }, self.accent.scale_alpha(alpha));
             // iced can't fade a whole copy, so the lit one takes over halfway through
             // the fade (the Media tab fades each picture; 75 ms either way here).
             if alpha >= 0.5 {
