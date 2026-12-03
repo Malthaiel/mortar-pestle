@@ -10,8 +10,9 @@
 //! none). The handle takes the tokens' hover and held colours, which Compose's code leaves
 //! out (`on_surface_variant` off, `primary_container` on): the tokens win where the two
 //! differ. No state layer circle round the handle (his call 2026-12-03, after seeing
-//! Material's 40 one: "remove that"); the tick box keeps its. No pictures in the handle
-//! (his pick: the plain one).
+//! Material's 40 one: "remove that"), nor round the tick box (his call the same day,
+//! after his hand test: "remove the round patch that is around the checkmark boxes"). No
+//! pictures in the handle (his pick: the plain one).
 //!
 //! Its owner keeps it, tells it what is on, hovered and pressed (`set`), and draws it
 //! where it laid it out (`draw`): a strip menu's page draws itself. In an element tree
@@ -22,12 +23,11 @@ use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
 use iced::time::Instant;
-use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector, border, window};
+use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, border, window};
 
 use crate::colours::Colours;
 use crate::icon::Pair;
 use crate::motion::{self, Tween};
-use crate::style::{HOVER, PRESS};
 
 /// The track (`SwitchTokens.TrackWidth` / `TrackHeight`).
 pub fn size() -> Size {
@@ -41,7 +41,8 @@ const LINE: f32 = 2.0;
 const OFF: f32 = 16.0;
 const ON: f32 = 24.0;
 const HELD: f32 = 28.0;
-/// Material's state layer round a tick box (`CheckboxTokens.StateLayerSize`).
+/// A tick box's press room, a circle round it: Material's state layer's size
+/// (`CheckboxTokens.StateLayerSize`), not drawn (his call 2026-12-03).
 const LAYER: f32 = 40.0;
 
 pub struct Switch {
@@ -117,12 +118,6 @@ impl Switch {
     }
 }
 
-/// The state layer's circle round `middle`.
-fn layer_quad(middle: Point) -> renderer::Quad {
-    let bounds = Rectangle::new(middle - Vector::new(LAYER / 2.0, LAYER / 2.0), Size::new(LAYER, LAYER));
-    renderer::Quad { bounds, border: border::rounded(LAYER / 2.0), ..Default::default() }
-}
-
 /// The tick box's side (`CheckboxTokens.ContainerSize`).
 pub const TICK: f32 = 18.0;
 /// Its corners (`CheckboxTokens.ContainerShape`).
@@ -133,8 +128,8 @@ const TICK_LINE: f32 = 2.0;
 /// Material's checkbox (`CheckboxTokens`, his pick 2026-12-03 over the round tick): a
 /// box `TICK` square, corners 2; not ticked a 2 line, `on_surface_variant` (`on_surface`
 /// pointed at or held); ticked `primary` with `check` in `on_primary` at its size. With
-/// `on`, pressable as a switch (sent on a release over it) and Material's 40 state layer
-/// round it while pointed at or held (the calendar's tasks); `None` only shows (Notes'
+/// `on`, pressable as a switch (sent on a release over it) anywhere in the 40 circle
+/// round it, no patch drawn there (the calendar's tasks); `None` only shows (Notes'
 /// page). Its colour changes at once and the check shows whole: Compose eases the face and
 /// draws the check in, not copied (the check is Boxicons', a picture, not a line).
 pub fn tick<'a, M: Clone + 'a>(done: bool, check: &Pair, on: Option<M>, c: &Colours) -> Element<'a, M> {
@@ -155,7 +150,7 @@ struct Held {
 }
 
 impl<M> Tick<M> {
-    /// The pointer within the state layer's circle (the box's press room).
+    /// The pointer within `LAYER`'s circle (the box's press room).
     fn over(&self, bounds: Rectangle, cursor: mouse::Cursor) -> bool {
         self.on.is_some() && cursor.position().is_some_and(|p| p.distance(bounds.center()) <= LAYER / 2.0)
     }
@@ -213,10 +208,6 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Tick<M> {
         } else {
             let line = if lit { c.on_surface } else { c.on_surface_variant };
             renderer.fill_quad(renderer::Quad { bounds: b, border: border::rounded(TICK_CORNER).width(TICK_LINE).color(line), ..Default::default() }, Color::TRANSPARENT);
-        }
-        let layer = if s.pressed { PRESS } else if s.over { HOVER } else { 0.0 };
-        if layer > 0.0 {
-            renderer.fill_quad(layer_quad(b.center()), Color { a: layer, ..c.on_surface });
         }
     }
 
