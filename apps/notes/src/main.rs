@@ -24,7 +24,7 @@ use mp_ui::pill::{self, Highlight};
 use mp_ui::seam::{self, Seam};
 use mp_ui::style::{BODY, SPACE_50, SPACE_100, SPACE_150, SPACE_200, ICON, ICON_SM, LINE_TIGHT, CORNER_MEDIUM};
 use mp_ui::page::{self, doc, icons, links};
-use mp_ui::{FONT_TTF, MEDIUM, ask, empty, pic, scroll, search};
+use mp_ui::{FONT_TTF, MEDIUM, ask, empty, pic, scroll, search, see};
 
 use links::{Dest, Index};
 use page::reading::Reading;
@@ -82,7 +82,8 @@ fn main() -> iced::Result {
         .subscription(Notes::subscription)
         .style(|s: &Notes, _| iced::theme::Style { background_color: s.colours.surface_container, text_color: s.colours.on_surface })
         .settings(iced::Settings { fonts: std::iter::once(FONT_TTF).chain(page::FONTS).map(Into::into).collect(), default_font: MEDIUM, default_text_size: BODY.into(), ..Default::default() })
-        .window(window::Settings { platform_specific: window::settings::PlatformSpecific { application_id: APP_ID.into(), ..Default::default() }, ..Default::default() })
+        // See-through (`transparent`): its grounds fade as windows do (`see::window`), its words stay whole.
+        .window(window::Settings { transparent: true, platform_specific: window::settings::PlatformSpecific { application_id: APP_ID.into(), ..Default::default() }, ..Default::default() })
         .run()
 }
 
@@ -249,7 +250,7 @@ enum Message {
 
 impl Notes {
     fn new(start: Option<PathBuf>) -> (Self, Task<Message>) {
-        let c = colours::load();
+        let c = see::window(colours::load());
         let vaults = tree::vaults();
         let mut notes = Self {
             colours: c,
@@ -485,7 +486,7 @@ impl Notes {
             Message::Frame(now) => self.reading.frame(now),
             Message::CopyDone(n) => self.reading.copy_done(n),
             Message::Colours => {
-                self.colours = colours::load();
+                self.colours = see::window(colours::load());
                 self.pictures = Pictures::new(&self.colours);
             }
             Message::Seam(m) => {

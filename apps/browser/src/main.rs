@@ -23,7 +23,7 @@ use mp_ui::colours::{self, Colours};
 use mp_ui::icon::Pair;
 use mp_ui::measured::measured;
 use mp_ui::pill::{self, Highlight};
-use mp_ui::{ask, scroll, search};
+use mp_ui::{ask, scroll, search, see};
 use mp_ui::style::{BODY, SPACE_100};
 use mp_ui::{FONT_TTF, MEDIUM};
 
@@ -154,7 +154,7 @@ impl Browser {
             ..Default::default()
         });
         let corner = (mp_ui::shape::window_corner() - CARD_GAP).max(0.0);
-        let c = colours::load();
+        let c = see::window(colours::load());
         let state = Browser {
             colours: c,
             card: None,
@@ -248,7 +248,7 @@ impl Browser {
                 engine::focus(true);
             }
             Message::Colours => {
-                self.colours = colours::load();
+                self.colours = see::window(colours::load());
                 self.glass = search::glass(&self.colours);
                 engine::dark(self.colours.dark);
             }

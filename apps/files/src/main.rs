@@ -29,7 +29,7 @@ use mp_ui::pic;
 use mp_ui::seam::{self, Seam};
 use mp_ui::paint::mix;
 use mp_ui::style::{BODY, CONTROL, FADED, SPACE_50, SPACE_100, SPACE_150, HOVER, ICON, LINE_TIGHT, CORNER_LARGE, SMALL};
-use mp_ui::{FONT_TTF, MEDIUM};
+use mp_ui::{FONT_TTF, MEDIUM, see};
 
 use folder::{Entry, Sort};
 use kind::{KINDS, Kind};
@@ -450,7 +450,7 @@ enum Message {
 
 impl Files {
     fn new(start: Option<PathBuf>) -> (Self, Task<Message>) {
-        let colours = colours::load();
+        let colours = see::window(colours::load());
         let mut recents = recents::load();
         for (i, l) in recents.iter_mut().rev().enumerate() {
             l.id = i as u64 + 1;
@@ -500,7 +500,8 @@ impl Files {
 
     /// A new window on `folder`, `pick` (a name in it) picked and scrolled to.
     fn window(&mut self, folder: PathBuf, pick: Option<String>) -> Task<Message> {
-        let settings = window::Settings { size: WINDOW, platform_specific: window::settings::PlatformSpecific { application_id: "mp-files".into(), ..Default::default() }, ..Default::default() };
+        // See-through (`transparent`): its grounds fade as windows do (`see::window`), its words stay whole.
+        let settings = window::Settings { size: WINDOW, transparent: true, platform_specific: window::settings::PlatformSpecific { application_id: "mp-files".into(), ..Default::default() }, ..Default::default() };
         let (id, open) = window::open(settings);
         let side = (WINDOW.width * 0.2).clamp(SIDE_MIN, SIDE_MAX);
         let win = Win {
@@ -628,7 +629,7 @@ impl Files {
                 }
             }
             Message::Colours => {
-                self.colours = colours::load();
+                self.colours = see::window(colours::load());
                 self.pictures = Pictures::new(&self.colours, self.picture_size());
             }
             Message::Go(id, to) => return self.go(id, to, true),

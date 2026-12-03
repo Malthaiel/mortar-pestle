@@ -28,7 +28,7 @@ use mp_ui::icon::Pair;
 use mp_ui::keys::{self, Bind, Combo, Key, Mods};
 use mp_ui::press::{self, Look};
 use mp_ui::style::{BODY, SPACE_50, SPACE_100, SPACE_150, SPACE_200, SPACE_25, HEADER, ICON, ICON_LG, LINE_TIGHT, PANEL_PAD, CORNER_FULL, CORNER_MEDIUM, CORNER_EXTRA_LARGE_INCREASED, CORNER_EXTRA_SMALL, SMALL};
-use mp_ui::{FONT_TTF, MEDIUM, ask, empty, keycap, parts, pic, scroll, search, switch};
+use mp_ui::{FONT_TTF, MEDIUM, ask, empty, keycap, parts, pic, scroll, search, see, slider, switch};
 
 /// The window's name to niri (its window rules match it).
 const APP_ID: &str = "mp-settings";
@@ -100,6 +100,9 @@ const TABS: [(Tab, &str, &str); 5] = [
 /// The side list at most this wide, else a third of the window (Caelestia's
 /// `Tokens.sizes.nexus.maxNavWidth`, `modules/nexus/Nexus.qml`).
 const SIDE_MOST: f32 = 600.0;
+/// A Background slider's width: the compare page's he picked from (2026-12-03); Material
+/// gives a slider none.
+const SLIDER: f32 = 240.0;
 
 /// Each page's picture in the side list, `ink` on its `wash` circle, `on_accent` on the
 /// picked page's `accent` one (`apps/settings/assets/README.md`).
@@ -200,6 +203,28 @@ fn knot_tiktok() -> bool {
     std::fs::read_to_string(knot_file()).is_ok_and(|s| s.trim() == "tiktok")
 }
 
+/// How solid the terminals' background is, a whole percent (See-Through Windows plan step
+/// 2): mp-theme reads it into foot's colours. None = 100, foot's own: solid.
+fn terminal_file() -> PathBuf {
+    colours::config_dir().join("mp-ui/terminal-opacity")
+}
+
+fn terminal_solid() -> u8 {
+    std::fs::read_to_string(terminal_file()).ok().and_then(|s| s.trim().parse().ok()).map_or(100, |n: u8| n.min(100))
+}
+
+/// The Background sliders' range, his pick 2026-12-03: below half, niri fades other
+/// programs' words past reading. A slider's 0..1 as a whole percent and back.
+const LEAST_SOLID: u8 = 50;
+
+fn solid_at(share: f32) -> u8 {
+    LEAST_SOLID + (share * f32::from(100 - LEAST_SOLID)).round() as u8
+}
+
+fn share_of(solid: u8) -> f32 {
+    f32::from(solid.max(LEAST_SOLID) - LEAST_SOLID) / f32::from(100 - LEAST_SOLID)
+}
+
 fn save_knot(tiktok: bool) -> std::io::Result<()> {
     match tiktok {
         true => mp_save::save(knot_file(), "tiktok\n"),
@@ -266,8 +291,11 @@ struct Settings {
     calendar: bool,
     right: bool,
     wall: wallpaper::Page,
-    /// The Appearance page's knot pick (true = TikTok), read each time it is picked.
+    /// The Appearance page's knot pick (true = TikTok) and how solid the terminals and
+    /// other windows are (whole percents), read each time it is picked.
     knot: bool,
+    terminal: u8,
+    windows: u8,
     /// The Voice page's switch, read each time it is picked.
     voice: bool,
     /// The Voice page's models, asked of mp-voice when it is picked and on each change in
@@ -284,6 +312,10 @@ enum Message {
     Right(bool),
     /// The knot's colours picked (the Appearance page): true = TikTok.
     Knot(bool),
+    /// A Background slider moved (the Appearance page), 0..1: the terminals' or the other
+    /// windows'.
+    Terminal(f32),
+    Windows(f32),
     /// Voice typing switched on or off, a model size picked (its word), mp-voice's answer,
     /// a change in its folders (the Voice page).
     Voice(bool),
@@ -318,8 +350,9 @@ enum Message {
 impl Settings {
     fn new(tab: Tab) -> (Self, Task<Message>) {
         let platform_specific = window::settings::PlatformSpecific { application_id: APP_ID.into(), ..Default::default() };
-        let (window, open) = window::open(window::Settings { size: SIZE, platform_specific, ..Default::default() });
-        let c = colours::load();
+        // See-through (`transparent`): its grounds fade as windows do (`see::window`), its words stay whole.
+        let (window, open) = window::open(window::Settings { size: SIZE, platform_specific, transparent: true, ..Default::default() });
+        let c = see::window(colours::load());
         let settings = Self {
             colours: c,
             window,
@@ -341,6 +374,8 @@ impl Settings {
             right: parts::on(parts::RIGHT),
             wall: wallpaper::Page::default(),
             knot: knot_tiktok(),
+            terminal: terminal_solid(),
+            windows: see::solid(),
             voice: parts::on(parts::VOICE),
             models: None,
         };
@@ -383,6 +418,24 @@ impl Settings {
                 Err(e) => eprintln!("mp-settings: saving the knot's colours: {e}"),
             },
             Message::Knot(_) => {}
+            // Live while held (his pick): saved and shown at each new whole percent, so a
+            // drag end to end runs mp-theme at most 51 times.
+            Message::Terminal(share) if solid_at(share) != self.terminal => match mp_save::save(terminal_file(), format!("{}\n", solid_at(share))) {
+                Ok(()) => {
+                    self.terminal = solid_at(share);
+                    theme("terminal");
+                }
+                Err(e) => eprintln!("mp-settings: saving the terminal's background: {e}"),
+            },
+            // niri reads its file itself; our apps (this one too) on the tap.
+            Message::Windows(share) if solid_at(share) != self.windows => match mp_save::save(see::file(), see::rule(solid_at(share))) {
+                Ok(()) => {
+                    self.windows = solid_at(share);
+                    tap();
+                }
+                Err(e) => eprintln!("mp-settings: saving the windows' background: {e}"),
+            },
+            Message::Terminal(_) | Message::Windows(_) => {}
             // Saved, then niri's file written again: off, it leaves Super+V out (the row
             // under `// Part: voice`), so the keys reach the window under them.
             Message::Voice(on) => match parts::set(parts::VOICE, on) {
@@ -423,6 +476,7 @@ impl Settings {
                 }
                 if tab == Tab::Appearance {
                     self.knot = knot_tiktok();
+                    (self.terminal, self.windows) = (terminal_solid(), see::solid());
                     return self.wall.open(this_screen());
                 }
             }
@@ -494,7 +548,7 @@ impl Settings {
             }
             Message::CancelAsk => self.asking = None,
             Message::Colours => {
-                self.colours = colours::load();
+                self.colours = see::window(colours::load());
                 self.glass = search::glass(&self.colours);
                 self.reset = reset_arrow(&self.colours);
                 self.pages = page_pictures(&self.colours);
@@ -686,7 +740,10 @@ impl Settings {
         let c = &self.colours;
         let choices = vec![("Accent", Message::Knot(false)), ("TikTok", Message::Knot(true))];
         let knot = self.choice_row("Knot colours", "The knot in each new terminal", choices, Some(self.knot as usize));
-        let sections = column![section("Wallpaper", self.wall.view(c), c), section("Terminal", self.joined(knot, 0, 1, None), c)].spacing(SPACE_200);
+        let terminal = self.solid_row(self.terminal, Message::Terminal);
+        let terminal = column![self.joined(knot, 0, 2, None), self.joined(terminal, 1, 2, None)].spacing(SPACE_25);
+        let windows = self.joined(self.solid_row(self.windows, Message::Windows), 0, 1, None);
+        let sections = column![section("Wallpaper", self.wall.view(c), c), section("Terminal", terminal, c), section("Windows", windows, c)].spacing(SPACE_200);
         column![text("Appearance").size(HEADER).line_height(LINE_TIGHT).color(c.on_surface), scroll::list(sections, *c).height(Length::Fill)].spacing(SPACE_100).into()
     }
 
@@ -743,6 +800,13 @@ impl Settings {
     fn choice_row<'a>(&self, name: &'a str, note: &'a str, choices: Vec<(&'a str, Message)>, lit: Option<usize>) -> Element<'a, Message> {
         let items = choices.into_iter().map(|(words, pick)| bar::words(words, Some(pick))).collect();
         self.setting(name, note, Bar::new(items, lit, &self.colours).across())
+    }
+
+    /// A Background row (See-Through Windows plan, his picks 2026-12-03): how solid, as
+    /// its note, and Material's slider (`SLIDER` wide), right = more solid.
+    fn solid_row<'a>(&self, solid: u8, moved: fn(f32) -> Message) -> Element<'a, Message> {
+        let slider = container(slider::slider(share_of(solid), &self.colours, moved)).width(SLIDER);
+        self.setting("Background", format!("{solid}% solid"), slider)
     }
 
     /// One setting: its name and note on the left, what changes it on the right.
@@ -844,9 +908,31 @@ fn reset_arrow(c: &Colours) -> Pair {
 /// Every M&P app told to re-read its settings (`mp-theme tap`), this one too: the
 /// Panels page's switches (the shell reads `mp_ui::parts` on it).
 fn tap() {
-    std::thread::spawn(|| {
-        if let Err(e) = Command::new("mp-theme").arg("tap").status() {
-            eprintln!("mp-settings: mp-theme tap: {e}");
+    theme("tap");
+}
+
+/// `mp-theme <arg>` off the window's thread, one run at a time: each reads the files as it
+/// starts, so the last to run (after the last save) leaves the last pick, whatever order
+/// the runs queued in.
+fn theme(arg: &'static str) {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    std::thread::spawn(move || {
+        let _one = ONE.lock();
+        if let Err(e) = Command::new("mp-theme").arg(arg).status() {
+            eprintln!("mp-settings: mp-theme {arg}: {e}");
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_background_slider_reads_back_what_it_saves() {
+        for solid in LEAST_SOLID..=100 {
+            assert_eq!(solid_at(share_of(solid)), solid);
+        }
+        assert_eq!((solid_at(0.0), solid_at(1.0)), (50, 100));
+    }
 }

@@ -13,8 +13,15 @@
 //!   mp-theme wallpaper <picture> [dark|light|toggle]   new colours from the picture
 //!   mp-theme [dark|light|toggle]                       the other mode, same colours
 //!
+//!   mp-theme terminal                                  only the terminals' see-through
+//!
 //! No mode keeps the current one: Caelestia's own dark / light pick from the picture's
 //! brightness is not used (his pick 2026-11-21).
+//!
+//! The terminals' background is as solid as the whole percent in ~/.config/mp-ui/
+//! terminal-opacity (Settings' Appearance page, See-Through Windows plan step 2): foot.ini's
+//! `alpha` and the open ones' OSC 11. `terminal` is Settings' live drag: foot.ini and the
+//! open terminals only, no app told (a drag sends many).
 use std::{
     collections::HashMap,
     env,
@@ -148,8 +155,15 @@ fn home() -> String {
     env::var("HOME").unwrap_or_default()
 }
 
+/// The terminals' background, a whole percent solid (Settings writes it); none or a bad one
+/// = 100, foot's own default: solid.
+fn solid() -> u8 {
+    let config = env::var("XDG_CONFIG_HOME").unwrap_or(format!("{}/.config", home()));
+    fs::read_to_string(format!("{config}/mp-ui/terminal-opacity")).ok().and_then(|s| s.trim().parse().ok()).map_or(100, |n: u8| n.min(100))
+}
+
 fn usage() -> ! {
-    eprintln!("usage: mp-theme [wallpaper <picture>] [dark|light|toggle] | mp-theme tap");
+    eprintln!("usage: mp-theme [wallpaper <picture>] [dark|light|toggle] | mp-theme tap | mp-theme terminal");
     exit(2);
 }
 
@@ -220,12 +234,15 @@ fn colours_toml(mode: &str, dark: &Colours, light: &Colours) -> String {
     s
 }
 
-fn foot_ini(mode: &str, dark: &Colours, light: &Colours) -> String {
+/// `solid`: the background's whole percent, as `alpha` (only where a cell has the
+/// background colour, `matching`, Caelestia's: words and coloured cells stay whole).
+fn foot_ini(mode: &str, dark: &Colours, light: &Colours, solid: u8) -> String {
     let mut s = format!("# {HEADER}\ninitial-color-theme={mode}\n");
+    let alpha = f32::from(solid) / 100.0;
     for (name, c) in [("colors-dark", dark), ("colors-light", light)] {
         let _ = write!(
             s,
-            "\n[{name}]\nbackground={}\nforeground={}\ncursor={} {}\nselection-background={}\nselection-foreground={}\n",
+            "\n[{name}]\nalpha={alpha}\nalpha-mode=matching\nbackground={}\nforeground={}\ncursor={} {}\nselection-background={}\nselection-foreground={}\n",
             c.get("surface-container").as_hex(),
             c.get("on-surface").as_hex(),
             c.get("surface-container").as_hex(),
@@ -254,10 +271,11 @@ fn processes() -> HashMap<String, (String, String)> {
 }
 
 /// Sends the colours to every terminal whose parent is foot (its shell's /dev/pts).
-fn recolour_open_foot_windows(c: &Colours, procs: &HashMap<String, (String, String)>) {
+/// The background with its see-through, `[percent]#rrggbb` (URxvt's form, foot-ctlseqs(7)).
+fn recolour_open_foot_windows(c: &Colours, solid: u8, procs: &HashMap<String, (String, String)>) {
     let osc = |n: &str, rgb: Rgb| format!("\x1b]{n};#{}\x1b\\", rgb.as_hex());
     let (ink, card) = (c.get("on-surface"), c.get("surface-container"));
-    let mut codes = osc("10", ink) + &osc("11", card) + &osc("12", ink) + &osc("17", c.get("secondary-container")) + &osc("19", ink);
+    let mut codes = osc("10", ink) + &format!("\x1b]11;[{solid}]#{}\x1b\\", card.as_hex()) + &osc("12", ink) + &osc("17", c.get("secondary-container")) + &osc("19", ink);
     for (i, rgb) in c.terminal().iter().enumerate() {
         codes += &osc(&format!("4;{i}"), *rgb);
     }
@@ -318,9 +336,11 @@ fn main() {
 
     let mut mode = current.clone();
     let mut picture = None;
+    let mut only_terminals = false;
     let mut args = env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
+            "terminal" => only_terminals = true,
             "dark" | "light" => mode = arg,
             "toggle" => mode = if current == "dark" { "light".into() } else { "dark".into() },
             "wallpaper" => picture = Some(args.next().unwrap_or_else(|| usage())),
@@ -341,10 +361,14 @@ fn main() {
         eprintln!("mp-theme: {dir}: {e}");
         exit(1);
     }
-    write(Path::new(&list), &colours_toml(&mode, &dark, &light));
-    write(Path::new(&format!("{dir}/foot.ini")), &foot_ini(&mode, &dark, &light));
+    let solid = solid();
+    write(Path::new(&format!("{dir}/foot.ini")), &foot_ini(&mode, &dark, &light, solid));
     let procs = processes();
-    recolour_open_foot_windows(now, &procs);
+    recolour_open_foot_windows(now, solid, &procs);
+    if only_terminals {
+        return;
+    }
+    write(Path::new(&list), &colours_toml(&mode, &dark, &light));
     recolour_m_and_p_apps(&procs);
     println!("mp-theme: {mode}");
 }
