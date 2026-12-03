@@ -10,7 +10,7 @@
 
 use iced::widget::text::{Rich, Span};
 use iced::widget::{Id, column, mouse_area, row, space, text};
-use iced::{Alignment, Element, Length, mouse};
+use iced::{Alignment, Element, Length};
 
 use super::Act;
 use super::ics::Day;
@@ -18,7 +18,7 @@ use super::store::{Item, Store};
 use crate::colours::Colours;
 use mp_ui::MEDIUM;
 use mp_ui::icon::Pair;
-use mp_ui::style::{BODY, CONTROL, SPACE_100, ICON, SMALL};
+use mp_ui::style::{BODY, CONTROL, SPACE_100, SMALL};
 
 pub(super) const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -74,7 +74,7 @@ pub fn rows(store: &Store, picked: Day, today: Day) -> Vec<Row> {
 pub fn view<'a>(rows: Vec<Row>, draft: &'a str, typing: bool, plus: &Pair, check: &Pair, c: Colours, width: f32) -> Element<'a, Act> {
     let field = mp_ui::search::field(field_id(), "Add a task", draft, Act::Draft, Some(Act::Submit), typing, Length::Fill, plus, &c);
     let list = rows.into_iter().map(|r| {
-        let taken = ICON as f32 + SPACE_100 + r.when.as_deref().map_or(0.0, |w| SPACE_100 + mp_ui::words::width(w, SMALL));
+        let taken = mp_ui::switch::TICK + SPACE_100 + r.when.as_deref().map_or(0.0, |w| SPACE_100 + mp_ui::words::width(w, SMALL));
         let when = r.when.map(|w| text(w).size(SMALL).font(MEDIUM).color(c.on_surface_variant));
         let name = mp_ui::words::cut(&r.name, BODY, width - taken);
         let name: Element<'a, Act> = if r.done {
@@ -83,7 +83,7 @@ pub fn view<'a>(rows: Vec<Row>, draft: &'a str, typing: bool, plus: &Pair, check
         } else {
             text(name).size(BODY).font(MEDIUM).color(c.on_surface).into()
         };
-        let ticker = mouse_area(mp_ui::switch::tick(r.done, check, &c)).on_press(Act::Tick(r.at, r.day, !r.done)).interaction(mouse::Interaction::Pointer);
+        let ticker = mp_ui::switch::tick(r.done, check, Some(Act::Tick(r.at, r.day, !r.done)), &c);
         let line = row![ticker, name, space::horizontal()].push(when).spacing(SPACE_100).align_y(Alignment::Center).height(CONTROL);
         mouse_area(line).on_press(Act::Open(r.at, r.day)).on_right_press(Act::Menu(r.at, r.day)).into()
     });

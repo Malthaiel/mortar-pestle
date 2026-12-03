@@ -28,7 +28,7 @@ use mp_ui::icon::Pair;
 use mp_ui::keys::{self, Bind, Combo, Key, Mods};
 use mp_ui::press::{self, Look};
 use mp_ui::style::{BODY, SPACE_50, SPACE_100, SPACE_150, SPACE_200, SPACE_25, HEADER, ICON, ICON_LG, LINE_TIGHT, PANEL_PAD, CORNER_FULL, CORNER_MEDIUM, CORNER_EXTRA_LARGE_INCREASED, CORNER_EXTRA_SMALL, SMALL};
-use mp_ui::{FONT_TTF, MEDIUM, ask, keycap, parts, pic, scroll, search, switch};
+use mp_ui::{FONT_TTF, MEDIUM, ask, empty, keycap, parts, pic, scroll, search, switch};
 
 /// The window's name to niri (its window rules match it).
 const APP_ID: &str = "mp-settings";
@@ -731,7 +731,8 @@ impl Settings {
             }))
             .spacing(SPACE_25)
             .into(),
-            None => container(text("No model list from mp-voice.").size(BODY).color(c.outline)).padding([SPACE_100, SPACE_150]).into(),
+            // The alert circle in the rest of the page (the last section).
+            None => empty::view(empty::Kind::Error, "No model list from mp-voice.", &c),
         };
         page = page.push(section("Model", rows, &c));
         page.into()
@@ -764,7 +765,8 @@ impl Settings {
             }
         }
         let list: Element<'_, Message> = if groups.is_empty() {
-            container(text("Nothing matches.").size(BODY).color(c.outline)).padding([SPACE_100, SPACE_150]).into()
+            // The dino in the room the list shows (its scroll fills the page).
+            empty::view(empty::Kind::Nothing, "Nothing matches.", &c)
         } else {
             Column::with_children(groups.into_iter().map(|(group, rows)| {
                 let n = rows.len();

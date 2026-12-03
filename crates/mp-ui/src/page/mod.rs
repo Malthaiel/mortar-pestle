@@ -504,7 +504,7 @@ impl Page {
         match &d.value {
             doc::Shown::Empty => pad(plain("Empty", c.outline), SPACE_50),
             doc::Shown::Warn(w) => pad(plain(w.as_str(), c.error), SPACE_50),
-            doc::Shown::Tick(done) => pad(crate::switch::tick(*done, l.check, &c), (DETAILS_ROW - ICON as f32) / 2.0),
+            doc::Shown::Tick(done) => pad(crate::switch::tick(*done, l.check, None, &c), (DETAILS_ROW - crate::switch::TICK) / 2.0),
             doc::Shown::Lines(lines) => match d.kind {
                 props::Kind::List | props::Kind::Aliases | props::Kind::Tags => {
                     let tag = d.kind == props::Kind::Tags;
@@ -674,7 +674,7 @@ impl Page {
         let at = |k: usize| (k as f32 * ITEM_ROOM * TITLE).round();
         Column::with_children(items.iter().enumerate().map(|(n, item)| {
             let (mark, gap): (Element<'a, Act>, f32) = match (item.tick, start) {
-                (Some(done), _) => (crate::switch::tick(done, l.check, &c), SPACE_100),
+                (Some(done), _) => (crate::switch::tick(done, l.check, None, &c), SPACE_100),
                 (None, Some(first)) => (text(format!("{}.", first + n as u64)).size(TITLE).line_height(Pixels(line)).color(c.outline).into(), SPACE_100),
                 (None, None) => {
                     let dot = container(space()).width(bullet).height(bullet).style(move |_| container::Style { background: Some(c.outline.into()), border: border::rounded(CORNER_FULL), ..Default::default() });
