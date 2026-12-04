@@ -9,6 +9,12 @@
 //! on `accent`, code on `raised` (Obsidian's faint step) in the terminal's letters (Noto Sans Mono), slanted
 //! words Rubik's own italic, ticks `mp_ui::switch::tick`, ticked lines `muted` struck
 //! through (Obsidian's), lines `hairline`.
+//!
+//! Material Look step 18 (2026-12-03, his call: "keep everything the same as today
+//! actually. i like todays look"): the page keeps Obsidian's ladder, bold headings, its
+//! Medium 16 words and gaps, over Google's two Markdown mappings onto Material's type
+//! scale (flutter_markdown `fromTheme` / `largeFromTheme`, its last commit `860ecde`).
+//! Don't re-offer them.
 
 use std::collections::HashMap;
 use std::ops::Range;
