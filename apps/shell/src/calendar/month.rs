@@ -1,19 +1,32 @@
-//! The clock's month calendar (M&P Shell plan, step 1): his Windows calendar 1-1
-//! (`web/src/components/planner/MiniMonthPicker.jsx` with `quick={false}`, the
-//! `daycell` + `chip` shapes in `web/src/styles.css`), held to the rulebook
-//! (`style.rs`). The month name between two arrow buttons, the weekday row, six
-//! weeks of day boxes, today ringed in the accent. His picks 2026-10-29: the
-//! arrows, the scroll wheel or the month name (back to this month) change the
-//! month, which slides out and fades while the next slides in (Caelestia's
-//! dashboard calendar, @b51fdb3 `modules/dashboard/dash/Calendar.qml`); the strip's
-//! menus in bold. Its day maths are `ics.rs`'s, the one copy. Since the left panel
-//! (Calendar Panel plan step 2) a day takes a click (`Reply::Pick`, its `ics::serial`):
-//! in the clock menu it opens the left panel on that day; in the panel, as wide as its
-//! box, it picks the day (an accent pill, its number `on_accent`; today keeps its ring)
-//! and a picked day of another month brings that month in. Since step 3 a day that
-//! holds something wears a small dot under its number (`store::Marks`). Since step 6
-//! the clock menu's days take no click and show no patch while the calendar is
-//! switched off in Settings (`days`).
+//! The clock's month calendar (M&P Shell plan, step 1; first his Windows calendar 1-1,
+//! `web/src/components/planner/MiniMonthPicker.jsx`): Material's date picker since
+//! Material Look app step 4 (his picks 2026-12-04, off two compare pages). Compose's
+//! `DatePicker.kt` grid at the sheet's pinned commit: each day a `DAY` face in a `CELL`,
+//! the cells spread evenly across the width (`Arrangement.SpaceEvenly`), the weekday row
+//! one cell tall. His changes to it: every day a rounded square (`CORNER_MEDIUM`, Material's
+//! square icon button, over Google's circles); our text sizes and weight (numbers body 14
+//! bold, weekdays "Mon" 12 bold in `outline`); Google's header (the month name at the
+//! left, both arrows at the right, each in a cell, no face) at our `CONTROL` tall (Google:
+//! 56); the days of the months either side kept, greyed at `DISABLED` (Google hides them;
+//! a click still brings their month in). Each day, arrow and the name is drawn as a
+//! `press::button` (his ask 2026-12-04, "like the ones that change corner roundness when
+//! clicked"): Material's state layer at once in its ink (`HOVER`, `PRESS` while held),
+//! corners easing to `CORNER_SMALL` while held (`press::Corners`; Material's small icon
+//! button's pressed shape), acting on a release over the spot it was pressed on; a new
+//! spot under the pointer asks for a picture (`Reply::Redraw`). The picked day `primary` /
+//! `on_primary`; today, when not picked, filled tonal (`secondary_container` /
+//! `on_secondary_container`: his ask 2026-12-04, "i dont like that the current day is just
+//! an outline - make it full", over Google's 1 `primary` line; tonal so it never reads as
+//! the pick).
+//!
+//! Kept from before: the wheel, the arrows or the month name (back to today) change the
+//! month, which slides out and fades while the next slides in (Caelestia's dashboard
+//! calendar, @b51fdb3 `modules/dashboard/dash/Calendar.qml`); a day that holds something
+//! wears a small dot under its number (`store::Marks`); the clock menu's days take no
+//! click and show no patch while the calendar is switched off in Settings (`days`). Its
+//! day maths are `ics.rs`'s, the one copy. A day clicked (`Reply::Pick`, its
+//! `ics::serial`) opens the left panel on that day from the clock menu; in the panel, as
+//! wide as its box, it picks the day, and a day of another month brings that month in.
 
 use std::rc::Rc;
 
@@ -22,31 +35,28 @@ use iced::advanced::text::{self, Renderer as _};
 use iced::advanced::{Renderer as _, mouse, renderer};
 use iced::alignment::Vertical;
 use iced::time::Instant;
-use iced::{Border, Color, Event, Pixels, Point, Rectangle, Renderer, Size, Vector};
+use iced::{Border, Color, Event, Font, Pixels, Point, Rectangle, Renderer, Size, Vector};
 
 use super::ics::{self, Day, day_of};
 use super::store::Marks;
 use crate::colours::Colours;
 use crate::menu::{Body, Reply};
 use crate::motion::{self, Tween};
+use crate::style::{self, BODY, CONTROL, CORNER_FULL, CORNER_MEDIUM, CORNER_SMALL, HOVER, PRESS, SPACE_50, SPACE_150, SMALL};
+use mp_ui::press::Corners;
 use mp_ui::words::width_in;
-use crate::style::{self, CONTROL, SPACE_50, SPACE_100, SPACE_150, SMALL};
 
-/// An arrow button: Windows' `chip`, padded gap-3 round its icon.
-const BUTTON: f32 = SPACE_150 + style::ICON as f32 + SPACE_150;
-/// The weekday row: its text plus `paddingBottom: 4`.
-fn week_row() -> f32 {
-    (SMALL * style::LINE + SPACE_50).round()
-}
-/// A day box's padding round its number (Windows: 6 top, the 3s: 8), and
-/// today's ring (`outline: 2px`).
-const DAY_PAD: f32 = SPACE_100;
-const RING: f32 = 2.0;
+/// A day's cell, and the weekday row's height (Compose `RecommendedSizeForAccessibility`).
+const CELL: f32 = 48.0;
+/// A day's face, centred in its cell (`DatePickerModalTokens.DateContainerWidth` /
+/// `Height`; `IconButtonSmallTokens.ContainerHeight`, whose square shape it takes).
+const DAY: f32 = 40.0;
 /// How far a month slides (asked 2026-10-29: the 3s have no slide distance).
 const SLIDE: f32 = SPACE_150;
-/// A busy day's dot (his pick 2026-11-22: soft grey, 4 round), under its number, gap-2
-/// above the box's bottom.
+/// A busy day's dot (his pick 2026-11-22: soft grey, 4 round), centred under its number,
+/// its top this far down the day's face (as on the compare page he picked from).
 const DOT: f32 = SPACE_50;
+const DOT_TOP: f32 = 30.0;
 
 const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -62,7 +72,7 @@ pub struct Calendar {
     /// comes in. None (the clock menu): it turns its own pages, the picked day's month
     /// coming in.
     pub month: Option<(i32, u32)>,
-    /// As wide as this, its days as big as fit (the left panel's box); none: its own size.
+    /// As wide as this (the left panel's box); none: seven cells.
     pub width: Option<f32>,
     /// The days that hold something (the left panel's); none in the clock menu.
     pub marks: Option<Rc<Marks>>,
@@ -71,19 +81,41 @@ pub struct Calendar {
     /// step 6).
     pub days: bool,
     pub colours: Colours,
+    /// The arrows' pictures, drawn at their own size.
     pub prev: image::Handle,
     pub next: image::Handle,
 }
 
-/// The parts that take a click, in `State::tints` order.
+/// The parts that take a click: the header's, then day 0..42 from the grid's top left.
 #[derive(Clone, Copy, PartialEq)]
 enum Spot {
     Prev,
     Title,
     Next,
+    Day(usize),
 }
 
 const SPOTS: [Spot; 3] = [Spot::Prev, Spot::Title, Spot::Next];
+
+impl Spot {
+    /// Its place in `State::corners`.
+    fn index(self) -> usize {
+        match self {
+            Spot::Prev => 0,
+            Spot::Title => 1,
+            Spot::Next => 2,
+            Spot::Day(i) => 3 + i,
+        }
+    }
+
+    /// Its corners at rest, cut to half its face (a round end eases from where it shows).
+    fn rest(self) -> f32 {
+        match self {
+            Spot::Day(_) => CORNER_MEDIUM,
+            _ => CORNER_FULL.min(CONTROL / 2.0),
+        }
+    }
+}
 
 /// What a pick off the month is: a day clicked (its serial), or a page turned on a
 /// month its owner keeps (`Calendar::month`), year and month 0-11.
@@ -115,11 +147,12 @@ pub struct State {
     dir: f32,
     slide: Tween,
     fade: Tween,
-    hovered: Option<Spot>,
-    tints: [Tween; 3],
-    /// The day box under the pointer (0..42 from the grid's top left), and the pick last
-    /// seen, so a new one brings its month.
-    day: Option<usize>,
+    /// The spot under the pointer, and the one a press is held on.
+    over: Option<Spot>,
+    held: Option<Spot>,
+    /// Each spot's corners, by `Spot::index`.
+    corners: Vec<Corners>,
+    /// The pick last seen, so a new one brings its month.
     picked: Option<Day>,
     /// The content's width, set by `size`.
     width: f32,
@@ -127,23 +160,9 @@ pub struct State {
     wheel: f32,
 }
 
-/// A day box's side. Windows sizes the box to its content (`width: max-content`):
-/// a day box is its number padded gap-3 each side; the weekday grid has no gaps;
-/// the header is two buttons, gap-2, this year's widest month name, gap-2. The
-/// box is square (his call 2026-10-29: Windows' 30 tall was too small for 15
-/// numbers). Whole pixels keep every box on the pixel grid.
-fn side(year: i32) -> f32 {
-    let width = |s: &str, size| width_in(s, size, crate::BOLD);
-    let day = (1..=31).map(|d| width(&d.to_string(), style::BODY)).fold(0.0, f32::max) + 2.0 * SPACE_150;
-    let name = WEEKDAYS.iter().map(|d| width(d, SMALL)).fold(0.0, f32::max);
-    let title = MONTHS.iter().map(|m| width(&format!("{m} {year}"), style::BODY)).fold(0.0, f32::max);
-    let wide = (7.0 * day + 6.0 * SPACE_50).max(7.0 * name).max(2.0 * (BUTTON + SPACE_100) + title);
-    ((wide - 6.0 * SPACE_50) / 7.0).ceil()
-}
-
-/// The calendar's height, its day boxes `side`: header, weekday row, six weeks.
-fn height(side: f32) -> f32 {
-    CONTROL + SPACE_100 + week_row() + SPACE_100 + 6.0 * side + 5.0 * SPACE_50
+/// The calendar's height: the header, the weekday row, six weeks.
+fn height() -> f32 {
+    CONTROL + 7.0 * CELL
 }
 
 /// The first day in a month's grid: the Monday on or before the 1st.
@@ -151,8 +170,8 @@ fn first((y, m): (i32, u32)) -> i64 {
     ics::serial((y, m, 1)) - ics::weekday((y, m, 1)) as i64
 }
 
-fn words<T>(content: T, size: f32, bounds: Size, align_x: text::Alignment, align_y: Vertical) -> text::Text<T> {
-    text::Text { content, bounds, size: Pixels(size), line_height: style::LINE.into(), font: crate::BOLD, align_x, align_y, shaping: text::Shaping::Basic, wrapping: text::Wrapping::None }
+fn words<T>(content: T, size: f32, font: Font, bounds: Size, align_x: text::Alignment) -> text::Text<T> {
+    text::Text { content, bounds, size: Pixels(size), line_height: style::LINE.into(), font, align_x, align_y: Vertical::Center, shaping: text::Shaping::Basic, wrapping: text::Wrapping::None }
 }
 
 /// (year, month 0-11) moved by `by` months.
@@ -161,10 +180,14 @@ fn add((y, m): (i32, u32), by: i32) -> (i32, u32) {
     (n.div_euclid(12), n.rem_euclid(12) as u32)
 }
 
-/// A day's round patch, with its ring (`RING`) when it has one.
-fn quad(bounds: Rectangle, ring: Option<Color>) -> renderer::Quad {
-    let base = mp_ui::paint::quad(bounds, style::CORNER_FULL);
-    renderer::Quad { border: Border { color: ring.unwrap_or(Color::TRANSPARENT), width: if ring.is_some() { RING } else { 0.0 }, ..base.border }, ..base }
+fn name((y, m): (i32, u32)) -> String {
+    format!("{} {y}", MONTHS[m as usize])
+}
+
+/// Column `i`'s cell's left edge, the cells spread evenly across `width`, on a whole dot.
+fn column(width: f32, i: usize) -> f32 {
+    let gap = (width - 7.0 * CELL) / 8.0;
+    (gap + i as f32 * (CELL + gap)).round()
 }
 
 impl Calendar {
@@ -177,25 +200,34 @@ impl Calendar {
         self.month.unwrap_or_else(|| self.picked.map_or(self.this_month(), |d| (d.0, d.1)))
     }
 
-    /// A day box's side: as many as fit `width` on whole dots, else its own.
-    fn side(&self) -> f32 {
-        self.width.map_or(side(self.today.0), |w| ((w - 6.0 * SPACE_50) / 7.0).floor())
-    }
-
-    /// Day box `i` of the grid, from the content's top left.
-    fn day_box(&self, s: &State, i: usize) -> Rectangle {
-        let column = (s.width - 6.0 * SPACE_50) / 7.0;
-        let grid_y = CONTROL + SPACE_100 + week_row() + SPACE_100;
-        Rectangle { x: (i % 7) as f32 * (column + SPACE_50), y: grid_y + (i / 7) as f32 * (column + SPACE_50), width: column, height: column }
-    }
-
-    /// Where a spot sits, from the content's top left.
+    /// Where a spot's face sits, from the content's top left: an arrow centred in the
+    /// row's last two cells, the name's words `SPACE_150` in from its face's ends (a text
+    /// button's), a day centred in its cell.
     fn spot(&self, s: &State, spot: Spot) -> Rectangle {
+        let arrow = |from_end: f32| Rectangle { x: s.width - from_end * CELL + (CELL - CONTROL) / 2.0, y: 0.0, width: CONTROL, height: CONTROL };
         match spot {
-            Spot::Prev => Rectangle { x: 0.0, y: 0.0, width: BUTTON, height: CONTROL },
-            Spot::Title => Rectangle { x: BUTTON + SPACE_100, y: 0.0, width: s.width - 2.0 * (BUTTON + SPACE_100), height: CONTROL },
-            Spot::Next => Rectangle { x: s.width - BUTTON, y: 0.0, width: BUTTON, height: CONTROL },
+            Spot::Prev => arrow(2.0),
+            Spot::Next => arrow(1.0),
+            Spot::Title => Rectangle { x: 0.0, y: 0.0, width: width_in(&name(s.shown), style::LABEL_LARGE.size, mp_ui::MEDIUM) + 2.0 * SPACE_150, height: CONTROL },
+            Spot::Day(i) => {
+                let inset = (CELL - DAY) / 2.0;
+                Rectangle { x: column(s.width, i % 7) + inset, y: CONTROL + CELL + (i / 7) as f32 * CELL + inset, width: DAY, height: DAY }
+            }
         }
+    }
+
+    /// The spot under `p`, its face's drawn shape (`press::button`'s test: each corner the
+    /// tighter of rest and held).
+    fn under(&self, s: &State, p: Point) -> Option<Spot> {
+        let on = |spot: Spot| mp_ui::paint::on(p, self.spot(s, spot), [spot.rest().min(CORNER_SMALL); 4]);
+        let days = (0..42).map(Spot::Day).filter(|_| self.days);
+        SPOTS.into_iter().filter(|&k| self.live(s, k)).chain(days).find(|&k| on(k))
+    }
+
+    /// A spot's corners to its rest, or to `CORNER_SMALL` while held.
+    fn ease(s: &mut State, spot: Spot, held: bool, now: Instant) {
+        let cap = if let Spot::Day(_) = spot { DAY } else { CONTROL } / 2.0;
+        s.corners[spot.index()].aim([spot.rest(); 4], held.then_some([CORNER_SMALL; 4]), cap, now);
     }
 
     /// The month name takes a click only away from this month (Caelestia's `disabled`).
@@ -204,6 +236,20 @@ impl Calendar {
     /// to go to the current day within that same month").
     fn live(&self, s: &State, spot: Spot) -> bool {
         spot != Spot::Title || s.target != self.this_month() || (self.month.is_some() && self.picked != Some(self.today))
+    }
+
+    /// A spot let go over: a day is picked, an arrow turns the page, the name goes to today.
+    fn act(&self, s: &mut State, spot: Spot, now: Instant) -> Reply {
+        let to = match spot {
+            // A day: its serial (`as usize` and back is exact, days before 1970 too).
+            Spot::Day(i) => return Reply::Pick((first(s.shown) + i as i64) as usize),
+            Spot::Prev => add(s.target, -1),
+            Spot::Next => add(s.target, 1),
+            // The left panel's: today picked (its month comes with it).
+            Spot::Title if self.month.is_some() => return Reply::Pick(ics::serial(self.today) as usize),
+            Spot::Title => self.this_month(),
+        };
+        self.turn(s, to, now)
     }
 
     /// A page turned here: it goes at once; a month its owner keeps is told (`pick`).
@@ -229,6 +275,7 @@ impl Body for Calendar {
     type State = State;
 
     fn state(&self) -> State {
+        let spots = SPOTS.into_iter().chain((0..42).map(Spot::Day));
         State {
             target: self.start(),
             shown: self.start(),
@@ -236,9 +283,9 @@ impl Body for Calendar {
             dir: -1.0,
             slide: Tween::new(0.0, motion::SPATIAL),
             fade: Tween::new(1.0, motion::EFFECTS),
-            hovered: None,
-            tints: [Tween::new(0.0, motion::EFFECTS); 3],
-            day: None,
+            over: None,
+            held: None,
+            corners: spots.map(|k| Corners::new([k.rest(); 4])).collect(),
             picked: self.picked,
             width: 0.0,
             wheel: 0.0,
@@ -246,9 +293,8 @@ impl Body for Calendar {
     }
 
     fn size(&self, s: &mut State) -> Size {
-        let side = self.side();
-        s.width = 7.0 * side + 6.0 * SPACE_50;
-        Size::new(s.width, height(side))
+        s.width = self.width.unwrap_or(7.0 * CELL);
+        Size::new(s.width, height())
     }
 
     fn update(&self, s: &mut State, event: &Event, at: Option<Point>, now: Instant) -> Reply {
@@ -271,28 +317,25 @@ impl Body for Calendar {
                 self.change(s, (d.0, d.1), now);
             }
         }
-        let hovered = at.and_then(|p| SPOTS.into_iter().find(|&k| self.live(s, k) && self.spot(s, k).contains(p)));
-        s.day = at.filter(|_| self.days && hovered.is_none()).and_then(|p| (0..42).find(|&i| self.day_box(s, i).contains(p)));
-        if hovered != s.hovered {
-            s.hovered = hovered;
-            for (tint, spot) in s.tints.iter_mut().zip(SPOTS) {
-                tint.go(if hovered == Some(spot) { style::HOVER } else { 0.0 }, now);
-            }
-        }
+        let over = at.and_then(|p| self.under(s, p));
+        let moved = over != s.over;
+        s.over = over;
         match event {
-            // A day: its serial (`as usize` and back is exact, days before 1970 too).
-            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) if s.day.is_some() => Reply::Pick((first(s.shown) + s.day.unwrap_or(0) as i64) as usize),
-            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
-                let to = match s.hovered {
-                    Some(Spot::Prev) => add(s.target, -1),
-                    Some(Spot::Next) => add(s.target, 1),
-                    // The left panel's: today picked (its month comes with it).
-                    Some(Spot::Title) if self.month.is_some() => return Reply::Pick(ics::serial(self.today) as usize),
-                    Some(Spot::Title) => self.this_month(),
-                    None => return Reply::None,
-                };
-                self.turn(s, to, now)
-            }
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => match s.over {
+                Some(spot) => {
+                    s.held = Some(spot);
+                    Self::ease(s, spot, true, now);
+                    Reply::Used
+                }
+                None => Reply::None,
+            },
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => match s.held.take() {
+                Some(spot) => {
+                    Self::ease(s, spot, false, now);
+                    if s.over == Some(spot) { self.act(s, spot, now) } else { Reply::Used }
+                }
+                None => Reply::None,
+            },
             Event::Mouse(mouse::Event::WheelScrolled { delta }) if at.is_some() => {
                 // Caelestia: wheel up = the month before.
                 let by = mp_ui::scroll::steps(&mut s.wheel, *delta);
@@ -301,6 +344,8 @@ impl Body for Calendar {
                 }
                 self.turn(s, add(s.target, -by), now)
             }
+            // The state layer shows at once, so a new spot under the pointer asks for a picture.
+            _ if moved => Reply::Redraw,
             _ => Reply::None,
         }
     }
@@ -309,22 +354,21 @@ impl Body for Calendar {
         let colours = &self.colours;
         let at = |r: Rectangle| r + Vector::new(c.x, c.y);
         let shade = |colour: Color, a: f32| Color { a: colour.a * a, ..colour };
+        let face = |spot: Spot, bounds: Rectangle| renderer::Quad { bounds, border: Border { radius: s.corners[spot.index()].radius(now), ..Default::default() }, ..Default::default() };
+        // Material's state layer, in the spot's ink: at once, as `press::button`'s.
+        let layer = |spot: Spot| if s.held == Some(spot) { PRESS } else if s.over == Some(spot) { HOVER } else { 0.0 };
 
-        // The arrow buttons (`wash`, the one corner), then the hover layers: an 8%
-        // patch of the text colour.
-        for spot in [Spot::Prev, Spot::Next] {
-            renderer.fill_quad(quad(at(self.spot(s, spot)), None), shade(colours.secondary_container, alpha));
-        }
-        for (tint, spot) in s.tints.iter().zip(SPOTS) {
-            let a = tint.value(now).clamp(0.0, 1.0) * alpha;
-            if a > 0.0 {
-                renderer.fill_quad(quad(at(self.spot(s, spot)), None), shade(colours.on_surface, a));
+        // The header: faceless, only the state layers; each arrow's picture centred.
+        for spot in SPOTS {
+            let l = layer(spot);
+            if l > 0.0 {
+                renderer.fill_quad(face(spot, at(self.spot(s, spot))), shade(colours.on_surface_variant, l * alpha));
             }
         }
         for (picture, spot) in [(&self.prev, Spot::Prev), (&self.next, Spot::Next)] {
             let r = at(self.spot(s, spot));
-            let side = style::ICON as f32;
-            let icon = Rectangle { x: r.x + SPACE_150, y: r.y + (CONTROL - side) / 2.0, width: side, height: side };
+            let side = renderer.measure_image(picture).map_or(Size::ZERO, |s| Size::new(s.width as f32, s.height as f32));
+            let icon = Rectangle { x: (r.center_x() - side.width / 2.0).round(), y: (r.center_y() - side.height / 2.0).round(), width: side.width, height: side.height };
             renderer.draw_image(image::Image { opacity: alpha, ..image::Image::new(picture.clone()) }, icon, r);
         }
 
@@ -332,53 +376,48 @@ impl Body for Calendar {
         let dx = Vector::new(s.slide.value(now).round(), 0.0);
         let shown_alpha = alpha * s.fade.value(now).clamp(0.0, 1.0);
         let title = at(self.spot(s, Spot::Title)) + dx;
-        let name = format!("{} {}", MONTHS[s.shown.1 as usize], s.shown.0);
-        let centred = |r: Rectangle, content: String, size: f32| words(content, size, r.size(), text::Alignment::Center, Vertical::Center);
-        renderer.fill_text(centred(title, name, style::BODY), title.center(), shade(colours.on_surface, shown_alpha), title);
+        let words_at = Rectangle { x: title.x + SPACE_150, width: title.width - 2.0 * SPACE_150, ..title };
+        let label = words(name(s.shown), style::LABEL_LARGE.size, mp_ui::MEDIUM, words_at.size(), text::Alignment::Left);
+        renderer.fill_text(label, Point::new(words_at.x, words_at.center_y()), shade(colours.on_surface_variant, shown_alpha), title);
 
-        // The weekday row: its own grid, no gaps, so each name centres on a seventh.
-        let week_y = c.y + CONTROL + SPACE_100;
-        let seventh = s.width / 7.0;
+        // The weekday row: each name centred on its day's cell.
         for (i, day) in WEEKDAYS.iter().enumerate() {
-            let r = Rectangle { x: c.x + i as f32 * seventh, y: week_y, width: seventh, height: week_row() - SPACE_50 };
-            renderer.fill_text(centred(r, day.to_string(), SMALL), r.center(), shade(colours.outline, alpha), r);
+            let r = at(Rectangle { x: column(s.width, i), y: CONTROL, width: CELL, height: CELL });
+            renderer.fill_text(words(day.to_string(), SMALL, crate::BOLD, r.size(), text::Alignment::Center), r.center(), shade(colours.outline, alpha), r);
         }
 
-        // Six weeks of day boxes: Card, the one corner, the number top left;
-        // today in the accent with its ring; the picked one an accent pill, its number
-        // `on_accent`; the hovered one under a patch, as the arrows; other months' days
-        // at 40%.
+        // Six weeks of days: the picked one `primary`, today (not picked) tonal, the others
+        // faceless; other months' days greyed.
         let start = first(s.shown);
         for i in 0..42 {
             let day = ics::day_of(start + i as i64);
-            let r = at(self.day_box(s, i)) + dx;
-            let column = r.width;
-            let a = shown_alpha * if (day.0, day.1) == s.shown { 1.0 } else { style::FADED };
+            let spot = Spot::Day(i);
+            let r = at(self.spot(s, spot)) + dx;
+            let a = shown_alpha * if (day.0, day.1) == s.shown { 1.0 } else { style::DISABLED };
             let picked = self.picked == Some(day);
-            let face = if picked { colours.primary } else { colours.surface_container };
-            renderer.fill_quad(quad(r, (day == self.today).then_some(shade(colours.primary, a))), shade(face, a));
-            if s.day == Some(i) && !s.leaving {
-                renderer.fill_quad(quad(r, None), shade(colours.on_surface, style::HOVER * a));
+            let today = day == self.today && !picked;
+            let ink = if picked { colours.on_primary } else if today { colours.on_secondary_container } else { colours.on_surface };
+            if picked || today {
+                renderer.fill_quad(face(spot, r), shade(if picked { colours.primary } else { colours.secondary_container }, a));
             }
-            let number = Rectangle { x: r.x + SPACE_150, y: r.y + DAY_PAD, width: column - 2.0 * SPACE_150, height: column - DAY_PAD };
-            let colour = if picked { colours.on_primary } else { colours.on_surface };
-            // Body, as the power menu's names (his call 2026-10-29; Windows: small).
-            let digits = words(day.2.to_string(), style::BODY, number.size(), text::Alignment::Left, Vertical::Top);
-            renderer.fill_text(digits, number.position(), shade(colour, a), r);
+            let l = if s.leaving { 0.0 } else { layer(spot) };
+            if l > 0.0 {
+                renderer.fill_quad(face(spot, r), shade(ink, l * a));
+            }
+            renderer.fill_text(words(day.2.to_string(), BODY, crate::BOLD, r.size(), text::Alignment::Center), r.center(), shade(ink, a), r);
             if self.marks.as_ref().is_some_and(|m| m.has(day)) {
-                let under = number.x + width_in(&day.2.to_string(), style::BODY, crate::BOLD) / 2.0;
-                let dot = Rectangle { x: (under - DOT / 2.0).round(), y: r.y + column - SPACE_100 - DOT, width: DOT, height: DOT };
-                renderer.fill_quad(quad(dot, None), shade(if picked { colours.on_primary } else { colours.on_surface_variant }, a));
+                let dot = Rectangle { x: (r.center_x() - DOT / 2.0).round(), y: r.y + DOT_TOP, width: DOT, height: DOT };
+                renderer.fill_quad(mp_ui::paint::quad(dot, CORNER_FULL), shade(if picked || today { ink } else { colours.on_surface_variant }, a));
             }
         }
     }
 
     fn moving(&self, s: &State, now: Instant) -> bool {
-        s.leaving || s.slide.moving(now) || s.fade.moving(now) || s.tints.iter().any(|t| t.moving(now))
+        s.leaving || s.slide.moving(now) || s.fade.moving(now) || s.corners.iter().any(|k| k.moving(now))
     }
 
     fn clickable(&self, s: &State) -> bool {
-        s.hovered.is_some() || s.day.is_some()
+        s.over.is_some()
     }
 }
 
@@ -401,5 +440,16 @@ mod tests {
         assert_eq!(add((2026, 11), 1), (2027, 0));
         assert_eq!(add((2026, 0), -1), (2025, 11));
         assert_eq!(add((2026, 5), 14), (2027, 7));
+    }
+
+    #[test]
+    fn the_cells_spread_evenly_on_whole_dots_and_seven_fill_the_clock_menu() {
+        // The left panel's 370: (370 - 336) / 8 = 4.25 round each cell; the last ends that far in.
+        let cells: Vec<f32> = (0..7).map(|i| column(370.0, i)).collect();
+        assert!(cells.iter().all(|x| x.fract() == 0.0));
+        assert_eq!(cells[0], 4.0);
+        assert_eq!(370.0 - (cells[6] + CELL), 4.0);
+        // Seven cells and nothing else: no gaps.
+        assert_eq!((0..7).map(|i| column(7.0 * CELL, i)).collect::<Vec<_>>(), (0..7).map(|i| i as f32 * CELL).collect::<Vec<_>>());
     }
 }

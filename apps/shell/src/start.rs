@@ -251,11 +251,11 @@ impl Body for Start<'_> {
                         self.move_to(s, i, now);
                     }
                 }
-                // The cog's hover patch, at once: `Used` asks for the redraw.
+                // The cog's hover patch, at once: `Redraw` asks for the picture.
                 let cog = self.on_cog(s, at);
                 if cog != s.cog_over {
                     s.cog_over = cog;
-                    return Reply::Used;
+                    return Reply::Redraw;
                 }
                 Reply::None
             }

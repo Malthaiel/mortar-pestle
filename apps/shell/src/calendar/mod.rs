@@ -145,6 +145,8 @@ pub struct Pictures {
     copy: Pair,
     /// A list's check by its picked row.
     mark: Pair,
+    /// The details page's Back (the month's arrows are the shell's, `month::Calendar`).
+    back: image::Handle,
     /// The hours box's corner button, small then full (his pick 2026-11-26: pair A).
     size: [Pair; 2],
 }
@@ -158,6 +160,7 @@ impl Pictures {
             trash: pair(pic!("bx-trash")),
             copy: pair(pic!("bx-copy")),
             mark: pair(pic!("bx-check")),
+            back: mp_ui::icon::svg(pic!("bx-chevron-left"), style::ICON, c.on_surface),
             size: [pic!("bx-expand-right"), pic!("bx-shrink-left")].map(|svg| Pair::new(svg, mp_ui::card::NOTCH_ICON, c.on_surface_variant, c.primary)),
         }
     }
@@ -681,7 +684,7 @@ pub fn view<'a, M: 'a>(p: &'a Panel, store: &Store, (today, minute): (Day, u32),
     let hours_box = |hours: Container<'a, Act>| mp_ui::card::notched(hours.padding(iced::Padding { top: style::PANEL_PAD, ..mp_ui::scroll::margin() }).height(Length::Fill), mp_ui::press::picture(&pictures.size[p.full as usize], Act::Size), &colours);
     // The details page beside the boxes under the month, which slide over to it.
     let page: Element<'a, Act> = match &p.details {
-        Some(d) => card(details::view(d, prev, &pictures.trash, colours)).height(Length::Fill).into(),
+        Some(d) => card(details::view(d, &pictures.back, &pictures.trash, colours)).height(Length::Fill).into(),
         None => space().into(),
     };
     let insides: Element<'a, Act> = if p.full {

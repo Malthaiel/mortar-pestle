@@ -88,6 +88,9 @@ pub enum Reply {
     None,
     /// A click it handled itself.
     Used,
+    /// Nothing taken, but its look changed without moving (a hover patch at once): iced
+    /// draws only on asking, so `None` would leave it unseen until the next picture.
+    Redraw,
     /// Row `n` picked.
     Pick(usize),
     /// Asked to close (Esc).
@@ -305,6 +308,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Menu<'_, Message> {
         let at = cursor.position().filter(|_| inside).map(|p| Point::new(p.x - o.x - from.x, p.y - o.y - from.y));
         match self.pages[s.shown].1.update(&mut *s.pages[s.shown], event, at, now) {
             Reply::None => {}
+            Reply::Redraw => shell.request_redraw(),
             // A click it handled may change its size (a notice opened), and changes what
             // shows: drawn now, not at the next pointer move (iced redraws only on asking;
             // `invalidate_layout` just marks the layout stale).
@@ -436,6 +440,7 @@ impl<B: Body, Message> Widget<Message, Theme, Renderer> for Embed<'_, B, Message
                 shell.publish((self.on_pick)(i));
                 shell.capture_event();
             }
+            Reply::Redraw => shell.request_redraw(),
             Reply::None | Reply::Close => {}
         }
         if self.body.moving(&s.body, s.now) {

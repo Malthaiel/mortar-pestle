@@ -1199,6 +1199,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
         let at = pointer.filter(|_| inside && !covered).map(|p| Point::new(p.x - content.x, p.y - content.y));
         match self.pages[page].1.update(&mut *s.pages[page], event, at, now) {
             Reply::None => {}
+            Reply::Redraw => shell.request_redraw(),
             Reply::Used => {
                 shell.capture_event();
                 shell.invalidate_layout();

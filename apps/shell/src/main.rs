@@ -320,7 +320,7 @@ struct Pictures {
     /// The Bluetooth box's own.
     bt_menu: bluetooth_menu::Pictures,
     power_buttons: Vec<image::Handle>,
-    /// The calendar's arrows: back, forward.
+    /// The month's arrows (the clock menu's and the left panel's): back, forward.
     arrows: [image::Handle; 2],
     /// The left panel's own (its tasks and their menu).
     calendar: calendar::Pictures,
@@ -340,7 +340,8 @@ impl Pictures {
         let plain = |svgs: &[&[u8]]| svgs.iter().map(|svg| bare(svg)).collect();
         let pairs = |svgs: &[&'static [u8]]| svgs.iter().map(|svg| pair(svg)).collect();
         let (network, bluetooth, speaker, weather, bt_devices) = (plain(&network_pictures()), pairs(&bluetooth_pictures()), pairs(&speaker_pictures()), plain(&weather_pictures()), pairs(&bluetooth_menu::devices()));
-        let arrows = [icon::svg(pic!("bx-chevron-left"), style::ICON, colours.on_surface), icon::svg(pic!("bx-chevron-right"), style::ICON, colours.on_surface)];
+        // Material's icon button picture (24, `on_surface_variant`), Material Look app step 4.
+        let arrows = [pic!("bx-chevron-left"), pic!("bx-chevron-right")].map(|svg| icon::svg(svg, mp_ui::bar::PICTURE, colours.on_surface_variant));
         let bt_menu = bluetooth_menu::Pictures::new(colours);
         Self {
             power: pair(pic!("bx-power")),
