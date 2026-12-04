@@ -6,19 +6,22 @@
 //! round, as far apart as the bar's height leaves above and below them, one per niri
 //! workspace on the screen in niri's order. Each pill holds a picture for each of its
 //! windows by what its program is (Caelestia's `getAppCategoryIcon`, `category.rs`), up
-//! to `MAX_PICTURES`, `BAR_PAD` apart and `BAR_END` from its ends as in the bar's other
-//! boxes; with one window it is a circle, the picture centred (his ask 2026-11-22: "a
-//! perfect circle rather than a pill"). A new picture fades in, a closed one fades where
+//! to `MAX_PICTURES`, `BAR_PAD` apart as in the bar's other boxes and as far from its
+//! ends as from its top and bottom (`INSIDE`); with one window it is a circle, the
+//! picture centred (his ask 2026-11-22: "a perfect circle rather than a pill"). A new picture fades in, a closed one fades where
 //! it was, the rest glide, and the pill grows or shrinks (`motion::SPATIAL`). No mark
 //! before the pictures (his asks 2026-11-21: Caelestia's shapes, then leaves, then "just
 //! remove the leaves"); an empty workspace is a circle holding Caelestia's small dot
 //! (`MARK_EMPTY`), fading out as its first window comes and in as its last goes. The current workspace's whole pill is
-//! `accent` (his ask 2026-11-22), what it covers `on_accent` (Caelestia's `Colouriser`);
+//! `accent` (his ask 2026-11-22), what it covers `on_accent` (Caelestia's `Colouriser`),
+//! and under the pointer Material's hover layer of `on_primary` (Material Look app step
+//! 2, his pick 2026-12-03, as every other pill answers the pointer);
 //! the accent slides to the next current pill across the gaps, its leading end first and
 //! its trailing end after (`activeTrail`, on `motion::SLOW`; his pick "Slides over"
-//! 2026-11-22). The pill under the pointer turns `side_hover` (Search Look); each pill
-//! takes the room half way across the gaps to its neighbours, for hover and click alike;
-//! a click goes to its workspace.
+//! 2026-11-22). The pill under the pointer turns Material's hover layer of `on_surface`
+//! (`style::HOVER`); each pill takes the room half way across the gaps to its
+//! neighbours, for hover and click alike; a press goes to its workspace (on press, not
+//! on release as Material's buttons: his pick 2026-12-03, the quickest jump).
 
 use iced::advanced::image::{self, Renderer as _};
 use iced::advanced::layout::{self, Layout};
@@ -42,10 +45,12 @@ pub const GAP: f32 = (style::BAR - style::BAR_BOX) / 2.0;
 /// A window's picture, the bar's.
 const PICTURE: f32 = style::BAR_ICON as f32;
 /// The pictures as in the bar's other boxes: `BAR_PAD` apart (his ask 2026-11-21: "i
-/// dont like how cramped the workspaces icons are"; Caelestia packs them), `BAR_END` from
-/// the pill's ends (`inset`).
+/// dont like how cramped the workspaces icons are"; Caelestia packs them), and as far
+/// from the pill's ends as from its top and bottom, so a pill of one is the circle
+/// (Material Look app step 2, his pick 2026-12-03, the right box's rule since app step
+/// 1; 12 before).
 const APART: f32 = style::BAR_PAD;
-const INSIDE: f32 = style::BAR_END;
+const INSIDE: f32 = (TRACK - PICTURE) / 2.0;
 /// Caelestia's `maxWindowIcons`.
 const MAX_PICTURES: usize = 5;
 /// An empty workspace's dot: a quarter of Caelestia's mark room (`innerWidth -
@@ -103,19 +108,13 @@ struct State {
     now: Option<Instant>,
 }
 
-/// A pill's width: a circle when empty or with one window, else its pictures and
-/// `INSIDE` at each end.
+/// A pill's width: its pictures and `INSIDE` at each end (one: the circle), a circle
+/// when empty.
 fn slot_width(windows: usize) -> f32 {
     match windows.min(MAX_PICTURES) {
-        0 | 1 => TRACK,
+        0 => TRACK,
         n => 2.0 * INSIDE + n as f32 * (PICTURE + APART) - APART,
     }
-}
-
-/// From a pill's left end to its first picture: centred in the circle of one, `INSIDE`
-/// in a longer pill.
-fn inset(windows: usize) -> f32 {
-    if windows > 1 { INSIDE } else { (TRACK - PICTURE) / 2.0 }
 }
 
 /// Each pill's left edge and width, from their widths, `GAP` apart.
@@ -189,7 +188,7 @@ fn follow(d: &mut Drawn, windows: &[(u64, &icon::Pair)], now: Instant) {
     }
     d.pictures.retain(|p| !p.gone || p.fade.moving(now));
     for (i, (id, pair)) in windows.iter().enumerate() {
-        let x = inset(windows.len()) + i as f32 * (PICTURE + APART);
+        let x = INSIDE + i as f32 * (PICTURE + APART);
         let pictures = [pair.get(false), pair.get(true)];
         match d.pictures.iter_mut().find(|p| !p.gone && p.id == *id) {
             Some(p) => {
@@ -307,7 +306,9 @@ impl<Message> Widget<Message, Theme, Renderer> for Workspaces<'_, Message> {
         let (x0, x1) = ((b.x + start.value(now)).round(), (b.x + end.value(now)).round());
         let pill = Rectangle { x: x0, y: b.y, width: (x1 - x0).max(0.0), height: TRACK };
         renderer.with_layer(pill, |renderer| {
-            renderer.fill_quad(renderer::Quad { bounds: pill, border: border::rounded(style::CORNER_FULL), ..Default::default() }, c.primary);
+            let on = self.slots.iter().find(|slot| slot.current).is_some_and(|slot| s.over == Some(slot.id));
+            let face = if on { mix(c.primary, c.on_primary, style::HOVER) } else { c.primary };
+            renderer.fill_quad(renderer::Quad { bounds: pill, border: border::rounded(style::CORNER_FULL), ..Default::default() }, face);
             self.draw_marks(renderer, s, now, b, true);
         });
     }
@@ -329,9 +330,10 @@ mod tests {
 
     #[test]
     fn pills_sit_apart_and_rooms_meet_half_way() {
-        // Empty or one window: a circle, the picture centred; two: `INSIDE` each side.
+        // Empty or one window: a circle, the picture centred; two: `INSIDE` each side, as
+        // far as over and under the pictures.
         assert_eq!((slot_width(0), slot_width(1)), (TRACK, TRACK));
-        assert_eq!(2.0 * inset(1) + PICTURE, TRACK);
+        assert_eq!(2.0 * INSIDE + PICTURE, TRACK);
         assert_eq!(slot_width(2), 2.0 * INSIDE + 2.0 * PICTURE + APART);
         let spots = stack([slot_width(2), slot_width(0)].into_iter());
         assert_eq!(spots, vec![(0.0, slot_width(2)), (slot_width(2) + GAP, TRACK)]);

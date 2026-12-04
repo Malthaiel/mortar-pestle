@@ -169,9 +169,9 @@ pub const BAR_ICON: u32 = 20;
 /// cards sit `drawer::PAD` from what shows (his ask 2026-11-22: they read 8 more at the
 /// top, as the frame's 8 did at the right and bottom).
 pub const BAR_HANG: f32 = BAR - (BAR - BAR_BOX) / 2.0;
-/// Inside a shared box: its ends to the first and last picture (`padding.medium`, its
-/// status icons' box), and the pictures apart (`spacing.medium / 2`).
-pub const BAR_END: f32 = 12.0;
+/// Inside a shared box: the pictures apart (`spacing.medium / 2`). Its ends: as far
+/// past the pictures as over and under them (`BAR_INSET`; Material Look app steps 1-2,
+/// his picks 2026-12-03; `BAR_END`, Caelestia's `padding.medium` 12, before).
 pub const BAR_PAD: f32 = 6.0;
 /// Between boxes and bare pictures, to what they draw (`spacing.medium`, between the
 /// bar's entries).
