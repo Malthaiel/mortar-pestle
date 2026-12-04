@@ -228,16 +228,15 @@ impl<Message> Widget<Message, Theme, Renderer> for Highlight<'_, Message> {
         let s = tree.state.downcast_ref::<State>();
         let b = layout.bounds();
         let corner = self.corner.unwrap_or(CORNER_FULL);
-        // Noctalia's hover, under the items: the item's own box.
+        // Noctalia's hover, under the items: the item's own box, in the items' own layer
+        // (a list's scroll layer cuts it to the view). Never `with_layer` here: iced paints
+        // layers in the order they open and goes back to the one below on closing, so a
+        // patch layer opened before the items covered their pictures and words (his find
+        // 2026-12-03 in Notes; the top bar's stacked patch was the same trap, chat 16).
         let picked = self.held.or(self.rest);
         let hovered = s.hover.filter(|&i| !self.off && Some(i) != picked).and_then(|i| items(plain, self.grid).get(i).copied());
-        if let Some(item) = hovered {
-            let patch = snap(item);
-            if let Some(view) = patch.intersection(viewport) {
-                renderer.with_layer(snap(view), |renderer| {
-                    renderer.fill_quad(renderer::Quad { bounds: patch, border: border::rounded(corner), ..Default::default() }, self.patch);
-                });
-            }
+        if let Some(item) = hovered.map(snap).filter(|patch| patch.intersects(viewport)) {
+            renderer.fill_quad(renderer::Quad { bounds: item, border: border::rounded(corner), ..Default::default() }, self.patch);
         }
         self.plain.as_widget().draw(&tree.children[0], renderer, theme, style, plain, cursor, viewport);
         let (Some((py, ph)), Some(now), Some(lit_copy), Some(lit)) = (&s.pill, s.now, &self.lit, lit) else { return };

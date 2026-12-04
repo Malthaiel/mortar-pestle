@@ -21,7 +21,6 @@ mod page;
 mod playlist;
 mod release;
 mod search;
-mod seek;
 mod sliding;
 mod stats;
 pub(crate) mod wavy;

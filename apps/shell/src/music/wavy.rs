@@ -27,7 +27,6 @@ use mp_ui::style::{SPACE_100, LINE_TIGHT, SMALL};
 use tiny_skia::{FillRule, LineCap, Paint, Path, PathBuilder, Pixmap, Stroke, Transform};
 
 use crate::music::now::{self, Command, Now};
-use crate::music::seek::clock;
 
 /// The bar's height (`implicitHeight` 12).
 const BAR: f32 = 12.0;
@@ -308,4 +307,10 @@ fn paint(w: f32, fill: f32, handle: f32, phase: f32, c: &Colours, can: bool) -> 
         }
     }
     px.pixels().iter().map(|p| (p.alpha() as u32) << 24 | (p.red() as u32) << 16 | (p.green() as u32) << 8 | p.blue() as u32).collect()
+}
+
+/// `m:ss`, or `h:mm:ss` past an hour.
+pub(crate) fn clock(seconds: f64) -> String {
+    let s = seconds.max(0.0) as u64;
+    if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) }
 }

@@ -35,7 +35,7 @@ use crate::music::page::{self, COVER, COVER_CORNER, SAVE, Tab};
 use crate::music::playlist::{self, Pic, Slot, Target, youtube_id};
 use crate::music::sliding::{centred, sliding};
 use crate::music::words::Words;
-use crate::music::{Library, Message, Place, Surface, box_scroll, boxed, lists, lyrics, seek, spot, words};
+use crate::music::{Library, Message, Place, Surface, box_scroll, boxed, lists, lyrics, spot, words};
 use crate::music::{cookie, wavy};
 
 /// The box's height (chat 55's call, his look decides): 300, then "just a pinch" more
@@ -44,12 +44,14 @@ pub const H: f32 = 308.0;
 /// The names and buttons beside the cover: Windows' `MediaTab` 340, a quarter larger
 /// (the shell's Media tab).
 const DETAILS: f32 = 425.0;
-/// The playing song's cover: as tall as the player's buttons (bare, `SLOT` squares
-/// since their pill went) over the seek bar.
-const SONG: f32 = bar::SLOT + SPACE_50 + seek::ROW;
-/// The playing bar across the box's foot: the song's cover and a gap-2 round it (his
-/// asks 2026-11-08: "smaller vertically", 85 -> 69; a 77 try put back, the box grown
-/// instead).
+/// The playing song's cover: as tall as the player's buttons once were (bare, `SLOT`
+/// squares) over the old flat seek bar's line of body text; kept, as it sets the band's
+/// room (`PLAYING`).
+const SONG: f32 = bar::SLOT + SPACE_50 + (BODY * LINE_TIGHT).round();
+/// The playing bar's room as it was till Material Look app step 3: the song's cover and a
+/// gap-2 round it (his asks 2026-11-08: "smaller vertically", 85 -> 69; a 77 try put
+/// back, the box grown instead). Only the band keeps it (`BAND`); the bar itself now sizes
+/// to its buttons over the wave and the slider (his picks 2026-12-03).
 pub const PLAYING: f32 = SONG + 2.0 * SPACE_100;
 /// The small box's pages: the whole box since its playing bar went (his ask 2026-11-21:
 /// "keep the total height the same").
@@ -69,6 +71,9 @@ const WALL_PAGE: usize = 0;
 /// under the bar's 12 (`wavy`'s row is the handle's 36 tall).
 const OVER_BAR: f32 = 32.0 - 12.0;
 const UNDER_BAR: f32 = 20.0 - 12.0;
+/// The big window's volume line's length: Spotify's (its volume bar's groove, 93 on a
+/// photo of the app, 2026-11-08).
+const VOLUME: f32 = 93.0;
 /// The playing bar's middle (the buttons over the seek bar): Spotify's share of its
 /// bottom bar, 40%; the song and the volume share the rest evenly.
 const MIDDLE: f32 = 0.4;
@@ -366,7 +371,7 @@ impl Library {
         let tiles = boxed(container(self.tiles(s)).width(column_w).height(Length::Fill).clip(true), c);
         let left = column![self.wall_bar(s), tiles].spacing(mp_ui::style::SECTION_GAP).width(column_w);
         let right = column![self.record(&shown, s), row![self.big_box(&shown, s), self.button_column(s)].spacing(mp_ui::style::SECTION_GAP).height(Length::Fill)].spacing(mp_ui::style::SECTION_GAP);
-        let body = column![row![left, right].spacing(mp_ui::style::SECTION_GAP).height(Length::Fill), self.playing_bar(s)].spacing(mp_ui::style::SECTION_GAP);
+        let body = column![row![left, right].spacing(mp_ui::style::SECTION_GAP).height(Length::Fill), self.playing_bar()].spacing(mp_ui::style::SECTION_GAP);
         let panel = c.surface_container;
         let content = container(body).padding(mp_ui::drawer::PAD).width(Length::Fill).height(Length::Fill).style(move |_| container::background(panel));
         let content = measured(content, |at| Message::Window(Surface::Window, at));
@@ -386,13 +391,9 @@ impl Library {
         list.width(Length::Fill).height(Length::Fill).into()
     }
 
-    /// The playing bar across the box's foot, under both pages (`Library::page`), or
-    /// the big window's.
-    pub fn playing_bar(&self, s: Surface) -> Element<'_, Message> {
-        // The times' blank under their numbers comes off the bottom pad (playing_box).
-        let pad = Padding { bottom: SPACE_100 - seek::below(), ..Padding::new(SPACE_100) };
-        let width = if s == Surface::Drawer { Length::Fixed(drawer_width()) } else { Length::Fill };
-        let bar = boxed(container(self.playing_box(s)).padding(pad).width(width).height(PLAYING), self.colours);
+    /// The big window's playing bar across its foot (the small box's went 2026-11-21).
+    pub fn playing_bar(&self) -> Element<'_, Message> {
+        let bar = boxed(container(self.playing_box()).padding(SPACE_100).width(Length::Fill), self.colours);
         mouse_area(bar).on_scroll(|d| Message::Wheel(mp_ui::scroll::notches(d))).into()
     }
 
@@ -475,7 +476,7 @@ impl Library {
     /// buttons over the seek bar in the middle (`MIDDLE`), the speaker and the volume
     /// line at the far right. A right-click on the song opens its menu (his ask
     /// 2026-11-06). Nothing playing: an empty square.
-    fn playing_box(&self, s: Surface) -> Element<'_, Message> {
+    fn playing_box(&self) -> Element<'_, Message> {
         let c = self.colours;
         let n = &self.now;
         let art = self.song_picture().and_then(|(key, _)| self.song_art.as_ref().filter(|a| a.key == key)).and_then(|a| a.picture.as_ref());
@@ -483,24 +484,21 @@ impl Library {
         let one = |s: &str, none: &str, size: f32, colour: iced::Color| -> Element<'_, Message> { sliding(if s.is_empty() { none } else { s }.to_string(), size, colour) };
         let names: Element<'_, Message> = if n.loaded() { column![one(&n.title, "Unknown title", BODY, c.on_surface), one(&n.artist, "Unknown artist", SMALL, c.on_surface_variant)].spacing(SPACE_50).into() } else { space().into() };
         let names = container(names).width(Length::Fill).height(SONG).align_y(Alignment::Center);
-        // The middle `MIDDLE` of the box's width, the song and the volume the rest
-        // evenly; in the big window the same shares of its width.
-        let (side, middle) = match s {
-            Surface::Drawer => (Length::Fill, Length::Fixed(drawer_width() * MIDDLE)),
-            Surface::Window => (Length::FillPortion(((1.0 - MIDDLE) * 5.0).round() as u16), Length::FillPortion((MIDDLE * 10.0).round() as u16)),
-        };
+        // The middle `MIDDLE` of the window's width, the song and the volume the rest evenly.
+        let (side, middle) = (Length::FillPortion(((1.0 - MIDDLE) * 5.0).round() as u16), Length::FillPortion((MIDDLE * 10.0).round() as u16));
         let song = container(row![self.face(art, SONG), names].spacing(SPACE_150)).width(side);
         let song: Element<'_, Message> = if n.loaded() { mouse_area(song).on_right_press(Message::SongMenu(Target::Playing)).into() } else { song.into() };
-        // The times' numbers' ink as far off the box's bottom as the buttons' track is off
-        // its top (his ask 2026-11-04): the row goes down by the blank under them.
-        let below = seek::below();
-        let controls = column![self.player_bar(), seek::seek(n, c)].spacing(SPACE_50 + below).align_x(Alignment::Center).width(middle);
+        // The small box's seek bar under the buttons, as far from them as it sits over them
+        // there (Material Look app step 3, his pick 2026-12-03: one seek bar look).
+        let controls = column![self.player_bar(), wavy::playback(n, c)].spacing(UNDER_BAR).align_x(Alignment::Center).width(middle);
         // The speaker's picture a bar button's: its blank is the gap to the line.
         let speaker = self.pictures.player.1[crate::speaker(n.volume, false)].clone();
         let speaker = mouse_area(bar::icon(speaker)).on_press(Message::Mute).interaction(mouse::Interaction::Pointer);
-        let volume = row![speaker, seek::volume(n.volume, c, Message::Volume)].align_y(Alignment::Center);
+        // Material's slider (Material Look app step 3, his pick 2026-12-03; a flat 7 line before).
+        let line = container(mp_ui::slider::slider(n.volume as f32, &c, |v| Message::Volume(v as f64))).width(VOLUME);
+        let volume = row![speaker, line].align_y(Alignment::Center);
         let volume = container(volume).width(side).height(SONG).align_x(Horizontal::Right).align_y(Alignment::Center);
-        row![song, controls, volume].spacing(SPACE_150).height(SONG + below).into()
+        row![song, controls, volume].spacing(SPACE_150).align_y(Alignment::Center).into()
     }
 
     /// Shuffle, previous, play / pause, next, repeat as Caelestia's media buttons (his
