@@ -2046,7 +2046,7 @@ impl Shell {
         // Lit while hovered, and while its panel shows.
         let over = |pop: Pop| s.buttons.iter().any(|(p, b)| *p == pop && b.over) || (s.opened && s.menu.is_some() && s.shown == pop);
         let p = &self.pictures;
-        let (end, pad) = (style::BAR_END, style::BAR_PAD);
+        let pad = style::BAR_PAD;
         let pic = |h: &image::Handle| image(h.clone()).width(style::BAR_ICON).height(style::BAR_ICON);
         // Material's hover layer over a box (Search Look step 2's place): a patch over what
         // the pointer is on, fully round as its box (Caelestia's bar, `style::CORNER_FULL`).
@@ -2071,11 +2071,21 @@ impl Shell {
             .collect();
         let left = Workspaces { slots, colours: *c, on_click: Box::new(Message::Workspace) };
 
-        // A shared box's member: its room reaches half way to the next and to the box's end.
-        let cell = |content: Element<'static, Message>, left: f32, right: f32| -> Element<'static, Message> { container(content).padding(iced::Padding { left, right, ..iced::Padding::ZERO }).center_y(style::BAR_BOX).into() };
         let half = pad / 2.0;
-        // A patch `w` wide from `at` in a shared box, `BAR_INSET` short of its top and bottom.
-        let patch_at = |at: f32, w: f32| row![Space::new().width(at), container(Space::new().width(w).height(style::BAR_BOX - 2.0 * style::BAR_INSET)).style(lit(true))].padding([style::BAR_INSET, 0.0]);
+        // A patch's height, and its room from its box's top and bottom; a box's end leaves
+        // the same room past a patch there (his ask 2026-12-03: "more space to the
+        // left/right compared to above/bellow - make the pill smaller horizontally").
+        let (tall, inset) = (style::BAR_BOX - 2.0 * style::BAR_INSET, style::BAR_INSET);
+        let end = inset + half;
+        // A shared box's member: its room reaches half way to the next and to the box's end.
+        // Its patch (`on`) is its own face, half a `pad` past what it holds and `BAR_INSET`
+        // short of the box's top and bottom, round: a face under the picture, never a layer
+        // over it (iced's `stack` paints each child after its first in a layer of its own,
+        // so a patch stacked on the box hid the picture or the time under it, 2026-12-03).
+        let cell = move |content: Element<'static, Message>, left: f32, right: f32, on: bool| -> Element<'static, Message> {
+            let face = container(content).padding([0.0, half]).center_y(tall).style(lit(on));
+            container(face).padding(iced::Padding { left: left - half, right: right - half, ..iced::Padding::ZERO }).center_y(style::BAR_BOX).into()
+        };
         // A picture's room, its patch: the picture and half a `pad` each side, round.
         let room = style::BAR_ICON as f32 + pad;
         // From the clock's box to a bare picture's drawing, its room counted: the gap
@@ -2097,14 +2107,24 @@ impl Shell {
             let room = container(pic(&picture.get(over))).center_x(room).center_y(room).style(lit(over));
             mouse_area(room).on_press(on).on_enter(Message::SpotHover(id, spot, true)).on_exit(Message::SpotHover(id, spot, false)).interaction(mouse::Interaction::Pointer).into()
         };
-        let clock = button(cell(text(self.now.time()).size(style::BAR_TEXT).font(MEDIUM).into(), end, half), Pop::Clock);
-        let (sky, words) = self.weather.shown();
-        let weather = row![pic(&p.weather[sky as usize]), text(words).size(style::BAR_TEXT).font(MEDIUM)].spacing(style::SPACE_50).align_y(Center);
-        // No station file: the clock alone, the box ending `end` past it.
-        let members = if self.weather.set() { row![clock, cell(pic(&p.grip).into(), half, half), cell(weather.into(), half, end)] } else { row![clock, Space::new().width(end - half)] };
-        let clock_w = s.buttons.iter().find(|(p, _)| *p == Pop::Clock).map_or(0.0, |(_, b)| b.at.width);
-        let spot = over(Pop::Clock).then(|| patch_at(end - half, (clock_w - end + half).max(0.0)));
-        let clock = container(stack(std::iter::once(Element::from(members)).chain(spot.map(Element::from)))).style(boxed);
+        // The time's patch reaches as far past its letters' ink on each side as over and
+        // under them (his ask 2026-12-03: "uneven gap to the left/right compared to above
+        // and bellow"), read off the drawn letters (`words::blank`); the box's start leaves
+        // `inset` past it, and the weather's end as far from its ink as the time's start.
+        let (role, line) = (style::BAR_TEXT, style::BAR_TEXT.line);
+        let words = move |s: String| text(s).size(role.size).line_height(iced::Pixels(line)).font(role.font());
+        let blank = |s: &str| mp_ui::words::blank(s, role.size, line, role.font());
+        let time = self.now.time();
+        let [l, t, r, b] = blank(&time);
+        let even = (tall - (line - t - b)) / 2.0;
+        let face = container(words(time)).padding(iced::Padding { top: (even - t).max(0.0), right: (even - r).max(0.0), bottom: 0.0, left: (even - l).max(0.0) }).height(tall).style(lit(over(Pop::Clock)));
+        let clock = button(container(face).padding(iced::Padding { left: inset, ..iced::Padding::ZERO }).center_y(style::BAR_BOX).into(), Pop::Clock);
+        let (sky, said) = self.weather.shown();
+        let weather_end = inset + even - blank(&said)[2];
+        let weather = row![pic(&p.weather[sky as usize]), words(said)].spacing(style::SPACE_50).align_y(Center);
+        // No station file: the clock alone, the box ending `inset` past its patch.
+        let members = if self.weather.set() { row![clock, cell(pic(&p.grip).into(), half, half, false), cell(weather.into(), half, weather_end, false)] } else { row![clock, Space::new().width(inset)] };
+        let clock = container(members).style(boxed);
         // `space` from the box to each one's drawing.
         let keys_blank = icon::side_blank(&p.keys.get(false)).1;
         let keys = bare(Spot::Keys, &p.keys, Message::Keys);
@@ -2124,28 +2144,16 @@ impl Shell {
         let now = iced::time::Instant::now();
         let devices: Vec<Element<'static, Message>> =
             bt.devices().filter(|(_, d)| d.connected || d.busy.is_some()).map(|(_, d)| pic(&p.bt_devices[bluetooth_menu::kind(&d.icon)].get(over(Pop::Bluetooth))).opacity(blink(d, now).unwrap_or(1.0)).into()).collect();
-        let icon_w = style::BAR_ICON as f32;
-        let blue_w = icon_w + devices.len() as f32 * (icon_w + pad);
         let blue = row(std::iter::once(pic(&p.bluetooth[bluetooth(&bt)].get(over(Pop::Bluetooth))).into()).chain(devices)).spacing(pad);
-        let bell = button(cell(pic(&p.bell.get(over(Pop::Bell))).into(), end, half), Pop::Bell);
+        let bell = button(cell(pic(&p.bell.get(over(Pop::Bell))).into(), end, half, over(Pop::Bell)), Pop::Bell);
         let members = row![
             bell,
-            cell(pic(&p.network[network(net)]).into(), half, half),
-            button(cell(blue.into(), half, half), Pop::Bluetooth),
-            button(cell(pic(&p.speaker[speaker(sound.volume.into(), sound.muted)].get(over(Pop::Sound))).into(), half, half), Pop::Sound),
-            button(cell(pic(&p.power.get(over(Pop::Power))).into(), half, end), Pop::Power),
+            cell(pic(&p.network[network(net)]).into(), half, half, false),
+            button(cell(blue.into(), half, half, over(Pop::Bluetooth)), Pop::Bluetooth),
+            button(cell(pic(&p.speaker[speaker(sound.volume.into(), sound.muted)].get(over(Pop::Sound))).into(), half, half, over(Pop::Sound)), Pop::Sound),
+            button(cell(pic(&p.power.get(over(Pop::Power))).into(), half, end, over(Pop::Power)), Pop::Power),
         ];
-        let mut x = end;
-        let mut shown = None;
-        for (w, on) in [(icon_w, over(Pop::Bell)), (icon_w, false),
- (blue_w, over(Pop::Bluetooth)), (icon_w, over(Pop::Sound)), (icon_w, over(Pop::Power))] {
-            if on {
-                shown = Some((x - half, w + pad));
-            }
-            x += w + pad;
-        }
-        let spot = shown.map(|(at, w)| patch_at(at, w));
-        let status = container(stack(std::iter::once(Element::from(members)).chain(spot.map(Element::from)))).style(boxed);
+        let status = container(members).style(boxed);
         let status = measured(status, move |at| Message::GroupAt(id, Group::Right, at));
         // The end boxes as far from the screen's sides as the bar leaves above and below
         // them (his ask 2026-11-22; `BAR_GAP` from the frame's inner line, level with the

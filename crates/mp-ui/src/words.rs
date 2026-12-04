@@ -55,6 +55,26 @@ pub fn shaped_in(s: &str, size: f32, font: Font, shaping: text::Shaping) -> f32 
     <Renderer as text::Renderer>::Paragraph::with_text(text::Text { font, shaping, ..text(s, size, f32::INFINITY, false) }).min_width()
 }
 
+/// The blank round one line of `s` as it is drawn at `size` in `font`, its line `line`
+/// tall: `[left, top, right, bottom]` from its laid-out box's edges to the first dot of
+/// ink (the letters' own side room, the line's room over and under them), as
+/// `icon::side_blank` reads a picture's: a patch even round words (the top bar's clock).
+/// Kept per line, so a part may ask it every draw.
+pub fn blank(s: &str, size: f32, line: f32, font: Font) -> [f32; 4] {
+    type Kept = Vec<(String, [f32; 2], Font, [f32; 4])>;
+    static KEPT: std::sync::Mutex<Kept> = std::sync::Mutex::new(Vec::new());
+    let mut kept = KEPT.lock().expect("kept blanks");
+    if let Some(k) = kept.iter().find(|k| k.0 == s && k.1 == [size, line] && k.2 == font) {
+        return k.3;
+    }
+    let found = crate::turned::ink(s, size, line, font);
+    if kept.len() >= 64 {
+        kept.clear();
+    }
+    kept.push((s.to_string(), [size, line], font, found));
+    found
+}
+
 /// Wrapped `w` wide, its height on whole pixels (none: 0).
 pub fn tall(s: &str, size: f32, w: f32) -> f32 {
     if s.is_empty() { 0.0 } else { bounds(text(s, size, w, true)).height.ceil() }
@@ -118,5 +138,17 @@ mod tests {
                 assert!((got - ems).abs() < near, "{shaping:?}: {weight:?} is {got} ems");
             }
         }
+    }
+
+    /// The top bar's time: Rubik's digits and capitals are 0.7 of the size tall (fontTools
+    /// on the font file: OS/2 cap height 700 of 1000), its 0 and M stand about 1 in from
+    /// their room's sides, and an empty line has no ink.
+    #[test]
+    fn the_blank_round_a_line_is_its_letters_side_room_and_its_room_over_and_under() {
+        iced::advanced::graphics::text::font_system().write().expect("font system").load_font(std::borrow::Cow::Borrowed(crate::FONT_TTF));
+        let [left, top, right, bottom] = blank("07:50PM", 14.0, 20.0, MEDIUM);
+        assert!((20.0 - top - bottom - 0.7 * 14.0).abs() <= 1.5, "ink {} tall", 20.0 - top - bottom);
+        assert!((0.0..2.5).contains(&left) && (0.0..2.5).contains(&right), "sides {left} / {right}");
+        assert_eq!(blank("", 14.0, 20.0, MEDIUM), [0.0; 4]);
     }
 }

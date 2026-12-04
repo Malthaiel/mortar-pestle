@@ -24,6 +24,24 @@ fn length(buffer: &ct::Buffer) -> f32 {
     buffer.layout_runs().map(|run| run.line_w).fold(0.0, f32::max)
 }
 
+/// The blank round `words`' ink on one line `line` tall (`words::blank`): drawn as
+/// `Flat::write` draws them, a dot inked from a quarter covered (`icon::side_blank`'s).
+pub(crate) fn ink(words: &str, size: f32, line: f32, font: Font) -> [f32; 4] {
+    let mut fonts = font_system().write().expect("font system");
+    let fonts = fonts.raw();
+    let buffer = laid(fonts, words, size, line, font);
+    let (mut x0, mut y0, mut x1, mut y1) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
+    buffer.draw(fonts, &mut ct::SwashCache::new(), ct::Color::rgb(255, 255, 255), |x, y, w, h, c| {
+        if c.a() >= 64 {
+            (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x + w as i32), y1.max(y + h as i32));
+        }
+    });
+    if x0 > x1 {
+        return [0.0; 4];
+    }
+    [x0 as f32, y0 as f32, length(&buffer) - x1 as f32, line - y1 as f32]
+}
+
 /// How long `words` run on one line at `size`.
 pub fn width(words: &str, size: f32, font: Font) -> f32 {
     let mut fonts = font_system().write().expect("font system");
