@@ -92,10 +92,10 @@ fn minute(y: f32) -> f32 {
     y / HOUR * 60.0
 }
 
-/// The widest hour name, measured once.
+/// The widest hour name, measured once a clock (12 and 24 hours).
 fn widest() -> f32 {
-    static W: OnceLock<f32> = OnceLock::new();
-    *W.get_or_init(|| (1..24).map(|h| mp_ui::words::width(&clock(h * 60), SMALL)).fold(0.0, f32::max).ceil())
+    static W: [OnceLock<f32>; 2] = [OnceLock::new(), OnceLock::new()];
+    *W[mp_ui::time::region::hours24() as usize].get_or_init(|| (1..24).map(|h| mp_ui::words::width(&clock(h * 60), SMALL)).fold(0.0, f32::max).ceil())
 }
 
 /// The hour names' column: the widest name and, to the boxes, as much room as the

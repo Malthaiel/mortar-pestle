@@ -22,9 +22,9 @@ use crate::music::library;
 /// The format, the look-up's lines and the 10-minute rule, the player's too (`mp_youtube`).
 pub use mp_youtube::{FORMAT, fresh};
 
-/// Who asks, as MusicBrainz wants it said: the program and where it lives, never
-/// a person's address.
-pub const AGENT: &str = "MortarPestle/0.1 ( https://github.com/Malthaiel/mortar-pestle )";
+/// Who asks, and the one way to ask (`mp_ui::web`, shared with Settings since 2026-12-02).
+pub use mp_ui::web::{AGENT, curl};
+use mp_ui::web::answered;
 const MB: &str = "https://musicbrainz.org/ws/2";
 
 /// An album (a MusicBrainz release group) as a search or an artist lists it.
@@ -195,18 +195,6 @@ fn saved_groups(at: &Path) -> Option<Vec<Group>> {
     Some(kept.lines().filter_map(group).collect())
 }
 
-/// Runs curl and gives what it printed, or none when it failed or the server refused.
-pub(crate) fn curl(args: &[&str]) -> Option<Vec<u8>> {
-    answered(args).ok()
-}
-
-/// `curl`, telling a refusal from no answer: `Err(true)` when the server answered
-/// with an error (curl's exit 22 under `-f`, a 404), `Err(false)` when it never
-/// answered (offline, timed out). Only a refusal may be kept as "none" for good.
-fn answered(args: &[&str]) -> Result<Vec<u8>, bool> {
-    let out = Command::new("curl").args(["-sSLf", "--max-time", "15", "-A", AGENT]).args(args).output().map_err(|_| false)?;
-    if out.status.success() { Ok(out.stdout) } else { Err(out.status.code() == Some(22)) }
-}
 
 /// An artist's release groups' listens on ListenBrainz; none when refused.
 fn group_plays(id: &str) -> HashMap<String, u64> {
@@ -584,12 +572,5 @@ mod tests {
     #[test]
     fn a_plain_name_keeps_letters_and_digits() {
         assert_eq!(plain("AC/DC - T.N.T. (Live)"), "acdctntlive");
-    }
-
-    /// Ponytail Audit fix 6: no answer (nothing listens on port 1) is never a refusal,
-    /// so it can't be kept as an artist's "none" for good.
-    #[test]
-    fn no_answer_is_not_a_refusal() {
-        assert_eq!(answered(&["http://127.0.0.1:1/"]), Err(false));
     }
 }

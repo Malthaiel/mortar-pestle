@@ -86,10 +86,11 @@ pub(super) fn notes_id() -> iced::widget::Id {
     iced::widget::Id::new("calendar-details-notes")
 }
 
-/// Every 15 minutes of a day and its end (24:00, "12 AM"), as the clock writes them.
+/// Every 15 minutes of a day and its end (24:00, "12 AM"), as the clock writes them (one
+/// list a clock: 12 and 24 hours).
 fn times() -> &'static [String] {
-    static T: OnceLock<Vec<String>> = OnceLock::new();
-    T.get_or_init(|| (0..=DAY / STEP).map(|i| clock(i * STEP % DAY)).collect())
+    static T: [OnceLock<Vec<String>>; 2] = [OnceLock::new(), OnceLock::new()];
+    T[mp_ui::time::region::hours24() as usize].get_or_init(|| (0..=DAY / STEP).map(|i| clock(i * STEP % DAY)).collect())
 }
 
 /// "Mon, Nov 23".

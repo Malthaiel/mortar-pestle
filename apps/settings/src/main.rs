@@ -6,13 +6,16 @@
 //! the Wallpaper page until 2026-11-26), Keybinds (every desktop
 //! shortcut, changed by recording new keys), Display (the main screen games measure,
 //! read by our X bridge), Panels (the desktop's parts a switch takes off,
-//! `mp_ui::parts`: the Calendar, Calendar Panel step 6) or Voice (voice typing on / off
-//! and its model, asked of `mp-voice`: Voice Notes step 3).
+//! `mp_ui::parts`: the Calendar, Calendar Panel step 6), Voice (voice typing on / off
+//! and its model, asked of `mp-voice`: Voice Notes step 3) or Language & region (the
+//! clock, temperature and data size picks, `mp_ui::time::region`, and the weather's town,
+//! `place.rs`: Caelestia's page, his ask 2026-12-02).
 //! `mp-settings <page>` opens on that page (`keybinds`, `voice`...; with one open, only
 //! `keybinds` switches it: SIGUSR1);
 //! `mp-settings --write-binds` writes niri's shortcut file and ends (at install).
 
 mod inhibit;
+mod place;
 mod wallpaper;
 
 use std::path::PathBuf;
@@ -27,7 +30,8 @@ use mp_ui::colours::{self, Colours};
 use mp_ui::icon::Pair;
 use mp_ui::keys::{self, Bind, Combo, Key, Mods};
 use mp_ui::press::{self, Look};
-use mp_ui::style::{BODY, SPACE_50, SPACE_100, SPACE_150, SPACE_200, SPACE_25, HEADER, ICON, ICON_LG, LINE_TIGHT, PANEL_PAD, CORNER_FULL, CORNER_MEDIUM, CORNER_EXTRA_LARGE_INCREASED, CORNER_EXTRA_SMALL, SMALL};
+use mp_ui::style::{BODY, SPACE_50, SPACE_100, SPACE_150, SPACE_200, SPACE_25, HEADER, ICON, ICON_LG, LINE_TIGHT, PANEL_PAD, CORNER_FULL, CORNER_MEDIUM, CORNER_EXTRA_LARGE_INCREASED, CORNER_EXTRA_SMALL, DISABLED, SMALL};
+use mp_ui::time::region;
 use mp_ui::{FONT_TTF, MEDIUM, ask, empty, keycap, parts, pic, scroll, search, see, slider, switch};
 
 /// The window's name to niri (its window rules match it).
@@ -86,16 +90,27 @@ enum Tab {
     Display,
     Panels,
     Voice,
+    Region,
 }
 
 /// The side list's pages: name, the note under it (Caelestia's `description`).
-const TABS: [(Tab, &str, &str); 5] = [
+const TABS: [(Tab, &str, &str); 6] = [
     (Tab::Appearance, "Appearance", "Wallpaper and colours"),
     (Tab::Keybinds, "Keybinds", "Keyboard shortcuts"),
     (Tab::Display, "Display", "Main screen for games"),
     (Tab::Panels, "Panels", "What the desktop shows"),
     (Tab::Voice, "Voice", "Typing by talking"),
+    (Tab::Region, "Language & region", "UI language, weather location, display units"),
 ];
+
+/// The Language & region page's picks (Caelestia's `LanguageAndRegion.qml` @0e6da61):
+/// each button's words and the word it saves (none = no file: Auto, or Decimal).
+type Choices = [(&'static str, Option<&'static str>)];
+const CLOCK_CHOICES: &Choices = &[("Auto", None), ("12-hour", Some("12")), ("24-hour", Some("24"))];
+const DEGREE_CHOICES: &Choices = &[("Auto", None), ("°C", Some("c")), ("°F", Some("f")), ("K", Some("k"))];
+const SIZE_CHOICES: &Choices = &[("Binary (KiB, MiB)", Some("binary")), ("Decimal (kB, MB)", None)];
+/// The picks' files, in the order `Settings::region` holds their words.
+const PICKS: [&str; 3] = [region::CLOCK, region::TEMPERATURE, region::DATA_SIZE];
 
 /// The side list at most this wide, else a third of the window (Caelestia's
 /// `Tokens.sizes.nexus.maxNavWidth`, `modules/nexus/Nexus.qml`).
@@ -106,8 +121,8 @@ const SLIDER: f32 = 240.0;
 
 /// Each page's picture in the side list, `ink` on its `wash` circle, `on_accent` on the
 /// picked page's `accent` one (`apps/settings/assets/README.md`).
-fn page_pictures(c: &Colours) -> [Pair; 5] {
-    let svgs: [&'static [u8]; 5] = [pic!("bx-image"), pic!("bx-keyboard"), pic!("bx-desktop"), pic!("bx-sidebar"), pic!("bx-microphone")];
+fn page_pictures(c: &Colours) -> [Pair; 6] {
+    let svgs: [&'static [u8]; 6] = [pic!("bx-image"), pic!("bx-keyboard"), pic!("bx-desktop"), pic!("bx-sidebar"), pic!("bx-microphone"), pic!("bx-globe")];
     svgs.map(|d| Pair::new(d, ICON_LG, c.on_surface, c.on_primary))
 }
 
@@ -225,10 +240,11 @@ fn share_of(solid: u8) -> f32 {
     f32::from(solid.max(LEAST_SOLID) - LEAST_SOLID) / f32::from(100 - LEAST_SOLID)
 }
 
-fn save_knot(tiktok: bool) -> std::io::Result<()> {
-    match tiktok {
-        true => mp_save::save(knot_file(), "tiktok\n"),
-        false => match std::fs::remove_file(knot_file()) {
+/// A one-word pick saved: its word in its file, or none = the file gone (the default).
+fn save_word(file: PathBuf, word: Option<&str>) -> std::io::Result<()> {
+    match word {
+        Some(word) => mp_save::save(file, format!("{word}\n")),
+        None => match std::fs::remove_file(file) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
             done => done,
         },
@@ -238,17 +254,6 @@ fn save_knot(tiktok: bool) -> std::io::Result<()> {
 fn main_screen() -> Option<String> {
     let name = std::fs::read_to_string(main_screen_file()).ok()?;
     Some(name.trim().to_owned()).filter(|name| !name.is_empty())
-}
-
-fn save_main_screen(name: Option<&str>) -> std::io::Result<()> {
-    let file = main_screen_file();
-    match name {
-        Some(name) => mp_save::save(file, format!("{name}\n")),
-        None => match std::fs::remove_file(file) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            done => done,
-        },
-    }
 }
 
 /// A row taking new keys: the modifiers held so far, and the one held alone (a lone
@@ -283,7 +288,7 @@ struct Settings {
     hold: Option<inhibit::Hold>,
     glass: Pair,
     reset: Pair,
-    pages: [Pair; 5],
+    pages: [Pair; 6],
     /// The Display page's screens and saved pick, read each time it is picked.
     screens: Vec<Screen>,
     main: Option<String>,
@@ -301,6 +306,12 @@ struct Settings {
     /// The Voice page's models, asked of mp-voice when it is picked and on each change in
     /// the folders it names; `None` until it answers, or when it doesn't.
     models: Option<Models>,
+    /// The Language & region page's saved words (`PICKS`' order) and weather place, read
+    /// each time it is picked.
+    region: [Option<String>; 3],
+    place: place::Place,
+    /// The Time zone row's note (`place::zone`), read with them and after a town is picked.
+    zone: String,
 }
 
 #[derive(Debug, Clone)]
@@ -322,6 +333,16 @@ enum Message {
     PickModel(String),
     Models(Option<Models>),
     ModelsChanged,
+    /// A Language & region pick: its file (`mp_ui::time::region`), the word saved (none =
+    /// its default).
+    Region(&'static str, Option<&'static str>),
+    /// The weather's town box: words typed, the pause after them, Photon's towns for
+    /// them, a town picked, its nearest station (letters, town) found (`place.rs`).
+    Town(String),
+    TownPaused(String),
+    Towns(String, Result<Vec<place::Town>, &'static str>),
+    PickTown(usize),
+    Station(Result<(String, String, bool), &'static str>),
     /// The wallpaper section: a tile read, the big picture read, a tile clicked, Add
     /// pictures pressed, its Open window done.
     Tile(Option<(PathBuf, image::Handle)>),
@@ -378,6 +399,9 @@ impl Settings {
             windows: see::solid(),
             voice: parts::on(parts::VOICE),
             models: None,
+            region: PICKS.map(region::saved),
+            place: place::Place::default(),
+            zone: String::new(),
         };
         (settings, open.discard())
     }
@@ -392,7 +416,7 @@ impl Settings {
                 return self.update(Message::Tab(self.tab));
             }
             Message::Focused => {}
-            Message::MainScreen(name) if name != self.main => match save_main_screen(name.as_deref()) {
+            Message::MainScreen(name) if name != self.main => match save_word(main_screen_file(), name.as_deref()) {
                 Ok(()) => self.main = name,
                 Err(e) => eprintln!("mp-settings: saving the main screen pick: {e}"),
             },
@@ -413,7 +437,7 @@ impl Settings {
                 }
                 Err(e) => eprintln!("mp-settings: saving the right panel switch: {e}"),
             },
-            Message::Knot(tiktok) if tiktok != self.knot => match save_knot(tiktok) {
+            Message::Knot(tiktok) if tiktok != self.knot => match save_word(knot_file(), tiktok.then_some("tiktok")) {
                 Ok(()) => self.knot = tiktok,
                 Err(e) => eprintln!("mp-settings: saving the knot's colours: {e}"),
             },
@@ -459,6 +483,25 @@ impl Settings {
                 self.models = models;
             }
             Message::ModelsChanged => return mp_ui::off(models, |m| Message::Models(m.flatten())),
+            // Saved, then every app told (`tap`): each reads the picks again on it
+            // (`mp_ui::colours::changes`), so the bar's clock and weather change at once.
+            Message::Region(pick, word) => match save_word(region::file(pick), word) {
+                Ok(()) => {
+                    self.region = PICKS.map(region::saved);
+                    tap();
+                }
+                Err(e) => eprintln!("mp-settings: saving the {pick} pick: {e}"),
+            },
+            Message::Town(q) => return self.place.typed(q),
+            Message::TownPaused(q) => return self.place.paused(q),
+            Message::Towns(q, found) => self.place.got(&q, found),
+            Message::PickTown(i) => return self.place.pick(i),
+            Message::Station(got) => {
+                if self.place.station(got) {
+                    self.zone = place::zone();
+                    tap();
+                }
+            }
             Message::Tab(tab) => {
                 self.stop();
                 self.tab = tab;
@@ -473,6 +516,11 @@ impl Settings {
                 if tab == Tab::Voice {
                     self.voice = parts::on(parts::VOICE);
                     return mp_ui::off(models, |m| Message::Models(m.flatten()));
+                }
+                if tab == Tab::Region {
+                    self.region = PICKS.map(region::saved);
+                    self.place.read();
+                    self.zone = place::zone();
                 }
                 if tab == Tab::Appearance {
                     self.knot = knot_tiktok();
@@ -693,6 +741,7 @@ impl Settings {
             Tab::Display => self.display(),
             Tab::Panels => self.panels(),
             Tab::Voice => self.voice(),
+            Tab::Region => self.region(),
         };
         let both = row![self.side(), container(page).width(Length::FillPortion(2)).height(Length::Fill)].spacing(PANEL_PAD);
         let both: Element<'_, Message> = container(both).padding(PANEL_PAD).width(Length::Fill).height(Length::Fill).into();
@@ -781,7 +830,7 @@ impl Settings {
         let mut page = column![text("Voice").size(HEADER).line_height(LINE_TIGHT).color(c.on_surface), section("Typing", self.joined(typing, 0, 1, None), &c)].spacing(SPACE_100);
         let rows: Element<'_, Message> = match &self.models {
             Some(m) => Column::with_children(m.sizes.iter().enumerate().map(|(i, s)| {
-                let note = if s.downloaded { "Downloaded".to_string() } else { format!("{} MB", s.bytes / 1_000_000) };
+                let note = if s.downloaded { "Downloaded".to_string() } else { region::size(s.bytes) };
                 let rest = if s.picked { [CORNER_EXTRA_LARGE_INCREASED; 4] } else { press::joined(i, m.sizes.len(), CORNER_EXTRA_SMALL) };
                 let look = Look { face: if s.picked { c.secondary_container } else { c.surface_container_high }, words: c.on_surface, rest, held: None };
                 press::button(named(&s.name, note, &c), look, Some(Message::PickModel(s.word.clone()))).padding([SPACE_150, SPACE_200]).into()
@@ -793,6 +842,71 @@ impl Settings {
         };
         page = page.push(section("Model", rows, &c));
         page.into()
+    }
+
+    /// The Language & region page (Caelestia's `LanguageAndRegion.qml` @0e6da61, his ask
+    /// 2026-12-02): its sections in one scroll. What our apps can't do yet is there as
+    /// Caelestia has it but greyed (his pick): the UI language (our apps are English only)
+    /// and system temperatures (nothing shows them). The weather's place is a town search
+    /// where Caelestia has a coming-soon card (his pick, `place.rs`), and the time zone,
+    /// which Caelestia lacks, follows that town (his pick 2026-12-03): a row saying which.
+    fn region(&self) -> Element<'_, Message> {
+        let c = self.colours;
+        let language = self.greyed("UI language", "The language used in the shell UI", &["Auto", "English"]);
+        let units = column![
+            self.joined(self.pick_row("Temperature", "Units for weather temperatures", 1, DEGREE_CHOICES), 0, 3, None),
+            self.joined(self.greyed("System temperatures", "Units for CPU and GPU temperatures", &["Auto", "°C", "°F", "K"]), 1, 3, None),
+            self.joined(self.pick_row("Data sizes", "Units for data sizes", 2, SIZE_CHOICES), 2, 3, None),
+        ]
+        .spacing(SPACE_25);
+        let clock = self.pick_row("Clock format", "How times are shown across the shell", 0, CLOCK_CHOICES);
+        let time = column![self.joined(clock, 0, 2, None), self.joined(named("Time zone", self.zone.as_str(), &c), 1, 2, None)].spacing(SPACE_25);
+        let sections = column![
+            section("Language", self.joined(language, 0, 1, None), &c),
+            section("Weather", self.weather_place(), &c),
+            section("Units", units, &c),
+            section("Time & date", time, &c),
+        ]
+        .spacing(SPACE_200);
+        column![text("Language & region").size(HEADER).line_height(LINE_TIGHT).color(c.on_surface), scroll::list(sections, c).height(Length::Fill)].spacing(SPACE_100).into()
+    }
+
+    /// A Language & region pick (`PICKS[i]`): its choices, the accent on the saved word.
+    fn pick_row<'a>(&self, name: &'a str, note: &'a str, i: usize, choices: &'static Choices) -> Element<'a, Message> {
+        let saved = self.region[i].as_deref();
+        let lit = choices.iter().position(|(_, word)| *word == saved);
+        self.choice_row(name, note, choices.iter().map(|&(words, word)| (words, Message::Region(PICKS[i], word))).collect(), lit)
+    }
+
+    /// A setting our apps can't use yet: Material's disabled look, its words at `DISABLED`
+    /// and its buttons greyed (`bar::words` with no message).
+    fn greyed<'a>(&self, name: &'a str, note: &'a str, choices: &[&'a str]) -> Element<'a, Message> {
+        let mut faded = self.colours;
+        faded.on_surface = faded.on_surface.scale_alpha(DISABLED);
+        faded.outline = faded.outline.scale_alpha(DISABLED);
+        let items = choices.iter().map(|&words| bar::words(words, None)).collect();
+        row![named(name, note, &faded), Bar::new(items, None, &self.colours).across()].align_y(Alignment::Center).into()
+    }
+
+    /// The weather's place: the Location row (the town picked and its station, the town
+    /// search box under it), then the towns found as joined rows, each its name over its
+    /// state (a click picks it), then what the box waits on or why it stopped, else
+    /// OpenStreetMap's credit (its data's licence asks for it where places show).
+    fn weather_place(&self) -> Element<'_, Message> {
+        let c = self.colours;
+        let p = &self.place;
+        let n = 1 + p.found.len();
+        let field = search::field(Id::new("region-town"), "Search a town", &p.query, Message::Town, None, !p.query.is_empty(), Length::Fill, &self.glass, &c);
+        let mut rows = vec![self.joined(column![named("Location", p.note(), &c), field].spacing(SPACE_100), 0, n, None)];
+        rows.extend(p.found.iter().enumerate().map(|(i, t)| self.joined(named(&t.name, t.state.as_str(), &c), i + 1, n, Some(Message::PickTown(i)))));
+        let foot = match p.doing {
+            Some(place::Doing::Looking) => "Looking up towns",
+            Some(place::Doing::Finding) => "Finding the nearest weather station",
+            Some(place::Doing::Failed(why)) => why,
+            None => "Places from OpenStreetMap",
+        };
+        let foot = container(text(foot).size(SMALL).line_height(LINE_TIGHT).color(c.outline)).padding([0.0, SPACE_100]);
+        column![Column::with_children(rows).spacing(SPACE_25), foot].spacing(SPACE_50).into()
     }
 
     /// One setting: its choices on the default button bar (`setting`), the accent on

@@ -18,11 +18,6 @@ pub fn now() -> Now {
 }
 
 impl Now {
-    /// The hour on a 12-hour clock, and its half of the day.
-    pub fn twelve(&self) -> (i32, &'static str) {
-        mp_ui::time::twelve(&self.0)
-    }
-
     /// The top bar's clock (`07:33PM`): `mp_ui::time::clock`, which voice lines share.
     pub fn time(&self) -> String {
         mp_ui::time::clock(&self.0)
@@ -61,10 +56,10 @@ mod tests {
     fn twelve_hour_clock() {
         // SAFETY: a tm is plain numbers (and a name pointer nothing here reads).
         let at = |hour, min| Now(libc::tm { tm_hour: hour, tm_min: min, ..unsafe { std::mem::zeroed() } });
+        mp_ui::time::region::hold_hours24(false);
         assert_eq!(at(0, 5).time(), "12:05AM");
         assert_eq!(at(9, 45).time(), "09:45AM");
         assert_eq!(at(12, 0).time(), "12:00PM");
         assert_eq!(at(19, 33).time(), "07:33PM");
-        assert_eq!(at(23, 59).twelve(), (11, "PM"));
     }
 }

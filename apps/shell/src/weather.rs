@@ -1,9 +1,10 @@
 //! The top bar's weather (Noctalia Look step 5, his picks 2026-11-08): the US weather
-//! service's latest reading at the station named in `~/.config/mp-shell/weather` (one
-//! word, an airport's letters as `api.weather.gov/stations` lists them; no file, no ask;
+//! service's latest reading at the station named in `~/.config/mp-shell/weather` (its
+//! first line, an airport's letters as `api.weather.gov/stations` lists them; the second
+//! the town it was picked by, Settings' Language & region page; no file, no ask;
 //! `api.weather.gov`, free for any use, asks only for the program's name), shown
 //! as Noctalia's bar weather shows it: a sky picture, then the temperature (hooxoo's
-//! picture: no condition words). Asked through curl (`music::web::curl`) every 30
+//! picture: no condition words). Asked through curl (`mp_ui::web`) every 30
 //! minutes (Noctalia's `refresh_minutes`) on the clock's once-a-minute wake, so nothing
 //! else wakes; a failed ask is tried again after 30 s, doubling up to 5 min (Noctalia's
 //! retry), which the minute wake rounds up to whole minutes. The last reading stays
@@ -16,9 +17,7 @@ use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use iced::Task;
-use serde_json::Value;
 
-use crate::music::web;
 
 /// Noctalia's `refresh_minutes` default.
 const EVERY: Duration = Duration::from_secs(30 * 60);
@@ -45,7 +44,9 @@ const SKIES: [Sky; 9] = [Sky::Sun, Sky::Moon, Sky::CloudSun, Sky::MoonStars, Sky
 
 #[derive(Debug, Clone, Copy)]
 pub struct Reading {
-    pub fahrenheit: i32,
+    /// Unrounded (a saved reading from before 2026-12-02 is whole degrees), so °C and K
+    /// round from the reading itself (`mp_ui::time::region::temperature`).
+    pub fahrenheit: f64,
     pub sky: Sky,
 }
 
@@ -59,6 +60,15 @@ pub struct Weather {
     /// When the next ask is due (the wall clock, so a sleep in between counts).
     next: SystemTime,
     retry: Duration,
+    /// The station changed while an ask was out: its answer is the old station's.
+    dropping: bool,
+}
+
+/// The station's latest-reading address, from the station file's first line.
+fn latest() -> Option<String> {
+    let file = fs::read_to_string(mp_ui::colours::config_dir().join("mp-shell/weather")).unwrap_or_default();
+    let station = file.lines().next().unwrap_or_default().trim();
+    (!station.is_empty() && station.chars().all(|c| c.is_ascii_alphanumeric())).then(|| format!("https://api.weather.gov/stations/{station}/observations/latest"))
 }
 
 impl Weather {
@@ -71,10 +81,18 @@ impl Weather {
             let sky = *SKIES.get(w.next()?.parse::<usize>().ok()?)?;
             Some((at, Reading { fahrenheit, sky }))
         });
-        let station = fs::read_to_string(mp_ui::colours::config_dir().join("mp-shell/weather")).unwrap_or_default();
-        let station = station.trim();
-        let latest = (!station.is_empty() && station.chars().all(|c| c.is_ascii_alphanumeric())).then(|| format!("https://api.weather.gov/stations/{station}/observations/latest"));
-        Self { latest, reading: saved.map(|(_, r)| r), asking: false, failed: false, next: saved.map_or(UNIX_EPOCH, |(at, _)| at + EVERY), retry: RETRY }
+        Self { latest: latest(), reading: saved.map(|(_, r)| r), asking: false, failed: false, next: saved.map_or(UNIX_EPOCH, |(at, _)| at + EVERY), retry: RETRY, dropping: false }
+    }
+
+    /// The station file read again (each tap: Settings saves a new town there): a new
+    /// station drops the old reading and is due at once.
+    pub fn moved(&mut self) -> bool {
+        let latest = latest();
+        if latest == self.latest {
+            return false;
+        }
+        (self.latest, self.reading, self.failed, self.next, self.retry, self.dropping) = (latest, None, false, UNIX_EPOCH, RETRY, self.asking);
+        true
     }
 
     /// An ask, off the window's thread, when one is due and none is out.
@@ -89,6 +107,9 @@ impl Weather {
 
     pub fn got(&mut self, reading: Option<Reading>) {
         self.asking = false;
+        if std::mem::take(&mut self.dropping) {
+            return;
+        }
         let now = SystemTime::now();
         match reading {
             Some(r) => {
@@ -113,7 +134,7 @@ impl Weather {
     /// failed ask.
     pub fn shown(&self) -> (Sky, String) {
         match self.reading {
-            Some(r) => (r.sky, format!("{}°F", r.fahrenheit)),
+            Some(r) => (r.sky, mp_ui::time::region::temperature(r.fahrenheit)),
             None if self.failed && !self.asking => (Sky::Cloud, "Weather err".into()),
             None => (Sky::Cloud, "Weather".into()),
         }
@@ -122,13 +143,13 @@ impl Weather {
 
 /// Asks for the latest reading and saves it.
 fn ask(latest: &str) -> Option<Reading> {
-    let answer: Value = serde_json::from_slice(&web::curl(&["--compressed", latest])?).ok()?;
+    let answer = mp_ui::web::json(&["--compressed", latest])?;
     let p = &answer["properties"];
     // Always degrees C (`wmoUnit:degC`); none while the airport's thermometer is out.
     let celsius = p["temperature"]["value"].as_f64()?;
-    let r = Reading { fahrenheit: (celsius * 1.8 + 32.0).round() as i32, sky: sky(p["icon"].as_str().unwrap_or_default()) };
+    let r = Reading { fahrenheit: celsius * 1.8 + 32.0, sky: sky(p["icon"].as_str().unwrap_or_default()) };
     let at = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
-    let _ = mp_save::save(file(), format!("{at} {} {}\n", r.fahrenheit, r.sky as usize));
+    let _ = mp_save::save(file(), format!("{at} {:.2} {}\n", r.fahrenheit, r.sky as usize));
     Some(r)
 }
 

@@ -371,12 +371,11 @@ pub fn show(folder: &Path) {
     niri::act(json!({ "Spawn": { "command": ["mp-files", folder.to_string_lossy()] } }));
 }
 
-/// "Nov 3, 9:45 PM".
+/// "Nov 3, 9:45 PM" (on a 24-hour clock "Nov 3, 21:45").
 fn when(t: SystemTime) -> String {
     const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    let now = clock::at(t.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64));
-    let ((h, half), t) = (now.twelve(), now.0);
-    format!("{} {}, {h}:{:02} {half}", MONTHS[t.tm_mon as usize % 12], t.tm_mday, t.tm_min)
+    let t = clock::at(t.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)).0;
+    format!("{} {}, {}", MONTHS[t.tm_mon as usize % 12], t.tm_mday, mp_ui::time::hm(&t))
 }
 
 /// Starts recording screen `output`, or an `area` of it, with or without the PC's

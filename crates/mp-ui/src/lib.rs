@@ -55,6 +55,7 @@ pub mod tile;
 pub mod time;
 pub mod turned;
 pub mod watch;
+pub mod web;
 pub mod words;
 
 use iced::Font;

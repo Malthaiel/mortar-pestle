@@ -43,9 +43,13 @@ pub fn tallest() -> f32 {
     CONTROL + SPACE_100 + 3.0 * CONTROL
 }
 
-/// A clock time as the top bar's clock menu writes it: "9 AM", "9:30 AM".
+/// A clock time as the top bar's clock menu writes it: "9 AM", "9:30 AM"; on a 24-hour
+/// clock "09:00", "09:30".
 pub(super) fn clock(min: u32) -> String {
     let (h, m) = (min / 60, min % 60);
+    if mp_ui::time::region::hours24() {
+        return format!("{h:02}:{m:02}");
+    }
     let half = if h < 12 { "AM" } else { "PM" };
     let h = if h % 12 == 0 { 12 } else { h % 12 };
     if m == 0 { format!("{h} {half}") } else { format!("{h}:{m:02} {half}") }
@@ -102,6 +106,7 @@ mod tests {
 
     #[test]
     fn clock_times() {
+        mp_ui::time::region::hold_hours24(false);
         assert_eq!([0, 9 * 60, 9 * 60 + 30, 12 * 60, 23 * 60 + 5].map(clock), ["12 AM", "9 AM", "9:30 AM", "12 PM", "11:05 PM"]);
     }
 }

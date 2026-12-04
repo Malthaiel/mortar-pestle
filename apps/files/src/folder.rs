@@ -104,37 +104,24 @@ pub fn order(entries: &mut [Entry], sort: Sort) {
     });
 }
 
-/// GNOME's "simple" size (`g_format_size`, steps of 1000): "1 byte", "512 bytes",
-/// "4.2 kB", "12.3 MB"; a folder's "1 item", "7 items".
+/// A file's size as the data sizes pick writes it (`mp_ui::time::region::size`: "4.2 kB"
+/// or "4.1 KiB"); a folder's "1 item", "7 items".
 pub fn size(d: &Details, dir: bool) -> String {
     if dir {
         return if d.size == 1 { "1 item".into() } else { format!("{} items", d.size) };
     }
-    match d.size {
-        1 => "1 byte".into(),
-        n if n < 1000 => format!("{n} bytes"),
-        n => {
-            let mut v = n as f64 / 1000.0;
-            let mut unit = 0;
-            while v >= 999.95 && unit < 4 {
-                v /= 1000.0;
-                unit += 1;
-            }
-            format!("{v:.1} {}", ["kB", "MB", "GB", "TB", "PB"][unit])
-        }
-    }
+    mp_ui::time::region::size(d.size)
 }
 
-/// GNOME's "simple" date: today the time, "Yesterday", this year "3 Oct", before it
-/// "3 Oct 2024".
+/// GNOME's "simple" date: today the time (`mp_ui::time::hm`), "Yesterday", this year
+/// "3 Oct", before it "3 Oct 2024".
 pub fn date(secs: i64) -> String {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or(Duration::ZERO).as_secs() as i64;
     let (then, today) = (local(secs), local(now));
     const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     let month = MONTHS[then.tm_mon.clamp(0, 11) as usize];
     if then.tm_year == today.tm_year && then.tm_yday == today.tm_yday {
-        let h = then.tm_hour % 12;
-        format!("{}:{:02} {}", if h == 0 { 12 } else { h }, then.tm_min, if then.tm_hour < 12 { "AM" } else { "PM" })
+        mp_ui::time::hm(&then)
     } else if local(now - 86_400).tm_yday == then.tm_yday && local(now - 86_400).tm_year == then.tm_year {
         "Yesterday".into()
     } else if then.tm_year == today.tm_year {
@@ -180,7 +167,6 @@ mod tests {
 
     #[test]
     fn simple_sizes() {
-        assert_eq!(size(&Details { size: 4_200, modified: None }, false), "4.2 kB");
         assert_eq!(size(&Details { size: 1, modified: None }, true), "1 item");
     }
 

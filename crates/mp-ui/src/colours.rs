@@ -114,9 +114,11 @@ pub fn hold() {
     crate::signals::hold(&[libc::SIGUSR2]);
 }
 
-/// One message each time mp-theme has written new colours: read them with `load`.
+/// One message each time mp-theme has written new colours: read them with `load`. The
+/// region picks (`time::region`: clock, temperatures, data sizes) are re-read on it too,
+/// here so every app's next draw has them.
 pub fn changes() -> Subscription<()> {
-    crate::signals::taps(libc::SIGUSR2)
+    crate::signals::taps(libc::SIGUSR2).map(|()| crate::time::region::reload())
 }
 
 #[cfg(test)]

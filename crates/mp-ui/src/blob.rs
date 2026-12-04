@@ -353,7 +353,7 @@ pub fn middle(panel: &Panel) -> Option<Rectangle> {
     let c = b.center();
     let (x, y) = ((c.x - hx).ceil(), (c.y - hy).ceil());
     let (r, d) = ((c.x + hx).floor(), (c.y + hy).floor());
-    (r - x >= 1.0 && d - y >= 1.0).then(|| Rectangle { x, y, width: r - x, height: d - y })
+    (r - x >= 1.0 && d - y >= 1.0).then_some(Rectangle { x, y, width: r - x, height: d - y })
 }
 
 /// A sheet's dot pictures and what they were painted for, so a still sheet is never

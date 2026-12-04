@@ -842,7 +842,10 @@ impl Shell {
                 }
                 return self.ask_weather();
             }
-            Message::Weather(reading) => self.weather.got(reading),
+            Message::Weather(reading) => {
+                self.weather.got(reading);
+                return self.ask_weather();
+            }
             Message::ScreenAdded(info) => {
                 let id = Id::unique();
                 // The bar across the top, its height reserved (the top band's drawer zone
@@ -1035,7 +1038,11 @@ impl Shell {
                     d.pictures = notices_list::Pictures::new(&self.colours);
                 }
                 let music = self.music.as_mut().map_or_else(Task::none, |music| music.update(music::Msg::colours()));
-                return Task::batch([switched, music]);
+                // A new weather place picked in Settings: asked at once, and the time read
+                // again, as its zone follows the place (`colours::changes` re-read the zone).
+                self.now = clock::now();
+                let weather = if self.weather.moved() { self.ask_weather() } else { Task::none() };
+                return Task::batch([switched, music, weather]);
             }
             // A menu measures its boxes as it lays out and sizes its own surface
             // (`MenuEvent::Span`), so a device coming or going needs nothing here.
