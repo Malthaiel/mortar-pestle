@@ -40,7 +40,7 @@ use crate::colours::Colours;
 use iced::time::Instant;
 use mp_ui::MEDIUM;
 use mp_ui::press::{self, Corners};
-use mp_ui::style::{BODY, CONTROL_LG, SPACE_50, SPACE_100, SPACE_150, SPACE_25, LINE_TIGHT, CORNER_FULL, CORNER_EXTRA_LARGE, CORNER_EXTRA_SMALL, SMALL, STROKE};
+use mp_ui::style::{BODY, CONTROL_LG, HOVER, SPACE_50, SPACE_100, SPACE_150, SPACE_25, LINE_TIGHT, CORNER_FULL, CORNER_EXTRA_LARGE, CORNER_EXTRA_SMALL, SMALL, STROKE};
 
 /// An hour's height: the rulebook's large control, so a 15-minute step is 11, whole dots.
 const HOUR: f32 = CONTROL_LG;
@@ -214,12 +214,15 @@ struct State {
     scrolled: bool,
     /// The block pressed (its item) and its corners, kept till they are back at rest.
     held: Option<(usize, Corners)>,
+    /// The empty hour under the pointer: its hover patch (Material Look app step 4, his
+    /// pick 2026-12-04: today's look plus the patches).
+    over: Option<u32>,
     now: Instant,
 }
 
 impl Default for State {
     fn default() -> Self {
-        Self { drag: None, scrolled: false, held: None, now: Instant::now() }
+        Self { drag: None, scrolled: false, held: None, over: None, now: Instant::now() }
     }
 }
 
@@ -424,6 +427,13 @@ impl Widget<Act, Theme, Renderer> for Hours {
             _ => Instant::now(),
         };
         self.ease(s, b, shell);
+        // Material's hover layer on the empty hour under the pointer, at once; none while a
+        // press is held, on a block, or where the list's box hides the hours.
+        let over = at.filter(|p| s.drag.is_none() && cursor.is_over(*viewport) && p.x >= self.gutter && self.under(*p, b) == Grab::Empty).map(|p| (minute(p.y) / 60.0).clamp(0.0, 23.0) as u32);
+        if over != s.over {
+            s.over = over;
+            shell.request_redraw();
+        }
         match event {
             // The first picture: scrolled to its hour (the viewport is the part shown).
             Event::Window(window::Event::RedrawRequested(_)) if !s.scrolled => {
@@ -480,7 +490,8 @@ impl Widget<Act, Theme, Renderer> for Hours {
         let label = Size::new(widest(), SMALL * LINE_TIGHT);
         for h in 0..24 {
             let (bounds, radius) = self.hour(b, h);
-            renderer.fill_quad(renderer::Quad { bounds, border: iced::Border { radius, ..Default::default() }, ..Default::default() }, c.surface_container_high);
+            let face = if s.over == Some(h) { mp_ui::paint::mix(c.surface_container_high, c.on_surface, HOVER) } else { c.surface_container_high };
+            renderer.fill_quad(renderer::Quad { bounds, border: iced::Border { radius, ..Default::default() }, ..Default::default() }, face);
         }
         for h in 0..24 {
             if h > 0 {

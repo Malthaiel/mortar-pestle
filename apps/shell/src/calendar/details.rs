@@ -5,17 +5,14 @@
 //! off the panel) saves what changed (his pick: Google Tasks' way), asking Google's three
 //! choices once for a repeating item (the panel's menu at the pointer).
 //!
-//! An event: its name, All day, Starts / Ends (a list of every 15 minutes, opened at the
-//! time set), Repeat (our six), Reminder, notes. A task: its name, Day (a switch: off = no
+//! An event: its name, All day, Starts / Ends (Google's typed time box, `typed.rs`), Repeat (our six), Reminder, notes. A task: its name, Day (a switch: off = no
 //! day; a repeating task keeps its day), Time (No Time or a time), Repeat, Reminder,
 //! notes. An all-day item's or a task's with no time reminders are at 9 AM on the day or
 //! the day before (Google's); a timed one's before its start.
 
-use std::sync::OnceLock;
-
 use iced::advanced::image;
-use iced::widget::{column, container, image as picture, row, space, text, text_editor};
-use iced::{Alignment, Element, Length};
+use iced::widget::{column, image as picture, row, space, text, text_editor};
+use iced::{Alignment, Color, Element, Length, Pixels};
 
 use super::day::{self, DAY, STEP};
 use super::ics::{self, Day, Rule, When};
@@ -24,8 +21,9 @@ use super::tasks::{MONTHS, clock};
 use super::{Act, Scope};
 use crate::colours::Colours;
 use mp_ui::icon::Pair;
-use mp_ui::style::{BODY, CONTROL, CONTROL_SM, SPACE_100, SPACE_150, ICON, LINE_TIGHT, STROKE, TITLE};
-use mp_ui::{MEDIUM, ask, drop, field, switch};
+use mp_ui::bar::PICTURE;
+use mp_ui::style::{BODY_LARGE, BODY_MEDIUM, CORNER_EXTRA_SMALL, CORNER_LARGE, Role, SPACE_25, SPACE_100, SPACE_150, SPACE_200, TITLE_LARGE};
+use mp_ui::{MEDIUM, ask, drop, field, press, switch};
 
 /// Our six repeats (his pick 2026-11-21): the menu's word, the file's rule.
 const REPEATS: [(&str, Option<&str>); 6] =
@@ -84,13 +82,6 @@ pub(super) fn title_id() -> iced::widget::Id {
 /// The page's notes (an id so your typing there comes back after a close: `read_kept`).
 pub(super) fn notes_id() -> iced::widget::Id {
     iced::widget::Id::new("calendar-details-notes")
-}
-
-/// Every 15 minutes of a day and its end (24:00, "12 AM"), as the clock writes them (one
-/// list a clock: 12 and 24 hours).
-fn times() -> &'static [String] {
-    static T: [OnceLock<Vec<String>>; 2] = [OnceLock::new(), OnceLock::new()];
-    T[mp_ui::time::region::hours24() as usize].get_or_init(|| (0..=DAY / STEP).map(|i| clock(i * STEP % DAY)).collect())
 }
 
 /// "Mon, Nov 23".
@@ -219,11 +210,10 @@ impl Details {
         let now = &self.now;
         let row = |label: &'static str, picked: bool, pick: Act| drop::Item::Plain(drop::Plain { label, picked, pick });
         let rows: Vec<drop::Item<'static, Act>> = match field {
-            Field::Start => (0..DAY / STEP).map(|i| row(&times()[i as usize], i * STEP == now.start, Act::Start(i * STEP))).collect(),
-            Field::End => (1..=DAY / STEP).filter(|i| i * STEP > now.start).map(|i| row(&times()[i as usize], i * STEP == now.end, Act::End(i * STEP))).collect(),
-            Field::Time => std::iter::once(row("No Time", now.all_day, Act::Time(None))).chain((0..DAY / STEP).map(|i| row(&times()[i as usize], !now.all_day && i * STEP == now.start, Act::Time(Some(i * STEP))))).collect(),
             Field::Repeat => REPEATS.iter().enumerate().map(|(i, (label, _))| row(label, repeat(now.rule.as_deref()) == Some(i), Act::Repeat(i))).collect(),
             Field::Remind => reminders(now.all_day).iter().map(|&(label, r)| row(label, now.remind == r, Act::Remind(r))).collect(),
+            // Times go through the typed box (`typed.rs`).
+            Field::Start | Field::End | Field::Time => Vec::new(),
         };
         let at = rows.iter().position(|r| matches!(r, drop::Item::Plain(p) if p.picked)).unwrap_or(0);
         (rows, at)
@@ -242,45 +232,73 @@ pub fn scopes(one: bool, task: bool) -> Vec<drop::Item<'static, Act>> {
     rows
 }
 
-/// The page: Back, the name and Delete along the top, the rows, then the notes filling
-/// the rest.
+/// The page (Material Look app step 4, his pick 2026-12-04 off a compare page: Google's
+/// segmented list, Compose `ListTokens`): Back, the name (title large) and Delete along the
+/// top, Material's standard icon buttons (40, a 24 picture, no face); every word Rubik
+/// Medium, as the desktop's (his call; `field::bare` / `area` draw Medium); 12 under them the
+/// rows, each a 56 face of its own (`surface_container_high`, as the hour boxes), 2 apart,
+/// 16 round at the group's ends and 4 between, rounding to 16 while held
+/// (`ItemPressedContainerExpressiveShape`; the 12 while pointed at is not copied), the name
+/// body large and the value body medium `on_surface_variant` at its end (or a switch), a
+/// click anywhere on a row its act; the notes 16 under, body large, filling the rest.
 pub fn view<'a>(d: &'a Details, back: &image::Handle, trash: &Pair, c: Colours) -> Element<'a, Act> {
     let now = &d.now;
-    let side = ICON as f32;
-    let words = |s: String, colour| text(s).size(BODY).font(MEDIUM).line_height(LINE_TIGHT).color(colour);
-    let button = |inside: Element<'a, Act>, act| ask::press(inside, CONTROL, SPACE_100, c.secondary_container, c.on_surface, Some(act));
-    let back = button(picture(back.clone()).width(side).height(side).into(), Act::Back);
-    let trash = button(picture(trash.get(false)).width(side).height(side).into(), Act::Trash);
+    // Material's sizes and line heights, but the desktop's Medium (his call 2026-12-04:
+    // the roles' regular weight looked thin beside the rest of the desktop).
+    let role = |s: String, r: Role, colour| text(s).size(r.size).font(MEDIUM).line_height(Pixels(r.line)).color(colour);
+    let picture = |handle: image::Handle| picture(handle).width(PICTURE as f32).height(PICTURE as f32);
+    let button = |handle: image::Handle, act| ask::press(picture(handle), ask::BUTTON, SPACE_100, Color::TRANSPARENT, c.on_surface_variant, Some(act));
+    let back = button(back.clone(), Act::Back);
+    let trash = button(trash.tinted(PICTURE, c.on_surface_variant), Act::Trash);
     let hint = if d.task { "Add a task" } else { "Add a title" };
-    let name = field::bare(hint, &now.name, &c).id(title_id()).on_input(Act::Title).size(TITLE).width(Length::Fill);
-    let mut rows: Vec<Element<'a, Act>> = vec![row![back, name, trash].spacing(SPACE_150).align_y(Alignment::Center).into()];
-    let line = |label: &str, right: Element<'a, Act>| -> Element<'a, Act> { row![words(label.to_string(), c.on_surface), space::horizontal(), right].align_y(Alignment::Center).height(CONTROL).into() };
-    let pick = |value: String, field| ask::press(words(value, c.on_surface), CONTROL_SM, SPACE_150, c.secondary_container, c.on_surface, Some(Act::List(field)));
+    let name = field::bare(hint, &now.name, &c).id(title_id()).on_input(Act::Title).size(TITLE_LARGE.size).line_height(Pixels(TITLE_LARGE.line)).width(Length::Fill);
+    let top = row![back, name, trash].spacing(SPACE_150).align_y(Alignment::Center);
+    // Each row: its name, what sits at its end, its act (None: a plain face).
+    let value = |s: String| -> Element<'a, Act> { role(s, BODY_MEDIUM, c.on_surface_variant).into() };
+    let mut rows: Vec<(&str, Element<'a, Act>, Option<Act>)> = Vec::new();
     if d.task {
-        // A repeating task keeps its day.
-        let switch = now.rule.is_none().then(|| switch::toggle(now.day.is_some(), &c, Act::HasDay(now.day.is_none())));
-        let right = row![words(now.day.map_or("No day".into(), named), c.on_surface_variant)].push(switch).spacing(SPACE_150).align_y(Alignment::Center);
-        rows.push(line("Day", right.into()));
+        // A repeating task keeps its day: no switch, no act.
+        let flip = now.rule.is_none().then(|| Act::HasDay(now.day.is_none()));
+        let mut end = row![value(now.day.map_or("No day".into(), named))].spacing(SPACE_150).align_y(Alignment::Center);
+        if let Some(flip) = flip.clone() {
+            end = end.push(switch::toggle(now.day.is_some(), &c, flip));
+        }
+        rows.push(("Day", end.into(), flip));
         if now.day.is_some() {
-            rows.push(line("Time", pick(if now.all_day { "No Time".into() } else { clock(now.start) }, Field::Time)));
+            rows.push(("Time", value(if now.all_day { "No Time".into() } else { clock(now.start) }), Some(Act::List(Field::Time))));
         }
     } else {
-        rows.push(line("All day", switch::toggle(now.all_day, &c, Act::AllDay(!now.all_day))));
+        rows.push(("All day", switch::toggle(now.all_day, &c, Act::AllDay(!now.all_day)), Some(Act::AllDay(!now.all_day))));
         if !now.all_day {
-            rows.push(line("Starts", pick(clock(now.start), Field::Start)));
-            rows.push(line("Ends", pick(clock(now.end % DAY), Field::End)));
+            rows.push(("Starts", value(clock(now.start)), Some(Act::List(Field::Start))));
+            rows.push(("Ends", value(clock(now.end % DAY)), Some(Act::List(Field::End))));
         }
     }
     if now.day.is_some() {
         let repeat = repeat(now.rule.as_deref()).map_or("Custom", |i| REPEATS[i].0);
         let remind = reminders(now.all_day).iter().find(|(_, r)| *r == now.remind).map_or("Custom", |(label, _)| label);
-        rows.push(line("Repeat", pick(repeat.into(), Field::Repeat)));
-        rows.push(line("Reminder", pick(remind.into(), Field::Remind)));
+        rows.push(("Repeat", value(repeat.into()), Some(Act::List(Field::Repeat))));
+        rows.push(("Reminder", value(remind.into()), Some(Act::List(Field::Remind))));
     }
-    let hairline = c.outline_variant;
-    let rule = container(space()).height(STROKE).width(Length::Fill).style(move |_| container::background(hairline));
-    let notes = field::area("Add notes", &d.notes, &c).id(notes_id()).on_action(Act::Notes).height(Length::Fill);
-    column(rows).push(container(rule).padding([SPACE_100, 0.0])).push(notes).height(Length::Fill).into()
+    let n = rows.len();
+    let rows = rows.into_iter().enumerate().map(|(i, (label, end, act))| -> Element<'a, Act> {
+        let look = press::Look { face: c.surface_container_high, words: c.on_surface, rest: press::joined_ends(i, n, CORNER_LARGE, CORNER_EXTRA_SMALL), held: Some([CORNER_LARGE; 4]) };
+        let inside = row![role(label.into(), BODY_LARGE, c.on_surface), space::horizontal(), end].align_y(Alignment::Center);
+        press::button(inside, look, act).height(ROW).padding([0.0, SPACE_200]).into()
+    });
+    let notes = field::area("Add notes", &d.notes, &c).id(notes_id()).on_action(Act::Notes).size(BODY_LARGE.size).line_height(Pixels(BODY_LARGE.line)).height(Length::Fill);
+    column![top, space().height(SPACE_150), column(rows).spacing(SPACE_25), space().height(SPACE_200), notes].height(Length::Fill).into()
+}
+
+/// A row's height (`ListTokens.ItemOneLineContainerHeight`).
+const ROW: f32 = 56.0;
+
+impl Details {
+    /// The minutes `field`'s typed time box opens on (`Field::Start`: the start, which an
+    /// end must come after).
+    pub fn minutes(&self, field: Field) -> u32 {
+        if field == Field::End { self.now.end } else { self.now.start }
+    }
 }
 
 #[cfg(test)]

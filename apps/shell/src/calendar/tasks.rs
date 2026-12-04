@@ -3,14 +3,15 @@
 //! saves on the picked day and leaves the field ready for the next, Esc drops what you
 //! typed, a click off keeps it: his pick 2026-11-22), then the day's tasks, a row each:
 //! the round tick (the approved new part: `faint` ring off, `accent` with an `on_accent`
-//! check on, as a switch), the name cut to its room, its time if it has one. On today,
+//! check on, as a switch), the name cut to its room, its time if it has one; Material's
+//! hover patch on the whole row (Material Look app step 4). On today,
 //! unticked tasks with no day and one-time ones from before today come first (his pick
 //! 14), a late one showing its day; ticked ones go struck through, `faint`, to the
 //! bottom. A right-click on a row opens Delete / Duplicate (`mp_ui::drop`).
 
 use iced::widget::text::{Rich, Span};
-use iced::widget::{Id, column, mouse_area, row, space, text};
-use iced::{Alignment, Element, Length};
+use iced::widget::{Id, column, container, mouse_area, row, space, text};
+use iced::{Alignment, Color, Element, Length};
 
 use super::Act;
 use super::ics::Day;
@@ -18,7 +19,8 @@ use super::store::{Item, Store};
 use crate::colours::Colours;
 use mp_ui::MEDIUM;
 use mp_ui::icon::Pair;
-use mp_ui::style::{BODY, CONTROL, SPACE_100, SMALL};
+use mp_ui::press;
+use mp_ui::style::{BODY, CONTROL, CORNER_MEDIUM, SPACE_50, SPACE_100, SMALL};
 
 pub(super) const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -31,6 +33,10 @@ pub struct Row {
     pub when: Option<String>,
     pub done: bool,
 }
+
+/// How far a row's hover patch reaches past its words each side: the box's own padding
+/// gives it up (`mod.rs`), so the words stay where they were.
+pub const ROOM: f32 = SPACE_50;
 
 /// The "Add a task" field's name, for asking whether it has your typing.
 pub fn field_id() -> Id {
@@ -88,11 +94,15 @@ pub fn view<'a>(rows: Vec<Row>, draft: &'a str, typing: bool, plus: &Pair, check
             text(name).size(BODY).font(MEDIUM).color(c.on_surface).into()
         };
         let ticker = mp_ui::switch::tick(r.done, check, Some(Act::Tick(r.at, r.day, !r.done)), &c);
-        let line = row![ticker, name, space::horizontal()].push(when).spacing(SPACE_100).align_y(Alignment::Center).height(CONTROL);
-        mouse_area(line).on_press(Act::Open(r.at, r.day)).on_right_press(Act::Menu(r.at, r.day)).into()
+        let line = row![ticker, name, space::horizontal()].push(when).spacing(SPACE_100).align_y(Alignment::Center);
+        // Material's hover and press layers on the whole row (his pick 2026-12-04: today's
+        // look plus the patches), reaching `ROOM` past its words; opens on a release.
+        let look = press::Look { face: Color::TRANSPARENT, words: c.on_surface, rest: [CORNER_MEDIUM; 4], held: None };
+        let face = press::button(line, look, Some(Act::Open(r.at, r.day))).height(CONTROL).padding([0.0, ROOM]);
+        mouse_area(face).on_right_press(Act::Menu(r.at, r.day)).into()
     });
     let list = mp_ui::scroll::list(column(list), c).id(list_id());
-    column![field, list].spacing(SPACE_100).into()
+    column![container(field).padding([0.0, ROOM]), list].spacing(SPACE_100).into()
 }
 
 /// The tasks' scrolling list: its spot kept while the panel is shut.

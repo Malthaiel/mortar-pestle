@@ -48,6 +48,7 @@ mod ics;
 mod month;
 mod store;
 mod tasks;
+mod typed;
 
 pub use ics::{Day, day_of, plus};
 pub use month::Calendar;
@@ -111,6 +112,11 @@ pub enum Act {
     Time(Option<u32>),
     Repeat(usize),
     Remind(Option<i64>),
+    /// The typed time box: the hour typed, Enter in it, the minutes typed, AM or PM.
+    Hour(String),
+    HourDone,
+    Minute(String),
+    Half(bool),
     Notes(text_editor::Action),
     Trash,
     /// Google's three choices, picked.
@@ -125,11 +131,12 @@ enum Pending {
 }
 
 /// The menu showing: an item's right-click menu, the three choices (with "this one"; for
-/// a task), a details row's list.
+/// a task), a details row's list, the typed time box (`typed.rs`).
 enum Menu {
     Item(usize, Day),
     Scope(Pending, bool, bool),
     List(Field),
+    Time(typed::Typed),
 }
 
 /// Lines as `Store::change` takes them.
@@ -160,7 +167,7 @@ impl Pictures {
             trash: pair(pic!("bx-trash")),
             copy: pair(pic!("bx-copy")),
             mark: pair(pic!("bx-check")),
-            back: mp_ui::icon::svg(pic!("bx-chevron-left"), style::ICON, c.on_surface),
+            back: mp_ui::icon::svg(pic!("bx-chevron-left"), mp_ui::bar::PICTURE, c.on_surface_variant),
             size: [pic!("bx-expand-right"), pic!("bx-shrink-left")].map(|svg| Pair::new(svg, mp_ui::card::NOTCH_ICON, c.on_surface_variant, c.primary)),
         }
     }
@@ -450,6 +457,36 @@ impl Panel {
             Act::Month(month) => self.month = month,
             Act::Size => self.resize(!self.full),
             Act::Back => self.back(store),
+            Act::List(field @ (Field::Start | Field::End | Field::Time)) => {
+                let Some(d) = self.page() else { return Task::none() };
+                let min = d.minutes(field);
+                self.menu = Some((Menu::Time(typed::Typed::new(field, min)), drop::pointer()));
+                return operation::focus(typed::hour_id());
+            }
+            Act::Hour(s) => {
+                if let Some((Menu::Time(t), _)) = &mut self.menu
+                    && t.hour(s)
+                {
+                    return operation::focus(typed::minute_id());
+                }
+            }
+            Act::HourDone => {
+                if let Some((Menu::Time(t), _)) = &mut self.menu
+                    && t.hour_done()
+                {
+                    return operation::focus(typed::minute_id());
+                }
+            }
+            Act::Minute(s) => {
+                if let Some((Menu::Time(t), _)) = &mut self.menu {
+                    t.minute(s);
+                }
+            }
+            Act::Half(pm) => {
+                if let Some((Menu::Time(t), _)) = &mut self.menu {
+                    t.half(pm);
+                }
+            }
             Act::List(field) => {
                 let Some(d) = self.page() else { return Task::none() };
                 let (_, at) = d.list(field);
@@ -680,6 +717,8 @@ pub fn view<'a, M: 'a>(p: &'a Panel, store: &Store, (today, minute): (Day, u32),
     let wide = if p.full { rest.width - 2.0 * drawer::PAD - side::inside() - mp_ui::style::SECTION_GAP - 2.0 * style::PANEL_PAD } else { width };
     let hours = day::view(&store.on(p.picked), p.picked, (p.picked == today).then_some(minute), new, &p.name, colours, wide, !p.reopened);
     let card = |inside: Element<'a, Act>| mp_ui::card::section(container(inside).padding(style::PANEL_PAD).center_x(side::inside()), &colours);
+    // The tasks give `tasks::ROOM` of the sides to their rows' hover patches.
+    let tasks_card = |inside: Element<'a, Act>| mp_ui::card::section(container(inside).padding([style::PANEL_PAD, style::PANEL_PAD - tasks::ROOM]).center_x(side::inside()), &colours);
     // The hours box, its corner button growing or shrinking the panel (step 2).
     let hours_box = |hours: Container<'a, Act>| mp_ui::card::notched(hours.padding(iced::Padding { top: style::PANEL_PAD, ..mp_ui::scroll::margin() }).height(Length::Fill), mp_ui::press::picture(&pictures.size[p.full as usize], Act::Size), &colours);
     // The details page beside the boxes under the month, which slide over to it.
@@ -688,11 +727,11 @@ pub fn view<'a, M: 'a>(p: &'a Panel, store: &Store, (today, minute): (Day, u32),
         None => space().into(),
     };
     let insides: Element<'a, Act> = if p.full {
-        let lower = mp_ui::slide::slide(vec![card(list).height(Length::Fill).into(), page], p.showing as usize).gap(mp_ui::style::SECTION_GAP);
+        let lower = mp_ui::slide::slide(vec![tasks_card(list).height(Length::Fill).into(), page], p.showing as usize).gap(mp_ui::style::SECTION_GAP);
         let left = Column::with_children([card(month.into()).into(), lower.into()]).spacing(mp_ui::style::SECTION_GAP).width(side::inside()).height(Length::Fill);
         Row::with_children([left.into(), hours_box(container(hours).width(Length::Fill))]).spacing(mp_ui::style::SECTION_GAP).height(Length::Fill).into()
     } else {
-        let lower = [card(list).max_height(tasks::tallest() + 2.0 * style::PANEL_PAD).into(), hours_box(container(hours).center_x(side::inside()))];
+        let lower = [tasks_card(list).max_height(tasks::tallest() + 2.0 * style::PANEL_PAD).into(), hours_box(container(hours).center_x(side::inside()))];
         let lower: Element<'a, Act> = Column::with_children(lower).spacing(mp_ui::style::SECTION_GAP).height(Length::Fill).into();
         let lower = mp_ui::slide::slide(vec![lower, page], p.showing as usize).gap(mp_ui::style::SECTION_GAP);
         Column::with_children([card(month.into()).into(), lower.into()]).spacing(mp_ui::style::SECTION_GAP).height(Length::Fill).into()
@@ -700,12 +739,23 @@ pub fn view<'a, M: 'a>(p: &'a Panel, store: &Store, (today, minute): (Day, u32),
     // The menu at the pointer, in the layer's places (from the content's corner), kept
     // inside the panel's column (the part taking the pointer).
     let pop: Element<'a, M> = match p.menu.as_ref().filter(|_| p.open()) {
+        // Centred over the panel's column (the left one at full size), as Material's dialog
+        // sits on its window; a click off it closes it.
+        Some((Menu::Time(t), _)) => {
+            let card = typed::view(t, p.details.as_ref().map_or(0, |d| d.minutes(Field::Start)), colours);
+            let corner = drawer::left_corner(rest);
+            let tall = rest.y + rest.height - style::BAR - corner.y;
+            let placed = container(iced::widget::opaque(card)).center_x(side::inside()).center_y(tall);
+            let off: Element<'a, Act> = iced::widget::mouse_area(container(placed).width(Length::Fill).height(Length::Fill)).on_press(Act::CloseMenu).on_right_press(Act::CloseMenu).into();
+            off.map(on)
+        }
         Some((menu, at)) => {
             let row = |icon: &Pair, label, pick| drop::Item::Row(drop::Row { icon: icon.clone(), label, after: None, picked: false, pick });
             let items = match menu {
                 Menu::Item(..) => vec![row(&pictures.trash, "Delete", Act::Delete), row(&pictures.copy, "Duplicate", Act::Duplicate)],
                 Menu::Scope(_, one, task) => details::scopes(*one, *task),
                 Menu::List(field) => p.details.as_ref().map(|d| d.list(*field).0).unwrap_or_default(),
+                Menu::Time(_) => Vec::new(),
             };
             let corner = drawer::left_corner(rest);
             let room = Size::new(rest.x + rest.width - corner.x, rest.y + rest.height - style::BAR - corner.y);

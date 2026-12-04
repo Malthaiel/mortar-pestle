@@ -2,7 +2,8 @@
 //! words one way. `bare` is the line alone on a card (no face, no padding: the caller's
 //! box round it), `on` the same line on a coloured face, `boxed` the line in a box's text
 //! field; `search::field` sets the glass beside it; `area` is `bare` over many lines (a
-//! calendar item's notes, Calendar Panel step 5: iced's own text editor). A caller adds its own `id`,
+//! calendar item's notes, Calendar Panel step 5: iced's own text editor); `time` is one of
+//! Material's time fields (the calendar's typed time box). A caller adds its own `id`,
 //! `on_input`, `on_submit` and, where it differs, `width`, `size`, `align_x`, `padding`.
 
 use std::cell::Cell;
@@ -15,7 +16,7 @@ use iced::{Border, Color, Element, Padding, border};
 
 use crate::MEDIUM;
 use crate::colours::Colours;
-use crate::style::{BODY, BODY_LARGE, BODY_SMALL, CORNER_EXTRA_SMALL, DISABLED, FADED, LINE, LINE_TIGHT, SELECTION, SPACE_50, SPACE_200};
+use crate::style::{BODY, BODY_LARGE, BODY_SMALL, CORNER_EXTRA_SMALL, CORNER_SMALL, DISABLED, DISPLAY_MEDIUM, FADED, LINE, LINE_TIGHT, SELECTION, SPACE_50, SPACE_200};
 
 /// The line on a card: the hint `on_surface_variant` (his pick 2026-11-22), the typed
 /// words `on_surface`, the cursor and picked words Material's (`primary`).
@@ -62,7 +63,8 @@ pub fn boxed<'a, Message: Clone + 'a>(label: &'a str, line: TextInput<'a, Messag
     // it here for the label drawn after it in the same picture.
     let seen = Rc::new(Cell::new(text_input::Status::Active));
     let told = seen.clone();
-    let line = line.size(BODY_LARGE.size).font(BODY_LARGE.font()).line_height(LineHeight::Absolute(BODY_LARGE.line.into())).padding([(OUTLINED - BODY_LARGE.line) / 2.0, SPACE_200]).style(move |_, status| {
+    // Material's sizes, the desktop's Medium over the role's regular weight (his call 2026-12-04).
+    let line = line.size(BODY_LARGE.size).font(MEDIUM).line_height(LineHeight::Absolute(BODY_LARGE.line.into())).padding([(OUTLINED - BODY_LARGE.line) / 2.0, SPACE_200]).style(move |_, status| {
         told.set(status);
         let (edge, width, _) = outlined(status, error, &c);
         text_input::Style {
@@ -75,12 +77,54 @@ pub fn boxed<'a, Message: Clone + 'a>(label: &'a str, line: TextInput<'a, Messag
             cursor: if error { c.error } else { c.primary },
         }
     });
-    let small = |words: String| text(words).size(BODY_SMALL.size).font(BODY_SMALL.font()).line_height(LineHeight::Absolute(BODY_SMALL.line.into()));
+    let small = |words: String| text(words).size(BODY_SMALL.size).font(MEDIUM).line_height(LineHeight::Absolute(BODY_SMALL.line.into()));
     let tag = container(small(label.to_string()).style(move |_| text::Style { color: Some(outlined(seen.get(), error, &c).2) })).padding([0.0, SPACE_50]).style(move |_| container::background(ground));
     let half = BODY_SMALL.line / 2.0;
     let field = stack![container(line).padding(Padding { top: half, ..Padding::ZERO }), container(tag).padding(Padding { left: SPACE_200 - SPACE_50, ..Padding::ZERO })];
     let note = note.map(|(words, wrong)| container(small(words).color(if wrong { c.error } else { c.on_surface_variant })).padding(Padding { top: SPACE_50, right: SPACE_200, bottom: 0.0, left: SPACE_200 }).into());
     column(std::iter::once(field.into()).chain(note)).into()
+}
+
+/// A time field's size (`TimeInputTokens.TimeFieldContainerWidth` / `Height`).
+pub const TIME_WIDE: f32 = 96.0;
+pub const TIME_TALL: f32 = 72.0;
+
+/// One of Material's time fields (`TimeInputTokens`; Material Look app step 4, his pick
+/// 2026-12-04 off a compare page): `TIME_WIDE` x `TIME_TALL`, corners 8, the digits display
+/// medium, centred. Typing: `primary_container` with `on_primary_container` digits and a 2
+/// `primary` line (`TimeFieldFocus*`; Compose's newer code draws the line `outline`, the
+/// tokens won, as on the compare page); else `surface_container_highest`, `on_surface`, no
+/// line. `error`: the digits and the line `error`, the face `error_container` (Compose's
+/// `errorContainerColor`).
+pub fn time<'a, Message: Clone + 'a>(value: &str, error: bool, c: &Colours) -> TextInput<'a, Message> {
+    let c = *c;
+    let pad = (TIME_TALL - DISPLAY_MEDIUM.line) / 2.0;
+    text_input("", value)
+        .size(DISPLAY_MEDIUM.size)
+        // The desktop's Medium over the role's regular weight (his call 2026-12-04).
+        .font(MEDIUM)
+        .line_height(LineHeight::Absolute(DISPLAY_MEDIUM.line.into()))
+        .align_x(iced::alignment::Horizontal::Center)
+        .width(TIME_WIDE)
+        .padding([pad, 0.0])
+        .style(move |_, status| {
+            let typing = matches!(status, text_input::Status::Focused { .. });
+            let (face, words, line) = match (typing, error) {
+                (_, true) => (c.error_container, c.error, if typing { 2.0 } else { 0.0 }),
+                (true, false) => (c.primary_container, c.on_primary_container, 2.0),
+                (false, false) => (c.surface_container_highest, c.on_surface, 0.0),
+            };
+            let accent = if error { c.error } else { c.primary };
+            text_input::Style {
+                background: face.into(),
+                border: Border { color: accent, width: line, radius: CORNER_SMALL.into() },
+                icon: Color::TRANSPARENT,
+                placeholder: words,
+                value: words,
+                selection: Color { a: SELECTION, ..accent },
+                cursor: accent,
+            }
+        })
 }
 
 /// An outlined field's height (`TextFieldDefaults.MinHeight`).
