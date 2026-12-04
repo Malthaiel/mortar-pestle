@@ -6,6 +6,11 @@
 //! them. `open` false glides it to nothing, what it holds still drawn, cut, on the way.
 //! Its first layout lands at once: a panel opened with a list shown shows it. Only the
 //! part shown hears the pointer.
+//!
+//! Material (Material Look step 17, checked 2026-12-03): `motion::SPATIAL` is the spring
+//! Material sizes its own panes on (Compose `PaneMotionDefaults.SizeAnimationSpec`, 0.8 /
+//! 380, androidx @4c92ebf). Compose's bare `animateContentSize` takes a no-bounce 400
+//! instead: a foundation default, not Material's; not copied.
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Operation, Tree, Widget, tree};

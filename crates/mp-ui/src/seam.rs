@@ -10,6 +10,11 @@
 //! the app's own moves (its width back, a new window size) the same way (his asks
 //! and picks, chat 50: a soft spring, every move).
 //!
+//! Material's twin (Material Look step 17, checked 2026-12-03, kept ours, his pick): the
+//! pane divider (Compose `PaneExpansionState`, androidx @4c92ebf) sticks to the hand
+//! while dragged and settles on an anchor on 0.8 / 380 when let go. Ours trails the hand
+//! (his feel) and has no anchors.
+//!
 //! The app keeps `drop::keep_pointer` up to date (a press has no place in iced), owns
 //! the width's limits and what it keeps, and maps `Message` into its own.
 

@@ -13,6 +13,11 @@
 //! to changing the right section ... but vertically"). The slide is as wide (and tall)
 //! as its pages ask: a page filling its place makes it fill its place.
 //!
+//! Material (Material Look step 17, checked 2026-12-03): `motion::SPATIAL` is the spring
+//! Material moves its own panes on (Compose `PaneMotionDefaults.AnimationSpec`, 0.8 /
+//! 380, androidx @4c92ebf). Compose's bare pager settles on a no-bounce 400 instead
+//! (`PagerDefaults`): a foundation default, not Material's; not copied.
+//!
 //! While it slides, each page on its way lies on a sheet of its own (`Renderer::
 //! with_inner_sheet`), painted once where it rests and moved by niri with the sheet round
 //! it; at rest the pages are back on that sheet. Repainted as they moved, the right
