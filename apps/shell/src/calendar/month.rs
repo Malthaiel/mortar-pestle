@@ -50,7 +50,7 @@ use mp_ui::words::width_in;
 const CELL: f32 = 48.0;
 /// A day's face, centred in its cell (`DatePickerModalTokens.DateContainerWidth` /
 /// `Height`; `IconButtonSmallTokens.ContainerHeight`, whose square shape it takes).
-const DAY: f32 = 40.0;
+pub(super) const DAY: f32 = 40.0;
 /// How far a month slides (asked 2026-10-29: the 3s have no slide distance).
 const SLIDE: f32 = SPACE_150;
 /// A busy day's dot (his pick 2026-11-22: soft grey, 4 round), centred under its number,
@@ -59,7 +59,7 @@ const DOT: f32 = SPACE_50;
 const DOT_TOP: f32 = 30.0;
 
 const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+pub(super) const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 pub struct Calendar {
     /// Today: year, month 0-11, day.

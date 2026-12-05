@@ -88,7 +88,8 @@ pub struct List<'a, Message> {
 
 impl<'a, Message: 'a> List<'a, Message> {
     /// A list filling a card in its `margin`, its end on the card's bottom and, when
-    /// `top`, its start on the card's top: the bar keeps `card_ends` from the card's edge
+    /// `top`, its start on the card's top (or taken as one: the calendar's week, under its
+    /// day squares, his ask 2026-12-04): the bar keeps `card_ends` from the card's edge
     /// there and flows into its corner (`Water`).
     pub fn card(self, top: bool) -> Self {
         Self { card: [top, true], ..self }

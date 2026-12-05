@@ -19,8 +19,8 @@
 //! from the window's corner, whose border (`padding.medium`) is where its pages start; the
 //! notch is that rect where it reaches into the card; its corner and both curves joining
 //! the card `rounding.medium` (the blob group's `smoothing`: a circular smooth-min of two
-//! square edges is a quarter circle that wide). Callers draw the picture `NOTCH_ICON` (his pick 2026-11-30: our Boxicons, not
-//! Material's, at its size).
+//! square edges is a quarter circle that wide). Callers draw the picture `NOTCH_ICON`, Caelestia's icon box (the calendar:
+//! Caelestia's own Material Symbols pictures, his ask 2026-11-30, the one spot not Boxicons).
 
 use iced::advanced::graphics::geometry::Renderer as _;
 use iced::advanced::layout::{self, Layout};

@@ -204,12 +204,18 @@ pub fn left_column(frame: &Frame, width: f32) -> Rectangle {
 /// largest padding (`Tokens.padding.extraExtraLarge`).
 const FULL_GAP: f32 = 48.0;
 
+/// `.left()`'s box's width at full size: a set size, not a share of the screen (his ask
+/// 2026-12-04: "on the 1080p monitor it'll take up a good portion of it, but on the
+/// ultra wide, it won't take up as much"): what it took on his 1920-wide screen till then.
+const FULL_WIDTH: f32 = 1864.0;
+
 /// Where `.left()`'s box rests at full size (`.full`): from the screen's left edge, over
-/// the frame's left side, across to `FULL_GAP` short of the frame's right side, from
-/// `FULL_GAP` under the bar's edge to as far over the frame's bottom.
+/// the frame's left side, `FULL_WIDTH` across, or to `FULL_GAP` short of the frame's
+/// right side on a narrower screen, from `FULL_GAP` under the bar's edge to as far over
+/// the frame's bottom.
 pub fn left_full(frame: &Frame) -> Rectangle {
     let r = frame.room;
-    Rectangle { x: 0.0, y: r.y + FULL_GAP, width: (r.x + r.width - FULL_GAP).max(0.0), height: (r.height - 2.0 * FULL_GAP).max(0.0) }
+    Rectangle { x: 0.0, y: r.y + FULL_GAP, width: (r.x + r.width - FULL_GAP).clamp(0.0, FULL_WIDTH), height: (r.height - 2.0 * FULL_GAP).max(0.0) }
 }
 
 /// Where `.left()`'s content, and `.over`'s layer, start on its surface when its box

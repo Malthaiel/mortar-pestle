@@ -82,11 +82,11 @@ pub enum Act {
     Pressed,
     Focused(bool, bool),
     /// A press on the hours, holding the panel open till let go; then what it made: a
-    /// new event's stretch (minutes of the picked day), a block (its block, its day)
+    /// new event's stretch (its day, minutes of that day), a block (its block, its day)
     /// moved by some minutes, stretched to a minute, its start pulled to a minute (his
     /// ask 2026-11-23: "from the top or bottom"), or nothing.
     Held,
-    New(u32, u32),
+    New(Day, u32, u32),
     Move(usize, Day, i64),
     Stretch(usize, Day, u32),
     Begin(usize, Day, u32),
@@ -154,7 +154,8 @@ pub struct Pictures {
     mark: Pair,
     /// The details page's Back (the month's arrows are the shell's, `month::Calendar`).
     back: image::Handle,
-    /// The hours box's corner button, small then full (his pick 2026-11-26: pair A).
+    /// The hours box's corner button, small then full: Caelestia's own `pip` and its
+    /// font's `pip_exit` (Material Symbols Rounded, his picks 2026-11-30 and 2026-12-04).
     size: [Pair; 2],
 }
 
@@ -168,7 +169,7 @@ impl Pictures {
             copy: pair(pic!("bx-copy")),
             mark: pair(pic!("bx-check")),
             back: mp_ui::icon::svg(pic!("bx-chevron-left"), mp_ui::bar::PICTURE, c.on_surface_variant),
-            size: [pic!("bx-expand-right"), pic!("bx-shrink-left")].map(|svg| Pair::new(svg, mp_ui::card::NOTCH_ICON, c.on_surface_variant, c.primary)),
+            size: [pic!("ms-pip"), pic!("ms-pip-exit")].map(|svg| Pair::new(svg, mp_ui::card::NOTCH_ICON, c.on_surface_variant, c.primary)),
         }
     }
 }
@@ -530,8 +531,8 @@ impl Panel {
             Act::Held => self.held = true,
             Act::Let => {}
             // Named in its box, which takes your typing at once.
-            Act::New(start, end) => {
-                (self.naming, self.name) = (Some((self.picked, start, end)), String::new());
+            Act::New(day, start, end) => {
+                (self.naming, self.name) = (Some((day, start, end)), String::new());
                 return operation::focus(day::name_id());
             }
             Act::Move(at, day, by) => {
@@ -710,12 +711,13 @@ pub fn view<'a, M: 'a>(p: &'a Panel, store: &Store, (today, minute): (Day, u32),
         month::Pick::Page(m) => Act::Month(m),
     });
     let list = tasks::view(tasks::rows(store, p.picked, today), &p.draft, p.writing, &pictures.plus, &pictures.check, colours, width);
-    let new = p.naming.filter(|(on, ..)| *on == p.picked).map(|(_, start, end)| (start, end));
     let frame = Frame::read(screen);
     let rest = rest(p, &frame);
     // At full size the hours take what the left column leaves.
     let wide = if p.full { rest.width - 2.0 * drawer::PAD - side::inside() - mp_ui::style::SECTION_GAP - 2.0 * style::PANEL_PAD } else { width };
-    let hours = day::view(&store.on(p.picked), p.picked, (p.picked == today).then_some(minute), new, &p.name, colours, wide, !p.reopened);
+    // At full size the picked day's week, Monday first (the month's rows).
+    let shown: Vec<Day> = if p.full { (0..7).map(|i| ics::day_of(ics::serial(p.picked) - ics::weekday(p.picked) as i64 + i)).collect() } else { vec![p.picked] };
+    let hours = day::view(shown.into_iter().map(|d| (d, store.on(d))).collect(), p.picked, (today, minute), p.naming, &p.name, colours, wide, !p.reopened);
     let card = |inside: Element<'a, Act>| mp_ui::card::section(container(inside).padding(style::PANEL_PAD).center_x(side::inside()), &colours);
     // The tasks give `tasks::ROOM` of the sides to their rows' hover patches.
     let tasks_card = |inside: Element<'a, Act>| mp_ui::card::section(container(inside).padding([style::PANEL_PAD, style::PANEL_PAD - tasks::ROOM]).center_x(side::inside()), &colours);
@@ -864,7 +866,7 @@ mod tests {
         let mut s = Store::load(path.clone());
         let today = (2026, 10, 23);
         let mut p = Panel::new(window::Id::unique(), "DP-1".into(), false, Kept::default(), today, &s);
-        for act in [Act::Draft("milk".into()), Act::New(540, 600), Act::Name("lunch".into())] {
+        for act in [Act::Draft("milk".into()), Act::New(today, 540, 600), Act::Name("lunch".into())] {
             let _ = p.act(act, &mut s);
         }
         let p = Panel::new(window::Id::unique(), "DP-1".into(), false, p.kept(), today, &s);
