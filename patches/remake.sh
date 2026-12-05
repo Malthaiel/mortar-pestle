@@ -10,7 +10,10 @@ extras='Cargo.toml.orig .cargo_vcs_info.json .cargo-ok Cargo.lock .cargo .github
 # What a release ships that no build reads, left out of its copy too (cosmic-text's
 # test fonts, sample texts, screenshots and its makers' scripts).
 unused() { case $1 in cosmic-text) echo 'fonts sample screenshots deny.toml ci.sh editor.sh editor-test.sh multiview.sh redoxer.sh rich-text.sh terminal.sh test.sh' ;; esac; }
-original() { ls -d "$HOME"/.cargo/registry/src/*/"$1-$2" | head -1; }
+original() { ls -d "$HOME"/.cargo/registry/src/*/"$1-$2" 2>/dev/null | head -1; }
+# Without the release in the registry, --diff would write an empty diff over ours.
+if [ "$1" = --diff ]; then name=$2 version=$3; else name=$1 version=$2; fi
+[ -n "$(original "$name" "$version")" ] || { echo "remake.sh: $name $version is not in cargo's registry: fetch it first (a throwaway crate + cargo fetch)" >&2; exit 1; }
 
 if [ "$1" = --diff ]; then
     cd "$(dirname "$(original "$2" "$3")")"
