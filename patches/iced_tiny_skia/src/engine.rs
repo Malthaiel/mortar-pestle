@@ -513,18 +513,16 @@ impl Engine {
                 shaping,
                 clip_bounds: local_clip_bounds,
             } => {
-                let physical_bounds = *local_clip_bounds * transformation;
-
-                if !clip_bounds.intersects(&physical_bounds) {
+                // M&P: the text's own clip cuts its letters, as a paragraph's
+                // does. Upstream read it only as the text's reach: inside the
+                // layer every letter drew whole, so two inks of one word split
+                // at a clip both drew whole (the calendar, 2026-12-05) and words
+                // scrolled out of a list drew over what was above it
+                // (2026-11-22). `draw_cached` masks a text reaching past it.
+                let Some(clip_bounds) = clip_bounds
+                    .intersection(&(*local_clip_bounds * transformation))
+                else {
                     return;
-                }
-
-                let clip_mask = match physical_bounds.is_within(&clip_bounds) {
-                    true => None,
-                    false => {
-                        adjust_clip_mask(clip_mask, clip_bounds);
-                        Some(clip_mask as &_)
-                    }
                 };
 
                 self.text_pipeline.draw_cached(
@@ -538,7 +536,8 @@ impl Engine {
                     *align_y,
                     *shaping,
                     pixels,
-                    clip_mask.map(|mask| (mask, clip_bounds)),
+                    clip_mask,
+                    clip_bounds,
                     transformation,
                 );
             }
@@ -565,8 +564,15 @@ impl Engine {
                     return;
                 }
 
-                let clip_mask = (!physical_bounds.is_within(&clip_bounds))
-                    .then_some(clip_mask as &_);
+                // M&P: set the mask to the layer's clip first: a text before
+                // this one may have left its own cut in it.
+                let clip_mask = match physical_bounds.is_within(&clip_bounds) {
+                    true => None,
+                    false => {
+                        adjust_clip_mask(clip_mask, clip_bounds);
+                        Some(clip_mask as &_)
+                    }
+                };
 
                 self.text_pipeline.draw_raw(
                     &buffer,
@@ -1174,6 +1180,29 @@ pub fn adjust_clip_mask(clip_mask: &mut tiny_skia::Mask, bounds: Rectangle) {
 mod mask_tests {
     use super::adjust_clip_mask;
     use crate::core::Rectangle;
+
+    #[test]
+    fn a_words_own_clip_cuts_its_letters() {
+        use crate::core::{Color, Font, Pixels, Transformation, alignment, text::{Alignment, Shaping}};
+        let r = |x, y, width, height| Rectangle { x, y, width, height };
+        crate::graphics::text::font_system().write().unwrap().load_font(std::borrow::Cow::Borrowed(include_bytes!("../../../crates/mp-ui/assets/Rubik.ttf")));
+        let mut engine = super::Engine::new();
+        let layer = r(0.0, 0.0, 200.0, 60.0);
+        let mut draw = |clip| {
+            let words = crate::graphics::Text::Cached { content: "WWWWWWWWWW".into(), bounds: r(10.0, 10.0, 180.0, 40.0), color: Color::WHITE, size: Pixels(30.0), line_height: Pixels(36.0), font: Font::with_name("Rubik"), align_x: Alignment::Left, align_y: alignment::Vertical::Top, shaping: Shaping::Basic, clip_bounds: clip };
+            let mut dots = tiny_skia::Pixmap::new(200, 60).unwrap();
+            let mut mask = tiny_skia::Mask::new(200, 60).unwrap();
+            adjust_clip_mask(&mut mask, layer);
+            engine.draw_text(&words, Transformation::IDENTITY, &mut dots.as_mut(), &mut mask, layer);
+            dots
+        };
+        let inked = |p: &tiny_skia::Pixmap, from: usize, to: usize| p.data().chunks(4).enumerate().any(|(i, d)| (from..to).contains(&(i % 200)) && d[3] > 0);
+        let whole = draw(layer);
+        // Two inks of one word split at a clip drew both whole (the calendar's progress bar, 2026-12-05).
+        let half = draw(r(0.0, 0.0, 100.0, 60.0));
+        assert!(inked(&whole, 100, 200) && inked(&half, 0, 100), "the letters were drawn");
+        assert!(!inked(&half, 100, 200), "letters past the word's own clip were drawn");
+    }
 
     #[test]
     fn a_mask_wiped_in_part_is_the_one_wiped_whole() {

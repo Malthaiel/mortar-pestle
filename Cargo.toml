@@ -135,6 +135,14 @@ codegen-units = 16
 # row lower than Obsidian's crisp line (M&P Notes' links). KEEP: iced master draws
 # underlines the same way (widget/src/text/rich.rs).
 #
+# And a text's own clip cuts its letters (2026-12-05, ours, engine.rs + text.rs
+# `draw_cached`): 0.14 read a `fill_text` clip only as the text's reach, so inside
+# its layer every letter drew whole (two inks of one word split at a clip both drew
+# whole, the calendar's progress bar). The layer's clip is cut to the text's own and
+# only a text reaching past it takes the mask, as a paragraph's. A `Raw` text sets
+# the mask to the layer first, as a text before it may have left its cut there.
+# KEEP: iced master has no tiny-skia painter folder to compare (2026-12-05).
+#
 # And two pieces of our own, not fixes (2026-11-21, Caelestia Menus step 1 piece 4,
 # src/stretch.rs): `Renderer::with_stretch` draws the layers made inside it onto a
 # scratch picture, then onto the window through a 2 x 2 stretch about a centre,

@@ -453,9 +453,9 @@ impl Hours {
 
     /// An event's block, its name and times on it as they fit: two lines, else one. The
     /// event happening now (`line` crosses it) is Material's progress bar (`progress`), its
-    /// words in the wider part, cut to it, in that part's ink: they never cross the gap (a
-    /// text's clip box did not cut the letters in our painter, his photo 2026-12-05: two
-    /// inks drawn whole made the words hollow).
+    /// words in the wider part, cut to it, in that part's ink: they never cross the gap (his
+    /// call 2026-12-05, Material Look chat 23: the name split in two inks was offered once
+    /// the painter's text clip cut letters, and he kept one side).
     fn block(&self, renderer: &mut Renderer, r: Rectangle, named: Option<(&str, u32, u32)>, radius: border::Radius, line: Option<Rectangle>) {
         let c = self.colours;
         let face = |renderer: &mut Renderer, bounds: Rectangle, radius: border::Radius, colour| renderer.fill_quad(renderer::Quad { bounds, border: iced::Border { radius, ..Default::default() }, ..Default::default() }, colour);
@@ -484,14 +484,19 @@ impl Hours {
         let Some((r, ink)) = inks.into_iter().next() else { return };
         let room = r.width - 2.0 * SPACE_100;
         let at = |middle: f32| Point::new(r.x + SPACE_100, r.y + middle);
-        let size = |h: f32| Size::new(room, h);
+        // Each line clipped to its own row, to the block's end: a 15-minute block is
+        // shorter than its words, which reach past it whole (a clip cuts letters).
+        let mut say = |s: &str, font: f32, h: f32, middle: f32| {
+            let at = at(middle);
+            let own = Rectangle { x: at.x, y: at.y - h / 2.0, width: r.x + r.width - at.x, height: h };
+            renderer.fill_text(words(mp_ui::words::cut(s, font, room), font, Size::new(room, h), text::Alignment::Left), at, ink, own);
+        };
         if two {
             let times = format!("{} \u{2013} {}", clock(start), clock(end % DAY));
-            renderer.fill_text(words(mp_ui::words::cut(name, BODY, room), BODY, size(name_h), text::Alignment::Left), at(first), ink, r);
-            renderer.fill_text(words(mp_ui::words::cut(&times, SMALL, room), SMALL, size(time_h), text::Alignment::Left), at(first + (name_h + time_h) / 2.0), ink, r);
+            say(name, BODY, name_h, first);
+            say(&times, SMALL, time_h, first + (name_h + time_h) / 2.0);
         } else {
-            let line = format!("{name}, {}", clock(start));
-            renderer.fill_text(words(mp_ui::words::cut(&line, SMALL, room), SMALL, size(time_h), text::Alignment::Left), at(first), ink, r);
+            say(&format!("{name}, {}", clock(start)), SMALL, time_h, first);
         }
     }
 }

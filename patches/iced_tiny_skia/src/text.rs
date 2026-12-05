@@ -102,7 +102,8 @@ impl Pipeline {
         align_y: alignment::Vertical,
         shaping: Shaping,
         pixels: &mut tiny_skia::PixmapMut<'_>,
-        clip: Option<(&tiny_skia::Mask, Rectangle)>,
+        clip_mask: &mut tiny_skia::Mask,
+        clip_bounds: Rectangle,
         transformation: Transformation,
     ) {
         let line_height = f32::from(line_height);
@@ -137,6 +138,22 @@ impl Pipeline {
             alignment::Vertical::Top => bounds.y,
             alignment::Vertical::Center => bounds.y - height / 2.0,
             alignment::Vertical::Bottom => bounds.y - height,
+        };
+
+        // M&P: `clip_bounds` is the layer's clip cut to the text's own; as a
+        // paragraph, only a text reaching past it takes the mask, set to it here.
+        let placed = Rectangle::new(Point::new(x, y), entry.min_bounds)
+            * transformation;
+
+        if !clip_bounds.intersects(&placed) {
+            return;
+        }
+
+        let clip = if placed.is_within(&clip_bounds) {
+            None
+        } else {
+            crate::engine::adjust_clip_mask(clip_mask, clip_bounds);
+            Some((&*clip_mask, clip_bounds))
         };
 
         draw(

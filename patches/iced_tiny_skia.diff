@@ -637,16 +637,60 @@
                      transformation,
                  );
              }
-@@ -440,7 +538,7 @@
-                     *align_y,
+@@ -415,18 +513,16 @@
+                 shaping,
+                 clip_bounds: local_clip_bounds,
+             } => {
+-                let physical_bounds = *local_clip_bounds * transformation;
+-
+-                if !clip_bounds.intersects(&physical_bounds) {
++                // M&P: the text's own clip cuts its letters, as a paragraph's
++                // does. Upstream read it only as the text's reach: inside the
++                // layer every letter drew whole, so two inks of one word split
++                // at a clip both drew whole (the calendar, 2026-12-05) and words
++                // scrolled out of a list drew over what was above it
++                // (2026-11-22). `draw_cached` masks a text reaching past it.
++                let Some(clip_bounds) = clip_bounds
++                    .intersection(&(*local_clip_bounds * transformation))
++                else {
+                     return;
+-                }
+-
+-                let clip_mask = match physical_bounds.is_within(&clip_bounds) {
+-                    true => None,
+-                    false => {
+-                        adjust_clip_mask(clip_mask, clip_bounds);
+-                        Some(clip_mask as &_)
+-                    }
+                 };
+ 
+                 self.text_pipeline.draw_cached(
+@@ -441,6 +537,7 @@
                      *shaping,
                      pixels,
--                    clip_mask,
-+                    clip_mask.map(|mask| (mask, clip_bounds)),
+                     clip_mask,
++                    clip_bounds,
                      transformation,
                  );
              }
-@@ -475,7 +573,7 @@
+@@ -467,15 +564,22 @@
+                     return;
+                 }
+ 
+-                let clip_mask = (!physical_bounds.is_within(&clip_bounds))
+-                    .then_some(clip_mask as &_);
++                // M&P: set the mask to the layer's clip first: a text before
++                // this one may have left its own cut in it.
++                let clip_mask = match physical_bounds.is_within(&clip_bounds) {
++                    true => None,
++                    false => {
++                        adjust_clip_mask(clip_mask, clip_bounds);
++                        Some(clip_mask as &_)
++                    }
++                };
+ 
+                 self.text_pipeline.draw_raw(
+                     &buffer,
                      raw.position,
                      raw.color,
                      pixels,
@@ -655,7 +699,7 @@
                      transformation,
                  );
              }
-@@ -569,9 +667,6 @@
+@@ -569,9 +673,6 @@
                      return;
                  }
  
@@ -665,7 +709,7 @@
                  let center = physical_bounds.center();
                  let radians = f32::from(image.rotation);
  
-@@ -581,15 +676,26 @@
+@@ -581,15 +682,26 @@
                      center.y,
                  );
  
@@ -701,7 +745,7 @@
              }
              #[cfg(feature = "svg")]
              Image::Vector { svg, bounds, .. } => {
-@@ -647,6 +753,176 @@
+@@ -647,6 +759,176 @@
      }
  }
  
@@ -878,7 +922,7 @@
  pub fn into_color(color: Color) -> tiny_skia::Color {
      tiny_skia::Color::from_rgba(color.b, color.g, color.r, color.a)
          .expect("Convert color from iced to tiny_skia")
-@@ -833,8 +1109,43 @@
+@@ -833,8 +1115,43 @@
      (x.powf(2.0) + y.powf(2.0)).sqrt() - radius
  }
  
@@ -923,7 +967,7 @@
  
      let path = {
          let mut builder = tiny_skia::PathBuilder::new();
-@@ -858,3 +1169,121 @@
+@@ -858,3 +1175,144 @@
          tiny_skia::Transform::default(),
      );
  }
@@ -932,6 +976,29 @@
 +mod mask_tests {
 +    use super::adjust_clip_mask;
 +    use crate::core::Rectangle;
++
++    #[test]
++    fn a_words_own_clip_cuts_its_letters() {
++        use crate::core::{Color, Font, Pixels, Transformation, alignment, text::{Alignment, Shaping}};
++        let r = |x, y, width, height| Rectangle { x, y, width, height };
++        crate::graphics::text::font_system().write().unwrap().load_font(std::borrow::Cow::Borrowed(include_bytes!("../../../crates/mp-ui/assets/Rubik.ttf")));
++        let mut engine = super::Engine::new();
++        let layer = r(0.0, 0.0, 200.0, 60.0);
++        let mut draw = |clip| {
++            let words = crate::graphics::Text::Cached { content: "WWWWWWWWWW".into(), bounds: r(10.0, 10.0, 180.0, 40.0), color: Color::WHITE, size: Pixels(30.0), line_height: Pixels(36.0), font: Font::with_name("Rubik"), align_x: Alignment::Left, align_y: alignment::Vertical::Top, shaping: Shaping::Basic, clip_bounds: clip };
++            let mut dots = tiny_skia::Pixmap::new(200, 60).unwrap();
++            let mut mask = tiny_skia::Mask::new(200, 60).unwrap();
++            adjust_clip_mask(&mut mask, layer);
++            engine.draw_text(&words, Transformation::IDENTITY, &mut dots.as_mut(), &mut mask, layer);
++            dots
++        };
++        let inked = |p: &tiny_skia::Pixmap, from: usize, to: usize| p.data().chunks(4).enumerate().any(|(i, d)| (from..to).contains(&(i % 200)) && d[3] > 0);
++        let whole = draw(layer);
++        // Two inks of one word split at a clip drew both whole (the calendar's progress bar, 2026-12-05).
++        let half = draw(r(0.0, 0.0, 100.0, 60.0));
++        assert!(inked(&whole, 100, 200) && inked(&half, 0, 100), "the letters were drawn");
++        assert!(!inked(&half, 100, 200), "letters past the word's own clip were drawn");
++    }
 +
 +    #[test]
 +    fn a_mask_wiped_in_part_is_the_one_wiped_whole() {
@@ -2515,16 +2582,40 @@
              transformation,
          );
      }
-@@ -102,7 +102,7 @@
+@@ -102,7 +102,8 @@
          align_y: alignment::Vertical,
          shaping: Shaping,
          pixels: &mut tiny_skia::PixmapMut<'_>,
 -        clip_mask: Option<&tiny_skia::Mask>,
-+        clip: Option<(&tiny_skia::Mask, Rectangle)>,
++        clip_mask: &mut tiny_skia::Mask,
++        clip_bounds: Rectangle,
          transformation: Transformation,
      ) {
          let line_height = f32::from(line_height);
-@@ -146,7 +146,7 @@
+@@ -139,6 +140,22 @@
+             alignment::Vertical::Bottom => bounds.y - height,
+         };
+ 
++        // M&P: `clip_bounds` is the layer's clip cut to the text's own; as a
++        // paragraph, only a text reaching past it takes the mask, set to it here.
++        let placed = Rectangle::new(Point::new(x, y), entry.min_bounds)
++            * transformation;
++
++        if !clip_bounds.intersects(&placed) {
++            return;
++        }
++
++        let clip = if placed.is_within(&clip_bounds) {
++            None
++        } else {
++            crate::engine::adjust_clip_mask(clip_mask, clip_bounds);
++            Some((&*clip_mask, clip_bounds))
++        };
++
+         draw(
+             font_system,
+             &mut self.glyph_cache,
+@@ -146,7 +163,7 @@
              Point::new(x, y),
              color,
              pixels,
@@ -2533,7 +2624,7 @@
              transformation,
          );
      }
-@@ -157,7 +157,7 @@
+@@ -157,7 +174,7 @@
          position: Point,
          color: Color,
          pixels: &mut tiny_skia::PixmapMut<'_>,
@@ -2542,7 +2633,7 @@
          transformation: Transformation,
      ) {
          let mut font_system = font_system().write().expect("Write font system");
-@@ -169,7 +169,7 @@
+@@ -169,7 +186,7 @@
              position,
              color,
              pixels,
@@ -2551,7 +2642,7 @@
              transformation,
          );
      }
-@@ -187,10 +187,29 @@
+@@ -187,10 +204,29 @@
      position: Point,
      color: Color,
      pixels: &mut tiny_skia::PixmapMut<'_>,
@@ -2582,7 +2673,7 @@
  
      let mut swash = cosmic_text::SwashCache::new();
  
-@@ -198,7 +217,7 @@
+@@ -198,7 +234,7 @@
          for glyph in run.glyphs {
              let physical_glyph = glyph.physical(
                  (position.x, position.y),
@@ -2591,7 +2682,7 @@
              );
  
              if let Some((buffer, placement)) = glyph_cache.allocate(
-@@ -207,6 +226,18 @@
+@@ -207,6 +243,18 @@
                  font_system,
                  &mut swash,
              ) {
@@ -2610,7 +2701,7 @@
                  let pixmap = tiny_skia::PixmapRef::from_bytes(
                      buffer,
                      placement.width,
-@@ -221,10 +252,8 @@
+@@ -221,10 +269,8 @@
                          .unwrap_or(1.0);
  
                  pixels.draw_pixmap(
@@ -2623,7 +2714,7 @@
                      pixmap,
                      &tiny_skia::PixmapPaint {
                          opacity,
-@@ -360,3 +389,38 @@
+@@ -360,3 +406,38 @@
          }
      }
  }
