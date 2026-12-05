@@ -10,6 +10,11 @@
 //! key saves the page at once (`mp_save`), spliced into its words as they are on the
 //! drive, so a line voice added meanwhile stays. A click on another block, under the last
 //! one, or Esc leaves the words, and the window reads the page again (`Act::Saved`).
+//!
+//! Selecting (his ask 2026-12-04, his pick "Drag selects, click types"): a press dragged
+//! over the drawn words selects them, across blocks; a plain click still types in that
+//! block. Ctrl+A selects every text, Ctrl+C copies the words as drawn, Esc or a click
+//! clears it (the window's keys: `select_all`, `copy`, `deselect`).
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -18,7 +23,7 @@ use iced::Task;
 use iced::time::Instant;
 use iced::widget::text_editor::{self, Content};
 
-use super::{Act, Fold, Look, Page, Spot, doc, fold};
+use super::{Act, Fold, Look, Mark, Page, Spot, doc, fold};
 use crate::colours::Colours;
 use crate::icon::Pair;
 use crate::motion::Tween;
@@ -39,6 +44,16 @@ pub struct Reading {
     edit: Option<Edit>,
     /// A new page's name in its box (the window renames the file).
     name: Option<String>,
+    /// Selecting: where a press over words landed (its `Act::Point` comes just before
+    /// its `Act::Down`), the press held (its page-level block, for a click to type in)
+    /// and whether it moved, and the selection from where it started to where it is now.
+    /// shortcut: a let go off every pressable part sends no `Act::Up`, so the press
+    /// stays "held" till the next one; only a drag begun off the page and moved over
+    /// its words then moves the selection.
+    pressed_at: Option<Mark>,
+    held: Option<Option<usize>>,
+    moved: bool,
+    select: Option<(Mark, Mark)>,
 }
 
 /// The words being typed in: where they start in the page's words (as on the drive),
@@ -63,14 +78,43 @@ impl Reading {
     /// copy picture and its check.
     pub fn look<'a>(&'a self, c: Colours, check: &'a Pair, copy: &'a Pair, copied: &'a Pair) -> Look<'a> {
         let edit = self.edit.as_ref().map(|e| (e.start..e.start + e.drawn, &e.content));
-        Look { c, check, copy, copied, hover: self.hover, done: self.copied.map(|(at, _)| at), open: &self.open, details_over: self.details_over, edit, name: self.name.as_deref() }
+        Look { c, check, copy, copied, hover: self.hover, done: self.copied.map(|(at, _)| at), open: &self.open, details_over: self.details_over, edit, name: self.name.as_deref(), select: self.selected() }
     }
 
     /// The page's act on `page`: answered here, or handed back for the window (a link to
     /// follow, a measured spot to jump to; the page's top also sets its room). A copy
     /// writes the block's words and says `done(n)` a second later (`copy_done`).
     pub fn act<M: Send + 'static>(&mut self, act: Act, page: &mut Page, done: impl Fn(u64) -> M + Send + 'static) -> (Task<M>, Option<Act>) {
+        // A press's point is its `Down`'s only (one that pressed a fold or a copy button
+        // made no `Down`).
+        if !matches!(act, Act::Point(..) | Act::Down(_)) {
+            self.pressed_at = None;
+        }
         match act {
+            Act::Point(n, at, true) => self.pressed_at = Some((n, at)),
+            Act::Point(n, at, false) => {
+                if self.held.is_some() {
+                    // A press off the words starts the selection where the drag first meets them.
+                    let from = self.select.map_or((n, at), |(from, _)| from);
+                    self.select = Some((from, (n, at)));
+                    self.moved = true;
+                }
+            }
+            Act::Down(block) => {
+                self.held = Some(block);
+                self.moved = false;
+                self.select = self.pressed_at.take().map(|m| (m, m));
+            }
+            Act::Up => {
+                if let Some(block) = self.held.take()
+                    && !self.moved
+                {
+                    self.select = None;
+                    if let Some(i) = block {
+                        return self.act(Act::Edit(i), page, done);
+                    }
+                }
+            }
             Act::CodeIn(at) => self.hover = at,
             Act::DetailsOver(over) => self.details_over = over,
             Act::Fold(f, was_open) => {
@@ -98,6 +142,7 @@ impl Reading {
                 return self.start(page, span.start, span.end);
             }
             Act::EditEnd => {
+                self.select = None;
                 let end = page.source.len();
                 return self.start(page, end, end);
             }
@@ -156,6 +201,8 @@ impl Reading {
     /// typed in stand on it as last saved (their length on it now), or, changed from
     /// elsewhere, typing ends there.
     pub fn reread(&mut self, page: &Page) {
+        // Its texts may stand elsewhere now.
+        self.select = None;
         let Some(e) = self.edit.as_mut() else { return };
         if page.source.get(e.start..e.start + e.saved.len()) == Some(e.saved.as_str()) {
             e.drawn = e.saved.len();
@@ -163,6 +210,31 @@ impl Reading {
         } else {
             self.edit = None;
         }
+    }
+
+    /// The selection, first mark first; none when it holds nothing.
+    fn selected(&self) -> Option<(Mark, Mark)> {
+        let (a, b) = self.select?;
+        (a != b).then(|| (a.min(b), a.max(b)))
+    }
+
+    /// Ctrl+A: every text on `page` as last drawn.
+    pub fn select_all(&mut self, page: &Page) {
+        let texts = page.texts.borrow();
+        self.select = texts.list.last().map(|last| ((0, 0), (texts.list.len() - 1, last.words.len())));
+    }
+
+    /// Ctrl+C: the words selected, as drawn, onto the clipboard.
+    pub fn copy<M: Send + 'static>(&self, page: &Page) -> Task<M> {
+        match self.selected() {
+            Some(s) => iced::clipboard::write(super::copied(&page.texts.borrow().list, s)),
+            None => Task::none(),
+        }
+    }
+
+    /// Esc: the selection gone.
+    pub fn deselect(&mut self) {
+        self.select = None;
     }
 
     /// A new page's name box opened with `words` (none: shut).

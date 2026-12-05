@@ -102,6 +102,30 @@
              cosmic_text::Shaping::Advanced,
              None,
          );
+@@ -260,9 +263,21 @@
+     }
+ 
+     fn hit_test(&self, point: Point) -> Option<Hit> {
+-        let cursor = self.internal().buffer.hit(point.x, point.y)?;
++        let buffer = &self.internal().buffer;
++        let cursor = buffer.hit(point.x, point.y)?;
+ 
+-        Some(Hit::CharOffset(cursor.index))
++        // Ours (M&P): the byte in the whole text, not in its line only (the
++        // maker's dropped `cursor.line`, so a hit after a line break pointed
++        // into the first line). shortcut: each line's end counts as cosmic-text
++        // keeps it (`set_rich_text` keeps every end as `\n`, one byte); a page
++        // split at U+2029 or U+0085 would count short, move to the line starts
++        // then.
++        let before: usize = buffer.lines[..cursor.line]
++            .iter()
++            .map(|line| line.text().len() + line.ending().as_str().len())
++            .sum();
++
++        Some(Hit::CharOffset(before + cursor.index))
+     }
+ 
+     fn hit_span(&self, point: Point) -> Option<usize> {
 --- a/src/text.rs
 +++ b/src/text.rs
 @@ -255,13 +255,22 @@

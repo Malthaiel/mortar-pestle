@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use crate::colours::Colours;
 use crate::icon::Pair;
 use crate::measured::measured;
-use crate::style::{BODY, CORNER_EXTRA_SMALL, CORNER_FULL, ICON, ICON_SM, LINE_TIGHT, SPACE_50, SPACE_100, SPACE_150, SPACE_200, STROKE, TITLE};
+use crate::style::{BODY, CORNER_EXTRA_SMALL, CORNER_FULL, ICON, ICON_SM, LINE_TIGHT, SELECTION, SPACE_50, SPACE_100, SPACE_150, SPACE_200, STROKE, TITLE};
 use crate::{BOLD, MEDIUM};
 use iced::advanced::text::Paragraph as _;
 use iced::font::{Family, Style, Weight};
@@ -213,7 +213,18 @@ pub enum Act {
     /// handed back to the window, which renames the file.
     Name(String),
     Named,
+    /// Selecting the drawn words (his ask 2026-12-04): the byte under the pointer in
+    /// selectable text `n` (counted in draw order, `Page::texts`), on a press over it
+    /// (`true`) or as a held press moves over it; a press on the page (on a page-level
+    /// block, or on the name or the footnotes: `None`, a click there types nowhere), and
+    /// its let go over one of them.
+    Point(usize, usize, bool),
+    Down(Option<usize>),
+    Up,
 }
+
+/// A place in the drawn words: the selectable text (draw order) and the byte in it.
+pub type Mark = (usize, usize);
 
 /// What folds on a page (piece C): its details box, a callout by its count.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -250,6 +261,8 @@ pub struct Look<'a> {
     pub edit: Option<(Range<usize>, &'a text_editor::Content)>,
     /// A new page's name in its box, where the page's name stands (`name_box`).
     pub name: Option<&'a str>,
+    /// The words selected, first mark first.
+    pub select: Option<(Mark, Mark)>,
 }
 
 /// A new page's name box: one at a time, so one name (its keys asked for as it opens).
@@ -279,7 +292,33 @@ pub struct Page {
     /// Where each line's code is cut where it wraps (`code_cuts`), by the line, its part
     /// (pictures part it) and its room: found once, not on every redraw.
     cuts: std::cell::RefCell<HashMap<(usize, usize, u32), Vec<(usize, usize)>>>,
+    /// The selectable texts as last drawn (`view` counts them again), for a copy.
+    pub(crate) texts: std::cell::RefCell<Texts>,
 }
+
+/// The selectable texts drawn, in draw order: each text's words, and the gap a copy
+/// puts before the next one (the widest asked since the last text).
+#[derive(Default)]
+pub(crate) struct Texts {
+    pub list: Vec<Drawn>,
+    gap: &'static str,
+    /// Off while the details box draws (not selectable in this step).
+    off: bool,
+}
+
+/// A selectable text as drawn: its words (every span's, in order: the bytes `Act::Point`
+/// counts in), the bytes a copy leaves out (`shown_only`), and what a copy puts between
+/// it and the text before it.
+#[derive(Debug, Default)]
+pub(crate) struct Drawn {
+    pub words: String,
+    skip: Vec<Range<usize>>,
+    gap: &'static str,
+}
+
+/// What a copy puts between two texts, least first: a table's cells, a list's items
+/// and a table's rows (and a line a picture parts), blocks.
+const GAPS: [&str; 4] = ["", "\t", "\n", "\n\n"];
 
 impl Page {
     pub fn new(path: &Path, source: &str, index: &Index, picks: &crate::page::icons::Picks, room: f32) -> Self {
@@ -287,7 +326,20 @@ impl Page {
         let title = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         let dests = index.dests(&doc.links, path);
         let link_pictures = dests.iter().enumerate().filter_map(|(i, d)| if let Dest::File(p, _) = d { Some((i, picks.letter(p)?)) } else { None }).collect();
-        let mut page = Self { title, path: path.to_path_buf(), source: source.to_string(), picture: picks.letter(path), link_pictures, dests, doc, pictures: HashMap::new(), columns: Default::default(), room, cuts: Default::default() };
+        let mut page = Self {
+            title,
+            path: path.to_path_buf(),
+            source: source.to_string(),
+            picture: picks.letter(path),
+            link_pictures,
+            dests,
+            doc,
+            pictures: HashMap::new(),
+            columns: Default::default(),
+            room,
+            cuts: Default::default(),
+            texts: Default::default(),
+        };
         page.found();
         page
     }
@@ -330,14 +382,17 @@ impl Page {
 
     pub fn view<'a>(&'a self, l: &Look<'a>) -> Element<'a, Act> {
         let c = l.c;
-        let name = |words: String, font: Font| text(words).font(font).size(size(0)).line_height(Pixels(high(size(0), LADDER_LINE[0]))).color(c.on_surface);
+        *self.texts.borrow_mut() = Texts::default();
+        let tall = high(size(0), LADDER_LINE[0]);
+        let picture = |p: char| text(p.to_string()).font(crate::page::icons::FONT).size(size(0)).line_height(Pixels(tall)).color(c.on_surface);
+        let name = || self.selectable(vec![Span::new(self.title.as_str())], size(0), l).font(BOLD).line_height(Pixels(tall)).color(c.on_surface);
         // A picked picture before it, on its first line (Iconize's flex row: a long name
         // wraps beside the picture, not under it).
         let title: Element<'a, Act> = match (l.name, self.picture) {
             // A new page's name typed where it stands, in its size and weight.
-            (Some(words), _) => crate::field::bare("", words, &c).id(name_box()).size(size(0)).font(BOLD).line_height(Pixels(high(size(0), LADDER_LINE[0]))).on_input(Act::Name).on_submit(Act::Named).into(),
-            (None, Some(p)) => row![name(p.to_string(), crate::page::icons::FONT), name(self.title.clone(), BOLD)].spacing(NAME_PICTURE_GAP).into(),
-            (None, None) => name(self.title.clone(), BOLD).into(),
+            (Some(words), _) => crate::field::bare("", words, &c).id(name_box()).size(size(0)).font(BOLD).line_height(Pixels(tall)).on_input(Act::Name).on_submit(Act::Named).into(),
+            (None, Some(p)) => pressed(row![picture(p), name()].spacing(NAME_PICTURE_GAP), None),
+            (None, None) => pressed(name(), None),
         };
         let mut page = column![container(title).padding(Padding::default().bottom((size(0) * NAME_GAP).round()))];
         if !self.doc.details.is_empty() {
@@ -345,9 +400,10 @@ impl Page {
         }
         page = page.push(self.blocks(&self.doc.blocks, self.room, l, false, Inside { top: true, ..Inside::default() }));
         if !self.doc.notes.is_empty() {
+            self.gap("\n\n");
             let notes = Column::with_children(self.doc.notes.iter().enumerate().map(|(n, blocks)| {
                 let number = container(text(format!("{}.", n + 1)).size(TITLE).line_height(Pixels(high(TITLE, WORDS))).color(c.outline)).width((TITLE * STEP).round()).padding(Padding::default().right(SPACE_100)).align_x(Alignment::End);
-                measured(row![number, self.blocks(blocks, self.room - (TITLE * STEP).round(), l, false, Inside { item: true, ..Inside::default() })], move |r| Act::Spot(Spot::Note(n), r)).into()
+                measured(pressed(row![number, self.blocks(blocks, self.room - (TITLE * STEP).round(), l, false, Inside { item: true, ..Inside::default() })], None), move |r| Act::Spot(Spot::Note(n), r)).into()
             }));
             page = page.push(container(column![rule(c), notes].spacing(SPACE_200)).padding(Padding::default().top(SPACE_200)));
         }
@@ -355,6 +411,33 @@ impl Page {
         // room to click under it).
         let end = mouse_area(space().width(Length::Fill).height(END_ROOM)).on_press(Act::EditEnd).interaction(mouse::Interaction::Text);
         measured(container(page.push(end)).max_width(LINE_WIDTH).width(Length::Fill), |r| Act::Spot(Spot::Top, r)).into()
+    }
+
+    /// A selectable text (`spans` sized `size` as `crate::rich`): numbered in draw order
+    /// and kept for a copy, the selection lit on it, the byte under a press and a held
+    /// drag told (`Act::Point`). Plain while the details box draws.
+    fn selectable<'a>(&self, spans: Vec<Span<'a, usize>>, size: f32, l: &Look<'a>) -> iced::widget::text::Rich<'a, usize, Act> {
+        let mut texts = self.texts.borrow_mut();
+        if texts.off {
+            return crate::rich(spans, size);
+        }
+        let n = texts.list.len();
+        let gap = std::mem::take(&mut texts.gap);
+        texts.list.push(drawn(&spans, gap));
+        let spans = match lit_range(l.select, n) {
+            Some(r) => lit(spans, r, Color { a: SELECTION, ..l.c.primary }),
+            None => spans,
+        };
+        crate::rich(spans, size).on_point(move |at, press| Act::Point(n, at, press))
+    }
+
+    /// A copy puts `gap` before the next text, unless a wider one was asked (`GAPS`).
+    fn gap(&self, gap: &'static str) {
+        let rank = |g: &str| GAPS.iter().position(|x| *x == g).unwrap_or(0);
+        let mut texts = self.texts.borrow_mut();
+        if rank(gap) > rank(texts.gap) {
+            texts.gap = gap;
+        }
     }
 
     /// Blocks one under another, 16 apart (2.5 times that over a heading after words);
@@ -389,8 +472,10 @@ impl Page {
                 _ if inside.item => 0.0,
                 _ => SPACE_200,
             };
+            self.gap(if inside.item { "\n" } else { "\n\n" });
             let drawn = self.block(b, room, l, done, Inside { top: false, ..inside });
-            let drawn: Element<'a, Act> = if inside.top { mouse_area(drawn).on_press(Act::Edit(i)).interaction(mouse::Interaction::Text).into() } else { drawn };
+            // A click types in it; a press dragged selects (`reading`).
+            let drawn: Element<'a, Act> = if inside.top { pressed(drawn, Some(i)) } else { drawn };
             out = out.push(container(drawn).padding(Padding::default().top(gap)));
             before = Some(b);
         }
@@ -502,6 +587,7 @@ impl Page {
     /// arrow shows in the margin while pointed at or shut. Obsidian's editing parts (a
     /// value's `x`, Add property, the date picker) are not drawn: nothing is edited yet.
     fn details<'a>(&'a self, l: &Look<'a>) -> Element<'a, Act> {
+        self.texts.borrow_mut().off = true;
         let c = l.c;
         let open = l.open.get(&Fold::Details).copied().unwrap_or(1.0);
         let arrow: Element<'a, Act> = if l.details_over || open < 1.0 {
@@ -529,6 +615,7 @@ impl Page {
         }))
         .spacing(DETAILS_GAP);
         let body = column![heading, crate::page::fold::reveal(container(rows).padding(Padding::default().top(SPACE_100)), open)];
+        self.texts.borrow_mut().off = false;
         container(body).padding(Padding::default().top(SPACE_100).bottom(SPACE_100 + 2.0 * SPACE_200)).into()
     }
 
@@ -579,7 +666,10 @@ impl Page {
             for (at, cut) in cuts {
                 cut_code(&mut spans, at, cut);
             }
-            crate::rich(spans, size).font(font).line_height(Pixels(tall)).color(ink).wrapping(Wrapping::WordOrGlyph).on_link_click(Act::Link).into()
+            if part > 0 {
+                self.gap("\n");
+            }
+            self.selectable(spans, size, l).font(font).line_height(Pixels(tall)).color(ink).wrapping(Wrapping::WordOrGlyph).on_link_click(Act::Link).into()
         };
         for (k, i) in line.iter().enumerate() {
             match i {
@@ -708,6 +798,7 @@ impl Page {
         let line = high(TITLE, WORDS);
         let bullet = (BULLET * TITLE).round();
         Column::with_children(items.iter().enumerate().map(|(n, item)| {
+            self.gap("\n");
             let (mark, gap): (Element<'a, Act>, f32) = match (item.tick, start) {
                 (Some(done), _) => (crate::switch::tick(done, l.check, None, &c), SPACE_100),
                 (None, Some(first)) => (text(format!("{}.", first + n as u64)).size(TITLE).line_height(Pixels(line)).color(c.outline).into(), SPACE_100),
@@ -727,7 +818,8 @@ impl Page {
     /// (a green check for a second once pressed: Obsidian's).
     fn code<'a>(&'a self, words: &'a str, at: usize, l: &Look<'a>) -> Element<'a, Act> {
         let c = l.c;
-        let face = container(text(words).font(MONO).size(BODY).line_height(WORDS).color(c.on_surface)).padding([SPACE_150, SPACE_200]).width(Length::Fill).style(move |_| container::Style {
+        // The letters set on the whole text, not its span: a copy leaves out code letters with no face (`shown_only`).
+        let face = container(self.selectable(vec![Span::new(words)], BODY, l).font(MONO).line_height(WORDS).color(c.on_surface)).padding([SPACE_150, SPACE_200]).width(Length::Fill).style(move |_| container::Style {
             background: Some(c.surface_container_high.into()),
             border: border::rounded(CORNER_EXTRA_SMALL),
             ..Default::default()
@@ -775,7 +867,11 @@ impl Page {
         let line = move |w: Length, h: Length| -> Element<'a, Act> { container(space()).width(w).height(h).style(move |_| container::Style { background: Some(c.outline_variant.into()), ..Default::default() }).into() };
         let row_of = |cells: &'a [doc::Line], font: Font, tall: f32| -> Element<'a, Act> {
             let mut r = iced::widget::Row::new().push(line(Length::Fixed(STROKE), Length::Fill));
+            self.gap("\n");
             for (i, w) in widths.iter().enumerate() {
+                if i > 0 {
+                    self.gap("\t");
+                }
                 let x = match align.get(i) {
                     Some(Align::Center) => Alignment::Center,
                     Some(Align::Right) => Alignment::End,
@@ -808,6 +904,92 @@ struct Inside {
     callout: bool,
     /// The page's own blocks (typing on the page reaches these).
     top: bool,
+}
+
+/// A part of the page a press on selects from, and a click on types in (`block`, a
+/// page-level block; none: the name, the footnotes).
+fn pressed<'a>(e: impl Into<Element<'a, Act>>, block: Option<usize>) -> Element<'a, Act> {
+    mouse_area(e).on_press(Act::Down(block)).on_release(Act::Up).interaction(mouse::Interaction::Text).into()
+}
+
+/// A text's spans as a copy reads them: their words, and the bytes it leaves out.
+fn drawn(spans: &[Span<'_, usize>], gap: &'static str) -> Drawn {
+    let mut d = Drawn { gap, ..Drawn::default() };
+    for s in spans {
+        let at = d.words.len();
+        d.words.push_str(&s.text);
+        if shown_only(s) {
+            d.skip.push(at..d.words.len());
+        }
+    }
+    d
+}
+
+/// A span drawn only for its look, left out of a copy: the room beside code and tags
+/// and a wrapped code's cut (code letters with no face: `room`, `cut_code`), a picture
+/// (the picture font: a link's page's, a web link's arrow, an icon in the words).
+fn shown_only(s: &Span<'_, usize>) -> bool {
+    s.font == Some(crate::page::icons::FONT) || (s.font == Some(MONO) && s.highlight.is_none())
+}
+
+/// The bytes of text `n` inside the selection `select` (first mark first), if any.
+fn lit_range(select: Option<(Mark, Mark)>, n: usize) -> Option<Range<usize>> {
+    let (a, b) = select?;
+    (a.0..=b.0).contains(&n).then_some((if n == a.0 { a.1 } else { 0 })..(if n == b.0 { b.1 } else { usize::MAX }))
+}
+
+/// `spans` with the bytes `on` (of their words joined) on `face`, split where it starts
+/// and ends. A lit piece is flat and has no padding, so every lit box is its line's
+/// whole height and they meet edge to edge (a code face's padding kept, it was 20 tall
+/// beside the words' 24 and overlapped the lit room beside it: two see-through faces
+/// over each other drew lighter strips, his photo 2026-12-05); an unlit piece keeps its
+/// padding only at its span's own ends.
+fn lit(spans: Vec<Span<'_, usize>>, on: Range<usize>, face: Color) -> Vec<Span<'_, usize>> {
+    let mut out = Vec::with_capacity(spans.len() + 2);
+    let mut at = 0;
+    for s in spans {
+        let len = s.text.len();
+        let (from, to) = (on.start.clamp(at, at + len) - at, on.end.clamp(at, at + len) - at);
+        at += len;
+        if from == to {
+            out.push(s);
+            continue;
+        }
+        for (r, lit) in [(0..from, false), (from..to, true), (to..len, false)] {
+            if r.is_empty() {
+                continue;
+            }
+            let mut piece = s.clone();
+            piece.padding.left = if r.start == 0 && !lit { s.padding.left } else { 0.0 };
+            piece.padding.right = if r.end == len && !lit { s.padding.right } else { 0.0 };
+            if lit {
+                (piece.padding.top, piece.padding.bottom) = (0.0, 0.0);
+            }
+            piece.text = match &s.text {
+                std::borrow::Cow::Borrowed(t) => std::borrow::Cow::Borrowed(&t[r]),
+                std::borrow::Cow::Owned(t) => std::borrow::Cow::Owned(t[r].to_string()),
+            };
+            if lit {
+                piece.highlight = Some(iced::advanced::text::Highlight { background: face.into(), border: border::Border::default() });
+            }
+            out.push(piece);
+        }
+    }
+    out
+}
+
+/// The words selected, first mark first, as a copy gives them: word joiners and
+/// `shown_only` spans out, each text's gap before it.
+pub(crate) fn copied(list: &[Drawn], (a, b): (Mark, Mark)) -> String {
+    let mut out = String::new();
+    for (n, d) in list.iter().enumerate().take(b.0 + 1).skip(a.0) {
+        if n > a.0 {
+            out.push_str(d.gap);
+        }
+        let on = lit_range(Some((a, b)), n).unwrap_or_default();
+        out.extend(d.words.char_indices().filter(|&(i, ch)| on.contains(&i) && ch != doc::JOIN && !d.skip.iter().any(|r| r.contains(&i))).map(|(_, ch)| ch));
+    }
+    out
 }
 
 /// A line's height on whole pixels. Every block's height is whole, so each line, face
@@ -960,5 +1142,67 @@ fn walk(blocks: &[Block], f: &mut impl FnMut(&[Inline])) {
             }
             Block::Code { .. } | Block::Rule => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hit_counts_bytes_in_the_whole_text() {
+        // The patched `hit_test`: the second line's first letter is byte 3, not 0.
+        let spans = [Span::<usize>::new("ab\ncd")];
+        let p = <Renderer as iced::advanced::text::Renderer>::Paragraph::with_spans(iced::advanced::text::Text {
+            content: &spans[..],
+            bounds: Size::new(500.0, f32::INFINITY),
+            size: Pixels(16.0),
+            line_height: Pixels(24.0).into(),
+            font: Font::DEFAULT,
+            align_x: iced::advanced::text::Alignment::Left,
+            align_y: iced::alignment::Vertical::Top,
+            shaping: iced::advanced::text::Shaping::Advanced,
+            wrapping: Wrapping::Word,
+        });
+        assert_eq!(p.hit_test(iced::Point::new(1.0, 30.0)).map(iced::advanced::text::Hit::cursor), Some(3));
+    }
+
+    #[test]
+    fn a_copy_gives_the_words_as_drawn() {
+        let join = doc::JOIN.to_string();
+        let code = Span::new("x").font(MONO).background(Color::BLACK);
+        let first = [Span::new(format!("one{join}/two ")), room(4.0), code, room(4.0), Span::new(" end"), Span::new("\u{e000}").font(crate::page::icons::FONT)];
+        let list = [drawn(&first, ""), drawn(&[Span::new("item")], "\n\n"), drawn(&[Span::new("cell")], "\t")];
+        let len = |n: usize| list[n].words.len();
+        assert_eq!(copied(&list, ((0, 0), (2, len(2)))), "one/two x end\n\nitem\tcell");
+        // From inside the first text to inside the second.
+        assert_eq!(copied(&list, ((0, 4 + join.len()), (1, 2))), "two x end\n\nit");
+        // Inside one text.
+        assert_eq!(copied(&list, ((1, 1), (1, 3))), "te");
+    }
+
+    #[test]
+    fn a_selection_lights_its_texts_bytes() {
+        let s = Some(((1, 5), (3, 2)));
+        assert_eq!(lit_range(s, 0), None);
+        assert_eq!(lit_range(s, 1), Some(5..usize::MAX));
+        assert_eq!(lit_range(s, 2), Some(0..usize::MAX));
+        assert_eq!(lit_range(s, 3), Some(0..2));
+        assert_eq!(lit_range(s, 4), None);
+        assert_eq!(lit_range(Some(((2, 1), (2, 4))), 2), Some(1..4));
+    }
+
+    #[test]
+    fn a_lit_span_splits_and_keeps_its_padding_at_its_ends() {
+        let face = Color::WHITE;
+        let code = Span::new("abcd").padding(Padding { top: -2.0, left: 3.0, right: 3.0, bottom: -2.0 });
+        let out = lit(vec![Span::new("12"), code.clone()], 3..5, face);
+        let words: Vec<&str> = out.iter().map(|s| s.text.as_ref()).collect();
+        assert_eq!(words, ["12", "a", "bc", "d"]);
+        assert_eq!(out.iter().map(|s| s.highlight.is_some()).collect::<Vec<_>>(), [false, false, true, false]);
+        assert_eq!(out.iter().map(|s| (s.padding.left, s.padding.right)).collect::<Vec<_>>(), [(0.0, 0.0), (3.0, 0.0), (0.0, 0.0), (0.0, 3.0)]);
+        // Lit whole: no padding at all, so its box is its line's.
+        let out = lit(vec![code], 0..usize::MAX, face);
+        assert_eq!(out[0].padding, Padding::ZERO);
     }
 }

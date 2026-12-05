@@ -205,6 +205,15 @@ codegen-units = 16
 #   passes no coords); the weight set as normalized coords, outlines too (0.19's
 #   stale-axes fix; outlines drew every weight Light). Test: `mp_ui::words`
 #   `letter_spacing_and_weight_reach_the_shaper`.
+# M&P Notes selecting (2026-12-05, his pick "Drag selects, click types"):
+# - iced_graphics: `hit_test` gives the byte in the whole text (0.14 gave it within its
+#   line only, so a hit after a line break pointed into the first line). GOES at the
+#   release after 0.14: iced master hands back `Hit { line, index }` (0abe808,
+#   2026-12-04); `mp_ui::page` then counts the line itself. Test: `mp_ui::page`
+#   `a_hit_counts_bytes_in_the_whole_text`.
+# - iced_widget: `Rich::on_point`, the byte under a press and under a held drag, for a
+#   selection across many texts (`mp_ui::page::reading`). KEEP: iced master's rich text
+#   has only `on_link_click` (0abe808).
 # iced_widget (2026-12-01, Material Look step 10, his pick "Google's accent, 2 wide" off
 # a compare page): the typing cursor in a colour of its own (`text_input::Style::cursor`,
 # `text_editor::Style::cursor`; iced draws it in the words' colour) and 2 wide

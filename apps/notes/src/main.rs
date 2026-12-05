@@ -429,7 +429,9 @@ impl Notes {
 
     fn step(&mut self, message: Message) -> Task<Message> {
         // Leaving a new page's name box any way but Esc keeps the name typed (Obsidian's).
-        if self.reading.name().is_some() && matches!(message, Message::Bus(_) | Message::Pick(..) | Message::Back | Message::Forward | Message::Vault(_) | Message::NewPage(_) | Message::Page(Act::Edit(_) | Act::EditEnd | Act::Link(_))) {
+        if self.reading.name().is_some()
+            && matches!(message, Message::Bus(_) | Message::Pick(..) | Message::Back | Message::Forward | Message::Vault(_) | Message::NewPage(_) | Message::Page(Act::Down(_) | Act::Edit(_) | Act::EditEnd | Act::Link(_)))
+        {
             self.rename();
         }
         match message {
@@ -556,6 +558,7 @@ impl Notes {
             Message::Key(Key::Named(Named::Escape), _) => {
                 // A new page's name box shut, its name as made.
                 self.reading.naming(None);
+                self.reading.deselect();
                 self.menu = false;
                 self.note = None;
                 self.context = None;
@@ -575,6 +578,18 @@ impl Notes {
             Message::Key(Key::Named(Named::ArrowLeft), m) if m.alt() => return self.update(Message::Back),
             Message::Key(Key::Named(Named::ArrowRight), m) if m.alt() => return self.update(Message::Forward),
             Message::Key(Key::Character(k), m) if m.command() && k.as_str().eq_ignore_ascii_case("n") => return self.update(Message::NewPage(None)),
+            // The page's selection (no typing box has the keys: `events` hands on only
+            // keys none took).
+            Message::Key(Key::Character(k), m) if m.command() && k.as_str().eq_ignore_ascii_case("a") => {
+                if let Shown::Page(p) = &self.shown {
+                    self.reading.select_all(p);
+                }
+            }
+            Message::Key(Key::Character(k), m) if m.command() && k.as_str().eq_ignore_ascii_case("c") => {
+                if let Shown::Page(p) = &self.shown {
+                    return self.reading.copy(p);
+                }
+            }
             Message::Key(..) => {}
             Message::Mouse(mouse::Button::Back) => return self.update(Message::Back),
             Message::Mouse(mouse::Button::Forward) => return self.update(Message::Forward),

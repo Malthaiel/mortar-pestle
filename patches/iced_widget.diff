@@ -29,6 +29,135 @@
  
  /// A widget for selecting a single value from a list of options.
  ///
+--- a/src/text/rich.rs
++++ b/src/text/rich.rs
+@@ -36,6 +36,7 @@
+     class: Theme::Class<'a>,
+     hovered_link: Option<usize>,
+     on_link_click: Option<Box<dyn Fn(Link) -> Message + 'a>>,
++    on_point: Option<Box<dyn Fn(usize, bool) -> Message + 'a>>,
+ }
+ 
+ impl<'a, Link, Message, Theme, Renderer>
+@@ -61,6 +62,7 @@
+             class: Theme::default(),
+             hovered_link: None,
+             on_link_click: None,
++            on_point: None,
+         }
+     }
+ 
+@@ -145,6 +147,20 @@
+         self
+     }
+ 
++    /// Ours (M&P): sets the message that tells the byte of the text under the
++    /// pointer (`Paragraph::hit_test`): `true` on a left press over the words
++    /// (a press on a link stays the link's), `false` as the pointer moves over
++    /// them while the left button is held, from wherever it was pressed (each
++    /// [`Rich`] follows the button in the events every widget gets), so many
++    /// texts make one selection.
++    pub fn on_point(
++        mut self,
++        on_point: impl Fn(usize, bool) -> Message + 'a,
++    ) -> Self {
++        self.on_point = Some(Box::new(on_point));
++        self
++    }
++
+     /// Sets the default style of the [`Rich`] text.
+     #[must_use]
+     pub fn style(mut self, style: impl Fn(&Theme) -> Style + 'a) -> Self
+@@ -199,6 +215,10 @@
+     spans: Vec<Span<'static, Link, P::Font>>,
+     span_pressed: Option<usize>,
+     paragraph: P,
++    /// Ours (`on_point`): the left button held, and the byte last told while
++    /// the pointer is over these words (none off them).
++    held: bool,
++    last: Option<usize>,
+ }
+ 
+ impl<Link, Message, Theme, Renderer> Widget<Message, Theme, Renderer>
+@@ -217,6 +237,8 @@
+             spans: Vec::new(),
+             span_pressed: None,
+             paragraph: Renderer::Paragraph::default(),
++            held: false,
++            last: None,
+         })
+     }
+ 
+@@ -383,13 +405,12 @@
+         shell: &mut Shell<'_, Message>,
+         _viewport: &Rectangle,
+     ) {
+-        let Some(on_link_clicked) = &self.on_link_click else {
+-            return;
+-        };
+-
+         let was_hovered = self.hovered_link.is_some();
+ 
+-        if let Some(position) = cursor.position_in(layout.bounds()) {
++        if let Some(position) = cursor
++            .position_in(layout.bounds())
++            .filter(|_| self.on_link_click.is_some())
++        {
+             let state = tree
+                 .state
+                 .downcast_ref::<State<Link, Renderer::Paragraph>>();
+@@ -410,6 +431,51 @@
+             shell.request_redraw();
+         }
+ 
++        if let Some(on_point) = &self.on_point {
++            let state = tree
++                .state
++                .downcast_mut::<State<Link, Renderer::Paragraph>>();
++            let at = || {
++                cursor
++                    .position_in(layout.bounds())
++                    .and_then(|position| state.paragraph.hit_test(position))
++                    .map(core::text::Hit::cursor)
++            };
++
++            match event {
++                Event::Mouse(mouse::Event::ButtonPressed(
++                    mouse::Button::Left,
++                )) => {
++                    let at = at().filter(|_| self.hovered_link.is_none());
++                    if let Some(at) = at {
++                        shell.publish(on_point(at, true));
++                    }
++                    state.held = true;
++                    state.last = at;
++                }
++                Event::Mouse(mouse::Event::ButtonReleased(
++                    mouse::Button::Left,
++                )) => {
++                    state.held = false;
++                    state.last = None;
++                }
++                Event::Mouse(mouse::Event::CursorMoved { .. })
++                    if state.held =>
++                {
++                    let at = at();
++                    if let Some(now) = at.filter(|_| at != state.last) {
++                        shell.publish(on_point(now, false));
++                    }
++                    state.last = at;
++                }
++                _ => {}
++            }
++        }
++
++        let Some(on_link_clicked) = &self.on_link_click else {
++            return;
++        };
++
+         match event {
+             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                 let state = tree
 --- a/src/text_editor.rs
 +++ b/src/text_editor.rs
 @@ -1025,7 +1025,7 @@
