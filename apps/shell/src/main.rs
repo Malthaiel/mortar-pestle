@@ -1019,6 +1019,8 @@ impl Shell {
             }
             // Every picture painted again in the new colours, at once (as foot's).
             Message::Colours => {
+                // The bar ripple's switch and size (Settings' Panels page) and its colours.
+                music::ripple::retap();
                 let switched = self.calendar_switched(mp_ui::parts::on(mp_ui::parts::CALENDAR));
                 self.colours = colours::load();
                 self.pictures = Pictures::new(&self.colours);

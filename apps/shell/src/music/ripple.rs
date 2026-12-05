@@ -1,14 +1,15 @@
 //! The bar ripple's feed (plan "Bar Ripple", 2026-12-04, his ask: hakuspace's top bar ripple
-//! with the windows riding it): while the music plays, hakuspace's stereo cava bars (32 a side,
-//! the left side reversed so the bass meets in the middle) go to our niri 60 times a second;
-//! niri draws the wave under the top bar and moves the windows with it (`~/Code/niri`,
-//! `src/ripple.rs`). Its own thread, reading everything live when it needs it: playing or not
+//! biting into the windows under it, which stay put): while the music plays, hakuspace's stereo
+//! cava bars (32 a side, the left side reversed so the bass meets in the middle) go to our niri
+//! 60 times a second; niri draws the wave under the top bar and the dent it makes in the
+//! windows (`~/Code/niri`, `src/ripple.rs`). Its own thread, reading everything live when it needs it: playing or not
 //! from the sound tap, the screens from niri, the room under the bar from `blob::Frame::read`,
 //! the colour from the theme (the bar's `surface`).
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::sync::Once;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -25,6 +26,16 @@ const NOISE: f64 = 0.77;
 const IDLE: Duration = Duration::from_millis(250);
 /// How often the screens' rooms and the colour are read again while it plays.
 const SHAPES: Duration = Duration::from_secs(1);
+/// The frame's shadow sent to niri, one value a logical pixel out (its table's length).
+const SHADE: usize = 32;
+
+/// Set on each Settings tap (`retap`): the feed reads its switch, size and colours again.
+static RETAP: AtomicBool = AtomicBool::new(false);
+
+/// Settings saved something (`mp-theme tap`): the switch, size and colours are read again.
+pub fn retap() {
+    RETAP.store(true, Ordering::Relaxed);
+}
 
 /// Starts the feed, once.
 pub fn start() {
@@ -63,17 +74,22 @@ fn send(niri: &mut Option<Niri>, message: &Value) -> Sent {
     if line.starts_with("{\"Ok\"") { Sent::Ok } else { Sent::Unknown }
 }
 
-/// Where the wave hangs on each screen and its colour, read now.
+/// Where the wave hangs on each screen, its colour, size (Settings') and the frame's shadow,
+/// read now.
 fn shapes(niri: &mut Option<Niri>) -> Sent {
     let Some(Value::Object(outputs)) = mp_ui::niri::ask("Outputs") else { return Sent::Failed };
-    let surface = mp_ui::colours::load().surface;
+    let colours = mp_ui::colours::load();
+    let surface = colours.surface;
+    let shadow = mp_ui::blob::Shadow::of(&colours);
+    let shade: Vec<f32> = (0..SHADE).map(|d| shadow.edge(d as f32)).collect();
+    let height = mp_ui::parts::ripple_size();
     let mut sent = Sent::Ok;
     for (name, o) in outputs {
         let l = &o["logical"];
         let (Some(w), Some(h)) = (l["width"].as_f64(), l["height"].as_f64()) else { continue };
         let room = mp_ui::blob::Frame::read(Size::new(w as f32, h as f32)).room;
         let color = [surface.r, surface.g, surface.b, surface.a];
-        sent = send(niri, &json!({"RippleShape": {"output": name, "x": room.x, "y": room.y, "width": room.width, "color": color}}));
+        sent = send(niri, &json!({"RippleShape": {"output": name, "x": room.x, "y": room.y, "width": room.width, "color": color, "height": height, "shade": shade}}));
         if !matches!(sent, Sent::Ok) {
             break;
         }
@@ -88,10 +104,16 @@ fn run() {
     let mut niri = None;
     let mut live = false;
     let mut shaped = Instant::now();
+    let mut on = mp_ui::parts::on(mp_ui::parts::RIPPLE);
     let frame = Duration::from_secs_f64(1.0 / cava::RATE);
     loop {
         let tick = Instant::now();
-        let Some(heard) = tap.heard_side(&mut left, 0).filter(|h| h.live) else {
+        let retapped = RETAP.swap(false, Ordering::Relaxed);
+        if retapped {
+            on = mp_ui::parts::on(mp_ui::parts::RIPPLE);
+        }
+        // Switched off in Settings: as quiet as no music.
+        let Some(heard) = tap.heard_side(&mut left, 0).filter(|h| on && h.live) else {
             if live {
                 send(&mut niri, &json!({"RippleBars": {"bars": [], "live": false}}));
                 live = false;
@@ -114,7 +136,7 @@ fn run() {
         r.samples.copy_from_slice(&right);
         let bars: Vec<f32> = l.frame().iter().rev().chain(r.frame().iter()).map(|&b| b as f32).collect();
 
-        if !live || shaped.elapsed() >= SHAPES {
+        if !live || retapped || shaped.elapsed() >= SHAPES {
             shaped = Instant::now();
             if let Sent::Unknown = shapes(&mut niri) {
                 eprintln!("mp-shell: ripple: this niri has no bar ripple (not ours); off until the shell restarts");

@@ -145,6 +145,12 @@ impl Shadow {
         Self::new(colours.shadow, colours.shadow_blur)
     }
 
+    /// The shadow's alpha (black) `delta` out from a straight edge of the frame: what the
+    /// frame casts along the bar (the bar ripple casts the same under its wave).
+    pub fn edge(&self, delta: f32) -> f32 {
+        self.layer(0.0, self.blur(delta)).0
+    }
+
     /// The blurred copies together, `delta` out from a straight edge.
     fn blur(&self, delta: f32) -> f32 {
         (1..=self.copies).map(|k| self.weight[k] * 0.5 * erfc(delta / ((1 << k) as f32 * SQRT_2))).sum()

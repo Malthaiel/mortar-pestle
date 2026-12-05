@@ -20,7 +20,7 @@ mod now;
 mod page;
 mod playlist;
 mod release;
-mod ripple;
+pub mod ripple;
 mod search;
 mod sliding;
 mod stats;
