@@ -25,9 +25,9 @@ Press each title with an arrow: its box slides open or shut.
 > [!danger]- Folded shut, red
 > Hidden words.
 
-> [!tip]+ Open, a box inside
+> [!tip]+ Open, a plain box inside
 > Shown words.
-> > [!bug] Nested
+> > [!bug] Inner box, no arrow
 > > Inside words.
 
 Words under the boxes.
