@@ -610,20 +610,13 @@ impl Widget<Act, Theme, Renderer> for Hours {
         }
         // The blocks, then a drag over empty hours and the new event being named (no
         // words: its name box is over it), side by side (`laid`).
-        // The line at the time now, only where no event is happening: such an event shows
-        // the time itself (`progress`), and a line under it would show in its gap.
+        // The line at the time now, only while no event is happening: such an event shows
+        // the time itself (`progress`). Drawn beside it, the line left a 6-dot stub between
+        // the block's end and the hours' edge (his photo 2026-12-05: "a little white spec").
         let line = self.now_line(b);
         let laid = self.laid(s.drag, b);
-        if let Some(l) = line {
-            let mut taken: Vec<(f32, f32)> = laid.iter().map(|k| k.0).filter(|r| crosses(*r, l)).map(|r| (r.x, r.x + r.width)).collect();
-            taken.sort_by(|a, b| a.0.total_cmp(&b.0));
-            let mut x = l.x;
-            for (from, to) in taken.into_iter().chain([(l.x + l.width, l.x + l.width)]) {
-                if from > x {
-                    renderer.fill_quad(renderer::Quad { bounds: Rectangle { x, width: from - x, ..l }, ..Default::default() }, c.primary);
-                }
-                x = x.max(to);
-            }
+        if let Some(l) = line.filter(|l| !laid.iter().any(|k| crosses(k.0, *l))) {
+            renderer.fill_quad(renderer::Quad { bounds: l, ..Default::default() }, c.primary);
         }
         for (i, (r, start, end)) in laid.into_iter().enumerate() {
             let Some(k) = self.blocks.get(i) else {
