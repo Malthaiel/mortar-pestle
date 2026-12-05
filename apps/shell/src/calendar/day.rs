@@ -47,9 +47,9 @@ use super::store::Item;
 use super::tasks::clock;
 use crate::colours::Colours;
 use iced::time::Instant;
-use mp_ui::{BOLD, MEDIUM};
 use mp_ui::press::{self, Corners};
-use mp_ui::style::{BODY, CONTROL_LG, HOVER, SPACE_50, SPACE_100, SPACE_150, SPACE_25, LINE_TIGHT, CORNER_FULL, CORNER_EXTRA_LARGE, CORNER_EXTRA_SMALL, CORNER_LARGE, CORNER_MEDIUM, CORNER_SMALL, SMALL, STROKE};
+use mp_ui::style::{BODY, CONTROL_LG, CORNER_EXTRA_LARGE, CORNER_EXTRA_SMALL, CORNER_FULL, CORNER_LARGE, CORNER_MEDIUM, CORNER_SMALL, HOVER, LINE_TIGHT, SMALL, SPACE_25, SPACE_50, SPACE_100, SPACE_150, STROKE};
+use mp_ui::{BOLD, MEDIUM};
 
 /// An hour's least height: the rulebook's large control, so a 15-minute step is 11,
 /// whole dots. Where the box has more room, the hours share it (`view`).
@@ -76,7 +76,6 @@ const BETWEEN: f32 = CORNER_EXTRA_SMALL;
 /// easing to 4). A stretch keeps the rest ones (his ask 2026-11-23).
 const BLOCK: f32 = BETWEEN;
 const BLOCK_HELD: f32 = CORNER_EXTRA_LARGE;
-
 
 /// The hours' scrolling list: the panel scrolls it.
 pub fn scroll_id() -> Id {
@@ -444,23 +443,55 @@ impl Hours {
         }
     }
 
-    /// An event's block, its name and times on it as they fit: two lines, else one.
-    fn block(&self, renderer: &mut Renderer, r: Rectangle, named: Option<(&str, u32, u32)>, radius: border::Radius) {
+    /// The line at the time now, across today's column, when today shows.
+    fn now_line(&self, b: Rectangle) -> Option<Rectangle> {
+        let (day, now) = self.now?;
+        let (left, right) = self.column(b, day);
+        let x = (b.x + left).round();
+        Some(Rectangle { x, y: (b.y + self.y(now) - NOW / 2.0).round(), width: (b.x + right).round() - x, height: NOW })
+    }
+
+    /// An event's block, its name and times on it as they fit: two lines, else one. The
+    /// event happening now (`line` crosses it) is Material's progress bar (`progress`), its
+    /// words in the wider part, cut to it, in that part's ink: they never cross the gap (a
+    /// text's clip box did not cut the letters in our painter, his photo 2026-12-05: two
+    /// inks drawn whole made the words hollow).
+    fn block(&self, renderer: &mut Renderer, r: Rectangle, named: Option<(&str, u32, u32)>, radius: border::Radius, line: Option<Rectangle>) {
         let c = self.colours;
-        renderer.fill_quad(renderer::Quad { bounds: r, border: iced::Border { radius, ..Default::default() }, ..Default::default() }, c.primary);
+        let face = |renderer: &mut Renderer, bounds: Rectangle, radius: border::Radius, colour| renderer.fill_quad(renderer::Quad { bounds, border: iced::Border { radius, ..Default::default() }, ..Default::default() }, colour);
+        let parts = line.and_then(|l| progress(r, radius, l));
+        let inks: Vec<(Rectangle, iced::Color)> = match &parts {
+            None => {
+                face(renderer, r, radius, c.primary);
+                vec![(r, c.on_primary)]
+            }
+            Some(p) => {
+                if let Some((bounds, radius)) = p.done {
+                    face(renderer, bounds, radius, c.primary);
+                }
+                if let Some((bounds, radius)) = p.rest {
+                    face(renderer, bounds, radius, c.secondary_container);
+                }
+                if let Some(bounds) = p.stop {
+                    face(renderer, bounds, border::radius(STOP / 2.0), c.primary);
+                }
+                [p.done.map(|d| (d.0, c.on_primary)), p.rest.map(|t| (t.0, c.on_secondary_container))].into_iter().flatten().max_by(|a, b| a.0.width.total_cmp(&b.0.width)).into_iter().collect()
+            }
+        };
         let Some((name, start, end)) = named else { return };
-        let room = r.width - 2.0 * SPACE_100;
         let (name_h, time_h) = (BODY * LINE_TIGHT, SMALL * LINE_TIGHT);
         let (first, two) = lines(r.height);
+        let Some((r, ink)) = inks.into_iter().next() else { return };
+        let room = r.width - 2.0 * SPACE_100;
         let at = |middle: f32| Point::new(r.x + SPACE_100, r.y + middle);
         let size = |h: f32| Size::new(room, h);
         if two {
             let times = format!("{} \u{2013} {}", clock(start), clock(end % DAY));
-            renderer.fill_text(words(mp_ui::words::cut(name, BODY, room), BODY, size(name_h), text::Alignment::Left), at(first), c.on_primary, r);
-            renderer.fill_text(words(mp_ui::words::cut(&times, SMALL, room), SMALL, size(time_h), text::Alignment::Left), at(first + (name_h + time_h) / 2.0), c.on_primary, r);
+            renderer.fill_text(words(mp_ui::words::cut(name, BODY, room), BODY, size(name_h), text::Alignment::Left), at(first), ink, r);
+            renderer.fill_text(words(mp_ui::words::cut(&times, SMALL, room), SMALL, size(time_h), text::Alignment::Left), at(first + (name_h + time_h) / 2.0), ink, r);
         } else {
             let line = format!("{name}, {}", clock(start));
-            renderer.fill_text(words(mp_ui::words::cut(&line, SMALL, room), SMALL, size(time_h), text::Alignment::Left), at(first), c.on_primary, r);
+            renderer.fill_text(words(mp_ui::words::cut(&line, SMALL, room), SMALL, size(time_h), text::Alignment::Left), at(first), ink, r);
         }
     }
 }
@@ -579,23 +610,31 @@ impl Widget<Act, Theme, Renderer> for Hours {
         }
         // The blocks, then a drag over empty hours and the new event being named (no
         // words: its name box is over it), side by side (`laid`).
-        for (i, (r, start, end)) in self.laid(s.drag, b).into_iter().enumerate() {
+        // The line at the time now, only where no event is happening: such an event shows
+        // the time itself (`progress`), and a line under it would show in its gap.
+        let line = self.now_line(b);
+        let laid = self.laid(s.drag, b);
+        if let Some(l) = line {
+            let mut taken: Vec<(f32, f32)> = laid.iter().map(|k| k.0).filter(|r| crosses(*r, l)).map(|r| (r.x, r.x + r.width)).collect();
+            taken.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let mut x = l.x;
+            for (from, to) in taken.into_iter().chain([(l.x + l.width, l.x + l.width)]) {
+                if from > x {
+                    renderer.fill_quad(renderer::Quad { bounds: Rectangle { x, width: from - x, ..l }, ..Default::default() }, c.primary);
+                }
+                x = x.max(to);
+            }
+        }
+        for (i, (r, start, end)) in laid.into_iter().enumerate() {
             let Some(k) = self.blocks.get(i) else {
-                self.block(renderer, r, None, border::radius(BLOCK));
+                self.block(renderer, r, None, border::radius(BLOCK), line);
                 continue;
             };
             let radius = match s.held {
                 Some((at, corners)) if at == k.at => corners.radius(s.now),
                 _ => border::radius(BLOCK),
             };
-            self.block(renderer, r, Some((&k.name, start, end)), radius);
-        }
-        // On today's column.
-        if let Some((day, now)) = self.now {
-            let (left, right) = self.column(b, day);
-            let x = (b.x + left).round();
-            let bounds = Rectangle { x, y: (b.y + self.y(now) - NOW / 2.0).round(), width: (b.x + right).round() - x, height: NOW };
-            renderer.fill_quad(renderer::Quad { bounds, ..Default::default() }, c.primary);
+            self.block(renderer, r, Some((&k.name, start, end)), radius, line);
         }
     }
 
@@ -612,6 +651,47 @@ impl Widget<Act, Theme, Renderer> for Hours {
         let b = layout.bounds();
         cursor.position_in(b).map_or(mouse::Interaction::None, |p| shown(self.under(p, b), false))
     }
+}
+
+/// Material's progress bar (`LinearProgressIndicatorTokens`, the Material Sheet's Progress
+/// indicators row): `TrackActiveSpace` 4 between the done part and the rest, `StopSize` 4
+/// (they move into mp-ui with Material Look app step 7, sliders and progress bars).
+const TRACK_GAP: f32 = SPACE_50;
+const STOP: f32 = 4.0;
+
+/// The event happening now drawn as Material's progress bar (his pick 2026-12-05 off a
+/// compare page, over a line split round the event: a short one had no room): the part
+/// done `primary`, `TRACK_GAP`, the rest `secondary_container` with the `primary` stop dot
+/// `STOP` in from its end; inside corners `slider::INSIDE` (the bar's full round at 4
+/// thick). How much is done is read off where `line` crosses the block (a block's height is
+/// its minutes), so a block laid narrow or still being dragged fills the same.
+struct Progress {
+    done: Option<(Rectangle, border::Radius)>,
+    rest: Option<(Rectangle, border::Radius)>,
+    stop: Option<Rectangle>,
+}
+
+fn progress(r: Rectangle, radius: border::Radius, l: Rectangle) -> Option<Progress> {
+    use mp_ui::slider::INSIDE;
+    if !crosses(r, l) {
+        return None;
+    }
+    let share = ((l.y + l.height / 2.0 - r.y) / r.height).clamp(0.0, 1.0);
+    let at = (r.x + r.width * share).round();
+    let half = TRACK_GAP / 2.0;
+    let done = Rectangle { width: at - half - r.x, ..r };
+    let rest = Rectangle { x: at + half, width: r.x + r.width - at - half, ..r };
+    let stop = (rest.width > 3.0 * STOP).then(|| Rectangle::new(Point::new(rest.x + rest.width - 2.0 * STOP, (r.y + (r.height - STOP) / 2.0).round()), Size::new(STOP, STOP)));
+    Some(Progress {
+        done: (done.width > 0.0).then_some((done, border::Radius { top_right: INSIDE, bottom_right: INSIDE, ..radius })),
+        rest: (rest.width > 0.0).then_some((rest, border::Radius { top_left: INSIDE, bottom_left: INSIDE, ..radius })),
+        stop,
+    })
+}
+
+/// Whether line `l` crosses block `r`.
+fn crosses(r: Rectangle, l: Rectangle) -> bool {
+    l.x < r.x + r.width && r.x < l.x + l.width && l.y < r.y + r.height && r.y < l.y + l.height
 }
 
 /// The new event's name box, over its block: `on_accent` words on the block's accent.
@@ -728,6 +808,24 @@ pub fn view<'a>(days: Vec<(Day, Vec<Item>)>, picked: Day, now: (Day, u32), new: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_event_happening_now_is_a_progress_bar() {
+        let r = Rectangle::new(Point::new(10.0, 100.0), Size::new(200.0, 88.0));
+        let round = border::radius(BLOCK);
+        let line = |y: f32| Rectangle::new(Point::new(0.0, y - NOW / 2.0), Size::new(400.0, NOW));
+        assert!(progress(r, round, line(300.0)).is_none(), "an event not happening now is a plain block");
+        let half = progress(r, round, line(144.0)).expect("half way through");
+        let (done, rest) = (half.done.unwrap(), half.rest.unwrap());
+        assert_eq!((done.0.x, done.0.width), (10.0, 98.0));
+        assert_eq!((rest.0.x, rest.0.width), (112.0, 98.0), "TRACK_GAP between the parts");
+        assert_eq!((done.1.top_left, done.1.top_right), (BLOCK, mp_ui::slider::INSIDE));
+        assert_eq!((rest.1.bottom_left, rest.1.bottom_right), (mp_ui::slider::INSIDE, BLOCK));
+        assert_eq!(half.stop.map(|s| s.x + s.width), Some(210.0 - STOP));
+        let short = Rectangle::new(Point::new(10.0, 100.0), Size::new(200.0, HOUR / 4.0));
+        assert!(progress(short, round, line(104.0)).is_some_and(|p| p.done.is_some() && p.rest.is_some()), "a 15-minute event fills too");
+        assert!(progress(r, round, line(100.5)).is_some_and(|p| p.done.is_none()), "just started: nothing done yet");
+    }
 
     const MON: Day = (2026, 10, 23);
 
