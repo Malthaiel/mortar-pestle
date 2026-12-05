@@ -11,9 +11,9 @@ use iced::advanced::text::{self, Renderer as _};
 use iced::advanced::{Renderer as _, mouse, renderer};
 use iced::alignment::Vertical;
 use iced::border::Radius;
-use mp_ui::paint::{mix, quad};
 use iced::time::Instant;
 use iced::{Border, Color, Event, Pixels, Point, Rectangle, Renderer, Size};
+use mp_ui::paint::{mix, quad};
 
 use crate::colours::Colours;
 use crate::menu::{Body, Reply};

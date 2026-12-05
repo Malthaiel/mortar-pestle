@@ -215,12 +215,7 @@ fn run(sig: i32) -> Result<(), String> {
         return get();
     }
     let start = Instant::now();
-    let mut rec = child(&mut Command::new("pw-record"))
-        .args(["--raw", "--rate", "16000", "--channels", "1", "--format", "f32", "-"])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("pw-record: {e}"))?;
+    let mut rec = child(&mut Command::new("pw-record")).args(["--raw", "--rate", "16000", "--channels", "1", "--format", "f32", "-"]).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("pw-record: {e}"))?;
     let (tx, rx) = mpsc::channel();
     let sound = rec.stdout.take().ok_or("pw-record gave no sound")?;
     std::thread::spawn(move || listen(sound, &tx));
@@ -295,7 +290,6 @@ fn run(sig: i32) -> Result<(), String> {
     eprintln!("mp-voice: typed {} characters in {} ms", text.chars().count(), typing.elapsed().as_millis());
     Ok(())
 }
-
 
 /// What a hold adds to a page `all`: its words on a line of their own, ending the file,
 /// after the time in bold when `stamp` holds one (`**09:21PM** words`, his pick).

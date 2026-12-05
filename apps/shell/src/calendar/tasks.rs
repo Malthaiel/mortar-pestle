@@ -20,7 +20,7 @@ use crate::colours::Colours;
 use mp_ui::MEDIUM;
 use mp_ui::icon::Pair;
 use mp_ui::press;
-use mp_ui::style::{BODY, CONTROL, CORNER_MEDIUM, SPACE_50, SPACE_100, SMALL};
+use mp_ui::style::{BODY, CONTROL, CORNER_MEDIUM, SMALL, SPACE_50, SPACE_100};
 
 pub(super) const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 

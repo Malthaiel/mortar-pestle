@@ -96,7 +96,20 @@ mod tests {
     #[test]
     fn a_spot_comes_back_as_saved() {
         let list: Vec<String> = ["A/B/01 One", "https://youtu.be/x", "Unsorted/two"].map(String::from).into();
-        let spot = Spot { list: list.clone(), order: vec![2, 0, 1], current: 1, seconds: 61.3, volume: 0.55, shuffle: true, repeat: Repeat::Playlist, title: "Tab\there".into(), artist: "Who".into(), album: String::new(), length: Some(185.0), url: "https://youtu.be/x".into() };
+        let spot = Spot {
+            list: list.clone(),
+            order: vec![2, 0, 1],
+            current: 1,
+            seconds: 61.3,
+            volume: 0.55,
+            shuffle: true,
+            repeat: Repeat::Playlist,
+            title: "Tab\there".into(),
+            artist: "Who".into(),
+            album: String::new(),
+            length: Some(185.0),
+            url: "https://youtu.be/x".into(),
+        };
         let back = read(&write(&spot)).unwrap();
         assert_eq!((back.list, back.order, back.current, back.seconds, back.volume, back.shuffle, back.repeat), (list.clone(), vec![2, 0, 1], 1, 61.3, 0.55, true, Repeat::Playlist));
         assert_eq!((back.title.as_str(), back.artist.as_str(), back.album.as_str(), back.length, back.url.as_str()), ("Tab here", "Who", "", Some(185.0), "https://youtu.be/x"));

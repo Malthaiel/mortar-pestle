@@ -20,8 +20,8 @@ use super::store::{Item, Store};
 use super::tasks::{MONTHS, clock};
 use super::{Act, Scope};
 use crate::colours::Colours;
-use mp_ui::icon::Pair;
 use mp_ui::bar::PICTURE;
+use mp_ui::icon::Pair;
 use mp_ui::style::{BODY_LARGE, BODY_MEDIUM, CORNER_EXTRA_SMALL, CORNER_LARGE, Role, SPACE_25, SPACE_100, SPACE_150, SPACE_200, TITLE_LARGE};
 use mp_ui::{MEDIUM, ask, drop, field, press, switch};
 

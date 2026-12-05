@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-use mp_ui::bin::{self, Binned};
 use crate::ops::Kind;
+use mp_ui::bin::{self, Binned};
 
 /// Lines older than this drop off (his pick).
 const KEEP: i64 = 30 * 24 * 3600;

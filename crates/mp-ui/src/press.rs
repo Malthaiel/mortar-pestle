@@ -386,7 +386,13 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Press<'_, M> {
                 let radius = one.corners.radius(s.now);
                 let bounds = *slot + corner;
                 renderer.fill_quad(renderer::Quad { bounds, border: Border { radius, ..Default::default() }, ..Default::default() }, item.look.face);
-                let layer = if s.held == Some(i) { PRESS } else if s.over == Some(i) { HOVER } else { 0.0 };
+                let layer = if s.held == Some(i) {
+                    PRESS
+                } else if s.over == Some(i) {
+                    HOVER
+                } else {
+                    0.0
+                };
                 if layer > 0.0 {
                     renderer.fill_quad(renderer::Quad { bounds, border: Border { radius, ..Default::default() }, ..Default::default() }, item.look.words.scale_alpha(layer));
                 }

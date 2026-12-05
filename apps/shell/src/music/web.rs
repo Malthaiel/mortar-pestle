@@ -22,9 +22,9 @@ use crate::music::library;
 /// The format, the look-up's lines and the 10-minute rule, the player's too (`mp_youtube`).
 pub use mp_youtube::{FORMAT, fresh};
 
+use mp_ui::web::answered;
 /// Who asks, and the one way to ask (`mp_ui::web`, shared with Settings since 2026-12-02).
 pub use mp_ui::web::{AGENT, curl};
-use mp_ui::web::answered;
 const MB: &str = "https://musicbrainz.org/ws/2";
 
 /// An album (a MusicBrainz release group) as a search or an artist lists it.
@@ -194,7 +194,6 @@ fn saved_groups(at: &Path) -> Option<Vec<Group>> {
     };
     Some(kept.lines().filter_map(group).collect())
 }
-
 
 /// An artist's release groups' listens on ListenBrainz; none when refused.
 fn group_plays(id: &str) -> HashMap<String, u64> {

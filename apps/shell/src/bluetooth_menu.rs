@@ -43,14 +43,7 @@ const ICON: f32 = style::ICON as f32;
 /// (a name containing any of the words): headphones, a speaker, a phone, a mouse, a
 /// keyboard, else Bluetooth's own.
 pub fn devices() -> [&'static [u8]; 6] {
-    [
-        pic!("bx-headphone"),
-        pic!("bx-speaker"),
-        pic!("bx-mobile"),
-        pic!("bx-mouse"),
-        pic!("bx-keyboard"),
-        pic!("bx-bluetooth"),
-    ]
+    [pic!("bx-headphone"), pic!("bx-speaker"), pic!("bx-mobile"), pic!("bx-mouse"), pic!("bx-keyboard"), pic!("bx-bluetooth")]
 }
 
 pub fn kind(icon: &str) -> usize {

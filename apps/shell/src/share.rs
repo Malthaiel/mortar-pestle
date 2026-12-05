@@ -122,7 +122,16 @@ impl Cast {
     /// The share: the card, then niri's cast of what it picked. Cancelled (Esc, a click
     /// off the card, the portal's Close) answers 1.
     #[allow(clippy::too_many_arguments)]
-    async fn start(&self, handle: OwnedObjectPath, session_handle: OwnedObjectPath, _app_id: String, _parent_window: String, _options: Results, #[zbus(connection)] conn: &Connection, #[zbus(object_server)] server: &ObjectServer) -> (u32, Results) {
+    async fn start(
+        &self,
+        handle: OwnedObjectPath,
+        session_handle: OwnedObjectPath,
+        _app_id: String,
+        _parent_window: String,
+        _options: Results,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(object_server)] server: &ObjectServer,
+    ) -> (u32, Results) {
         let Ok(session) = server.interface::<_, Session>(&session_handle).await else { return (2, Results::new()) };
         let (kinds, pointer) = {
             let s = session.get().await;
@@ -251,11 +260,13 @@ async fn cast(conn: &Connection, target: &Target, pointer: u32) -> zbus::Result<
     let path: OwnedObjectPath = reply.body().deserialize()?;
     let running = async {
         // The portal's pointer bit as niri's number.
-        let mode = || Variant::from(match pointer {
-            EMBEDDED => 1u32,
-            METADATA => 2,
-            _ => 0,
-        });
+        let mode = || {
+            Variant::from(match pointer {
+                EMBEDDED => 1u32,
+                METADATA => 2,
+                _ => 0,
+            })
+        };
         let reply = match target {
             Target::Screen(name) => conn.call_method(Some(NIRI), path.as_str(), Some(NIRI_SESSION), "RecordMonitor", &(name.as_str(), HashMap::from([("cursor-mode", mode())]))).await?,
             Target::Window(id) => conn.call_method(Some(NIRI), path.as_str(), Some(NIRI_SESSION), "RecordWindow", &(HashMap::from([("window-id", Variant::from(*id)), ("cursor-mode", mode())]),)).await?,

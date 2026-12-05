@@ -18,8 +18,8 @@
 //! Bar::new(vec![bar::picture(&back, Some(Message::Back)), bar::words("Undo", None)], None, &colours).across()
 //! ```
 
-use iced::widget::{container, image, text};
 use iced::widget::{column, row};
+use iced::widget::{container, image, text};
 use iced::{Alignment, Element, Pixels, border};
 
 use crate::colours::Colours;
@@ -109,7 +109,11 @@ impl<'a, Message: Clone + 'a> From<Bar<'a, Message>> for Element<'a, Message> {
             };
             let inside: Element<'a, Message> = match item.face {
                 Face::Picture(pair) => container(image(pair.tinted(PICTURE, ink)).width(PICTURE as f32).height(PICTURE as f32)).center(THICK).into(),
-                Face::Words(words) => container(text(words).size(LABEL_LARGE.size).font(LABEL_LARGE.font()).line_height(Pixels(LABEL_LARGE.line)).color(ink).wrapping(text::Wrapping::None)).padding([0.0, SPACE_200]).height(THICK).align_y(Alignment::Center).into(),
+                Face::Words(words) => container(text(words).size(LABEL_LARGE.size).font(LABEL_LARGE.font()).line_height(Pixels(LABEL_LARGE.line)).color(ink).wrapping(text::Wrapping::None))
+                    .padding([0.0, SPACE_200])
+                    .height(THICK)
+                    .align_y(Alignment::Center)
+                    .into(),
             };
             let inside = match item.wrap {
                 Some(wrap) => wrap(inside),

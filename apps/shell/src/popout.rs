@@ -656,13 +656,7 @@ impl<Message> Popout<'_, Message> {
         });
         // The tools': their body now, and while open where it rests out.
         let tools_need = tools_now.map(|(body, m, open, still)| [self.need(body, m, !still, &shadow), open.then(|| self.need(tools_body(tools_rest_now, 1.0), blob::REST, true, &shadow)).flatten()]);
-        let full = [now_need, goal]
-            .into_iter()
-            .chain(side_need.into_iter().flatten())
-            .chain(notices_need.into_iter().flatten())
-            .chain(tools_need.into_iter().flatten())
-            .flatten()
-            .reduce(|a, b| a.union(&b));
+        let full = [now_need, goal].into_iter().chain(side_need.into_iter().flatten()).chain(notices_need.into_iter().flatten()).chain(tools_need.into_iter().flatten()).flatten().reduce(|a, b| a.union(&b));
         let want = self.sheet(full.unwrap_or(Rectangle { x: self.screen.width - 1.0, y: style::BAR, width: 1.0, height: 1.0 }));
         let ask = match s.asked {
             Some(a) if !still => Size::new(a.width.max(want.width), a.height.max(want.height)),
@@ -702,11 +696,7 @@ impl<Message> Popout<'_, Message> {
             // first, the two leave right into the frame as one panel, on the side panel's
             // slide (his ask 2026-11-22): the menu stays out, its insides with it.
             // (Not with pop-ups between them: the menu goes back into the bar, as off all.)
-            let with_side = !open
-                && menu_over
-                && notices_now <= 0.0
-                && self.side.as_ref().is_some_and(|p| !p.open)
-                && s.side.as_ref().is_some_and(|d| d.target == Some(true) && (!d.grow || d.out.value(now) >= 0.99));
+            let with_side = !open && menu_over && notices_now <= 0.0 && self.side.as_ref().is_some_and(|p| !p.open) && s.side.as_ref().is_some_and(|d| d.target == Some(true) && (!d.grow || d.out.value(now) >= 0.99));
             if with_side {
                 s.leaving = true;
             } else {
@@ -788,7 +778,13 @@ impl<Message> Popout<'_, Message> {
         let room_right = s.frame.room.x + s.frame.room.width;
         let room_bottom = s.frame.room.y + s.frame.room.height;
         let (content, body) = boxes(x, w, h, out);
-        let jelly = if smooth { 0.0 } else if self.open { JELLY_OPEN } else { JELLY_CLOSING };
+        let jelly = if smooth {
+            0.0
+        } else if self.open {
+            JELLY_OPEN
+        } else {
+            JELLY_CLOSING
+        };
         s.jelly.step(body.center(), now, jelly);
         let matrix = s.jelly.matrix();
         let shown = Rectangle { x, y: style::BAR, width: (room_right - x).clamp(0.0, w), height: (content.y + content.height - style::BAR).clamp(0.0, h) };
@@ -1046,15 +1042,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
         // below at the height its column last left it.
         match &self.side {
             Some(_) => {
-                s.side.get_or_insert_with(|| SideState {
-                    out: Tween::new(0.0, motion::SPATIAL),
-                    target: None,
-                    grow: false,
-                    jelly: Jelly::default(),
-                    over: false,
-                    closed: false,
-                    look: None,
-                });
+                s.side.get_or_insert_with(|| SideState { out: Tween::new(0.0, motion::SPATIAL), target: None, grow: false, jelly: Jelly::default(), over: false, closed: false, look: None });
             }
             None => s.side = None,
         }

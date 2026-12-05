@@ -36,7 +36,7 @@ use crate::blob::{sd_rounded_box4, smin};
 use crate::colours::Colours;
 use crate::motion::{self, Tween};
 use crate::press;
-use crate::style::{CONTROL, CORNER_FULL, PANEL_PAD, SECTION_CORNER, SCROLL_BAR, SCROLL_HELD, SCROLL_HOVER, SCROLL_INSET, SCROLL_MIN, SCROLL_MOST, SCROLL_REST};
+use crate::style::{CONTROL, CORNER_FULL, PANEL_PAD, SCROLL_BAR, SCROLL_HELD, SCROLL_HOVER, SCROLL_INSET, SCROLL_MIN, SCROLL_MOST, SCROLL_REST, SECTION_CORNER};
 
 /// The padding round a list filling a card, its bar in the card's right margin (the
 /// calendar's hours, then the music box's lists: his ask 2026-11-24, "the same thing"):
@@ -194,11 +194,7 @@ impl Fade {
 /// the bar's, never the rows' (iced's own bar took its room the same way).
 fn room(list: Rectangle, sideways: bool) -> Rectangle {
     let across = SCROLL_BAR + 2.0 * SCROLL_INSET;
-    if sideways {
-        Rectangle { y: list.y + list.height - across, height: across, ..list }
-    } else {
-        Rectangle { x: list.x + list.width - across, width: across, ..list }
-    }
+    if sideways { Rectangle { y: list.y + list.height - across, height: across, ..list } } else { Rectangle { x: list.x + list.width - across, width: across, ..list } }
 }
 
 /// Where Material's bar lies over a list at `list` (on the screen), `full` long in all

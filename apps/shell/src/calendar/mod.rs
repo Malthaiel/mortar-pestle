@@ -50,10 +50,10 @@ mod store;
 mod tasks;
 mod typed;
 
+use details::{Details, Field};
 pub use ics::{Day, day_of, plus};
 pub use month::Calendar;
 pub use store::Store;
-use details::{Details, Field};
 use store::{Item, Marks, Scope};
 
 /// The calendar file, read when the shell starts.
@@ -316,7 +316,31 @@ impl Panel {
         let (draft, naming, name, held, hit, menu) = (kept.draft, kept.naming, kept.name, false, Rectangle::default(), None);
         let (picked, showing, reopened) = (kept.picked.unwrap_or(today), kept.page.is_some(), !kept.spots.is_empty());
         let (month, behind, ahead) = (kept.month.unwrap_or((picked.0, picked.1)), kept.behind, kept.ahead);
-        let mut p = Self { id, output, hold: Hold::new(key, !key), picked, writing, draft, naming, name, held, hit, menu, marks, preview: None, showing, details: kept.page, back: kept.spots, reopened, typed: kept.typed, month, behind, ahead, full: false, wide: false };
+        let mut p = Self {
+            id,
+            output,
+            hold: Hold::new(key, !key),
+            picked,
+            writing,
+            draft,
+            naming,
+            name,
+            held,
+            hit,
+            menu,
+            marks,
+            preview: None,
+            showing,
+            details: kept.page,
+            back: kept.spots,
+            reopened,
+            typed: kept.typed,
+            month,
+            behind,
+            ahead,
+            full: false,
+            wide: false,
+        };
         p.refresh(store);
         p
     }
@@ -350,7 +374,18 @@ impl Panel {
     pub fn kept(mut self) -> Kept {
         // A change waiting on its choice goes back: nothing is kept unsaved.
         self.close_menu();
-        Kept { picked: Some(self.picked), page: self.details.filter(|_| self.showing), spots: Vec::new(), month: Some(self.month), behind: self.behind, ahead: self.ahead, draft: self.draft, naming: self.naming, name: self.name, typed: None }
+        Kept {
+            picked: Some(self.picked),
+            page: self.details.filter(|_| self.showing),
+            spots: Vec::new(),
+            month: Some(self.month),
+            behind: self.behind,
+            ahead: self.ahead,
+            draft: self.draft,
+            naming: self.naming,
+            name: self.name,
+            typed: None,
+        }
     }
 
     fn spot(&self, store: &Store) -> Spot {
@@ -848,7 +883,17 @@ pub fn rest(p: &Panel, frame: &Frame) -> Rectangle {
 /// over it, so the hours stay in view), and the hours fill the rest.
 /// `now`: today and the minute.
 #[allow(clippy::too_many_arguments)]
-pub fn view<'a, M: 'a>(p: &'a Panel, store: &Store, (today, minute): (Day, u32), colours: Colours, arrows: &[image::Handle; 2], pictures: &'a Pictures, screen: Size, on_event: impl Fn(drawer::Event) -> M + 'a, on: fn(Act) -> M) -> Element<'a, M> {
+pub fn view<'a, M: 'a>(
+    p: &'a Panel,
+    store: &Store,
+    (today, minute): (Day, u32),
+    colours: Colours,
+    arrows: &[image::Handle; 2],
+    pictures: &'a Pictures,
+    screen: Size,
+    on_event: impl Fn(drawer::Event) -> M + 'a,
+    on: fn(Act) -> M,
+) -> Element<'a, M> {
     let [prev, next] = arrows;
     let width = side::inside() - 2.0 * style::PANEL_PAD;
     let month = Calendar { today, picked: Some(p.picked), month: Some(p.month), width: Some(width), marks: Some(p.marks.clone()), days: true, colours, prev: prev.clone(), next: next.clone() };
@@ -869,7 +914,8 @@ pub fn view<'a, M: 'a>(p: &'a Panel, store: &Store, (today, minute): (Day, u32),
     // The tasks give `tasks::ROOM` of the sides to their rows' hover patches.
     let tasks_card = |inside: Element<'a, Act>| mp_ui::card::section(container(inside).padding([style::PANEL_PAD, style::PANEL_PAD - tasks::ROOM]).center_x(side::inside()), &colours);
     // The hours box, its corner button growing or shrinking the panel (step 2).
-    let hours_box = |hours: Container<'a, Act>| mp_ui::card::notched(hours.padding(iced::Padding { top: style::PANEL_PAD, ..mp_ui::scroll::margin() }).height(Length::Fill), mp_ui::press::picture(&pictures.size[p.full as usize], Act::Size), &colours);
+    let hours_box =
+        |hours: Container<'a, Act>| mp_ui::card::notched(hours.padding(iced::Padding { top: style::PANEL_PAD, ..mp_ui::scroll::margin() }).height(Length::Fill), mp_ui::press::picture(&pictures.size[p.full as usize], Act::Size), &colours);
     // The details page beside the boxes under the month, which slide over to it.
     let page: Element<'a, Act> = match &p.details {
         Some(d) => card(details::view(d, &pictures.back, &pictures.trash, &pictures.ways, colours)).height(Length::Fill).into(),

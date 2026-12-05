@@ -15,7 +15,7 @@ use std::{fs, io};
 use iced::widget::{column, container, image, row, space};
 use iced::{Alignment, Element, Length, Task};
 use mp_ui::colours::{self, Colours};
-use mp_ui::style::{SPACE_150, SPACE_200, CORNER_LARGE, CORNER_LARGE_INCREASED};
+use mp_ui::style::{CORNER_LARGE, CORNER_LARGE_INCREASED, SPACE_150, SPACE_200};
 use mp_ui::{ask, cover};
 
 use crate::Message;

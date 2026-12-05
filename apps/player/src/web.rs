@@ -110,7 +110,6 @@ pub fn clear() {
     let _ = fs::remove_dir_all(temp());
 }
 
-
 /// A yt-dlp that hangs is ended after 60 s (coreutils' `timeout`, the strip's own
 /// `LOOK_UP` in `apps/shell/src/music/web.rs`; no crate is shared between them), so a
 /// song never stays fetching for good (Ponytail Audit fix 7). Never start it bare.

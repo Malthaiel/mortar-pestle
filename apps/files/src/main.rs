@@ -25,10 +25,10 @@ use mp_ui::colours::{self, Colours};
 use mp_ui::drop::{self, Item};
 use mp_ui::icon::Pair;
 use mp_ui::measured::measured;
+use mp_ui::paint::mix;
 use mp_ui::pic;
 use mp_ui::seam::{self, Seam};
-use mp_ui::paint::mix;
-use mp_ui::style::{BODY, CONTROL, FADED, SPACE_50, SPACE_100, SPACE_150, HOVER, ICON, LINE_TIGHT, CORNER_LARGE, SMALL};
+use mp_ui::style::{BODY, CONTROL, CORNER_LARGE, FADED, HOVER, ICON, LINE_TIGHT, SMALL, SPACE_50, SPACE_100, SPACE_150};
 use mp_ui::{FONT_TTF, MEDIUM, see};
 
 use folder::{Entry, Sort};
@@ -124,14 +124,7 @@ impl Pictures {
         let kinds = KINDS.iter().map(|&kind| kind_picture(kind, size, c)).collect();
         Self {
             kinds,
-            places: vec![
-                p(pic!("bx-home")),
-                p(pic!("bx-file-detail")),
-                p(pic!("bx-folder-down-arrow")),
-                p(pic!("bx-music")),
-                p(pic!("bx-image")),
-                p(pic!("bx-film")),
-            ],
+            places: vec![p(pic!("bx-home")), p(pic!("bx-file-detail")), p(pic!("bx-folder-down-arrow")), p(pic!("bx-music")), p(pic!("bx-image")), p(pic!("bx-film"))],
             back: p(pic!("bx-chevron-left")),
             forward: p(pic!("bx-chevron-right")),
             grid: p(pic!("bx-grid")),
@@ -139,14 +132,7 @@ impl Pictures {
             down: p(pic!("bx-chevron-down")),
             bigger: p(pic!("bx-plus-circle")),
             smaller: p(pic!("bx-minus-circle")),
-            sorts: [
-                p(pic!("bx-arrow-down-a-z")),
-                p(pic!("bx-arrow-up-a-z")),
-                p(pic!("bx-calendar")),
-                p(pic!("bx-calendar-alt")),
-                p(pic!("bx-layers")),
-                p(pic!("bx-tag")),
-            ],
+            sorts: [p(pic!("bx-arrow-down-a-z")), p(pic!("bx-arrow-up-a-z")), p(pic!("bx-calendar")), p(pic!("bx-calendar-alt")), p(pic!("bx-layers")), p(pic!("bx-tag"))],
             eye: p(pic!("bx-eye")),
             check: p(pic!("bx-check")),
             history: p(pic!("bx-history")),
@@ -1008,8 +994,8 @@ impl Files {
     fn view(&self, id: window::Id) -> Element<'_, Message> {
         let Some(w) = self.windows.get(&id) else { return space().into() };
         let c = self.colours;
-        let body =
-            row![container(self.side(id, w)).width(w.seam.width()).height(Length::Fill), w.seam.edge().map(move |m| Message::Seam(id, m)), column![self.top(id, w), self.page(id, w)].spacing(SPACE_100).width(Length::Fill),].padding(SPACE_100);
+        let body = row![container(self.side(id, w)).width(w.seam.width()).height(Length::Fill), w.seam.edge().map(move |m| Message::Seam(id, m)), column![self.top(id, w), self.page(id, w)].spacing(SPACE_100).width(Length::Fill),]
+            .padding(SPACE_100);
         let mut layers: Vec<Element<'_, Message>> = vec![body.into()];
         if w.menu {
             let items = self.menu_items(id);

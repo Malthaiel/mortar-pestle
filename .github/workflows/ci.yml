@@ -1,8 +1,9 @@
 name: CI
 
 # Builds the Linux apps, runs their tests and asks OSV.dev about known holes in the
-# packages (Fable Sweep rows G18 / C17). The format check names our packages: never
-# `--all`, which would format the other projects' code in `patches/` (see rustfmt.toml).
+# packages (Fable Sweep rows G18 / C17). The format check is plain `cargo fmt --check`: every
+# workspace package, new ones too, and none of `patches/` (only `--all` reaches the other
+# projects' code there; see rustfmt.toml). A hand-kept `-p` list missed 9 packages by 2026-12-05.
 
 on:
   push:
@@ -36,7 +37,7 @@ jobs:
           tar xzf "$RUNNER_TEMP/vkh.tar.gz" -C "$RUNNER_TEMP"
           CPATH="$RUNNER_TEMP/Vulkan-Headers-1.4.363/include" apps/replay/ffmpeg/build.sh
       - name: Format
-        run: cargo fmt --check -p mp-shell -p mp-files -p mp-player -p mp-settings -p mp-theme -p mp-ui -p mp-replay
+        run: cargo fmt --check
       - name: Clippy
         run: cargo clippy --workspace --locked
       - name: Tests

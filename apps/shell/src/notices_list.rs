@@ -544,16 +544,7 @@ impl Body for List<'_> {
 
     fn moving(&self, s: &State, now: Instant) -> bool {
         let any = |m: &HashMap<String, Tween>| m.values().any(|t| t.moving(now));
-        s.press.is_some()
-            || !s.gone_g.is_empty()
-            || !s.gone_n.is_empty()
-            || !s.clearing.is_empty()
-            || s.scroll.moving(now)
-            || s.bar.moving(now)
-            || any(&s.y)
-            || any(&s.h)
-            || any(&s.gx)
-            || s.nx.values().any(|t| t.moving(now))
+        s.press.is_some() || !s.gone_g.is_empty() || !s.gone_n.is_empty() || !s.clearing.is_empty() || s.scroll.moving(now) || s.bar.moving(now) || any(&s.y) || any(&s.h) || any(&s.gx) || s.nx.values().any(|t| t.moving(now))
     }
 
     fn clickable(&self, s: &State) -> bool {

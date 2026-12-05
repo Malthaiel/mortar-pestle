@@ -55,15 +55,7 @@ pub fn height() -> f32 {
 /// The tabs: each a picture and a name; `picked` the one shown, `pick(i)` sent by a
 /// click on tab `i` or the wheel stepping to it. As wide as what holds it.
 pub fn tabs<'a, M: Clone + 'a>(tabs: Vec<(&'a Pair, &'a str)>, picked: usize, pick: impl Fn(usize) -> M, c: &Colours) -> Element<'a, M> {
-    let tabs = tabs
-        .into_iter()
-        .enumerate()
-        .map(|(i, (pair, name))| Tab {
-            pictures: [c.on_surface_variant, c.on_surface, c.primary].map(|colour| pair.tinted(PICTURE, colour)),
-            name,
-            pick: pick(i),
-        })
-        .collect();
+    let tabs = tabs.into_iter().enumerate().map(|(i, (pair, name))| Tab { pictures: [c.on_surface_variant, c.on_surface, c.primary].map(|colour| pair.tinted(PICTURE, colour)), name, pick: pick(i) }).collect();
     Element::new(Tabs { tabs, picked, colours: *c })
 }
 
@@ -206,7 +198,13 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Tabs<'_, M> {
         for (i, tab) in self.tabs.iter().enumerate() {
             let slot = self.slot(b, i);
             let on = i == self.picked;
-            let layer = if s.held == Some(i) { PRESS } else if s.over == Some(i) { HOVER } else { 0.0 };
+            let layer = if s.held == Some(i) {
+                PRESS
+            } else if s.over == Some(i) {
+                HOVER
+            } else {
+                0.0
+            };
             if layer > 0.0 {
                 renderer.fill_quad(quad(slot, 0.0), if on { c.primary } else { c.on_surface }.scale_alpha(layer));
             }

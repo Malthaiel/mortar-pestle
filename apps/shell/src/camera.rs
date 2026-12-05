@@ -47,7 +47,7 @@ use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
 use iced::time::Instant;
 use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, window};
 use mp_ui::motion::{EFFECTS, Motion, SPATIAL, SPATIAL_FAST, Tween};
-use mp_ui::style::{DISABLED, SPACE_50, SPACE_100, HEADER, ICON, ICON_XL, LINE_TIGHT, SMALL, TITLE};
+use mp_ui::style::{DISABLED, HEADER, ICON, ICON_XL, LINE_TIGHT, SMALL, SPACE_50, SPACE_100, TITLE};
 use mp_ui::turned::{self, Flat};
 use mp_ui::{MEDIUM, icon, pic, scroll};
 use tiny_skia::{FillRule, FilterQuality, IntSize, Paint, PathBuilder, Pixmap, PixmapPaint, Stroke, Transform};
@@ -1121,7 +1121,19 @@ mod tests {
     #[ignore = "MP_CAMERA_PHOTOS=<folder> cargo test --release -p mp-shell photos -- --ignored"]
     fn photos() {
         let dir = std::env::var("MP_CAMERA_PHOTOS").expect("MP_CAMERA_PHOTOS: a folder");
-        let look = Look { mode: 0, screen: Screen::Mode("Ready"), aim: true, wait: false, flash: true, locked: false, off: Vec::new(), lamp: true, middle: Point::ORIGIN, accent: Color::from_rgb8(0xf8, 0xb6, 0xb5), on_accent: Color::from_rgb8(0x61, 0x33, 0x33) };
+        let look = Look {
+            mode: 0,
+            screen: Screen::Mode("Ready"),
+            aim: true,
+            wait: false,
+            flash: true,
+            locked: false,
+            off: Vec::new(),
+            lamp: true,
+            middle: Point::ORIGIN,
+            accent: Color::from_rgb8(0xf8, 0xb6, 0xb5),
+            on_accent: Color::from_rgb8(0x61, 0x33, 0x33),
+        };
         let camera = Camera { look, fit: fit(398.0), width: 398.0, on: Box::new(|_| None::<()>) };
         let mut tree = Widget::<(), Theme, Renderer>::state(&camera);
         let st = tree.downcast_mut::<State>();

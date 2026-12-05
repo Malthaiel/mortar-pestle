@@ -42,7 +42,7 @@ use super::store::Marks;
 use crate::colours::Colours;
 use crate::menu::{Body, Reply};
 use crate::motion::{self, Tween};
-use crate::style::{self, BODY, CONTROL, CORNER_FULL, CORNER_MEDIUM, CORNER_SMALL, HOVER, PRESS, SPACE_50, SPACE_150, SMALL};
+use crate::style::{self, BODY, CONTROL, CORNER_FULL, CORNER_MEDIUM, CORNER_SMALL, HOVER, PRESS, SMALL, SPACE_50, SPACE_150};
 use mp_ui::press::Corners;
 use mp_ui::words::width_in;
 
@@ -356,7 +356,15 @@ impl Body for Calendar {
         let shade = |colour: Color, a: f32| Color { a: colour.a * a, ..colour };
         let face = |spot: Spot, bounds: Rectangle| renderer::Quad { bounds, border: Border { radius: s.corners[spot.index()].radius(now), ..Default::default() }, ..Default::default() };
         // Material's state layer, in the spot's ink: at once, as `press::button`'s.
-        let layer = |spot: Spot| if s.held == Some(spot) { PRESS } else if s.over == Some(spot) { HOVER } else { 0.0 };
+        let layer = |spot: Spot| {
+            if s.held == Some(spot) {
+                PRESS
+            } else if s.over == Some(spot) {
+                HOVER
+            } else {
+                0.0
+            }
+        };
 
         // The header: faceless, only the state layers; each arrow's picture centred.
         for spot in SPOTS {
@@ -396,7 +404,13 @@ impl Body for Calendar {
             let a = shown_alpha * if (day.0, day.1) == s.shown { 1.0 } else { style::DISABLED };
             let picked = self.picked == Some(day);
             let today = day == self.today && !picked;
-            let ink = if picked { colours.on_primary } else if today { colours.on_secondary_container } else { colours.on_surface };
+            let ink = if picked {
+                colours.on_primary
+            } else if today {
+                colours.on_secondary_container
+            } else {
+                colours.on_surface
+            };
             if picked || today {
                 renderer.fill_quad(face(spot, r), shade(if picked { colours.primary } else { colours.secondary_container }, a));
             }

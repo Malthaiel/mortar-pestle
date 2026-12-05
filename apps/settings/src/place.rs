@@ -99,10 +99,13 @@ impl Place {
             return Task::none();
         }
         self.doing = Some(Doing::Looking);
-        mp_ui::off(move || (q.clone(), search(&q)), |got| match got {
-            Some((q, found)) => Message::Towns(q, found),
-            None => Message::Towns(String::new(), Err("The place search stopped")),
-        })
+        mp_ui::off(
+            move || (q.clone(), search(&q)),
+            |got| match got {
+                Some((q, found)) => Message::Towns(q, found),
+                None => Message::Towns(String::new(), Err("The place search stopped")),
+            },
+        )
     }
 
     /// Photon's answer, if it is for the words in the box.

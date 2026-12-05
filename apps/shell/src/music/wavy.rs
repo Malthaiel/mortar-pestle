@@ -23,7 +23,7 @@ use iced::widget::{container, row, text};
 use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, window};
 use mp_ui::colours::Colours;
 use mp_ui::motion::{self, Tween};
-use mp_ui::style::{SPACE_100, LINE_TIGHT, SMALL};
+use mp_ui::style::{LINE_TIGHT, SMALL, SPACE_100};
 use tiny_skia::{FillRule, LineCap, Paint, Path, PathBuilder, Pixmap, Stroke, Transform};
 
 use crate::music::now::{self, Command, Now};

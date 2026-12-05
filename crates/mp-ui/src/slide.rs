@@ -117,7 +117,10 @@ impl<Message> Widget<Message, Theme, Renderer> for Slide<'_, Message> {
         // A page filling its place: the slide fills it, so a row lays it out after its
         // fixed parts and the page gets the room they leave (the big window's big box).
         let fill = |l: Length| if l == Length::Fill { Length::Fill } else { Length::Shrink };
-        self.pages.iter().map(|p| p.as_widget().size_hint()).fold(Size::new(Length::Shrink, Length::Shrink), |a, p| Size::new(if a.width == Length::Fill { a.width } else { fill(p.width) }, if a.height == Length::Fill { a.height } else { fill(p.height) }))
+        self.pages
+            .iter()
+            .map(|p| p.as_widget().size_hint())
+            .fold(Size::new(Length::Shrink, Length::Shrink), |a, p| Size::new(if a.width == Length::Fill { a.width } else { fill(p.width) }, if a.height == Length::Fill { a.height } else { fill(p.height) }))
     }
 
     fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &layout::Limits) -> layout::Node {

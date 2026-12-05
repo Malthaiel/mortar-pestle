@@ -16,7 +16,7 @@ use mp_ui::bar::SLOT;
 use mp_ui::drag::{self, Reorder};
 use mp_ui::pic;
 use mp_ui::press::{self, Look};
-use mp_ui::style::{BODY, SPACE_50, SPACE_100, SPACE_150, SPACE_25, ICON, ICON_LG, LINE_TIGHT, PANEL_PAD, CORNER_MEDIUM, CORNER_EXTRA_LARGE_INCREASED, CORNER_EXTRA_SMALL, SMALL, TITLE};
+use mp_ui::style::{BODY, CORNER_EXTRA_LARGE_INCREASED, CORNER_EXTRA_SMALL, CORNER_MEDIUM, ICON, ICON_LG, LINE_TIGHT, PANEL_PAD, SMALL, SPACE_25, SPACE_50, SPACE_100, SPACE_150, TITLE};
 
 use crate::music::library::{self, Album};
 use crate::music::playlist::Target;
@@ -282,7 +282,15 @@ impl Library {
     /// playlist), its face rounding while it is held; lifted, it floats on Material's
     /// lifted row (`drag::Reorder::lift`, Material Look step 4). `face(i, ink)`: the row's
     /// words and pictures, `ink` on a coloured face (playing or lifted), else its own.
-    pub fn list<'a>(&'a self, n: usize, rest: Option<usize>, face: impl Fn(usize, Option<Color>) -> Element<'a, Message>, pick: impl Fn(usize) -> Option<Message>, menu: impl Fn(usize) -> Option<Message>, drag: bool) -> Element<'a, Message> {
+    pub fn list<'a>(
+        &'a self,
+        n: usize,
+        rest: Option<usize>,
+        face: impl Fn(usize, Option<Color>) -> Element<'a, Message>,
+        pick: impl Fn(usize) -> Option<Message>,
+        menu: impl Fn(usize) -> Option<Message>,
+        drag: bool,
+    ) -> Element<'a, Message> {
         let c = self.colours;
         let lifted = match self.held {
             Some(Held::Row(i)) if drag => Some(i),

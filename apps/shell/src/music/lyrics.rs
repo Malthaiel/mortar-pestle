@@ -12,14 +12,14 @@ use iced::advanced::layout::{self, Layout};
 use iced::advanced::text::{self, Renderer as _};
 use iced::advanced::widget::{Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
-use mp_ui::paint::quad;
 use iced::alignment::Vertical;
 use iced::gradient::Linear;
 use iced::time::Instant;
 use iced::{Background, Color, Element, Event, Length, Pixels, Point, Radians, Rectangle, Renderer, Size, Theme, window};
 use mp_ui::colours::Colours;
 use mp_ui::motion::{self, Tween};
-use mp_ui::style::{BODY, SPACE_50, SPACE_150, LINE};
+use mp_ui::paint::quad;
+use mp_ui::style::{BODY, LINE, SPACE_50, SPACE_150};
 
 use crate::music::now::{self, Command, Now};
 use crate::music::words::{Line, Words};

@@ -111,7 +111,7 @@ pub fn codes(key: Physical) -> Option<(i32, i32)> {
         Code::NumpadEnter => (0x0d, 0x68),
         Code::NumpadEqual => (0x00, 0x7d), // no Windows code
         Code::NumpadMultiply => (0x6a, 0x3f),
-        Code::NumpadParenLeft => (0x00, 0xbb), // no Windows code
+        Code::NumpadParenLeft => (0x00, 0xbb),  // no Windows code
         Code::NumpadParenRight => (0x00, 0xbc), // no Windows code
         Code::NumpadSubtract => (0x6d, 0x52),
         Code::Escape => (0x1b, 0x09),
@@ -141,10 +141,10 @@ pub fn codes(key: Physical) -> Option<(i32, i32)> {
         Code::AudioVolumeMute => (0xad, 0x79),
         Code::AudioVolumeUp => (0xaf, 0x7b),
         Code::WakeUp => (0x00, 0x97), // no Windows code
-        Code::Again => (0x00, 0x89), // no Windows code
-        Code::Copy => (0x00, 0x8d), // no Windows code
-        Code::Cut => (0x00, 0x91), // no Windows code
-        Code::Find => (0x00, 0x90), // no Windows code
+        Code::Again => (0x00, 0x89),  // no Windows code
+        Code::Copy => (0x00, 0x8d),   // no Windows code
+        Code::Cut => (0x00, 0x91),    // no Windows code
+        Code::Find => (0x00, 0x90),   // no Windows code
         Code::Open => (0x2b, 0x8e),
         Code::Paste => (0x00, 0x8f), // no Windows code
         Code::Select => (0x29, 0x8c),
@@ -172,7 +172,8 @@ pub fn codes(key: Physical) -> Option<(i32, i32)> {
         Code::F21 => (0x84, 0xc7),
         Code::F22 => (0x85, 0xc8),
         Code::F23 => (0x86, 0xc9),
-        Code::F24 => (0x87, 0xca),        _ => return None,
+        Code::F24 => (0x87, 0xca),
+        _ => return None,
     })
 }
 

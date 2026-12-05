@@ -150,16 +150,7 @@ fn deleted(p: &Part) -> impl Iterator<Item = Day> + '_ {
 fn item(at: usize, p: &Part, first: Option<When>, by: i64, repeats: bool) -> Item {
     let shift = |w: When| When { day: ics::plus(w.day, by), ..w };
     let end = p.get("DTEND").and_then(ics::when);
-    Item {
-        at,
-        task: p.kind == "VTODO",
-        name: p.text("SUMMARY").unwrap_or_default(),
-        start: first.map(shift),
-        end: end.map(shift),
-        done: p.get("STATUS") == Some("COMPLETED"),
-        repeats,
-        remind: reminders(p, first, end),
-    }
+    Item { at, task: p.kind == "VTODO", name: p.text("SUMMARY").unwrap_or_default(), start: first.map(shift), end: end.map(shift), done: p.get("STATUS") == Some("COMPLETED"), repeats, remind: reminders(p, first, end) }
 }
 
 /// A block's reminders (`VALARM`s) in minutes from its start: one counted from its end
@@ -267,9 +258,7 @@ impl Store {
             let Some(first) = start(p).filter(|_| task || p.kind == "VEVENT") else { continue };
             let rule = run(p);
             let here = match rule {
-                Some(rule) => {
-                    rule.falls_on(first.day, day) && !deleted(p).any(|d| d == day) && !changed.contains(&(p.get("UID").unwrap_or_default(), day))
-                }
+                Some(rule) => rule.falls_on(first.day, day) && !deleted(p).any(|d| d == day) && !changed.contains(&(p.get("UID").unwrap_or_default(), day)),
                 None => first.day == day,
             };
             if !here {

@@ -23,8 +23,8 @@ use iced::widget::{Container, Image, Text, container, image, text};
 use iced::{Alignment, Color, Element, Event, Length, Padding, Pixels, Rectangle, Renderer, Size, Theme, border, window};
 
 use crate::colours::Colours;
-use crate::motion::{self, Tween};
 use crate::icon::Pair;
+use crate::motion::{self, Tween};
 use crate::paint::mix;
 use crate::style::{CORNER_FULL, HOVER, LABEL_LARGE, SPACE_200, SPACE_300};
 

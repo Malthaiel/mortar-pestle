@@ -21,8 +21,8 @@ use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, Sender};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use out::{Heard, Out};
 use mp_music::spot::{Repeat, Spot};
+use out::{Heard, Out};
 use song::{Song, Tags};
 use web::{Fetched, Found};
 
@@ -587,7 +587,10 @@ fn main() {
         libc::sigemptyset(&mut set);
         libc::sigaddset(&mut set, libc::SIGTERM);
         libc::sigaddset(&mut set, libc::SIGINT);
-        #[allow(clippy::disallowed_methods, reason = "the stop signals of a program with no window, read by its own poll through a signalfd: mp_ui::signals is the windowed apps' listener, and mp-ui needs a drawing engine (mp-replay keeps the same line)")]
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "the stop signals of a program with no window, read by its own poll through a signalfd: mp_ui::signals is the windowed apps' listener, and mp-ui needs a drawing engine (mp-replay keeps the same line)"
+        )]
         libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut());
         libc::signalfd(-1, &set, libc::SFD_CLOEXEC)
     };

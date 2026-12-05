@@ -22,15 +22,15 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::sync::Arc;
 
-use iced::widget::{Column, Id, column, container, image, mouse_area, row, space, stack, text};
 use iced::border;
+use iced::widget::{Column, Id, column, container, image, mouse_area, row, space, stack, text};
 use iced::{Alignment, Element, Length, Size, Subscription, Task, keyboard, mouse, window};
 use mp_ui::bar::{self, Bar};
 use mp_ui::colours::{self, Colours};
 use mp_ui::icon::Pair;
 use mp_ui::keys::{self, Bind, Combo, Key, Mods};
 use mp_ui::press::{self, Look};
-use mp_ui::style::{BODY, SPACE_50, SPACE_100, SPACE_150, SPACE_200, SPACE_25, HEADER, ICON, ICON_LG, LINE_TIGHT, PANEL_PAD, CORNER_FULL, CORNER_MEDIUM, CORNER_EXTRA_LARGE_INCREASED, CORNER_EXTRA_SMALL, DISABLED, SMALL};
+use mp_ui::style::{BODY, CORNER_EXTRA_LARGE_INCREASED, CORNER_EXTRA_SMALL, CORNER_FULL, CORNER_MEDIUM, DISABLED, HEADER, ICON, ICON_LG, LINE_TIGHT, PANEL_PAD, SMALL, SPACE_25, SPACE_50, SPACE_100, SPACE_150, SPACE_200};
 use mp_ui::time::region;
 use mp_ui::{FONT_TTF, MEDIUM, ask, empty, keycap, parts, pic, scroll, search, see, slider, switch};
 
@@ -267,7 +267,11 @@ struct Recording {
 /// The box asking before a change.
 enum Asking {
     /// `combo` is `other`'s: replace it (`other` left with no key)?
-    Clash { row: usize, combo: Combo, other: usize },
+    Clash {
+        row: usize,
+        combo: Combo,
+        other: usize,
+    },
     ResetAll,
 }
 
@@ -764,7 +768,8 @@ impl Settings {
         let rows = TABS.iter().zip(&self.pages).enumerate().map(|(i, (&(tab, name, note), picture))| {
             let lit = tab == self.tab;
             let face = if lit { c.primary } else { c.secondary_container };
-            let dot = container(image(picture.get(lit)).width(ICON_LG as f32).height(ICON_LG as f32)).center(circle).style(move |_| container::Style { background: Some(face.into()), border: border::rounded(CORNER_FULL), ..Default::default() });
+            let dot =
+                container(image(picture.get(lit)).width(ICON_LG as f32).height(ICON_LG as f32)).center(circle).style(move |_| container::Style { background: Some(face.into()), border: border::rounded(CORNER_FULL), ..Default::default() });
             let words = column![text(name).size(BODY).line_height(LINE_TIGHT).color(c.on_surface), text(note).size(SMALL).line_height(LINE_TIGHT).color(c.on_surface_variant)];
             let inside = row![dot, words].spacing(SPACE_150).align_y(Alignment::Center).width(Length::Fill);
             let rest = if lit { [CORNER_EXTRA_LARGE_INCREASED; 4] } else { press::joined(i, TABS.len(), CORNER_EXTRA_SMALL) };
@@ -861,13 +866,7 @@ impl Settings {
         .spacing(SPACE_25);
         let clock = self.pick_row("Clock format", "How times are shown across the shell", 0, CLOCK_CHOICES);
         let time = column![self.joined(clock, 0, 2, None), self.joined(named("Time zone", self.zone.as_str(), &c), 1, 2, None)].spacing(SPACE_25);
-        let sections = column![
-            section("Language", self.joined(language, 0, 1, None), &c),
-            section("Weather", self.weather_place(), &c),
-            section("Units", units, &c),
-            section("Time & date", time, &c),
-        ]
-        .spacing(SPACE_200);
+        let sections = column![section("Language", self.joined(language, 0, 1, None), &c), section("Weather", self.weather_place(), &c), section("Units", units, &c), section("Time & date", time, &c),].spacing(SPACE_200);
         column![text("Language & region").size(HEADER).line_height(LINE_TIGHT).color(c.on_surface), scroll::list(sections, c).height(Length::Fill)].spacing(SPACE_100).into()
     }
 

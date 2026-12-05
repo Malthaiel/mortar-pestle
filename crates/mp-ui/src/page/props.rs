@@ -247,7 +247,9 @@ mod tests {
 
     #[test]
     fn reads_the_shapes_pages_hold() {
-        let p = read("aliases:\n  - Box Test\n  - \"Second: Name\"\ntags: [a, 'b, c']\nStatus: in-progress # a note\nCount: 42\nDone: true\nEmpty:\nSource: \"[[Test 1 Text]]\"\nNested:\n  a: 1\n  b: [x]\nList at key:\n- one\n- two\nText: |\n  line one\n  line two\n\"Quoted key\": 1.5\n");
+        let p = read(
+            "aliases:\n  - Box Test\n  - \"Second: Name\"\ntags: [a, 'b, c']\nStatus: in-progress # a note\nCount: 42\nDone: true\nEmpty:\nSource: \"[[Test 1 Text]]\"\nNested:\n  a: 1\n  b: [x]\nList at key:\n- one\n- two\nText: |\n  line one\n  line two\n\"Quoted key\": 1.5\n",
+        );
         let keys: Vec<&str> = p.iter().map(|p| p.key.as_str()).collect();
         assert_eq!(keys, ["aliases", "tags", "Status", "Count", "Done", "Empty", "Source", "Nested", "List at key", "Text", "Quoted key"]);
         assert_eq!(p[0].value, Value::List(vec![text("Box Test"), text("Second: Name")]));

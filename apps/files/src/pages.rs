@@ -12,7 +12,7 @@ use mp_ui::drag::{self, Reorder};
 use mp_ui::drop::{self, Item};
 use mp_ui::icon::Pair;
 use mp_ui::pill::{self, Highlight};
-use mp_ui::style::{BODY, SPACE_50, SPACE_100, SPACE_150, SPACE_200, ICON, LINE_TIGHT, CORNER_MEDIUM, SMALL, TITLE_SMALL};
+use mp_ui::style::{BODY, CORNER_MEDIUM, ICON, LINE_TIGHT, SMALL, SPACE_50, SPACE_100, SPACE_150, SPACE_200, TITLE_SMALL};
 
 use crate::acts::{key, name_note};
 use crate::ops::{Kind, Pick};
@@ -68,7 +68,8 @@ impl Files {
                 })
                 .collect()
         };
-        let plain = Reorder::new(draw(false)).pinned(fixed).lift(c.primary, drag::ROW_CORNER, drag::ROW_LEVEL).on_drag(move |i| Message::Lift(id, i), move |from, to| Message::MovePin(id, from.saturating_sub(fixed), to.saturating_sub(fixed)));
+        let plain =
+            Reorder::new(draw(false)).pinned(fixed).lift(c.primary, drag::ROW_CORNER, drag::ROW_LEVEL).on_drag(move |i| Message::Lift(id, i), move |from, to| Message::MovePin(id, from.saturating_sub(fixed), to.saturating_sub(fixed)));
         // Material's drawer headline: title small, `on_surface_variant`, in line with the rows' pictures.
         let title = container(text("File Explorer").size(TITLE_SMALL.size).font(TITLE_SMALL.font()).line_height(Pixels(TITLE_SMALL.line)).color(c.on_surface_variant)).height(bar::THICK).padding([0.0, SPACE_200]).align_y(Alignment::Center);
         column![title, Highlight::new(plain, Reorder::new(draw(true)), here, None, &c).off(w.lifted.is_some())].spacing(SPACE_100).into()

@@ -76,9 +76,7 @@ fn argv() -> (c_int, *mut *mut c_char) {
     static ARGS: OnceLock<usize> = OnceLock::new();
     let count = std::env::args_os().count();
     let ptr = *ARGS.get_or_init(|| {
-        let mut v: Vec<*mut c_char> = std::env::args_os()
-            .map(|a| CString::new(a.into_encoded_bytes()).unwrap_or_default().into_raw())
-            .collect();
+        let mut v: Vec<*mut c_char> = std::env::args_os().map(|a| CString::new(a.into_encoded_bytes()).unwrap_or_default().into_raw()).collect();
         v.push(std::ptr::null_mut());
         Box::leak(v.into_boxed_slice()).as_mut_ptr() as usize
     });

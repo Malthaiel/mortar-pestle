@@ -16,7 +16,7 @@ use iced::widget::{column, container, image, mouse_area, row, space, text};
 use iced::{Alignment, Color, Element, Length, Task, mouse};
 use mp_ui::bar;
 use mp_ui::scroll::{clear, margin};
-use mp_ui::style::{SPACE_100, SPACE_150, ICON_LG, LINE_TIGHT, TITLE};
+use mp_ui::style::{ICON_LG, LINE_TIGHT, SPACE_100, SPACE_150, TITLE};
 
 use crate::music::page;
 use crate::music::playlist::Target;

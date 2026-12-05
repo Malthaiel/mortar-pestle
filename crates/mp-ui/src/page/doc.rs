@@ -43,7 +43,11 @@ pub enum Inline {
     Run(Run),
     /// `![[a.png|300]]`, `![a](a.png)`: its link, the width asked, its words (the name
     /// as written: what shows while it is a page, `![[Note]]`, not a picture).
-    Picture { link: usize, width: Option<f32>, words: String },
+    Picture {
+        link: usize,
+        width: Option<f32>,
+        words: String,
+    },
 }
 
 pub type Line = Vec<Inline>;
@@ -52,18 +56,39 @@ pub type Line = Vec<Inline>;
 pub enum Block {
     Para(Line),
     /// `at`: the page's headings counted in order (`Doc::headings`).
-    Heading { level: u8, line: Line, at: usize },
-    List { start: Option<u64>, items: Vec<Item> },
+    Heading {
+        level: u8,
+        line: Line,
+        at: usize,
+    },
+    List {
+        start: Option<u64>,
+        items: Vec<Item>,
+    },
     Quote(Vec<Block>),
     /// `at`: the page's code blocks counted in order (the copy button's).
-    Code { text: String, at: usize },
+    Code {
+        text: String,
+        at: usize,
+    },
     /// `at`: the page's tables counted in order.
-    Table { align: Vec<Alignment>, head: Vec<Line>, rows: Vec<Vec<Line>>, at: usize },
+    Table {
+        align: Vec<Alignment>,
+        head: Vec<Line>,
+        rows: Vec<Vec<Line>>,
+        at: usize,
+    },
     Rule,
     /// `> [!kind]+ Title` (piece C): its kind as Obsidian keys it (lower case, spaces as
     /// `-`), its title, whether it folds (`+` open, `-` shut) and its blocks; `at`: the
     /// page's callouts counted in order (its fold's).
-    Callout { kind: String, title: Line, fold: Option<bool>, blocks: Vec<Block>, at: usize },
+    Callout {
+        kind: String,
+        title: Line,
+        fold: Option<bool>,
+        blocks: Vec<Block>,
+        at: usize,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]

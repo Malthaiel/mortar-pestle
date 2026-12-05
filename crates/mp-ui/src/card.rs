@@ -32,7 +32,7 @@ use iced::widget::{Container, Stack, container};
 use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector};
 
 use crate::colours::Colours;
-use crate::style::{SPACE_50, SPACE_100, SPACE_150, CORNER_MEDIUM, SECTION_CORNER};
+use crate::style::{CORNER_MEDIUM, SECTION_CORNER, SPACE_50, SPACE_100, SPACE_150};
 
 /// `inside` (sized and padded by the caller) on the section's card.
 pub fn section<'a, Message: 'a>(inside: Container<'a, Message>, c: &Colours) -> Container<'a, Message> {

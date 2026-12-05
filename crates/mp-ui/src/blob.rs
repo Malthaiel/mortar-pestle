@@ -123,7 +123,13 @@ impl Shadow {
     /// v6.12.0 `qquickmultieffect.cpp`).
     pub fn new(strength: f32, blur_max: f32) -> Self {
         let strength = strength.clamp(0.0, 1.0);
-        let level = if blur_max > 32.0 { 3 } else if blur_max > 16.0 { 2 } else { 1 };
+        let level = if blur_max > 32.0 {
+            3
+        } else if blur_max > 16.0 {
+            2
+        } else {
+            1
+        };
         let lod = (blur_max / 64.0).sqrt() * 1.2 - 0.2;
         let mut weight = [0.0f32; 6];
         for (i, w) in weight.iter_mut().enumerate() {
@@ -649,10 +655,7 @@ impl Scene {
             }
             // How close each side is to the frame's inner edge (blob.frag's distX0..distY1).
             let near = |a: f32, b: f32| 1.0 - smoothstep(0.0, k, a).min(smoothstep(0.0, k, b));
-            r.prox = (
-                near((r.cx + r.shx) - (ix - iw), (ix + iw) - (r.cx - r.shx)),
-                near((r.cy + r.shy) - (iy - ih), (iy + ih) - (r.cy - r.shy)),
-            );
+            r.prox = (near((r.cx + r.shx) - (ix - iw), (ix + iw) - (r.cx - r.shx)), near((r.cy + r.shy) - (iy - ih), (iy + ih) - (r.cy - r.shy)));
         }
         Self { frame: *frame, rects }
     }
@@ -900,12 +903,7 @@ mod tests {
     #[test]
     fn less_covers_the_rest_once() {
         let b = Rectangle { x: 0.0, y: 0.0, width: 100.0, height: 80.0 };
-        for a in [
-            Rectangle { x: 30.0, y: 20.0, width: 40.0, height: 30.0 },
-            Rectangle { x: -10.0, y: -10.0, width: 50.0, height: 200.0 },
-            Rectangle { x: 200.0, y: 0.0, width: 10.0, height: 10.0 },
-            b,
-        ] {
+        for a in [Rectangle { x: 30.0, y: 20.0, width: 40.0, height: 30.0 }, Rectangle { x: -10.0, y: -10.0, width: 50.0, height: 200.0 }, Rectangle { x: 200.0, y: 0.0, width: 10.0, height: 10.0 }, b] {
             let rest = less(b, &[a]);
             for y in 0..80 {
                 for x in 0..100 {

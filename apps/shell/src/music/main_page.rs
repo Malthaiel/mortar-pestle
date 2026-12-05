@@ -24,10 +24,10 @@ use iced::{Alignment, Element, Length, Padding, Task, mouse};
 use mp_ui::bar::{self, Bar};
 use mp_ui::drop::{self, Item, Pair};
 use mp_ui::measured::measured;
+use mp_ui::motion;
 use mp_ui::pic;
 use mp_ui::press::{self, Look, Width};
-use mp_ui::motion;
-use mp_ui::style::{BODY, CONTROL_LG, SPACE_50, SPACE_100, SPACE_150, ICON, ICON_LG, LINE_TIGHT, CORNER_FULL, CORNER_MEDIUM, CORNER_SMALL, SMALL, TITLE};
+use mp_ui::style::{BODY, CONTROL_LG, CORNER_FULL, CORNER_MEDIUM, CORNER_SMALL, ICON, ICON_LG, LINE_TIGHT, SMALL, SPACE_50, SPACE_100, SPACE_150, TITLE};
 
 use crate::music::library::{Album, Playlist};
 use crate::music::now::{self, Command, Repeat};
@@ -94,15 +94,7 @@ pub struct Player([[image::Handle; 2]; 7], [image::Handle; 3]);
 
 impl Player {
     pub fn new(c: &mp_ui::colours::Colours) -> Self {
-        let svgs: [&[u8]; 7] = [
-            pic!("bx-shuffle"),
-            pic!("bx-skip-previous"),
-            pic!("bx-play"),
-            pic!("bx-pause"),
-            pic!("bx-skip-next"),
-            pic!("bx-repeat"),
-            pic!("bx-repeat-one"),
-        ];
+        let svgs: [&[u8]; 7] = [pic!("bx-shuffle"), pic!("bx-skip-previous"), pic!("bx-play"), pic!("bx-pause"), pic!("bx-skip-next"), pic!("bx-repeat"), pic!("bx-repeat-one")];
         // Each player picture `ink` on its `wash` button, `on_accent` on an `accent` one.
         Self(svgs.map(|d| [c.on_surface, c.on_primary].map(|colour| mp_ui::icon::svg(d, ICON_LG, colour))), crate::speaker_pictures().map(|d| mp_ui::icon::svg(d, ICON, c.on_surface)))
     }

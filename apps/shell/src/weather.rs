@@ -18,7 +18,6 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use iced::Task;
 
-
 /// Noctalia's `refresh_minutes` default.
 const EVERY: Duration = Duration::from_secs(30 * 60);
 /// Noctalia's first retry after a failed ask, and its longest.

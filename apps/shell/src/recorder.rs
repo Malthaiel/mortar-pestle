@@ -38,7 +38,7 @@ use mp_ui::bar::{self, Bar};
 use mp_ui::icon::{self, Pair};
 use mp_ui::measured::measured;
 use mp_ui::press::{self, Look, Width};
-use mp_ui::style::{BODY, CONTROL, DISABLED, SPACE_50, SPACE_100, SPACE_150, ICON, ICON_LG, LINE_TIGHT, CORNER_FULL, CORNER_MEDIUM, CORNER_SMALL, SECTION_GAP, SMALL};
+use mp_ui::style::{BODY, CONTROL, CORNER_FULL, CORNER_MEDIUM, CORNER_SMALL, DISABLED, ICON, ICON_LG, LINE_TIGHT, SECTION_GAP, SMALL, SPACE_50, SPACE_100, SPACE_150};
 use mp_ui::{MEDIUM, card, pic, scroll};
 
 use crate::capture::{self, Shot};
@@ -53,7 +53,9 @@ const ROWS: f32 = 3.0;
 #[derive(Debug, Clone)]
 pub enum Tool {
     /// A recording of the whole screen, or of an area picked first.
-    Record { region: bool },
+    Record {
+        region: bool,
+    },
     Pause,
     Stop,
     /// Save Clip: the instant replay's last stretch.

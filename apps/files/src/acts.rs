@@ -13,10 +13,10 @@ use iced::widget::operation;
 use iced::{Point, Rectangle, Task, window};
 use mp_ui::style::SPACE_50;
 
-use mp_ui::bin::{self, Binned};
 use crate::ops::{self, Kind, News, Pick};
 use crate::recents::{self, Act, Line, Then};
 use crate::{Ask, Band, DRAG_PICTURE, DRAG_PICTURES, DRAG_REST, DRAG_SLIP, Do, Drag, EDGE, Files, GRID, Message, Page, Press, ROWS, Spot, Target, Win, grid_cells, kind_picture, row_height};
+use mp_ui::bin::{self, Binned};
 use mp_ui::open;
 
 pub struct Job {

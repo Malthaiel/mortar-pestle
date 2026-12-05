@@ -29,9 +29,9 @@ use iced::time::Instant;
 use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector, border, window};
 
 use crate::colours::Colours;
-use mp_ui::elevation;
 use crate::motion::{self, Tween};
 use crate::style;
+use mp_ui::elevation;
 
 const PAD: f32 = style::MENU_PAD;
 /// A floating panel is raised to Material's menu level; the surface holds the card and

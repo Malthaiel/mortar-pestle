@@ -27,12 +27,7 @@ pub fn save(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> io::Result<()> {
     // Its own side file: two saves of one file at once never write into the same one.
     static N: AtomicU32 = AtomicU32::new(0);
     let side = dir.join(format!(".{}.{}-{}.new", name.to_string_lossy(), std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
-    let done = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&side)
-        .and_then(|mut f| f.write_all(bytes.as_ref()).and_then(|()| f.sync_all()))
-        .and_then(|()| fs::rename(&side, &path));
+    let done = OpenOptions::new().write(true).create_new(true).open(&side).and_then(|mut f| f.write_all(bytes.as_ref()).and_then(|()| f.sync_all())).and_then(|()| fs::rename(&side, &path));
     if done.is_err() {
         let _ = fs::remove_file(&side);
     }

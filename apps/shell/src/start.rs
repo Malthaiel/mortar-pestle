@@ -13,8 +13,8 @@ use iced::alignment::Vertical;
 use iced::keyboard::{self, Key, key::Named};
 use iced::time::Instant;
 use iced::{Color, Event, Font, Point, Rectangle, Renderer, Size, border, mouse, window};
-use mp_ui::pic;
 use mp_ui::empty;
+use mp_ui::pic;
 use mp_ui::sort::score;
 
 use crate::apps::App;
@@ -22,9 +22,9 @@ use crate::colours::Colours;
 use crate::icon;
 use crate::menu::{Body, Reply};
 use crate::motion::{self, Tween};
-use mp_ui::words::width_in as width;
-use crate::style::{BODY, CONTROL, CONTROL_SM, SPACE_50, SPACE_100, SPACE_150, HOVER, ICON, ICON_LG, ICON_SM, LINE_TIGHT, CORNER_FULL, CORNER_LARGE, SMALL};
+use crate::style::{BODY, CONTROL, CONTROL_SM, CORNER_FULL, CORNER_LARGE, HOVER, ICON, ICON_LG, ICON_SM, LINE_TIGHT, SMALL, SPACE_50, SPACE_100, SPACE_150};
 use crate::{BOLD, MEDIUM};
+use mp_ui::words::width_in as width;
 
 /// Rows shown before the wheel scrolls (Windows' `maxShown`).
 const ROWS: usize = 7;

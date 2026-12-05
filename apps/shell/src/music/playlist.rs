@@ -486,9 +486,7 @@ impl Library {
         let side = page::ROW_COVER;
         match pic {
             Some(p) => image(p.clone()).width(side).height(side).into(),
-            None => {
-                mp_ui::cover::blank(space(), side, self.row_corner(), &self.colours)
-            }
+            None => mp_ui::cover::blank(space(), side, self.row_corner(), &self.colours),
         }
     }
 

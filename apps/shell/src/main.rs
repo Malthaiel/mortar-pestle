@@ -43,8 +43,8 @@ mod popups;
 mod record;
 mod recorder;
 mod right;
-mod share;
 mod shapes;
+mod share;
 mod side;
 mod sound;
 mod start;
@@ -69,8 +69,8 @@ use iced_wayland_subscriber::{ExWlOutputInfo, OutputId};
 use colours::Colours;
 use menu::{Menu, MenuEvent};
 use mp_ui::measured::measured;
-use mp_ui::pic;
 use mp_ui::paint::mix;
+use mp_ui::pic;
 use mp_ui::{BOLD, FONT_TTF, MEDIUM, colours, icon, motion, style};
 use serde_json::json;
 use workspaces::Workspaces;
@@ -135,17 +135,7 @@ fn speaker_pictures() -> [&'static [u8]; 3] {
 /// The weather's sky, in `weather::Sky`'s order: the Boxicon nearest each of Noctalia's
 /// weather glyphs.
 fn weather_pictures() -> [&'static [u8]; 9] {
-    [
-        pic!("bx-sun"),
-        pic!("bx-moon"),
-        pic!("bx-cloud-sun"),
-        pic!("bx-moon-stars"),
-        pic!("bx-cloud"),
-        pic!("bx-cloud-fog"),
-        pic!("bx-cloud-rain"),
-        pic!("bx-cloud-snow"),
-        pic!("bx-cloud-lightning"),
-    ]
+    [pic!("bx-sun"), pic!("bx-moon"), pic!("bx-cloud-sun"), pic!("bx-moon-stars"), pic!("bx-cloud"), pic!("bx-cloud-fog"), pic!("bx-cloud-rain"), pic!("bx-cloud-snow"), pic!("bx-cloud-lightning")]
 }
 
 /// Which `speaker_pictures` picture a volume (1.0 = 100%) shows.
@@ -599,7 +589,6 @@ fn main() -> Result<(), iced_exwlshell::Error> {
         task
     };
     daemon(move || Shell::new(shell_events.clone()), || "mp-shell".to_string(), update, Shell::view)
-
         .subscription(Shell::subscription)
         .redraw_scope(redraws)
         // The big music window's name in its title strip (Music Window plan step 2).
@@ -2046,9 +2035,7 @@ impl Shell {
             let area = match pop {
                 // His picks 2026-10-30: the wheel turns the volume (Caelestia's bar),
                 // a middle-click mutes.
-                Pop::Sound => area
-                    .on_scroll(|delta| Message::Volume(audio::WHEEL * mp_ui::scroll::notches(delta)))
-                    .on_middle_press(Message::Mute),
+                Pop::Sound => area.on_scroll(|delta| Message::Volume(audio::WHEEL * mp_ui::scroll::notches(delta))).on_middle_press(Message::Mute),
                 _ => area,
             };
             measured(area, move |at| Message::ButtonAt(id, pop, at))

@@ -24,9 +24,9 @@ use std::time::Duration;
 use iced::time::Instant;
 use iced::widget::{column, container, image, row, space};
 use iced::{Element, Length, Point, Rectangle, Size, Subscription};
-use mp_ui::pic;
 use mp_ui::drop::{self, Item, Pair};
-use mp_ui::style::{CORNER_LARGE, SPACE_50, SPACE_100, SPACE_150, SPACE_200, ICON, ICON_XL, STROKE};
+use mp_ui::pic;
+use mp_ui::style::{CORNER_LARGE, ICON, ICON_XL, SPACE_50, SPACE_100, SPACE_150, SPACE_200, STROKE};
 use mp_ui::{ask, press};
 use serde_json::json;
 
@@ -273,7 +273,8 @@ impl Capture {
         let want = &self.want;
         let check = |icon: &Pair, label, picked, set| Item::Row(drop::Row { icon: icon.clone(), label, after: None, picked, pick: Out::Set(set) });
         let rows = if which == 0 {
-            let mut rows = vec![check(&p.sound, "Record Sound", self.sound, Set::RecordSound), check(&p.replay, SWITCHES[0], want.on, Set::ReplayOn), check(&p.sound, SWITCHES[1], want.sound, Set::ReplaySound), Item::Header("Replay Length")];
+            let mut rows =
+                vec![check(&p.sound, "Record Sound", self.sound, Set::RecordSound), check(&p.replay, SWITCHES[0], want.on, Set::ReplayOn), check(&p.sound, SWITCHES[1], want.sound, Set::ReplaySound), Item::Header("Replay Length")];
             rows.extend(LENGTHS.iter().zip(LENGTH_WORDS).map(|(&secs, label)| check(&p.length, label, want.secs == secs, Set::Length(secs))));
             rows.push(Item::Header("Replay Screen"));
             rows.extend(self.screens.iter().map(|(name, model, _)| check(&p.screen, model.as_str(), want.screen == *name, Set::Screen(name.clone()))));

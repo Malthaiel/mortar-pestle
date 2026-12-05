@@ -23,9 +23,9 @@ use mp_ui::colours::{self, Colours};
 use mp_ui::icon::Pair;
 use mp_ui::measured::measured;
 use mp_ui::pill::{self, Highlight};
-use mp_ui::{ask, scroll, search, see};
 use mp_ui::style::{BODY, SPACE_100};
 use mp_ui::{FONT_TTF, MEDIUM};
+use mp_ui::{ask, scroll, search, see};
 
 /// Search's column of tabs (`Metrics.side`, `driceroland/Search` `Design.swift`).
 const SIDE: f32 = 232.0;
@@ -148,11 +148,7 @@ enum Message {
 
 impl Browser {
     fn new(blank: bool) -> (Self, Task<Message>) {
-        let (_, open) = window::open(window::Settings {
-            transparent: true,
-            platform_specific: window::settings::PlatformSpecific { application_id: "mp-browser".into(), ..Default::default() },
-            ..Default::default()
-        });
+        let (_, open) = window::open(window::Settings { transparent: true, platform_specific: window::settings::PlatformSpecific { application_id: "mp-browser".into(), ..Default::default() }, ..Default::default() });
         let corner = (mp_ui::shape::window_corner() - CARD_GAP).max(0.0);
         let c = see::window(colours::load());
         let state = Browser {

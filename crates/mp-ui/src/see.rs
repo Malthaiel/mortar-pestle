@@ -34,16 +34,7 @@ pub fn solid() -> u8 {
 /// ground shows a little more solid than it (two see-through layers).
 pub fn window(mut c: Colours) -> Colours {
     let a = f32::from(solid()) / 100.0;
-    for ground in [
-        &mut c.surface,
-        &mut c.surface_dim,
-        &mut c.surface_bright,
-        &mut c.surface_container_lowest,
-        &mut c.surface_container_low,
-        &mut c.surface_container,
-        &mut c.surface_container_high,
-        &mut c.surface_container_highest,
-    ] {
+    for ground in [&mut c.surface, &mut c.surface_dim, &mut c.surface_bright, &mut c.surface_container_lowest, &mut c.surface_container_low, &mut c.surface_container, &mut c.surface_container_high, &mut c.surface_container_highest] {
         *ground = ground.scale_alpha(a);
     }
     c

@@ -13,8 +13,8 @@ use std::thread;
 use zbus::object_server::SignalEmitter;
 use zbus::{ObjectPath, OwnedVariant, Variant};
 
-use mp_music::spot::Repeat;
 use crate::{Ask, SHOWN, shown};
+use mp_music::spot::Repeat;
 
 pub const NAME: &str = "org.mpris.MediaPlayer2.mp_player";
 const PATH: &str = "/org/mpris/MediaPlayer2";

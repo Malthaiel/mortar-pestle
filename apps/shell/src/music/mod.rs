@@ -42,9 +42,9 @@ use mp_ui::colours::{self, Colours};
 use mp_ui::drag::Reorder;
 use mp_ui::drawer::{self, MUSIC};
 use mp_ui::measured::measured;
-use mp_ui::pic;
 use mp_ui::paint::mix;
-use mp_ui::style::{BODY, CONTROL, CORNER_FULL, FOCUS, SPACE_50, SPACE_100, SPACE_150, ICON, ICON_LG, ICON_SM, LINE_TIGHT};
+use mp_ui::pic;
+use mp_ui::style::{BODY, CONTROL, CORNER_FULL, FOCUS, ICON, ICON_LG, ICON_SM, LINE_TIGHT, SPACE_50, SPACE_100, SPACE_150};
 use mp_ui::{MEDIUM, cover, turned};
 
 use crate::hold::Hold;
@@ -590,13 +590,7 @@ impl Pictures {
             window: mark(pic!("bx-window")),
             albums: mark(pic!("bx-grid")),
             import: mark(pic!("bx-list-plus")),
-            sort: [
-                mark(pic!("bx-calendar")),
-                mark(pic!("bx-microphone")),
-                mark(pic!("bx-tag")),
-                mark(pic!("bx-font-family")),
-                mark(pic!("bx-arrow-down-a-z")),
-            ],
+            sort: [mark(pic!("bx-calendar")), mark(pic!("bx-microphone")), mark(pic!("bx-tag")), mark(pic!("bx-font-family")), mark(pic!("bx-arrow-down-a-z"))],
             down: Pair::new(pic!("bx-arrow-down"), ICON_SM, c.on_surface, c.on_surface),
             up: Pair::new(pic!("bx-arrow-up"), ICON_SM, c.on_surface, c.on_surface),
             all: mark(pic!("bx-layers")),

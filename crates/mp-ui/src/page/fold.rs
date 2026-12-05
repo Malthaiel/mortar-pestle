@@ -4,11 +4,11 @@
 //! callout's content from nothing (`min-height` 0 to its height, `overflow-y: clip`).
 //! Its times and curves are Obsidian's (`sge` / `lge` in its 1.15.1 `app.js`).
 
+use crate::motion::Motion;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Operation, Tree, Widget};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
 use iced::{Element, Event, Length, Rectangle, Renderer, Size, Theme};
-use crate::motion::Motion;
 
 /// Obsidian's open (100 ms, `cubic-bezier(.3, .2, .5, 1)`) and shut (its `z$` 100 ms,
 /// `cubic-bezier(.02, .01, .47, 1)`).

@@ -56,12 +56,7 @@ pub struct Switch {
 
 impl Switch {
     pub fn new(on: bool) -> Self {
-        Self {
-            on,
-            lit: false,
-            middle: Tween::new(Self::middle(on), motion::SPATIAL_FAST),
-            side: Tween::new(Self::side(on, false), motion::SPATIAL_FAST),
-        }
+        Self { on, lit: false, middle: Tween::new(Self::middle(on), motion::SPATIAL_FAST), side: Tween::new(Self::side(on, false), motion::SPATIAL_FAST) }
     }
 
     /// The handle's middle: half the track's height in from the end it rests on.

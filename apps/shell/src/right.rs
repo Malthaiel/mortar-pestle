@@ -26,11 +26,11 @@ use iced::widget::{Id, column, container, image, row, space, text};
 use iced::{Alignment, Element, Length, Point, Rectangle, Size, Task, Vector};
 use mp_ui::colours::{self, Colours};
 use mp_ui::icon::Pair;
+use mp_ui::measured::measured;
 use mp_ui::page::links::{Dest, Index};
 use mp_ui::page::reading::Reading;
 use mp_ui::page::{self, Act, Kind, Page, vault};
-use mp_ui::measured::measured;
-use mp_ui::style::{BODY, CONTROL, SPACE_50, SPACE_100, SPACE_150, SPACE_200, ICON, LINE_TIGHT, SECTION_GAP};
+use mp_ui::style::{BODY, CONTROL, ICON, LINE_TIGHT, SECTION_GAP, SPACE_50, SPACE_100, SPACE_150, SPACE_200};
 use mp_ui::{MEDIUM, ask, card, drop, pic, scroll, slide, tabs};
 use serde_json::json;
 
