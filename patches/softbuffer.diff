@@ -1,6 +1,14 @@
 --- a/src/backends/wayland/buffer.rs
 +++ b/src/backends/wayland/buffer.rs
-@@ -99,7 +99,7 @@
+@@ -70,6 +70,7 @@
+ #[derive(Debug)]
+ pub(super) struct WaylandBuffer {
+     qh: QueueHandle<State>,
++    shm: wl_shm::WlShm, // mortar-pestle: to make a smaller pool (`resize`)
+     tempfile: File,
+     map: MmapMut,
+     pool: wl_shm_pool::WlShmPool,
+@@ -99,13 +100,14 @@
              width,
              height,
              width * 4,
@@ -9,7 +17,29 @@
              qh,
              released.clone(),
          );
-@@ -139,7 +139,7 @@
+ 
+         Self {
+             qh: qh.clone(),
++            shm: shm.clone(),
+             map,
+             tempfile,
+             pool,
+@@ -121,6 +123,14 @@
+     pub fn resize(&mut self, width: i32, height: i32) {
+         // If size is the same, there's nothing to do
+         if self.width != width || self.height != height {
++            // mortar-pestle: a pool twice the size needed or more is made afresh, so a
++            // surface that shrank (the left panel back from full size) hands the big
++            // one's memory back; the pool only ever grew. See patches/README.md.
++            if get_pool_size(width, height) < self.pool_size {
++                *self = Self::new(&self.shm.clone(), width, height, &self.qh.clone());
++                return;
++            }
++
+             // Destroy old buffer
+             self.buffer.destroy();
+ 
+@@ -139,7 +149,7 @@
                  width,
                  height,
                  width * 4,

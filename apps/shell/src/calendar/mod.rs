@@ -64,7 +64,8 @@ pub fn load() -> Store {
 /// What the panel's insides ask for.
 #[derive(Debug, Clone)]
 pub enum Act {
-    /// A day picked in the month; a month paged to (year, month 0-11).
+    /// A day picked in the month (only shown, even with a page open: his pick 2026-12-04;
+    /// the page's own day goes through its date box); a month paged to (year, month 0-11).
     Day(Day),
     Month((i32, u32)),
     /// "Add a task": what is typed so far, Enter.
@@ -98,7 +99,7 @@ pub enum Act {
     /// A new event's name: what is typed so far, Enter.
     Name(String),
     Named,
-    /// An item's details page (its block, the day it shows on); Back saves.
+    /// An item's details page (its block, the day it shows on); each change saved as made.
     Open(usize, Day),
     Back,
     /// The page's changes: its name, All day, a task's Day switch, a row's list and what
@@ -121,22 +122,41 @@ pub enum Act {
     Trash,
     /// Google's three choices, picked.
     Scope(Scope),
+    /// A repeating item's waiting change saved for this day, this and after, or all.
+    SaveAs(Scope),
+    /// The date box (`typed::date`): a day picked, a month paged to, OK.
+    DateDay(Day),
+    DatePage((i32, u32)),
+    Dated,
 }
 
 /// A change waiting on the three choices: lines for an item (its block, its day), or
-/// its delete.
+/// its delete; or the details page's change (back if the choices close unpicked).
 enum Pending {
     Change(usize, Day, Vec<(String, Option<String>)>),
     Delete(usize, Day),
+    Page,
 }
 
 /// The menu showing: an item's right-click menu, the three choices (with "this one"; for
-/// a task), a details row's list, the typed time box (`typed.rs`).
+/// a task), a details row's list, the typed time box (`typed.rs`), the date box (the day
+/// picked in it, the month shown).
 enum Menu {
     Item(usize, Day),
     Scope(Pending, bool, bool),
     List(Field),
     Time(typed::Typed),
+    Date(Day, (i32, u32)),
+}
+
+impl Act {
+    /// The block and its day an act from the tasks or hours names.
+    fn block(&mut self) -> Option<(&mut usize, Day)> {
+        match self {
+            Act::Open(at, day) | Act::Tick(at, day, _) | Act::Menu(at, day) | Act::Move(at, day, _) | Act::Stretch(at, day, _) | Act::Begin(at, day, _) => Some((at, *day)),
+            _ => None,
+        }
+    }
 }
 
 /// Lines as `Store::change` takes them.
@@ -157,6 +177,8 @@ pub struct Pictures {
     /// The hours box's corner button, small then full: Caelestia's own `pip` and its
     /// font's `pip_exit` (Material Symbols Rounded, his picks 2026-11-30 and 2026-12-04).
     size: [Pair; 2],
+    /// The details page's three ways to save a repeating item's change (`details::view`).
+    ways: [Pair; 3],
 }
 
 impl Pictures {
@@ -170,6 +192,7 @@ impl Pictures {
             mark: pair(pic!("bx-check")),
             back: mp_ui::icon::svg(pic!("bx-chevron-left"), mp_ui::bar::PICTURE, c.on_surface_variant),
             size: [pic!("ms-pip"), pic!("ms-pip-exit")].map(|svg| Pair::new(svg, mp_ui::card::NOTCH_ICON, c.on_surface_variant, c.primary)),
+            ways: [pic!("bx-calendar-event"), pic!("bx-calendar-week"), pic!("bx-calendar-alt")].map(pair),
         }
     }
 }
@@ -257,6 +280,9 @@ pub struct Panel {
     menu: Option<(Menu, Point)>,
     /// The days that hold something (the month's dots), made again on each change.
     marks: Rc<Marks>,
+    /// While the details page holds changes not yet saved: the file as it would be with
+    /// them, what the month, tasks and hours show (`refresh`).
+    preview: Option<Store>,
     /// The details page: shown, and the last one opened (kept while it slides away).
     showing: bool,
     details: Option<Details>,
@@ -290,12 +316,40 @@ impl Panel {
         let (draft, naming, name, held, hit, menu) = (kept.draft, kept.naming, kept.name, false, Rectangle::default(), None);
         let (picked, showing, reopened) = (kept.picked.unwrap_or(today), kept.page.is_some(), !kept.spots.is_empty());
         let (month, behind, ahead) = (kept.month.unwrap_or((picked.0, picked.1)), kept.behind, kept.ahead);
-        Self { id, output, hold: Hold::new(key, !key), picked, writing, draft, naming, name, held, hit, menu, marks, showing, details: kept.page, back: kept.spots, reopened, typed: kept.typed, month, behind, ahead, full: false, wide: false }
+        let mut p = Self { id, output, hold: Hold::new(key, !key), picked, writing, draft, naming, name, held, hit, menu, marks, preview: None, showing, details: kept.page, back: kept.spots, reopened, typed: kept.typed, month, behind, ahead, full: false, wide: false };
+        p.refresh(store);
+        p
+    }
+
+    /// The preview kept with the details page while its change waits on the three
+    /// choices (his find 2026-12-04: a repeat picked showed its days only after Back, the
+    /// week beside the page): the file with the change, for this day alone, or for all
+    /// its days when its repeat changed.
+    /// The month's dots follow. Called after everything that can change the page or the
+    /// file; with no preview before or after, the dots stay as `change` made them.
+    fn refresh(&mut self, store: &Store) {
+        let preview = self.details.as_ref().filter(|_| self.showing).and_then(|d| {
+            let set = d.lines();
+            // A change waiting on its choice: shown as for all of them when its repeat
+            // changed, else as for this day.
+            let scope = if d.repeats && d.now.rule != d.was.rule { Scope::All } else { Scope::One };
+            (!set.is_empty()).then(|| {
+                let mut s = store.clone();
+                s.change(d.at, d.day, scope, &refs(&set));
+                s
+            })
+        });
+        if preview.is_some() || self.preview.is_some() {
+            self.marks = Rc::new(preview.as_ref().unwrap_or(store).marks());
+            self.preview = preview;
+        }
     }
 
     /// Shut: what it keeps for the next open (`Kept`; the spots come after, read off
     /// the surface: `read_kept`).
-    pub fn kept(self) -> Kept {
+    pub fn kept(mut self) -> Kept {
+        // A change waiting on its choice goes back: nothing is kept unsaved.
+        self.close_menu();
         Kept { picked: Some(self.picked), page: self.details.filter(|_| self.showing), spots: Vec::new(), month: Some(self.month), behind: self.behind, ahead: self.ahead, draft: self.draft, naming: self.naming, name: self.name, typed: None }
     }
 
@@ -324,9 +378,8 @@ impl Panel {
     /// The mouse's Back (or Forward): the step before (or after) this one, the music
     /// box's trail (his ask 2026-11-23: "make the back and fourth mouse buttons work in
     /// the left panel as well (same as the music panel)"). Typing ends as on a click off
-    /// (kept); a details page showing goes Back first, saved as by its own arrow, and a
-    /// repeating item's three choices come first (the walk waits for them). A step whose
-    /// item has gone since is skipped.
+    /// (kept); a details page showing goes Back first (its changes saved as made). A step
+    /// whose item has gone since is skipped.
     pub fn walk(&mut self, back: bool, store: &mut Store) {
         while self.trail(back).last().is_some_and(|s| s.page.as_ref().is_some_and(|(uid, day)| store.find(uid, *day).is_none())) {
             self.trail(back).pop();
@@ -350,6 +403,7 @@ impl Panel {
         {
             (self.details, self.showing) = (Some(d), true);
         }
+        self.refresh(store);
     }
 
     fn page(&mut self) -> Option<&mut Details> {
@@ -384,8 +438,8 @@ impl Panel {
         self.hold.press(self.held)
     }
 
-    /// A clock day: held on that day. A details page left open goes Back first (saved;
-    /// a repeating item asks its three choices, then shows its own day).
+    /// A clock day: held on that day. A details page left open goes Back first (its
+    /// changes saved as made).
     pub fn show(&mut self, day: Day, store: &mut Store) {
         let before = self.spot(store);
         self.hold.again();
@@ -395,18 +449,20 @@ impl Panel {
         if !self.showing {
             self.picked = day;
         }
+        self.refresh(store);
         self.stepped(before, store);
     }
 
     /// Esc: a menu closes, else what you typed goes (a new event with it), else the
     /// details page goes Back (saving), else the panel shuts.
     pub fn escape(&mut self, store: &mut Store) {
-        if self.menu.take().is_some() {
-            return;
+        if self.menu.is_some() {
+            return self.close_menu();
         }
         if self.showing && self.naming.is_none() && !self.writing {
             let before = self.spot(store);
             self.back(store);
+            self.refresh(store);
             return self.stepped(before, store);
         }
         if self.naming.take().is_some() {
@@ -423,9 +479,18 @@ impl Panel {
 
     /// What the insides asked for; the saved file changed through `store`; where it
     /// took you, a step of the trail (`walk`).
-    pub fn act(&mut self, act: Act, store: &mut Store) -> Task<Act> {
+    pub fn act(&mut self, mut act: Act, store: &mut Store) -> Task<Act> {
+        // A preview's blocks are named in the file by their `UID`: its places differ
+        // where a repeat turned off drops the run's one-day changes.
+        if let (Some(shown), Some((at, day))) = (&self.preview, act.block()) {
+            match shown.uid(*at).map_or(Some(*at), |uid| store.find(&uid, day)) {
+                Some(file) => *at = file,
+                None => return Task::none(),
+            }
+        }
         let before = self.spot(store);
         let task = self.handle(act, store);
+        self.refresh(store);
         self.stepped(before, store);
         task
     }
@@ -443,13 +508,17 @@ impl Panel {
             Act::Day(day) => {
                 self.keep(store);
                 (self.picked, self.month) = (day, (day.0, day.1));
-                if let Some(d) = self.page() {
-                    d.act(Act::Day(day), day);
-                }
             }
+            // A page showing goes Back first (his find 2026-12-04: a block opened over it
+            // threw its unsaved changes away, the old repeat came back); found again by its
+            // `UID`, as Back's save can make that day a block of its own.
             Act::Open(at, day) => {
                 self.keep(store);
-                self.menu = None;
+                let uid = store.uid(at);
+                if self.showing {
+                    self.back(store);
+                }
+                let Some(at) = uid.map_or(Some(at), |uid| store.find(&uid, day)) else { return Task::none() };
                 if let Some(d) = Details::open(store, at, day, self.picked) {
                     self.picked = d.now.day.unwrap_or(self.picked);
                     (self.details, self.showing) = (Some(d), true);
@@ -488,6 +557,31 @@ impl Panel {
                     t.half(pm);
                 }
             }
+            Act::List(Field::Date) => {
+                let Some(d) = self.page() else { return Task::none() };
+                let day = d.now.day.unwrap_or(self.picked);
+                self.menu = Some((Menu::Date(day, (day.0, day.1)), drop::pointer()));
+            }
+            Act::DateDay(day) => {
+                if let Some((Menu::Date(picked, shown), _)) = &mut self.menu {
+                    (*picked, *shown) = (day, (day.0, day.1));
+                }
+            }
+            Act::DatePage(month) => {
+                if let Some((Menu::Date(_, shown), _)) = &mut self.menu {
+                    *shown = month;
+                }
+            }
+            // The item's new day, the month brought to it.
+            Act::Dated => {
+                if let Some((Menu::Date(day, _), _)) = self.menu.take()
+                    && let Some(d) = self.page()
+                {
+                    d.act(Act::Day(day), day);
+                    (self.picked, self.month) = (day, (day.0, day.1));
+                }
+                self.save_page(store);
+            }
             Act::List(field) => {
                 let Some(d) = self.page() else { return Task::none() };
                 let (_, at) = d.list(field);
@@ -502,6 +596,7 @@ impl Panel {
                 if let Some(d) = self.page() {
                     d.act(act, picked);
                 }
+                self.save_page(store);
             }
             Act::Trash => {
                 let Some(d) = self.page() else { return Task::none() };
@@ -517,14 +612,22 @@ impl Panel {
                 if let Some((Menu::Scope(pending, ..), _)) = self.menu.take() {
                     let kept = matches!(pending, Pending::Change(..));
                     match pending {
-                        Pending::Change(at, day, set) => self.change(store, |s| s.change(at, day, scope, &refs(&set))),
+                        Pending::Change(at, day, set) => self.change(store, |s| {
+                            s.change(at, day, scope, &refs(&set));
+                        }),
                         Pending::Delete(at, day) => self.change(store, |s| s.delete(at, day, scope)),
+                        // The page's new repeat saved with it; the page stays.
+                        Pending::Page => {
+                            self.save_with(store, scope);
+                            return Task::none();
+                        }
                     }
                     if self.showing {
                         self.close(kept);
                     }
                 }
             }
+            Act::SaveAs(scope) => self.save_with(store, scope),
             Act::Draft(text) => (self.draft, self.writing) = (text, true),
             // Saved; the field stays yours for the next.
             Act::Submit => self.add(store),
@@ -573,7 +676,7 @@ impl Panel {
                     });
                 }
             }
-            Act::CloseMenu => self.menu = None,
+            Act::CloseMenu => self.close_menu(),
             // `field::focused` answers for a box not shown (the name box, most of the time).
             Act::Pressed => return mp_ui::field::focused(tasks::field_id()).then(|task| mp_ui::field::focused(day::name_id()).map(move |name| Act::Focused(task, name))),
             Act::Focused(task, name) => {
@@ -596,24 +699,67 @@ impl Panel {
         if i.repeats {
             self.menu = Some((Menu::Scope(Pending::Change(i.at, day, set), true, i.task), drop::pointer()));
         } else {
-            self.change(store, |s| s.change(i.at, day, Scope::One, &refs(&set)));
+            self.change(store, |s| {
+                s.change(i.at, day, Scope::One, &refs(&set));
+            });
         }
     }
 
-    /// Back from the details page: what changed is saved, a repeating item's after the
-    /// three choices (only the last two when its repeat changed, Google's way).
-    fn back(&mut self, store: &mut Store) {
-        let Some(d) = self.page() else { return };
-        let (set, at, day, task) = (d.lines(), d.at, d.day, d.task);
-        let one = d.now.rule == d.was.rule;
-        if set.is_empty() {
-            return self.close(true);
+    /// The menu closed with nothing picked; a new repeat waiting on its two choices goes
+    /// back (Google's Cancel).
+    fn close_menu(&mut self) {
+        if let Some((Menu::Scope(Pending::Page, ..), _)) = self.menu.take()
+            && let Some(d) = self.page()
+        {
+            d.now.rule = d.was.rule.clone();
         }
-        if d.repeats {
-            self.menu = Some((Menu::Scope(Pending::Change(at, day, set), one, task), drop::pointer()));
+    }
+
+    /// Each change on the page saved as made (his ask 2026-12-04: "have each change to
+    /// anything save automatically per thing changed"): a one-time item's at once; a
+    /// repeating item's when one of the three buttons in Delete's place is pressed
+    /// (`Act::SaveAs`; leaving first saves it for this day, his pick), a new repeat asking
+    /// its own two choices as it is picked (Google's way, his ask). While those wait,
+    /// later changes wait with them.
+    fn save_page(&mut self, store: &mut Store) {
+        if matches!(self.menu, Some((Menu::Scope(Pending::Page, ..), _))) {
             return;
         }
-        self.change(store, |s| s.change(at, day, Scope::One, &refs(&set)));
+        let Some(d) = self.page() else { return };
+        if d.lines().is_empty() {
+            return;
+        }
+        if !d.repeats {
+            return self.save_with(store, Scope::One);
+        }
+        if d.now.rule != d.was.rule {
+            let task = d.task;
+            self.menu = Some((Menu::Scope(Pending::Page, false, task), drop::pointer()));
+        }
+    }
+
+    /// The page's changes saved by `scope`; the page goes on with the block now standing
+    /// for its day. A one-time item made to repeat here asks at its next change, as any
+    /// repeating one (his find 2026-12-04: "all of the breakfast events being renamed").
+    fn save_with(&mut self, store: &mut Store, scope: Scope) {
+        let Some(d) = self.page() else { return };
+        let (set, at, day) = (d.lines(), d.at, d.day);
+        if set.is_empty() {
+            return;
+        }
+        let mut now = at;
+        self.change(store, |s| now = s.change(at, day, scope, &refs(&set)));
+        let Some(d) = self.page() else { return };
+        (d.at, d.was) = (now, d.now.clone());
+        d.repeats = store.get(now, day).is_some_and(|i| i.repeats);
+    }
+
+    /// Back from the details page (or any way off it): a new repeat waiting on its choice
+    /// goes back; a change waiting on the three buttons is saved for this day (his pick
+    /// 2026-12-04).
+    fn back(&mut self, store: &mut Store) {
+        self.close_menu();
+        self.save_with(store, Scope::One);
         self.close(true);
     }
 
@@ -623,7 +769,7 @@ impl Panel {
         self.menu = None;
         if let Some(d) = &self.details {
             self.picked = match d.now.day {
-                Some(on) if kept && d.now.day != d.was.day => on,
+                Some(on) if kept && d.now.day != d.opened => on,
                 _ => d.from,
             };
         }
@@ -710,6 +856,7 @@ pub fn view<'a, M: 'a>(p: &'a Panel, store: &Store, (today, minute): (Day, u32),
         month::Pick::Day(day) => Act::Day(day),
         month::Pick::Page(m) => Act::Month(m),
     });
+    let store = p.preview.as_ref().unwrap_or(store);
     let list = tasks::view(tasks::rows(store, p.picked, today), &p.draft, p.writing, &pictures.plus, &pictures.check, colours, width);
     let frame = Frame::read(screen);
     let rest = rest(p, &frame);
@@ -725,7 +872,7 @@ pub fn view<'a, M: 'a>(p: &'a Panel, store: &Store, (today, minute): (Day, u32),
     let hours_box = |hours: Container<'a, Act>| mp_ui::card::notched(hours.padding(iced::Padding { top: style::PANEL_PAD, ..mp_ui::scroll::margin() }).height(Length::Fill), mp_ui::press::picture(&pictures.size[p.full as usize], Act::Size), &colours);
     // The details page beside the boxes under the month, which slide over to it.
     let page: Element<'a, Act> = match &p.details {
-        Some(d) => card(details::view(d, &pictures.back, &pictures.trash, colours)).height(Length::Fill).into(),
+        Some(d) => card(details::view(d, &pictures.back, &pictures.trash, &pictures.ways, colours)).height(Length::Fill).into(),
         None => space().into(),
     };
     let insides: Element<'a, Act> = if p.full {
@@ -740,24 +887,25 @@ pub fn view<'a, M: 'a>(p: &'a Panel, store: &Store, (today, minute): (Day, u32),
     };
     // The menu at the pointer, in the layer's places (from the content's corner), kept
     // inside the panel's column (the part taking the pointer).
+    // A box centred over the panel's column (the left one at full size), as Material's
+    // dialog sits on its window; a click off it closes it.
+    let boxed = |card: Element<'a, Act>| -> Element<'a, M> {
+        let corner = drawer::left_corner(rest);
+        let tall = rest.y + rest.height - style::BAR - corner.y;
+        let placed = container(iced::widget::opaque(card)).center_x(side::inside()).center_y(tall);
+        let off: Element<'a, Act> = iced::widget::mouse_area(container(placed).width(Length::Fill).height(Length::Fill)).on_press(Act::CloseMenu).on_right_press(Act::CloseMenu).into();
+        off.map(on)
+    };
     let pop: Element<'a, M> = match p.menu.as_ref().filter(|_| p.open()) {
-        // Centred over the panel's column (the left one at full size), as Material's dialog
-        // sits on its window; a click off it closes it.
-        Some((Menu::Time(t), _)) => {
-            let card = typed::view(t, p.details.as_ref().map_or(0, |d| d.minutes(Field::Start)), colours);
-            let corner = drawer::left_corner(rest);
-            let tall = rest.y + rest.height - style::BAR - corner.y;
-            let placed = container(iced::widget::opaque(card)).center_x(side::inside()).center_y(tall);
-            let off: Element<'a, Act> = iced::widget::mouse_area(container(placed).width(Length::Fill).height(Length::Fill)).on_press(Act::CloseMenu).on_right_press(Act::CloseMenu).into();
-            off.map(on)
-        }
+        Some((Menu::Time(t), _)) => boxed(typed::view(t, p.details.as_ref().map_or(0, |d| d.minutes(Field::Start)), colours)),
+        Some((Menu::Date(day, shown), _)) => boxed(typed::date(*day, *shown, today, colours, arrows)),
         Some((menu, at)) => {
             let row = |icon: &Pair, label, pick| drop::Item::Row(drop::Row { icon: icon.clone(), label, after: None, picked: false, pick });
             let items = match menu {
                 Menu::Item(..) => vec![row(&pictures.trash, "Delete", Act::Delete), row(&pictures.copy, "Duplicate", Act::Duplicate)],
                 Menu::Scope(_, one, task) => details::scopes(*one, *task),
                 Menu::List(field) => p.details.as_ref().map(|d| d.list(*field).0).unwrap_or_default(),
-                Menu::Time(_) => Vec::new(),
+                Menu::Time(_) | Menu::Date(..) => Vec::new(),
             };
             let corner = drawer::left_corner(rest);
             let room = Size::new(rest.x + rest.width - corner.x, rest.y + rest.height - style::BAR - corner.y);
@@ -872,6 +1020,73 @@ mod tests {
         let p = Panel::new(window::Id::unique(), "DP-1".into(), false, p.kept(), today, &s);
         assert_eq!((p.draft.as_str(), p.naming, p.name.as_str()), ("milk", Some((today, 540, 600)), "lunch"));
         assert!(s.on(today).is_empty());
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// His asks 2026-12-04: each change on a page saved as made; a repeating item's waits on
+    /// the three buttons in Delete's place (leaving saves it for that day), a new repeat
+    /// asks its own two (closed unpicked, it goes back); while one waits the boxes show it,
+    /// a block clicked in that preview named in the file by its `UID` (a repeat turned off
+    /// drops the run's one-day changes, moving the blocks after them).
+    #[test]
+    fn a_page_saves_each_change_and_a_repeating_one_asks_once() {
+        let path = std::env::temp_dir().join(format!("mp-calendar-save-{}.ics", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let mut s = Store::load(path.clone());
+        let (mon, tue, wed) = ((2026, 10, 23), (2026, 10, 24), (2026, 10, 25));
+        let names = |s: &Store, day| s.on(day).into_iter().map(|i| i.name).collect::<Vec<_>>();
+        let act = |p: &mut Panel, s: &mut Store, a: Act| drop(p.act(a, s));
+        let tea = s.add(false, &[("SUMMARY", Some("Tea".into())), ("DTSTART", Some("20261123T090000".into())), ("DTEND", Some("20261123T093000".into()))]);
+        let mut p = Panel::new(window::Id::unique(), "DP-1".into(), false, Kept::default(), mon, &s);
+        // A one-time item: saved at once; made daily here, its next change waits on the
+        // three buttons (his find: a rename went to every day, unasked).
+        act(&mut p, &mut s, Act::Open(tea, mon));
+        act(&mut p, &mut s, Act::Day(wed));
+        assert_eq!((p.picked, p.details.as_ref().unwrap().now.day), (wed, Some(mon)));
+        act(&mut p, &mut s, Act::Repeat(1));
+        assert!(p.menu.is_none() && p.preview.is_none() && names(&s, tue) == ["Tea"] && p.marks.has(tue));
+        act(&mut p, &mut s, Act::Title("Green tea".into()));
+        assert!(p.menu.is_none() && p.details.as_ref().unwrap().waiting() && names(&s, tue) == ["Tea"]);
+        act(&mut p, &mut s, Act::SaveAs(Scope::All));
+        assert!(!p.details.as_ref().unwrap().waiting() && names(&s, tue) == ["Green tea"]);
+        act(&mut p, &mut s, Act::Back);
+        // Renamed on Tuesday, shown there at once, then left unpicked: saved for that day.
+        act(&mut p, &mut s, Act::Open(tea, tue));
+        act(&mut p, &mut s, Act::Title("Mint".into()));
+        assert_eq!(names(p.preview.as_ref().unwrap(), tue), ["Mint"]);
+        act(&mut p, &mut s, Act::Back);
+        assert!(names(&s, tue) == ["Mint"] && names(&s, wed) == ["Green tea"]);
+        // Tuesday's own block: a reminder saved for it by its button.
+        let mint = s.on(tue)[0].at;
+        act(&mut p, &mut s, Act::Open(mint, tue));
+        act(&mut p, &mut s, Act::Remind(Some(-10)));
+        act(&mut p, &mut s, Act::SaveAs(Scope::One));
+        assert_eq!((s.on(tue)[0].remind.clone(), s.on(wed)[0].remind.is_empty()), (vec![-10], true));
+        act(&mut p, &mut s, Act::Back);
+        // Lunch after Tuesday's change in the file. The repeat off from Monday: its two
+        // choices asked; the preview drops Tuesday, so Lunch's place there is one less.
+        let lunch = s.add(false, &[("SUMMARY", Some("Lunch".into())), ("DTSTART", Some("20261125T120000".into())), ("DTEND", Some("20261125T130000".into()))]);
+        act(&mut p, &mut s, Act::Open(tea, mon));
+        act(&mut p, &mut s, Act::Repeat(0));
+        assert!(matches!(p.menu, Some((Menu::Scope(Pending::Page, false, false), _))));
+        let shown = p.preview.as_ref().unwrap().on(wed);
+        assert_eq!((shown.len(), shown[0].name.as_str()), (1, "Lunch"));
+        assert_ne!(shown[0].at, lunch);
+        act(&mut p, &mut s, Act::Open(shown[0].at, wed));
+        assert_eq!(p.details.as_ref().map(|d| d.at), Some(lunch));
+        assert_eq!(names(&s, wed), ["Green tea", "Lunch"], "the unanswered repeat went back");
+        // All of them: saved at once; the date box moves Lunch and brings the month to it.
+        act(&mut p, &mut s, Act::Open(tea, mon));
+        act(&mut p, &mut s, Act::Repeat(0));
+        act(&mut p, &mut s, Act::Scope(Scope::All));
+        assert!(p.menu.is_none() && names(&s, tue).is_empty() && names(&s, mon) == ["Green tea"]);
+        // Tuesday's change dropped with the repeat: Lunch is a place up now.
+        let lunch = s.on(wed)[0].at;
+        act(&mut p, &mut s, Act::Open(lunch, wed));
+        act(&mut p, &mut s, Act::List(Field::Date));
+        act(&mut p, &mut s, Act::DateDay(tue));
+        act(&mut p, &mut s, Act::Dated);
+        assert_eq!((p.picked, names(&s, tue)), (tue, vec!["Lunch".to_string()]));
         let _ = std::fs::remove_file(&path);
     }
 }

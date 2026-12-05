@@ -69,6 +69,10 @@ codegen-units = 16
 # src/backends/wayland/buffer.rs). KEEP: softbuffer's AlphaMode is still unreleased
 # (no release since 0.4.8, 2025-12-13) and iced master still asks for softbuffer 0.4,
 # so this copy outlives iced 0.15. M&P Shell plan, step 1.
+# Its Wayland buffers' memory only ever grew, so the left panel back from full size
+# kept ~28 MB of full-size buffers till it shut (measured 2026-12-04); a buffer needing
+# half its pool or less is made afresh. KEEP: softbuffer master (9a7c9ca, 2026-07-18)
+# still only grows the pool.
 #
 # iced_tiny_skia 0.14.1 keeps one background colour per window but softbuffer
 # swaps two buffers, so after a live recolour one buffer kept the old colour

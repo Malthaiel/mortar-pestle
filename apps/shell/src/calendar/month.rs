@@ -47,7 +47,7 @@ use mp_ui::press::Corners;
 use mp_ui::words::width_in;
 
 /// A day's cell, and the weekday row's height (Compose `RecommendedSizeForAccessibility`).
-const CELL: f32 = 48.0;
+pub(super) const CELL: f32 = 48.0;
 /// A day's face, centred in its cell (`DatePickerModalTokens.DateContainerWidth` /
 /// `Height`; `IconButtonSmallTokens.ContainerHeight`, whose square shape it takes).
 pub(super) const DAY: f32 = 40.0;

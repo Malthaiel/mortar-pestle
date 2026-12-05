@@ -15,16 +15,20 @@
 //! at its boxes, so a scrim would leave its edge bright); Compose's newer AM / PM (two
 //! pills 4 apart, `isUpdatedTimepickerToggleEnabled`): the tokens' outlined box, as on the
 //! compare page he picked from.
+//! Also Google's date box (`date`), the same kind of box.
 
+use iced::advanced::image;
 use iced::widget::{Id, column, container, row, space, text};
 use iced::{Alignment, Color, Element, Length, Pixels, border};
 
 use super::Act;
 use super::day::DAY;
-use super::details::Field;
+use super::details::{Field, named};
+use super::ics::Day;
+use super::month::{self, CELL, Calendar, Pick};
 use crate::colours::Colours;
 use mp_ui::field::{TIME_TALL, TIME_WIDE};
-use mp_ui::style::{BODY_SMALL, CORNER_SMALL, DISPLAY_LARGE, LABEL_MEDIUM, SPACE_100, STROKE, TITLE_MEDIUM};
+use mp_ui::style::{BODY_SMALL, CORNER_SMALL, DISPLAY_LARGE, HEADLINE_LARGE, LABEL_MEDIUM, SPACE_100, STROKE, TITLE_MEDIUM};
 use mp_ui::{MEDIUM, ask, field, press};
 
 /// The ":" between the fields (`DisplaySeparatorWidth`).
@@ -191,6 +195,24 @@ pub fn view<'a>(t: &'a Typed, start: u32, c: Colours) -> Element<'a, Act> {
     }
     let actions = actions.push(space::horizontal()).push(ask::choice("Cancel", ask::Kind::Text, Some(Act::CloseMenu), &c)).push(ask::choice("OK", ask::Kind::Text, ok, &c));
     let inside = column![words("Enter Time", c.on_surface_variant), space().height(TITLE_GAP), fields.align_y(Alignment::Start), actions].width(wide);
+    ask::plain(inside, &c)
+}
+
+/// Google's date box (Material's `DatePickerDialog`; his pick 2026-12-04: a day clicked
+/// in the month only shows that day while a page is open): the page's Date row (a task's
+/// Day) opens it on the item's day, centred as the time box. "Select Date" (label medium),
+/// the day picked in headline large, our month (`Calendar`: seven cells, no dots, a page
+/// turned sent to the panel), Cancel / OK; every word the desktop's Medium.
+pub fn date(day: Day, shown: (i32, u32), today: Day, c: Colours, [prev, next]: &[image::Handle; 2]) -> Element<'static, Act> {
+    let words = text("Select Date").size(LABEL_MEDIUM.size).font(LABEL_MEDIUM.font()).line_height(Pixels(LABEL_MEDIUM.line)).color(c.on_surface_variant);
+    let headline = text(named(day)).size(HEADLINE_LARGE.size).font(MEDIUM).line_height(Pixels(HEADLINE_LARGE.line)).color(c.on_surface);
+    let grid = Calendar { today, picked: Some(day), month: Some(shown), width: None, marks: None, days: true, colours: c, prev: prev.clone(), next: next.clone() };
+    let grid = crate::menu::embed(grid, |i| match month::pick(i) {
+        Pick::Day(d) => Act::DateDay(d),
+        Pick::Page(m) => Act::DatePage(m),
+    });
+    let actions = row![space::horizontal(), ask::choice("Cancel", ask::Kind::Text, Some(Act::CloseMenu), &c), ask::choice("OK", ask::Kind::Text, Some(Act::Dated), &c)].spacing(SPACE_100);
+    let inside = column![words, space().height(TITLE_GAP), headline, space().height(TITLE_GAP), grid, actions].width(7.0 * CELL);
     ask::plain(inside, &c)
 }
 

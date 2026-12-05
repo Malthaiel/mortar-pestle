@@ -58,6 +58,8 @@ pub struct Page {
     pub key: &'static str,
 }
 
+/// Cloned for the details page's preview (`Panel::refresh`).
+#[derive(Clone)]
 pub struct Store {
     cal: Part,
     path: PathBuf,
@@ -393,12 +395,25 @@ impl Store {
     }
 
     /// Changes the item at block `at` shown on `day`; one day of a repeating run
-    /// by `scope`. Times in `set` are that day's.
-    pub fn change(&mut self, at: usize, day: Day, scope: Scope, set: &Set) {
-        let Some((run_at, day, first)) = self.run_of(at, day) else { return apply(&mut self.cal.parts[at], set) };
+    /// by `scope`. Times in `set` are that day's. Returns the block standing for `day`
+    /// after it (a one-day change made, a run split off, one-day changes dropped: the
+    /// details page goes on with it, each change saved at once).
+    pub fn change(&mut self, at: usize, day: Day, scope: Scope, set: &Set) -> usize {
+        let old = self.uid(at);
+        let new = self.edit(at, day, scope, set);
+        new.or(old).and_then(|uid| self.find(&uid, day)).unwrap_or(at)
+    }
+
+    /// `change`'s work; the new run's `UID` when it split one.
+    fn edit(&mut self, at: usize, day: Day, scope: Scope, set: &Set) -> Option<String> {
+        let Some((run_at, day, first)) = self.run_of(at, day) else {
+            apply(&mut self.cal.parts[at], set);
+            return None;
+        };
         if scope == Scope::One {
             if at != run_at {
-                return apply(&mut self.cal.parts[at], set);
+                apply(&mut self.cal.parts[at], set);
+                return None;
             }
             let mut one = moved(&self.cal.parts[run_at], day);
             one.set("RRULE", None);
@@ -407,7 +422,7 @@ impl Store {
             one.set(&id.key("RECURRENCE-ID"), Some(id.text().as_str()));
             apply(&mut one, set);
             self.cal.parts.push(one);
-            return;
+            return None;
         }
         // "This and all after it" from the first day is all of them.
         let split = scope == Scope::After && day > first.day;
@@ -422,7 +437,7 @@ impl Store {
             self.cal.parts.retain(|q| !covered(q));
         }
         // The run's place once they've gone.
-        let Some(run_at) = self.cal.parts.iter().position(|q| q.get("UID") == Some(old.as_str()) && run(q).is_some()) else { return };
+        let Some(run_at) = self.cal.parts.iter().position(|q| q.get("UID") == Some(old.as_str()) && run(q).is_some()) else { return None };
         for (i, q) in self.cal.parts.iter_mut().enumerate() {
             if !off && covered(q) {
                 for (key, to) in set.iter().filter(|(key, _)| *key != "RRULE" && (i == at || !TIMES.contains(&ics::name(key)))) {
@@ -437,7 +452,7 @@ impl Store {
             end_run(&mut self.cal.parts[run_at], day);
             apply(&mut rest, set);
             self.cal.parts.push(rest);
-            return;
+            return Some(new);
         }
         // All of them: the run keeps its own first day, moved as far as `day` moved.
         let by = ics::serial(first.day) - ics::serial(day);
@@ -449,6 +464,7 @@ impl Store {
             })
             .collect();
         apply(&mut self.cal.parts[run_at], &set);
+        None
     }
 
     /// Deletes the item at block `at` shown on `day`; one day of a repeating run

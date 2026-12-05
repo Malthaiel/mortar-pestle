@@ -37,6 +37,8 @@ const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 /// A details row's list.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Field {
+    /// The item's day: Google's date box (`typed::date`).
+    Date,
     Start,
     End,
     Time,
@@ -72,6 +74,8 @@ pub struct Details {
     notes: text_editor::Content,
     /// The month's picked day before it opened: back there after.
     pub from: Day,
+    /// The item's day when it opened: the month goes to its new one after.
+    pub opened: Option<Day>,
 }
 
 /// The page's name field.
@@ -85,7 +89,7 @@ pub(super) fn notes_id() -> iced::widget::Id {
 }
 
 /// "Mon, Nov 23".
-fn named(d: Day) -> String {
+pub(super) fn named(d: Day) -> String {
     format!("{}, {} {}", WEEKDAYS[ics::weekday(d) as usize], MONTHS[d.1 as usize], d.2)
 }
 
@@ -122,7 +126,7 @@ impl Details {
         };
         let fields = Fields { name: i.name, day: on, all_day: start.is_none(), start: s, end: end.max(s + STEP).min(DAY), rule: page.rule, remind: i.remind.first().copied(), notes: page.notes };
         let notes = text_editor::Content::with_text(&fields.notes);
-        Some(Details { at, day, task: i.task, repeats: i.repeats, key: page.key, was: fields.clone(), now: fields, notes, from })
+        Some(Details { at, day, task: i.task, repeats: i.repeats, key: page.key, was: fields.clone(), now: fields, notes, from, opened: on })
     }
 
     /// A change on the page (`picked`: the month's day).
@@ -164,6 +168,12 @@ impl Details {
             }
             _ => {}
         }
+    }
+
+    /// A repeating item's change waiting on which days it is for (the three buttons in
+    /// Delete's place); a new repeat asks its own two in a menu instead.
+    pub fn waiting(&self) -> bool {
+        self.repeats && self.now.rule == self.was.rule && !self.lines().is_empty()
     }
 
     /// The file lines your changes make (none: nothing changed).
@@ -212,8 +222,8 @@ impl Details {
         let rows: Vec<drop::Item<'static, Act>> = match field {
             Field::Repeat => REPEATS.iter().enumerate().map(|(i, (label, _))| row(label, repeat(now.rule.as_deref()) == Some(i), Act::Repeat(i))).collect(),
             Field::Remind => reminders(now.all_day).iter().map(|&(label, r)| row(label, now.remind == r, Act::Remind(r))).collect(),
-            // Times go through the typed box (`typed.rs`).
-            Field::Start | Field::End | Field::Time => Vec::new(),
+            // Days and times go through their boxes (`typed.rs`).
+            Field::Date | Field::Start | Field::End | Field::Time => Vec::new(),
         };
         let at = rows.iter().position(|r| matches!(r, drop::Item::Plain(p) if p.picked)).unwrap_or(0);
         (rows, at)
@@ -241,7 +251,10 @@ pub fn scopes(one: bool, task: bool) -> Vec<drop::Item<'static, Act>> {
 /// (`ItemPressedContainerExpressiveShape`; the 12 while pointed at is not copied), the name
 /// body large and the value body medium `on_surface_variant` at its end (or a switch), a
 /// click anywhere on a row its act; the notes 16 under, body large, filling the rest.
-pub fn view<'a>(d: &'a Details, back: &image::Handle, trash: &Pair, c: Colours) -> Element<'a, Act> {
+/// While a repeating item's change waits (`waiting`), Delete's place holds three picture
+/// buttons, this event, this and following, all events (his ask 2026-12-04, over Google's
+/// question box; no words under them till tooltips come): one saves the change so.
+pub fn view<'a>(d: &'a Details, back: &image::Handle, trash: &Pair, ways: &[Pair; 3], c: Colours) -> Element<'a, Act> {
     let now = &d.now;
     // Material's sizes and line heights, but the desktop's Medium (his call 2026-12-04:
     // the roles' regular weight looked thin beside the rest of the desktop).
@@ -252,23 +265,33 @@ pub fn view<'a>(d: &'a Details, back: &image::Handle, trash: &Pair, c: Colours) 
     let trash = button(trash.tinted(PICTURE, c.on_surface_variant), Act::Trash);
     let hint = if d.task { "Add a task" } else { "Add a title" };
     let name = field::bare(hint, &now.name, &c).id(title_id()).on_input(Act::Title).size(TITLE_LARGE.size).line_height(Pixels(TITLE_LARGE.line)).width(Length::Fill);
-    let top = row![back, name, trash].spacing(SPACE_150).align_y(Alignment::Center);
+    let mut top = row![back, name].spacing(SPACE_150).align_y(Alignment::Center);
+    if d.waiting() {
+        for (way, scope) in ways.iter().zip([Scope::One, Scope::After, Scope::All]) {
+            top = top.push(button(way.tinted(PICTURE, c.on_surface_variant), Act::SaveAs(scope)));
+        }
+    } else {
+        top = top.push(trash);
+    }
     // Each row: its name, what sits at its end, its act (None: a plain face).
     let value = |s: String| -> Element<'a, Act> { role(s, BODY_MEDIUM, c.on_surface_variant).into() };
     let mut rows: Vec<(&str, Element<'a, Act>, Option<Act>)> = Vec::new();
     if d.task {
-        // A repeating task keeps its day: no switch, no act.
+        // A repeating task keeps its day: no switch, no act. A day set: a click opens the
+        // date box, the switch takes it off.
         let flip = now.rule.is_none().then(|| Act::HasDay(now.day.is_none()));
         let mut end = row![value(now.day.map_or("No day".into(), named))].spacing(SPACE_150).align_y(Alignment::Center);
         if let Some(flip) = flip.clone() {
             end = end.push(switch::toggle(now.day.is_some(), &c, flip));
         }
-        rows.push(("Day", end.into(), flip));
+        let act = flip.map(|flip| if now.day.is_some() { Act::List(Field::Date) } else { flip });
+        rows.push(("Day", end.into(), act));
         if now.day.is_some() {
             rows.push(("Time", value(if now.all_day { "No Time".into() } else { clock(now.start) }), Some(Act::List(Field::Time))));
         }
     } else {
         rows.push(("All day", switch::toggle(now.all_day, &c, Act::AllDay(!now.all_day)), Some(Act::AllDay(!now.all_day))));
+        rows.push(("Date", value(now.day.map_or(String::new(), named)), Some(Act::List(Field::Date))));
         if !now.all_day {
             rows.push(("Starts", value(clock(now.start)), Some(Act::List(Field::Start))));
             rows.push(("Ends", value(clock(now.end % DAY)), Some(Act::List(Field::End))));

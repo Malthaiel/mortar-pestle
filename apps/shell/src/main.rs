@@ -769,7 +769,8 @@ impl Shell {
     /// Every message, then the music box and each side's panel (the right, the left)
     /// kept apart where they would overlap (the smaller screen; his pick 7, Caelestia
     /// Menus step 3, the left panel the same): the one opened last shuts the other, even
-    /// pinned.
+    /// pinned. The left panel grown to full size counts as opened (it covers the box on
+    /// either screen then).
     fn update(&mut self, message: Message) -> Task<Message> {
         let before = self.opened();
         let task = self.handle(message);
@@ -779,7 +780,7 @@ impl Shell {
         for left in [false, true] {
             let (was, now) = if left { (&before.2, &after.2) } else { (&before.1, &after.1) };
             let Some(output) = now else { continue };
-            if (after.0 == before.0 && was == now) || music.as_ref().is_some_and(|o| o != output) || !self.crowded(output, left) {
+            if (after.0 == before.0 && was == now && (!left || after.3 == before.3)) || music.as_ref().is_some_and(|o| o != output) || !self.crowded(output, left) {
                 continue;
             }
             if after.0 == before.0 {
@@ -809,10 +810,11 @@ impl Shell {
     }
 
     /// The screens the music box, the tools and the left panel are open on (the box's
-    /// none: niri's active one).
-    fn opened(&self) -> (Option<Option<String>>, Option<String>, Option<String>) {
+    /// none: niri's active one), and whether the left panel is at full size.
+    fn opened(&self) -> (Option<Option<String>>, Option<String>, Option<String>, bool) {
         let music = self.music.as_ref().filter(|m| m.open()).map(|m| m.screen().map(str::to_string));
-        (music, self.right.as_ref().filter(|p| self.right_open(p)).map(|p| p.output.clone()), self.calendar.as_ref().filter(|p| p.open()).map(|p| p.output.clone()))
+        let left = self.calendar.as_ref().filter(|p| p.open());
+        (music, self.right.as_ref().filter(|p| self.right_open(p)).map(|p| p.output.clone()), left.map(|p| p.output.clone()), left.is_some_and(|p| p.full))
     }
 
     /// Whether the music box and the left (`left`) or right panel overlap on screen
