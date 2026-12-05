@@ -157,16 +157,6 @@ impl Reader {
     /// `samplesIntoAt`), zero before the stream began. None when nothing is heard now:
     /// no player, nothing of this stream yet, or all of it played.
     pub fn heard(&mut self, out: &mut [f64]) -> Option<Heard> {
-        self.read(out, None)
-    }
-
-    /// As `heard`, one side only (0 left, 1 right; a one-channel stream gives it to both), for
-    /// the bar ripple's stereo bars (mp-shell `ripple.rs`).
-    pub fn heard_side(&mut self, out: &mut [f64], side: usize) -> Option<Heard> {
-        self.read(out, Some(side))
-    }
-
-    fn read(&mut self, out: &mut [f64], side: Option<usize>) -> Option<Heard> {
         if self.file.is_none() {
             self.file = File::open(path()?).ok();
         }
@@ -201,11 +191,8 @@ impl Reader {
         file.read_exact_at(a, HEAD + off).ok()?;
         file.read_exact_at(b, HEAD).ok()?;
         for (o, f) in out[lead..].iter_mut().zip(self.bytes.chunks_exact(frame as usize)) {
-            let s = f.as_chunks::<4>().0;
-            *o = match side {
-                Some(c) => f32::from_le_bytes(s[c.min(s.len() - 1)]) as f64,
-                None => s.iter().map(|s| f32::from_le_bytes(*s)).sum::<f32>() as f64 / channels as f64,
-            };
+            let sum: f32 = f.as_chunks::<4>().0.iter().map(|s| f32::from_le_bytes(*s)).sum();
+            *o = sum as f64 / channels as f64;
         }
         Some(Heard { rate: h.rate, live: h.paused == 0 })
     }

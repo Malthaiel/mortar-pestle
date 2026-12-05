@@ -16,28 +16,6 @@ pub const VOICE: &str = "voice";
 /// The right panel (Right Panel Split step 3): off, its band opens nothing and one showing
 /// shuts.
 pub const RIGHT: &str = "right-panel";
-/// The music ripple under the top bar (Bar Ripple plan): off, mp-shell sends niri no waves.
-pub const RIPPLE: &str = "ripple";
-
-/// How tall the music ripple's waves grow (hakuspace's `height`, logical pixels): Settings'
-/// Panels page writes it, mp-shell reads it at start and on each tap.
-pub const RIPPLE_SIZES: std::ops::RangeInclusive<u8> = 24..=96;
-/// A little shorter than hakuspace's 72 (his ask 2026-12-04).
-pub const RIPPLE_SIZE: u8 = 56;
-
-fn ripple_file() -> PathBuf {
-    crate::colours::config_dir().join("mp-ui/ripple-size")
-}
-
-/// The saved size, `RIPPLE_SIZE` when none.
-pub fn ripple_size() -> u8 {
-    let saved = std::fs::read_to_string(ripple_file()).ok().and_then(|s| s.trim().parse::<u8>().ok());
-    saved.unwrap_or(RIPPLE_SIZE).clamp(*RIPPLE_SIZES.start(), *RIPPLE_SIZES.end())
-}
-
-pub fn set_ripple_size(size: u8) -> io::Result<()> {
-    mp_save::save(ripple_file(), format!("{size}\n"))
-}
 
 fn file(part: &str) -> PathBuf {
     crate::colours::config_dir().join(format!("mp-ui/{part}-off"))

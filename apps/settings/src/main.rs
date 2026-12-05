@@ -236,12 +236,6 @@ fn solid_at(share: f32) -> u8 {
     LEAST_SOLID + (share * f32::from(100 - LEAST_SOLID)).round() as u8
 }
 
-/// The ripple size a slider share picks, a whole number in `parts::RIPPLE_SIZES`.
-fn ripple_size_at(share: f32) -> u8 {
-    let (least, most) = (f32::from(*parts::RIPPLE_SIZES.start()), f32::from(*parts::RIPPLE_SIZES.end()));
-    (least + share.clamp(0.0, 1.0) * (most - least)).round() as u8
-}
-
 fn share_of(solid: u8) -> f32 {
     f32::from(solid.max(LEAST_SOLID) - LEAST_SOLID) / f32::from(100 - LEAST_SOLID)
 }
@@ -301,9 +295,6 @@ struct Settings {
     /// The Panels page's Calendar and Right panel switches, read each time it is picked.
     calendar: bool,
     right: bool,
-    /// The bar's music ripple on, and how tall its waves grow (`parts::ripple_size`).
-    ripple: bool,
-    ripple_size: u8,
     wall: wallpaper::Page,
     /// The Appearance page's knot pick (true = TikTok) and how solid the terminals and
     /// other windows are (whole percents), read each time it is picked.
@@ -330,8 +321,6 @@ enum Message {
     /// The Calendar or the right panel switched on or off (the Panels page).
     Calendar(bool),
     Right(bool),
-    Ripple(bool),
-    RippleSize(f32),
     /// The knot's colours picked (the Appearance page): true = TikTok.
     Knot(bool),
     /// A Background slider moved (the Appearance page), 0..1: the terminals' or the other
@@ -404,8 +393,6 @@ impl Settings {
             main: None,
             calendar: parts::on(parts::CALENDAR),
             right: parts::on(parts::RIGHT),
-            ripple: parts::on(parts::RIPPLE),
-            ripple_size: parts::ripple_size(),
             wall: wallpaper::Page::default(),
             knot: knot_tiktok(),
             terminal: terminal_solid(),
@@ -450,23 +437,6 @@ impl Settings {
                 }
                 Err(e) => eprintln!("mp-settings: saving the right panel switch: {e}"),
             },
-            // The shell's ripple feed reads both again on the tap.
-            Message::Ripple(on) => match parts::set(parts::RIPPLE, on) {
-                Ok(()) => {
-                    self.ripple = on;
-                    tap();
-                }
-                Err(e) => eprintln!("mp-settings: saving the music ripple switch: {e}"),
-            },
-            // Live while held (his pick): saved and shown at each new whole size.
-            Message::RippleSize(share) if ripple_size_at(share) != self.ripple_size => match parts::set_ripple_size(ripple_size_at(share)) {
-                Ok(()) => {
-                    self.ripple_size = ripple_size_at(share);
-                    tap();
-                }
-                Err(e) => eprintln!("mp-settings: saving the music ripple's size: {e}"),
-            },
-            Message::RippleSize(_) => {}
             Message::Knot(tiktok) if tiktok != self.knot => match save_word(knot_file(), tiktok.then_some("tiktok")) {
                 Ok(()) => self.knot = tiktok,
                 Err(e) => eprintln!("mp-settings: saving the knot's colours: {e}"),
@@ -542,7 +512,6 @@ impl Settings {
                 if tab == Tab::Panels {
                     self.calendar = parts::on(parts::CALENDAR);
                     self.right = parts::on(parts::RIGHT);
-                    (self.ripple, self.ripple_size) = (parts::on(parts::RIPPLE), parts::ripple_size());
                 }
                 if tab == Tab::Voice {
                     self.voice = parts::on(parts::VOICE);
@@ -840,18 +809,12 @@ impl Settings {
 
     /// The Panels page: its title, then a row for each part of the desktop a switch takes
     /// off (`mp_ui::parts`): the Calendar (Calendar Panel step 6), the right panel (Right
-    /// Panel Split step 3), the bar's music ripple and its size (Bar Ripple plan, his ask
-    /// 2026-12-04), the default switch / slider on the right, the rows joined.
+    /// Panel Split step 3), the default switch on the right, the rows joined.
     fn panels(&self) -> Element<'_, Message> {
         let c = &self.colours;
         let calendar = self.setting("Calendar", "The left panel, Super+C and reminders", switch::toggle(self.calendar, c, Message::Calendar(!self.calendar)));
         let right = self.setting("Right panel", "Notes and the browser, from the right edge", switch::toggle(self.right, c, Message::Right(!self.right)));
-        let ripple = self.setting("Music ripple", "Waves under the top bar while music plays", switch::toggle(self.ripple, c, Message::Ripple(!self.ripple)));
-        let (least, most) = (*parts::RIPPLE_SIZES.start(), *parts::RIPPLE_SIZES.end());
-        let share = f32::from(self.ripple_size - least) / f32::from(most - least);
-        let size = container(slider::slider(share, c, Message::RippleSize)).width(SLIDER);
-        let size = self.setting("Ripple size", "How tall its waves grow", size);
-        let rows = column![self.joined(calendar, 0, 4, None), self.joined(right, 1, 4, None), self.joined(ripple, 2, 4, None), self.joined(size, 3, 4, None)].spacing(SPACE_25);
+        let rows = column![self.joined(calendar, 0, 2, None), self.joined(right, 1, 2, None)].spacing(SPACE_25);
         column![text("Panels").size(HEADER).line_height(LINE_TIGHT).color(c.on_surface), rows].spacing(SPACE_100).into()
     }
 
@@ -1085,6 +1048,5 @@ mod tests {
             assert_eq!(solid_at(share_of(solid)), solid);
         }
         assert_eq!((solid_at(0.0), solid_at(1.0)), (50, 100));
-        assert_eq!((ripple_size_at(0.0), ripple_size_at(1.0)), (*parts::RIPPLE_SIZES.start(), *parts::RIPPLE_SIZES.end()));
     }
 }

@@ -20,7 +20,6 @@ mod now;
 mod page;
 mod playlist;
 mod release;
-pub mod ripple;
 mod search;
 mod sliding;
 mod stats;
@@ -172,8 +171,6 @@ pub(crate) struct Music(Library);
 
 impl Music {
     pub(crate) fn new() -> (Self, Task<crate::Message>) {
-        // The bar ripple's feed, on its own thread (`ripple.rs`).
-        ripple::start();
         let (library, task) = Library::new();
         (Self(library), task.map(lift))
     }
