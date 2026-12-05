@@ -81,8 +81,9 @@ impl Fft {
     }
 }
 
-/// cava (`cava_init`, `cava_execute`) for one channel, the sound mixed to one.
-pub struct Cava {
+/// cava (`cava_init`, `cava_execute`) for one channel, `N` bars: the cookie's 60 on the sound
+/// mixed to one (Caelestia's), the bar ripple's 32 on each side (`crate::ripple`, hakuspace's).
+pub struct Cava<const N: usize = BARS> {
     pub rate: u32,
     bass: Fft,
     treble: Fft,
@@ -92,16 +93,17 @@ pub struct Cava {
     eq: Vec<f64>,
     sens: f64,
     sens_init: bool,
-    peak: [f64; BARS],
-    fall: [f64; BARS],
-    prev: [f64; BARS],
-    mem: [f64; BARS],
+    noise: f64,
+    peak: [f64; N],
+    fall: [f64; N],
+    prev: [f64; N],
+    mem: [f64; N],
     /// The bass transform's length of samples heard last, oldest first.
     pub samples: Vec<f64>,
 }
 
-impl Cava {
-    pub fn new(rate: u32) -> Cava {
+impl<const N: usize> Cava<N> {
+    pub fn new(rate: u32) -> Self {
         // `fft_buffer_size`: 512 doubled by the rate's band; the bass's twice that.
         let size = 512
             * match rate {
@@ -114,13 +116,13 @@ impl Cava {
             };
         let (bass_n, n) = (size * 2, size);
         let half = rate as f64 / 2.0;
-        let k = (LOW / HIGH).log10() / (1.0 / (BARS as f64 + 1.0) - 1.0);
+        let k = (LOW / HIGH).log10() / (1.0 / (N as f64 + 1.0) - 1.0);
         let min_band = rate as f64 / bass_n as f64;
-        let mut cut = vec![0.0; BARS + 1];
-        let mut lower = vec![0usize; BARS + 1];
+        let mut cut = vec![0.0; N + 1];
+        let mut lower = vec![0usize; N + 1];
         let mut bass_bars = 0;
-        for i in 0..=BARS {
-            cut[i] = HIGH * 10f64.powf(-k + (i as f64 + 1.0) / (BARS as f64 + 1.0) * k);
+        for i in 0..=N {
+            cut[i] = HIGH * 10f64.powf(-k + (i as f64 + 1.0) / (N as f64 + 1.0) * k);
             if i > 0 && cut[i - 1] >= cut[i] {
                 cut[i] = cut[i - 1] + min_band;
             }
@@ -137,30 +139,36 @@ impl Cava {
                 lower[i] = lower[i - 1] + 1;
             }
         }
-        let mut bins = Vec::with_capacity(BARS);
-        let mut eq = Vec::with_capacity(BARS);
-        for i in 0..BARS {
+        let mut bins = Vec::with_capacity(N);
+        let mut eq = Vec::with_capacity(N);
+        for i in 0..N {
             let upper = if i + 1 == bass_bars { (cut[i + 1] / half * (bass_n / 2) as f64) as usize } else { lower[i + 1] }.saturating_sub(1).max(lower[i]);
             bins.push((lower[i], upper));
             let len = if i < bass_bars { bass_n } else { n };
             eq.push(cut[i + 1].powf(0.85) / 2f64.powi(28) / (len as f64).log2() / (upper - lower[i] + 1) as f64);
         }
-        Cava { rate, bass: Fft::new(bass_n), treble: Fft::new(n), bins, bass_bars, eq, sens: 1.0, sens_init: true, peak: [0.0; BARS], fall: [0.0; BARS], prev: [0.0; BARS], mem: [0.0; BARS], samples: vec![0.0; bass_n] }
+        Cava { rate, bass: Fft::new(bass_n), treble: Fft::new(n), bins, bass_bars, eq, sens: 1.0, sens_init: true, noise: NOISE, peak: [0.0; N], fall: [0.0; N], prev: [0.0; N], mem: [0.0; N], samples: vec![0.0; bass_n] }
+    }
+
+    /// cava's `noise_reduction` (0 to 1) in place of Caelestia's 0.85.
+    pub fn noise(mut self, noise: f64) -> Self {
+        self.noise = noise;
+        self
     }
 
     /// One frame over `samples`: the bars, 0 to 1.
-    pub fn frame(&mut self) -> [f64; BARS] {
+    pub fn frame(&mut self) -> [f64; N] {
         let silence = self.samples.iter().all(|&s| s == 0.0);
         self.bass.run(&self.samples);
         self.treble.run(&self.samples);
-        let mut out = [0.0; BARS];
+        let mut out = [0.0; N];
         for (i, o) in out.iter_mut().enumerate() {
             let (lo, hi) = self.bins[i];
             let fft = if i < self.bass_bars { &self.bass } else { &self.treble };
             *o = (lo..=hi).map(|b| fft.magnitude(b)).sum::<f64>() * self.eq[i] * self.sens;
         }
         let rate_mod = 66.0 / RATE;
-        let gravity = rate_mod.powf(2.5) * 2.0 / NOISE;
+        let gravity = rate_mod.powf(2.5) * 2.0 / self.noise;
         let integral = rate_mod.powf(0.1);
         let mut overshoot = false;
         for (i, o) in out.iter_mut().enumerate() {
@@ -171,7 +179,7 @@ impl Cava {
                 (self.peak[i], self.fall[i]) = (*o, 0.0);
             }
             self.prev[i] = *o;
-            *o += self.mem[i] * NOISE / integral;
+            *o += self.mem[i] * self.noise / integral;
             self.mem[i] = *o;
             if *o > 1.0 {
                 overshoot = true;
@@ -213,7 +221,7 @@ mod tests {
 
     #[test]
     fn a_tone_lifts_its_bar() {
-        let mut c = Cava::new(48000);
+        let mut c = Cava::<BARS>::new(48000);
         let n = c.samples.len();
         for (i, s) in c.samples.iter_mut().enumerate() {
             *s = 0.3 * (2.0 * PI * 1000.0 * i as f64 / 48000.0).sin();
@@ -231,7 +239,7 @@ mod tests {
 
     #[test]
     fn bars_cover_the_range_in_order() {
-        let c = Cava::new(48000);
+        let c = Cava::<BARS>::new(48000);
         assert!(c.bass_bars > 0 && c.bass_bars < BARS);
         for w in c.bins[c.bass_bars..].windows(2) {
             assert!(w[0].1 < w[1].0 && w[0].0 <= w[0].1, "{:?}", c.bins);
