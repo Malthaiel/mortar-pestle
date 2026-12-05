@@ -37,6 +37,8 @@ pub struct Reading {
     open: HashMap<Fold, f32>,
     details_over: bool,
     edit: Option<Edit>,
+    /// A new page's name in its box (the window renames the file).
+    name: Option<String>,
 }
 
 /// The words being typed in: where they start in the page's words (as on the drive),
@@ -61,7 +63,7 @@ impl Reading {
     /// copy picture and its check.
     pub fn look<'a>(&'a self, c: Colours, check: &'a Pair, copy: &'a Pair, copied: &'a Pair) -> Look<'a> {
         let edit = self.edit.as_ref().map(|e| (e.start..e.start + e.drawn, &e.content));
-        Look { c, check, copy, copied, hover: self.hover, done: self.copied.map(|(at, _)| at), open: &self.open, details_over: self.details_over, edit }
+        Look { c, check, copy, copied, hover: self.hover, done: self.copied.map(|(at, _)| at), open: &self.open, details_over: self.details_over, edit, name: self.name.as_deref() }
     }
 
     /// The page's act on `page`: answered here, or handed back for the window (a link to
@@ -115,7 +117,12 @@ impl Reading {
                 }
             }
             Act::Saved => {}
-            Act::Link(_) | Act::Spot(..) => return (Task::none(), Some(act)),
+            Act::Name(words) => {
+                if self.name.is_some() {
+                    self.name = Some(words);
+                }
+            }
+            Act::Link(_) | Act::Spot(..) | Act::Named => return (Task::none(), Some(act)),
         }
         (Task::none(), None)
     }
@@ -156,6 +163,16 @@ impl Reading {
         } else {
             self.edit = None;
         }
+    }
+
+    /// A new page's name box opened with `words` (none: shut).
+    pub fn naming(&mut self, words: Option<String>) {
+        self.name = words;
+    }
+
+    /// The words in the name box, while it is open.
+    pub fn name(&self) -> Option<&str> {
+        self.name.as_deref()
     }
 
     /// The page on the drive is as typing last saved it: its change was ours (each key
@@ -205,7 +222,13 @@ fn save(e: &mut Edit, path: &std::path::Path) -> Result<(), String> {
     let words = e.content.text();
     // A new block at the end of the words before it: a blank line between.
     let gap = if e.saved.is_empty() && e.start == disk.len() && !disk.is_empty() && !words.is_empty() {
-        if disk.ends_with("\n\n") { "" } else if disk.ends_with('\n') { "\n" } else { "\n\n" }
+        if disk.ends_with("\n\n") {
+            ""
+        } else if disk.ends_with('\n') {
+            "\n"
+        } else {
+            "\n\n"
+        }
     } else {
         ""
     };

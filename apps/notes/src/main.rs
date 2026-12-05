@@ -20,16 +20,16 @@ use mp_ui::colours::{self, Colours};
 use mp_ui::drop::{self, Item, Letter, Row};
 use mp_ui::icon::Pair;
 use mp_ui::measured::measured;
+use mp_ui::page::{self, doc, icons, links};
 use mp_ui::pill::{self, Highlight};
 use mp_ui::seam::{self, Seam};
-use mp_ui::style::{BODY, SPACE_50, SPACE_100, SPACE_150, SPACE_200, ICON, ICON_SM, LINE_TIGHT, CORNER_MEDIUM};
-use mp_ui::page::{self, doc, icons, links};
+use mp_ui::style::{BODY, CORNER_MEDIUM, ICON, ICON_SM, LINE_TIGHT, SPACE_50, SPACE_100, SPACE_150, SPACE_200};
 use mp_ui::{FONT_TTF, MEDIUM, ask, empty, pic, scroll, search, see};
 
 use links::{Dest, Index};
+use mp_ui::page::vault as tree;
 use page::reading::Reading;
 use page::{Act, Page, Spot};
-use mp_ui::page::vault as tree;
 use tree::{Entry, Kind};
 
 /// The window's name to niri.
@@ -90,6 +90,8 @@ fn main() -> iced::Result {
 struct Pictures {
     back: Pair,
     forward: Pair,
+    /// New note (Obsidian's square pen).
+    new: Pair,
     shut: Pair,
     open: Pair,
     vault: Pair,
@@ -112,6 +114,7 @@ impl Pictures {
         Self {
             back: p(pic!("bx-chevron-left"), ICON),
             forward: p(pic!("bx-chevron-right"), ICON),
+            new: p(pic!("bx-edit"), ICON),
             shut: m(pic!("bx-chevron-right"), ICON_SM),
             open: m(pic!("bx-chevron-down"), ICON_SM),
             vault: p(pic!("bx-folder"), ICON),
@@ -246,6 +249,8 @@ enum Message {
     PickerTile(Rectangle),
     /// A frame while a fold moves.
     Frame(iced::time::Instant),
+    /// A new page in this folder (none: the vault's own, Obsidian's default).
+    NewPage(Option<PathBuf>),
 }
 
 impl Notes {
@@ -287,6 +292,15 @@ impl Notes {
         }
         let task = notes.after();
         (notes, task)
+    }
+
+    /// The side list read again, its open folders kept.
+    fn reread_tree(&mut self) {
+        if let Some(root) = self.root.clone() {
+            let open = std::mem::take(&mut self.open);
+            self.set_root(root);
+            self.open = open;
+        }
     }
 
     fn set_root(&mut self, root: PathBuf) {
@@ -414,6 +428,10 @@ impl Notes {
     }
 
     fn step(&mut self, message: Message) -> Task<Message> {
+        // Leaving a new page's name box any way but Esc keeps the name typed (Obsidian's).
+        if self.reading.name().is_some() && matches!(message, Message::Bus(_) | Message::Pick(..) | Message::Back | Message::Forward | Message::Vault(_) | Message::NewPage(_) | Message::Page(Act::Edit(_) | Act::EditEnd | Act::Link(_))) {
+            self.rename();
+        }
         match message {
             Message::Bus(path) => self.go(path, true),
             Message::Pick(path, kind) => match kind {
@@ -447,14 +465,13 @@ impl Notes {
                 // A key typed on the page saved it (each does): nothing else to read. It is
                 // read again when typing ends.
                 // shortcut: another change in the vault in that same moment waits for the next one.
+                // It skips the side list too: a change we make to the vault's files (a new
+                // page, a rename) reads the side list again itself (`reread_tree`), or a row
+                // of a name gone stays (2026-12-05: a renamed new page, typed in at once).
                 if self.page.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).is_some_and(|disk| self.reading.ours(&disk)) {
                     return Task::none();
                 }
-                if let Some(root) = self.root.clone() {
-                    let open = std::mem::take(&mut self.open);
-                    self.set_root(root);
-                    self.open = open;
-                }
+                self.reread_tree();
                 if let Some(page) = self.page.clone() {
                     self.shown = self.read(&page);
                     if let Shown::Page(p) = &self.shown {
@@ -467,6 +484,12 @@ impl Notes {
                 let (task, left) = self.reading.act(act, p, Message::CopyDone);
                 match left {
                     Some(Act::Link(link)) => return Task::batch([task, self.follow(link)]),
+                    // Enter in a new page's name: renamed, then typing in the page (Obsidian's).
+                    Some(Act::Named) => {
+                        if self.rename() {
+                            return Task::batch([task, self.update(Message::Page(Act::EditEnd))]);
+                        }
+                    }
                     // Typing on it saved it: read again, the words typed in found on it.
                     Some(Act::Saved) => {
                         if let Some(page) = self.page.clone() {
@@ -531,6 +554,8 @@ impl Notes {
             }
             Message::Added(None) => {}
             Message::Key(Key::Named(Named::Escape), _) => {
+                // A new page's name box shut, its name as made.
+                self.reading.naming(None);
                 self.menu = false;
                 self.note = None;
                 self.context = None;
@@ -549,6 +574,7 @@ impl Notes {
             }
             Message::Key(Key::Named(Named::ArrowLeft), m) if m.alt() => return self.update(Message::Back),
             Message::Key(Key::Named(Named::ArrowRight), m) if m.alt() => return self.update(Message::Forward),
+            Message::Key(Key::Character(k), m) if m.command() && k.as_str().eq_ignore_ascii_case("n") => return self.update(Message::NewPage(None)),
             Message::Key(..) => {}
             Message::Mouse(mouse::Button::Back) => return self.update(Message::Back),
             Message::Mouse(mouse::Button::Forward) => return self.update(Message::Forward),
@@ -595,6 +621,21 @@ impl Notes {
                 }
             }
             Message::PickerClose => self.picker = None,
+            Message::NewPage(folder) => {
+                self.context = None;
+                let Some(folder) = folder.or_else(|| self.root.clone()) else { return Task::none() };
+                let path = tree::untitled(&folder);
+                if let Err(why) = mp_save::save(&path, b"") {
+                    self.note = Some(("Could Not Make the Page".into(), why.to_string()));
+                    return Task::none();
+                }
+                let name = tree::shown(&tree::name(&path), Kind::Page);
+                self.go(path, true);
+                self.reread_tree();
+                // Its name picked, ready to type over (Obsidian's new note).
+                self.reading.naming(Some(name));
+                return Task::batch([operation::focus(page::name_box()), operation::select_all(page::name_box())]);
+            }
             Message::PickerList(r) => {
                 if let Some(p) = &mut self.picker {
                     p.list = r;
@@ -625,6 +666,41 @@ impl Notes {
             }
         }
         Task::none()
+    }
+
+    /// A new page's name box shut, its file renamed to the words typed there (Obsidian's
+    /// inline title on a new note). False when it can't be: a note says why and the box
+    /// stays. Only a new page's: nothing links to it yet, so no link breaks.
+    fn rename(&mut self) -> bool {
+        let (Some(words), Some(old)) = (self.reading.name().map(|w| w.trim().to_string()), self.page.clone()) else { return true };
+        let made = old.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        if words.is_empty() || words == made {
+            self.reading.naming(None);
+            return true;
+        }
+        let new = old.with_file_name(format!("{words}.md"));
+        // Obsidian's: never these in a name, on any system; a dot first hides it.
+        let why = if words.contains(['*', '"', '\\', '/', '<', '>', ':', '|', '?']) {
+            Some("A name can't hold any of * \" \\ / < > : | ?".to_string())
+        } else if words.starts_with('.') {
+            Some("A name can't start with a dot.".to_string())
+        } else if new.exists() {
+            Some(format!("\u{201c}{words}\u{201d} is already in this folder."))
+        } else {
+            std::fs::rename(&old, &new).err().map(|e| e.to_string())
+        };
+        if let Some(why) = why {
+            self.note = Some(("Could Not Rename".into(), why));
+            return false;
+        }
+        for p in self.back.iter_mut().chain(self.forward.iter_mut()).filter(|p| **p == old) {
+            p.clone_from(&new);
+        }
+        self.reading.naming(None);
+        self.reread_tree();
+        self.shown = self.read(&new);
+        self.page = Some(new);
+        true
     }
 
     /// A picture picked or taken off: the page drawn again with it (its name, its links),
@@ -726,14 +802,9 @@ impl Notes {
     fn switcher<'a>(&'a self) -> Element<'a, Message> {
         let c = self.colours;
         let name = self.root.as_deref().map_or_else(|| "Open Folder as Vault".to_string(), tree::name);
-        let line = row![
-            pill::picture(&self.pictures.vault, pill::ink(false, &c)),
-            pill::name(name, pill::ink(false, &c)),
-            space::horizontal(),
-            image(self.pictures.up.get(false)).width(ICON_SM as f32).height(ICON_SM as f32)
-        ]
-        .spacing(SPACE_150)
-        .align_y(Alignment::Center);
+        let line = row![pill::picture(&self.pictures.vault, pill::ink(false, &c)), pill::name(name, pill::ink(false, &c)), space::horizontal(), image(self.pictures.up.get(false)).width(ICON_SM as f32).height(ICON_SM as f32)]
+            .spacing(SPACE_150)
+            .align_y(Alignment::Center);
         let cell = pill::row(line);
         let press = mouse_area(cell).on_press(if self.root.is_some() { Message::Menu(!self.menu) } else { Message::AddVault }).interaction(mouse::Interaction::Pointer);
         measured(Highlight::hover(column![press], &c), Message::Switch).into()
@@ -756,6 +827,10 @@ impl Notes {
     /// it has one.
     fn context_items(&self, path: &Path) -> Vec<Item<'_, Message>> {
         let mut rows = vec![(icons::CHANGE, "Change Icon", Message::ChangeIcon)];
+        // A folder's New note first (Obsidian's folder menu).
+        if path.is_dir() {
+            rows.insert(0, (icons::NEW, "New note", Message::NewPage(Some(path.to_path_buf()))));
+        }
         if self.picks.letter(path).is_some() {
             rows.push((icons::REMOVE, "Remove Icon", Message::RemoveIcon));
         }
@@ -815,7 +890,7 @@ impl Notes {
             let first = rows.first().map_or(from, |r| r.0);
             let grid = |lit: bool| -> Element<'a, Message> {
                 Column::with_children(rows.iter().map(|&(start, end)| iced::widget::Row::with_children((start..start + across).map(|i| if i < end { tile(i, lit) } else { space().width(Length::Fill).into() })).width(Length::Fill).into()))
-                .into()
+                    .into()
             };
             let count = rows.last().map_or(0, |r| r.1) - first;
             let room = rows.len() * across;
@@ -829,7 +904,8 @@ impl Notes {
         } else {
             section(None, 0, loaded, &mut parts);
         }
-        let list = scroll::list(Column::with_children(parts), c).id(picker_list()).on_scroll(|v| Message::PickerScrolled(v.absolute_offset().y, v.absolute_offset().y + 2.0 * v.bounds().height >= v.content_bounds().height)).height(Length::Shrink);
+        let list =
+            scroll::list(Column::with_children(parts), c).id(picker_list()).on_scroll(|v| Message::PickerScrolled(v.absolute_offset().y, v.absolute_offset().y + 2.0 * v.bounds().height >= v.content_bounds().height)).height(Length::Shrink);
         let field = search::field(picker_field(), "Search Icons", &p.query, Message::PickerType, Some(Message::PickerPick(None)), true, Length::Fill, &self.pictures.glass, &c);
         // Nothing found: the dino in the card's whole room under the field (out of the
         // scrolling list, which shrinks to its rows and would leave it none).
@@ -839,15 +915,16 @@ impl Notes {
         ask::over_at(card, (self.size.height * (1.0 - PROMPT_HIGH) / 2.0).round(), Message::PickerClose, &c)
     }
 
-    /// Back and Forward on the default button bar (greyed with nowhere to go), then
-    /// where the page sits: its folders `muted`, its name `ink`.
+    /// Back and Forward on the default button bar (greyed with nowhere to go), New note
+    /// (Obsidian's square pen; Ctrl+N), then where the page sits: its folders `muted`, its name `ink`.
     fn top<'a>(&'a self) -> Element<'a, Message> {
         let c = self.colours;
         let pic = &self.pictures;
         let history = Bar::new(vec![bar::picture(&pic.back, (!self.back.is_empty()).then_some(Message::Back)), bar::picture(&pic.forward, (!self.forward.is_empty()).then_some(Message::Forward))], None, &c).across();
+        let new = Bar::new(vec![bar::picture(&pic.new, self.root.is_some().then_some(Message::NewPage(None)))], None, &c).across();
         let (folders, name) = self.place();
         let place = row![text(folders).size(BODY).line_height(LINE_TIGHT).color(c.on_surface_variant).wrapping(text::Wrapping::None), text(name).size(BODY).line_height(LINE_TIGHT).color(c.on_surface).wrapping(text::Wrapping::None)];
-        row![history, container(place).clip(true)].spacing(SPACE_150).align_y(Alignment::Center).height(bar::THICK).into()
+        row![history, new, container(place).clip(true)].spacing(SPACE_150).align_y(Alignment::Center).height(bar::THICK).into()
     }
 
     /// The open page's folders inside the vault ("Knowledge / Plans / ") and its name.

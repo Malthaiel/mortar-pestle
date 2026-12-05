@@ -72,6 +72,12 @@ fn walk(folder: &Path, depth: usize, out: &mut Vec<Entry>, seen: &mut HashSet<Pa
     }
 }
 
+/// A new page's file in `folder`: Obsidian's first free name, "Untitled", "Untitled 1",
+/// "Untitled 2"...
+pub fn untitled(folder: &Path) -> PathBuf {
+    (0..).map(|n| folder.join(if n == 0 { "Untitled.md".to_string() } else { format!("Untitled {n}.md") })).find(|p| !p.exists()).unwrap_or_else(|| folder.join("Untitled.md"))
+}
+
 /// What is watched: the vault's own folder and every folder in it.
 pub fn folders(root: &Path, tree: &[Entry]) -> Vec<PathBuf> {
     std::iter::once(root.to_path_buf()).chain(tree.iter().filter(|e| e.kind == Kind::Folder).map(|e| e.path.clone())).collect()
@@ -130,6 +136,20 @@ mod tests {
             (0, "Photo.PNG", Kind::Picture),
         ];
         assert_eq!(got, want.map(|(d, n, k)| (d, n.to_string(), k)));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn untitled_names() {
+        let d = std::env::temp_dir().join(format!("mp-notes-untitled-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        assert_eq!(untitled(&d), d.join("Untitled.md"));
+        std::fs::write(d.join("Untitled.md"), "").unwrap();
+        std::fs::write(d.join("Untitled 2.md"), "").unwrap();
+        assert_eq!(untitled(&d), d.join("Untitled 1.md"));
+        std::fs::write(d.join("Untitled 1.md"), "").unwrap();
+        assert_eq!(untitled(&d), d.join("Untitled 3.md"));
         std::fs::remove_dir_all(&d).unwrap();
     }
 }

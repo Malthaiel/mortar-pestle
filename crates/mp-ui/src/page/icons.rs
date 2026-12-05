@@ -24,6 +24,8 @@ pub const WEB: &str = "arrow-out-up-right-square";
 /// The right-click menu's pictures (Notes Icons plan step 2): Change Icon, Remove Icon.
 pub const CHANGE: &str = "image";
 pub const REMOVE: &str = "trash";
+/// A folder's New note (Obsidian's square pen, its file list's New note button).
+pub const NEW: &str = "edit";
 
 /// The letter of picture `name`; none for a name Boxicons doesn't have.
 pub fn letter(name: &str) -> Option<char> {
@@ -228,7 +230,7 @@ mod tests {
     fn names_to_letters() {
         assert_eq!(letter("8-ball"), Some('\u{f101}'), "the first");
         assert_eq!(letter("fire"), Some('\u{f424}'));
-        for used in [WEB, CHANGE, REMOVE] {
+        for used in [WEB, CHANGE, REMOVE, NEW] {
             assert!(letter(used).is_some(), "{used}");
         }
         assert_eq!(NAMES.lines().count(), 1884);

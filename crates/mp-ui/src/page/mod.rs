@@ -20,16 +20,16 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
+use crate::colours::Colours;
+use crate::icon::Pair;
+use crate::measured::measured;
+use crate::style::{BODY, CORNER_EXTRA_SMALL, CORNER_FULL, ICON, ICON_SM, LINE_TIGHT, SPACE_50, SPACE_100, SPACE_150, SPACE_200, STROKE, TITLE};
+use crate::{BOLD, MEDIUM};
 use iced::advanced::text::Paragraph as _;
 use iced::font::{Family, Style, Weight};
 use iced::widget::text::{Span, Wrapping};
 use iced::widget::{Column, column, container, image, mouse_area, row, space, stack, text, text_editor};
 use iced::{Alignment, Color, Element, Font, Length, Padding, Pixels, Rectangle, Renderer, Size, border, mouse};
-use crate::colours::Colours;
-use crate::icon::Pair;
-use crate::measured::measured;
-use crate::style::{BODY, SPACE_50, SPACE_100, SPACE_150, SPACE_200, ICON, ICON_SM, LINE_TIGHT, CORNER_FULL, CORNER_EXTRA_SMALL, STROKE, TITLE};
-use crate::{BOLD, MEDIUM};
 
 use doc::{Alignment as Align, Block, Doc, Inline, Item, Run};
 use links::{Dest, Index};
@@ -209,6 +209,10 @@ pub enum Act {
     Type(text_editor::Action),
     Leave,
     Saved,
+    /// A new page's name being typed (Obsidian's picked "Untitled"), and Enter on it:
+    /// handed back to the window, which renames the file.
+    Name(String),
+    Named,
 }
 
 /// What folds on a page (piece C): its details box, a callout by its count.
@@ -244,6 +248,13 @@ pub struct Look<'a> {
     /// The words being typed in, and where on the page they stand (in its words as read):
     /// the blocks there are drawn as these words.
     pub edit: Option<(Range<usize>, &'a text_editor::Content)>,
+    /// A new page's name in its box, where the page's name stands (`name_box`).
+    pub name: Option<&'a str>,
+}
+
+/// A new page's name box: one at a time, so one name (its keys asked for as it opens).
+pub fn name_box() -> iced::widget::Id {
+    iced::widget::Id::new("mp-ui-page-name")
 }
 
 pub struct Page {
@@ -322,9 +333,11 @@ impl Page {
         let name = |words: String, font: Font| text(words).font(font).size(size(0)).line_height(Pixels(high(size(0), LADDER_LINE[0]))).color(c.on_surface);
         // A picked picture before it, on its first line (Iconize's flex row: a long name
         // wraps beside the picture, not under it).
-        let title: Element<'a, Act> = match self.picture {
-            Some(p) => row![name(p.to_string(), crate::page::icons::FONT), name(self.title.clone(), BOLD)].spacing(NAME_PICTURE_GAP).into(),
-            None => name(self.title.clone(), BOLD).into(),
+        let title: Element<'a, Act> = match (l.name, self.picture) {
+            // A new page's name typed where it stands, in its size and weight.
+            (Some(words), _) => crate::field::bare("", words, &c).id(name_box()).size(size(0)).font(BOLD).line_height(Pixels(high(size(0), LADDER_LINE[0]))).on_input(Act::Name).on_submit(Act::Named).into(),
+            (None, Some(p)) => row![name(p.to_string(), crate::page::icons::FONT), name(self.title.clone(), BOLD)].spacing(NAME_PICTURE_GAP).into(),
+            (None, None) => name(self.title.clone(), BOLD).into(),
         };
         let mut page = column![container(title).padding(Padding::default().bottom((size(0) * NAME_GAP).round()))];
         if !self.doc.details.is_empty() {
@@ -714,10 +727,11 @@ impl Page {
     /// (a green check for a second once pressed: Obsidian's).
     fn code<'a>(&'a self, words: &'a str, at: usize, l: &Look<'a>) -> Element<'a, Act> {
         let c = l.c;
-        let face = container(text(words).font(MONO).size(BODY).line_height(WORDS).color(c.on_surface))
-            .padding([SPACE_150, SPACE_200])
-            .width(Length::Fill)
-            .style(move |_| container::Style { background: Some(c.surface_container_high.into()), border: border::rounded(CORNER_EXTRA_SMALL), ..Default::default() });
+        let face = container(text(words).font(MONO).size(BODY).line_height(WORDS).color(c.on_surface)).padding([SPACE_150, SPACE_200]).width(Length::Fill).style(move |_| container::Style {
+            background: Some(c.surface_container_high.into()),
+            border: border::rounded(CORNER_EXTRA_SMALL),
+            ..Default::default()
+        });
         let mut layers = stack![face];
         if l.hover == Some(at) || l.done == Some(at) {
             let pic = if l.done == Some(at) { l.copied } else { l.copy };
@@ -732,7 +746,16 @@ impl Page {
     /// rows: iced 0.14's `table` draws its lines only in its theme's grey).
     fn table<'a>(&'a self, align: &'a [Align], head: &'a [doc::Line], rows: &'a [Vec<doc::Line>], at: usize, room: f32, l: &Look<'a>) -> Element<'a, Act> {
         let c = l.c;
-        let natural = self.columns.borrow_mut().entry(at).or_insert_with(|| (0..head.len()).map(|i| std::iter::once(self.natural(&head[i], BOLD, &c)).chain(rows.iter().filter_map(|r| r.get(i)).map(|cell| self.natural(cell, MEDIUM, &c))).fold((0.0f32, 0.0f32), |(a, b), (x, y)| (a.max(x), b.max(y)))).collect()).clone();
+        let natural = self
+            .columns
+            .borrow_mut()
+            .entry(at)
+            .or_insert_with(|| {
+                (0..head.len())
+                    .map(|i| std::iter::once(self.natural(&head[i], BOLD, &c)).chain(rows.iter().filter_map(|r| r.get(i)).map(|cell| self.natural(cell, MEDIUM, &c))).fold((0.0f32, 0.0f32), |(a, b), (x, y)| (a.max(x), b.max(y))))
+                    .collect()
+            })
+            .clone();
         let n = natural.len();
         let spare = (room - n as f32 * 2.0 * SPACE_100 - (n as f32 + 1.0) * STROKE).max(n as f32);
         let (least, most): (f32, f32) = natural.iter().fold((0.0, 0.0), |(a, b), (x, y)| (a + x, b + y));
@@ -920,11 +943,7 @@ fn rule<'a>(c: Colours) -> Element<'a, Act> {
 /// A picture file drawn: PNG / JPEG as they are, SVG in its own colours, never wider
 /// than `most`.
 pub fn picture(path: &Path, most: Option<u32>) -> Option<image::Handle> {
-    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg")) {
-        crate::icon::drawing(&std::fs::read(path).ok()?, most)
-    } else {
-        Some(image::Handle::from_path(path))
-    }
+    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg")) { crate::icon::drawing(&std::fs::read(path).ok()?, most) } else { Some(image::Handle::from_path(path)) }
 }
 
 /// Every line of words on the page, lists, quotes and tables too.
@@ -943,4 +962,3 @@ fn walk(blocks: &[Block], f: &mut impl FnMut(&[Inline])) {
         }
     }
 }
-
