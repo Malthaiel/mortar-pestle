@@ -24,18 +24,30 @@ fn length(buffer: &ct::Buffer) -> f32 {
     buffer.layout_runs().map(|run| run.line_w).fold(0.0, f32::max)
 }
 
-/// The blank round `words`' ink on one line `line` tall (`words::blank`): drawn as
-/// `Flat::write` draws them, a dot inked from a quarter covered (`icon::side_blank`'s).
+/// The blank round `words`' ink on one line `line` tall (`words::blank`), its letters
+/// placed as the screen's painter places them (iced_graphics `text.rs` `draw`: each
+/// line's baseline ROUNDED to a whole row), a dot inked from a quarter covered
+/// (`icon::side_blank`'s). Not cosmic-text's own `Buffer::draw`: it cuts the baseline
+/// down, so on a line whose baseline lands past a half row (16 on a 21 line) the
+/// letters read a row higher than drawn (M&P Notes' callout titles, 2026-12-04).
 pub(crate) fn ink(words: &str, size: f32, line: f32, font: Font) -> [f32; 4] {
     let mut fonts = font_system().write().expect("font system");
     let fonts = fonts.raw();
     let buffer = laid(fonts, words, size, line, font);
     let (mut x0, mut y0, mut x1, mut y1) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
-    buffer.draw(fonts, &mut ct::SwashCache::new(), ct::Color::rgb(255, 255, 255), |x, y, w, h, c| {
-        if c.a() >= 64 {
-            (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x + w as i32), y1.max(y + h as i32));
+    let mut cache = ct::SwashCache::new();
+    for run in buffer.layout_runs() {
+        for glyph in run.glyphs {
+            let g = glyph.physical((0.0, 0.0), 1.0);
+            let base = run.line_y.round() as i32 + g.y;
+            cache.with_pixels(fonts, g.cache_key, ct::Color::rgb(255, 255, 255), |x, y, c| {
+                if c.a() >= 64 {
+                    let (x, y) = (g.x + x, base + y);
+                    (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1));
+                }
+            });
         }
-    });
+    }
     if x0 > x1 {
         return [0.0; 4];
     }

@@ -131,10 +131,11 @@ const WEB_SIZE: f32 = 0.825 * (28.0 / 32.0) / (18.0 / 24.0);
 
 /// Obsidian's tight line (`--line-height-tight`: callout titles).
 const TIGHT: f32 = 1.3;
-/// A callout's room: 12 (`--size-4-3`) round its words but 24 (`--size-4-6`) on the left
-/// (`--callout-padding`), and 20 over a callout first inside it (`.callout-content .callout`).
-const CALLOUT_SIDE: f32 = 12.0;
-const CALLOUT_LEFT: f32 = 24.0;
+/// A callout's room (his ask 2026-12-04, "make the spacing even everywhere"; was
+/// Obsidian's 12 round and 24 on the left): 16 from its face's edge to the ink on every
+/// side, a box inside it 16 from each side; and 20 over a callout first inside it
+/// (Obsidian's `.callout-content .callout`).
+const CALLOUT_ROOM: f32 = SPACE_200;
 const CALLOUT_NEST: f32 = 20.0;
 /// The details box (Obsidian's `.metadata-*`): its heading's line (1.2 of 16), its rows'
 /// least height (`--metadata-input-height`, 1.75 of 16) and gap (`--metadata-gap`), a
@@ -425,11 +426,13 @@ impl Page {
     }
 
     /// A callout (Obsidian's, measured on its screen 2026-11-24): a box of its colour at
-    /// 10% (`accent`, `warn` for danger, failure and bug: his picks), corner 4, 12 round
-    /// it and 24 on the left; its picture and bold title in its colour on a 1.3 line, 4
-    /// apart; its blocks 16 under the title (20 when they start with a callout) and 16
-    /// over its foot. One that folds turns its arrow and slides its blocks (`fold`) when
-    /// its title is pressed.
+    /// 10% (`accent`, `warn` for danger, failure and bug: his picks), corner 4,
+    /// `CALLOUT_ROOM` from its edge to the ink all round (the blank round the drawn
+    /// letters read off the font, `words::blank`: over the title's picture and capitals,
+    /// left of the picture, under the last line's letters' foot); its picture and bold
+    /// title in its colour on a 1.3 line, 4 apart; its blocks 16 under the title (20 when
+    /// they start with a callout). One that folds turns its arrow and slides its blocks
+    /// (`fold`) when its title is pressed; shut, the room under its title takes over.
     #[allow(clippy::too_many_arguments)]
     fn callout<'a>(&'a self, kind: &str, title: &'a [Inline], fold: Option<bool>, blocks: &'a [Block], at: usize, room: f32, l: &Look<'a>) -> Element<'a, Act> {
         let (picture, warn) = callout_look(kind);
@@ -437,12 +440,19 @@ impl Page {
         // 1.3 of 16 is 20.8: Obsidian's boxes are 100.8 tall on part pixels and paint 100
         // or 101 by turns; 21 drifts least over a page (+2 after six boxes, 20 drifted -4).
         let tall = high(TITLE, TIGHT);
-        let letter = |name: &str| text(crate::page::icons::letter(name).map(String::from).unwrap_or_default()).font(crate::page::icons::FONT).size(TITLE).line_height(Pixels(tall)).color(tint);
+        let glyph = |name: &str| crate::page::icons::letter(name).map(String::from).unwrap_or_default();
+        let letter = |name: &str| text(glyph(name)).font(crate::page::icons::FONT).size(TITLE).line_height(Pixels(tall)).color(tint);
         let open = fold.map_or(1.0, |f| l.open.get(&Fold::Callout(at)).copied().unwrap_or(if f { 1.0 } else { 0.0 }));
-        let inner = room - CALLOUT_LEFT - CALLOUT_SIDE;
+        // Over and under the title: from its capitals' top and its letters' foot, the same
+        // in every box whatever its picture; the picture slides left by its own blank, so
+        // its ink starts where the words' do, `CALLOUT_ROOM` in (a box inside too).
+        let [_, cap_top, _, cap_foot] = crate::words::blank("H", TITLE, tall, BOLD);
+        let (top, under_title) = ((CALLOUT_ROOM - cap_top).round(), (CALLOUT_ROOM - cap_foot).round());
+        let pic_left = crate::words::blank(&glyph(picture), TITLE, tall, crate::page::icons::FONT)[0].round();
+        let inner = room - 2.0 * CALLOUT_ROOM;
         let arrow = fold.map(|_| letter(if open > 0.5 { "chevron-down" } else { "chevron-right" }));
-        let words = inner - TITLE - SPACE_50 - arrow.as_ref().map_or(0.0, |_| TITLE + SPACE_50 + SPACE_100);
-        let mut head = row![letter(picture), container(self.tinted(title, BOLD, (TITLE, tall), words, false, Some(tint), l)).max_width(words)].spacing(SPACE_50);
+        let words = inner - TITLE + pic_left - SPACE_50 - arrow.as_ref().map_or(0.0, |_| TITLE + SPACE_50 + SPACE_100);
+        let mut head = row![container(letter(picture)).padding(Padding::default().left(-pic_left)), container(self.tinted(title, BOLD, (TITLE, tall), words, false, Some(tint), l)).max_width(words)].spacing(SPACE_50);
         if let Some(a) = arrow {
             head = head.push(container(a).padding(Padding::default().right(SPACE_100)));
         }
@@ -451,14 +461,22 @@ impl Page {
             None => head.into(),
         };
         let mut inside = column![head];
-        if !blocks.is_empty() {
-            let top = if matches!(blocks.first(), Some(Block::Callout { .. })) { CALLOUT_NEST } else { SPACE_200 };
-            let body = container(self.blocks(blocks, inner, l, false, Inside { callout: true, ..Inside::default() })).padding(Padding::default().top(top).bottom(SPACE_200));
+        // Shut (or with no blocks), the room under the title's ink is the box's foot; open,
+        // the room under the last block's: the one fades into the other as the body slides.
+        let mut shut = 1.0;
+        if let Some(last) = blocks.last() {
+            let gap = if matches!(blocks.first(), Some(Block::Callout { .. })) { CALLOUT_NEST } else { SPACE_200 };
+            let under = (CALLOUT_ROOM - foot(last)).round();
+            let body = container(self.blocks(blocks, inner, l, false, Inside { callout: true, ..Inside::default() })).padding(Padding::default().top(gap).bottom(under));
             inside = inside.push(if fold.is_some() { Element::from(crate::page::fold::reveal(body, open)) } else { body.into() });
+            shut = 1.0 - open;
+        }
+        if shut > 0.0 {
+            inside = inside.push(space().height(under_title * shut));
         }
         let face = Color { a: TAG_TINT, ..tint };
         container(inside)
-            .padding(Padding { top: SPACE_150, right: CALLOUT_SIDE, bottom: SPACE_150, left: CALLOUT_LEFT })
+            .padding(Padding { top, right: CALLOUT_ROOM, bottom: 0.0, left: CALLOUT_ROOM })
             .width(Length::Fill)
             .style(move |_| container::Style { background: Some(face.into()), border: border::rounded(CORNER_EXTRA_SMALL), ..Default::default() })
             .into()
@@ -676,8 +694,6 @@ impl Page {
         let within = Inside { item: true, bullets: inside.bullets || !numbered, numbers: inside.numbers || numbered, callout: inside.callout, top: false };
         let line = high(TITLE, WORDS);
         let bullet = (BULLET * TITLE).round();
-        // Each item's room over and under, adding up on whole pixels as Obsidian's does.
-        let at = |k: usize| (k as f32 * ITEM_ROOM * TITLE).round();
         Column::with_children(items.iter().enumerate().map(|(n, item)| {
             let (mark, gap): (Element<'a, Act>, f32) = match (item.tick, start) {
                 (Some(done), _) => (crate::switch::tick(done, l.check, None, &c), SPACE_100),
@@ -688,7 +704,7 @@ impl Page {
                 }
             };
             let mark = container(mark).width(step).height(line).padding(Padding::default().right(gap)).align_x(Alignment::End).align_y(Alignment::Center);
-            let room_over = Padding::default().top(at(2 * n + 1) - at(2 * n)).bottom(at(2 * n + 2) - at(2 * n + 1));
+            let room_over = Padding::default().top(item_at(2 * n + 1) - item_at(2 * n)).bottom(item_at(2 * n + 2) - item_at(2 * n + 1));
             container(row![mark, self.blocks(&item.blocks, room - step, l, item.tick == Some(true), within)]).padding(room_over).into()
         }))
         .into()
@@ -777,6 +793,32 @@ struct Inside {
 /// rows: 2026-11-23).
 fn high(size: f32, ratio: f32) -> f32 {
     (size * ratio).round()
+}
+
+/// A list item's room over and under, the first `k` halves added up on whole pixels as
+/// Obsidian's do.
+fn item_at(k: usize) -> f32 {
+    (k as f32 * ITEM_ROOM * TITLE).round()
+}
+
+/// The blank under a block's last letters' foot as drawn (`words::blank`), so a box
+/// round it sits its room from the ink; 0 under a face or line (code, a table, a rule,
+/// a callout).
+fn foot(b: &Block) -> f32 {
+    let under = |size: f32, line: f32, font: Font| crate::words::blank("H", size, line, font)[3];
+    match b {
+        Block::Para(_) => under(TITLE, high(TITLE, WORDS), MEDIUM),
+        Block::Heading { level, .. } => {
+            let step = (*level as usize).clamp(1, 6) - 1;
+            under(size(step), high(size(step), LADDER_LINE[step]), BOLD)
+        }
+        Block::List { items, .. } => match items.last() {
+            Some(last) => item_at(2 * items.len()) - item_at(2 * items.len() - 1) + last.blocks.last().map_or(0.0, foot),
+            None => 0.0,
+        },
+        Block::Quote(blocks) => blocks.last().map_or(0.0, foot),
+        _ => 0.0,
+    }
 }
 
 /// A face cut from its line (`tall`): `[top, bottom]` from the line's middle, of the

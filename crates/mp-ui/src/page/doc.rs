@@ -1054,6 +1054,20 @@ mod tests {
 #[test]
 #[ignore]
 fn sweep() {
+    sweep_in(std::path::Path::new(&std::env::var("NOTES_SWEEP").expect("NOTES_SWEEP")));
+}
+
+/// Every page of Notes' test vault read (every Notes test page lives there, his ask
+/// 2026-12-04: one page per part).
+#[cfg(test)]
+#[test]
+fn test_vault() {
+    assert!(sweep_in(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../apps/notes/Notes Test Vault"))) > 0);
+}
+
+/// Reads every page under `d`, its pages counted.
+#[cfg(test)]
+fn sweep_in(d: &std::path::Path) -> usize {
     fn pages(d: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
         for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
             let p = e.path();
@@ -1068,8 +1082,9 @@ fn sweep() {
         }
     }
     let mut all = Vec::new();
-    pages(std::path::Path::new(&std::env::var("NOTES_SWEEP").expect("NOTES_SWEEP")), &mut all);
+    pages(d, &mut all);
     let t = std::time::Instant::now();
     let blocks: usize = all.iter().map(|p| read(&std::fs::read_to_string(p).unwrap_or_default()).blocks.len()).sum();
     eprintln!("{} pages, {blocks} blocks, {:?}", all.len(), t.elapsed());
+    all.len()
 }
