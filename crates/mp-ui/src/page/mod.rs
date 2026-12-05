@@ -380,9 +380,33 @@ impl Page {
         (lay(1.0).ceil(), lay(f32::INFINITY).ceil())
     }
 
+    /// The whole page: its name, its details, its words.
     pub fn view<'a>(&'a self, l: &Look<'a>) -> Element<'a, Act> {
+        self.draw(l, true)
+    }
+
+    /// The page less its name and details (the right panel shows those in a box of their
+    /// own, `head`; his ask 2026-12-05).
+    pub fn body<'a>(&'a self, l: &Look<'a>) -> Element<'a, Act> {
+        self.draw(l, false)
+    }
+
+    /// The page's name over its details (if it has any), drawn as atop the page; the
+    /// details fill what room the caller gives it, scrolling (`scroll::list`). Not
+    /// selectable: `body` numbers the page's texts afresh.
+    pub fn head<'a>(&'a self, l: &Look<'a>) -> Element<'a, Act> {
+        self.texts.borrow_mut().off = true;
+        let mut head = column![self.title(l)];
+        if !self.doc.details.is_empty() {
+            head = head.push(crate::scroll::list(self.details(l, false), l.c).height(Length::Fill));
+        }
+        self.texts.borrow_mut().off = false;
+        head.into()
+    }
+
+    /// The name atop the page, its gap under it.
+    fn title<'a>(&'a self, l: &Look<'a>) -> Element<'a, Act> {
         let c = l.c;
-        *self.texts.borrow_mut() = Texts::default();
         let tall = high(size(0), LADDER_LINE[0]);
         let picture = |p: char| text(p.to_string()).font(crate::page::icons::FONT).size(size(0)).line_height(Pixels(tall)).color(c.on_surface);
         let name = || self.selectable(vec![Span::new(self.title.as_str())], size(0), l).font(BOLD).line_height(Pixels(tall)).color(c.on_surface);
@@ -394,9 +418,19 @@ impl Page {
             (None, Some(p)) => pressed(row![picture(p), name()].spacing(NAME_PICTURE_GAP), None),
             (None, None) => pressed(name(), None),
         };
-        let mut page = column![container(title).padding(Padding::default().bottom((size(0) * NAME_GAP).round()))];
-        if !self.doc.details.is_empty() {
-            page = page.push(self.details(l));
+        container(title).padding(Padding::default().bottom((size(0) * NAME_GAP).round())).into()
+    }
+
+    /// The page, with its name and details (`head`) or without.
+    fn draw<'a>(&'a self, l: &Look<'a>, head: bool) -> Element<'a, Act> {
+        let c = l.c;
+        *self.texts.borrow_mut() = Texts::default();
+        let mut page = column![];
+        if head {
+            page = page.push(self.title(l));
+            if !self.doc.details.is_empty() {
+                page = page.push(self.details(l, true));
+            }
         }
         page = page.push(self.blocks(&self.doc.blocks, self.room, l, false, Inside { top: true, ..Inside::default() }));
         if !self.doc.notes.is_empty() {
@@ -586,7 +620,8 @@ impl Page {
     /// and under, 32 to the page's words. Its heading pressed folds the rows; its fold
     /// arrow shows in the margin while pointed at or shut. Obsidian's editing parts (a
     /// value's `x`, Add property, the date picker) are not drawn: nothing is edited yet.
-    fn details<'a>(&'a self, l: &Look<'a>) -> Element<'a, Act> {
+    /// `titled` false: the rows alone, no heading or fold (the right panel's box, his ask 2026-12-05).
+    fn details<'a>(&'a self, l: &Look<'a>, titled: bool) -> Element<'a, Act> {
         self.texts.borrow_mut().off = true;
         let c = l.c;
         let open = l.open.get(&Fold::Details).copied().unwrap_or(1.0);
@@ -614,6 +649,9 @@ impl Page {
             row![key, self.detail_value(d, words, l)].into()
         }))
         .spacing(DETAILS_GAP);
+        if !titled {
+            return rows.into();
+        }
         let body = column![heading, crate::page::fold::reveal(container(rows).padding(Padding::default().top(SPACE_100)), open)];
         self.texts.borrow_mut().off = false;
         container(body).padding(Padding::default().top(SPACE_100).bottom(SPACE_100 + 2.0 * SPACE_200)).into()

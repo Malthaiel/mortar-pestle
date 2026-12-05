@@ -22,16 +22,17 @@
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use iced::widget::{Id, column, container, image, row, space, text};
-use iced::{Alignment, Element, Length, Point, Rectangle, Size, Task, Vector};
+use iced::widget::{Id, column, container, space, text};
+use iced::{Element, Length, Point, Rectangle, Size, Task, Vector};
+use mp_ui::bar::{self, Bar};
 use mp_ui::colours::{self, Colours};
 use mp_ui::icon::Pair;
 use mp_ui::measured::measured;
 use mp_ui::page::links::{Dest, Index};
 use mp_ui::page::reading::Reading;
 use mp_ui::page::{self, Act, Kind, Page, vault};
-use mp_ui::style::{BODY, CONTROL, ICON, LINE_TIGHT, SECTION_GAP, SPACE_50, SPACE_100, SPACE_150, SPACE_200};
-use mp_ui::{MEDIUM, ask, card, drop, pic, scroll, slide, tabs};
+use mp_ui::style::{BODY, ICON, SECTION_GAP, SPACE_50, SPACE_150, SPACE_200};
+use mp_ui::{card, drop, pic, scroll, slide, tabs};
 use serde_json::json;
 
 use crate::{hold, niri, side};
@@ -65,14 +66,16 @@ pub enum Msg {
     Changed,
 }
 
-/// Its pictures, made with it: the two tabs' (`muted`, lit `accent`), the voice button's
-/// (`ink`, lit `on_accent` on its `accent` face), and the page's own (the round tick's
+/// Its pictures, made with it: the two tabs' (`muted`, lit `accent`), the top row's
+/// (`ask::toggle` draws them in its own colours), and the page's own (the round tick's
 /// check, a code block's copy picture and its check: Notes').
 pub struct Pictures {
     tabs: [Pair; 2],
     mic: Pair,
     clock: Pair,
     book: Pair,
+    /// Pick a Page's.
+    pick: Pair,
     /// The dictionary menu's check on its pick.
     picked: Pair,
     tick: Pair,
@@ -88,6 +91,7 @@ impl Pictures {
             mic: Pair::new(pic!("bx-microphone"), ICON, c.on_surface, c.on_primary),
             clock: Pair::new(pic!("bx-clock"), ICON, c.on_surface, c.on_primary),
             book: Pair::new(pic!("bx-book"), ICON, c.on_surface, c.on_primary),
+            pick: Pair::new(pic!("bx-folder-open"), ICON, c.on_surface, c.on_primary),
             picked: Pair::new(pic!("bx-check"), ICON, c.on_surface, c.on_surface),
             tick: Pair::new(pic!("bx-check"), ICON, c.on_primary, c.on_primary),
             copy: Pair::new(pic!("bx-copy"), ICON, c.on_surface_variant, c.on_surface),
@@ -402,30 +406,34 @@ pub fn view<'a>(p: &'a Panel, page: Option<&'a Path>, voice: bool, c: Colours) -
     column![tabs, pages].spacing(SECTION_GAP).width(Length::Fill).height(Length::Fill).into()
 }
 
-/// The Notes tab: its box, the top row 12 in, the page under it.
+/// The Notes tab, two boxes (his asks 2026-12-05): the buttons across the top one's top,
+/// the page's name and its details under them (the details scrolling); the page's words
+/// in the bottom one, filling the rest.
 fn notes<'a>(p: &'a Panel, page: Option<&'a Path>, voice: bool, c: Colours) -> Element<'a, Msg> {
     let pictures = &p.pictures;
-    let name = page.and_then(Path::file_stem).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let name = text(name).size(BODY).font(MEDIUM).line_height(LINE_TIGHT).color(c.on_surface).wrapping(text::Wrapping::None);
-    // A picture button, `accent` while `on`; `None` greys it.
-    let button = |picture: &Pair, on: bool, msg: Option<Msg>| {
-        let (face, ink) = if on { (c.primary, c.on_primary) } else { (c.secondary_container, c.on_surface) };
-        ask::press(image(picture.get(on)).width(ICON as f32).height(ICON as f32), CONTROL, SPACE_100, face, ink, msg)
+    // The music box's button column (his asks 2026-12-05, app step 5): one joined bar of
+    // pictures, each of the three on / off buttons lit while on (the book also while its
+    // menu shows), the time and voice greyed with no page; Pick a Page a picture too.
+    let items = vec![
+        bar::picture(&pictures.clock, page.map(|_| Msg::Stamp)).lit(p.stamp && page.is_some()),
+        bar::picture(&pictures.book, Some(Msg::Words)).lit(p.words.is_some() || p.words_menu).wrap(|face| measured(face, Msg::WordsAt).into()),
+        bar::picture(&pictures.mic, page.map(|_| Msg::Voice)).lit(voice && page.is_some()),
+        bar::picture(&pictures.pick, Some(Msg::Pick)),
+    ];
+    let look = p.reading.look(c, &pictures.tick, &pictures.copy, &pictures.copied);
+    let (head, body): (Element<'a, Msg>, Element<'a, Msg>) = match &p.shown {
+        Shown::Nothing => (space().into(), space().into()),
+        Shown::Page(page, _) => (page.head(&look).map(Msg::Page), scroll::list(page.body(&look).map(Msg::Page), c).id(list()).height(Length::Fill).into()),
+        Shown::Unread(why) => (space().into(), container(text(why.as_str()).size(BODY).color(c.on_surface_variant)).center(Length::Fill).into()),
     };
-    let stamp = button(&pictures.clock, p.stamp && page.is_some(), page.map(|_| Msg::Stamp));
-    let book = measured(button(&pictures.book, p.words.is_some(), Some(Msg::Words)), Msg::WordsAt);
-    let mic = button(&pictures.mic, voice && page.is_some(), page.map(|_| Msg::Voice));
-    let pick = ask::choice("Pick a Page", ask::Kind::Tonal, Some(Msg::Pick), &c);
-    let top = row![container(name).width(Length::Fill).clip(true), stamp, book, mic, pick].spacing(SPACE_100).align_y(Alignment::Center);
-    let body: Element<'a, Msg> = match &p.shown {
-        Shown::Nothing => space().into(),
-        Shown::Page(page, _) => {
-            let look = p.reading.look(c, &pictures.tick, &pictures.copy, &pictures.copied);
-            scroll::list(page.view(&look).map(Msg::Page), c).id(list()).height(Length::Fill).into()
-        }
-        Shown::Unread(why) => container(text(why.as_str()).size(BODY).color(c.on_surface_variant)).center(Length::Fill).into(),
-    };
-    card::section(container(column![top, body].spacing(SPACE_150)).padding(CARD_PAD).width(Length::Fill).height(Length::Fill), &c).into()
+    // His asks 2026-12-05: the bar across at the box's top, centred; the name and the
+    // details under it as tall as the four buttons stood down the box before (`bar::long`),
+    // the details scrolling in what the name leaves.
+    let bar = container(Bar::new(items, None, &c).across()).center_x(Length::Fill);
+    let top = column![bar, container(head).width(Length::Fill).height(bar::long(4))].spacing(SPACE_150);
+    let top = card::section(container(top).padding(CARD_PAD).width(Length::Fill), &c);
+    let words = card::section(container(body).padding(CARD_PAD).width(Length::Fill).height(Length::Fill), &c);
+    column![top, words].spacing(SECTION_GAP).height(Length::Fill).into()
 }
 
 /// The dictionary menu, on the sheet's top layer (`Popout::over`), under its button and

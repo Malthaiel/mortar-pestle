@@ -401,7 +401,7 @@ impl Body for Calendar {
             let day = ics::day_of(start + i as i64);
             let spot = Spot::Day(i);
             let r = at(self.spot(s, spot)) + dx;
-            let a = shown_alpha * if (day.0, day.1) == s.shown { 1.0 } else { style::DISABLED };
+            let a = shown_alpha * if (day.0, day.1) == s.shown { 1.0 } else { style::DISABLED }; // raw-ok: other months' days stay pickable (his pick), not out of reach
             let picked = self.picked == Some(day);
             let today = day == self.today && !picked;
             let ink = if picked {

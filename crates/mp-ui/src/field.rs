@@ -16,7 +16,7 @@ use iced::{Border, Color, Element, Padding, border};
 
 use crate::MEDIUM;
 use crate::colours::Colours;
-use crate::style::{BODY, BODY_LARGE, BODY_SMALL, CORNER_EXTRA_SMALL, CORNER_SMALL, DISABLED, DISPLAY_MEDIUM, FADED, LINE, LINE_TIGHT, SELECTION, SPACE_50, SPACE_200};
+use crate::style::{BODY, BODY_LARGE, BODY_SMALL, CORNER_EXTRA_SMALL, CORNER_SMALL, DISPLAY_MEDIUM, FADED, LINE, LINE_TIGHT, SELECTION, SPACE_50, SPACE_200};
 
 /// The line on a card: the hint `on_surface_variant` (his pick 2026-11-22), the typed
 /// words `on_surface`, the cursor and picked words Material's (`primary`).
@@ -142,7 +142,7 @@ fn outlined(status: text_input::Status, error: bool, c: &Colours) -> (Color, f32
         (Hovered, true) => (c.on_error_container, 1.0, c.on_error_container),
         (Active, false) => (c.outline, 1.0, c.on_surface_variant),
         (Active, true) => (c.error, 1.0, c.error),
-        (Disabled, _) => (Color { a: DISABLED_OUTLINE, ..c.on_surface }, 1.0, Color { a: DISABLED, ..c.on_surface }),
+        (Disabled, _) => (Color { a: DISABLED_OUTLINE, ..c.on_surface }, 1.0, c.greyed().1),
     }
 }
 

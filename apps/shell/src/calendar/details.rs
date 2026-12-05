@@ -260,7 +260,7 @@ pub fn view<'a>(d: &'a Details, back: &image::Handle, trash: &Pair, ways: &[Pair
     // the roles' regular weight looked thin beside the rest of the desktop).
     let role = |s: String, r: Role, colour| text(s).size(r.size).font(MEDIUM).line_height(Pixels(r.line)).color(colour);
     let picture = |handle: image::Handle| picture(handle).width(PICTURE as f32).height(PICTURE as f32);
-    let button = |handle: image::Handle, act| ask::press(picture(handle), ask::BUTTON, SPACE_100, Color::TRANSPARENT, c.on_surface_variant, Some(act));
+    let button = |handle: image::Handle, act| ask::press(picture(handle), ask::BUTTON, SPACE_100, Color::TRANSPARENT, c.on_surface_variant, act);
     let back = button(back.clone(), Act::Back);
     let trash = button(trash.tinted(PICTURE, c.on_surface_variant), Act::Trash);
     let hint = if d.task { "Add a task" } else { "Add a title" };

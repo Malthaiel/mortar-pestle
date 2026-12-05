@@ -47,7 +47,7 @@ use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
 use iced::time::Instant;
 use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, window};
 use mp_ui::motion::{EFFECTS, Motion, SPATIAL, SPATIAL_FAST, Tween};
-use mp_ui::style::{DISABLED, HEADER, ICON, ICON_XL, LINE_TIGHT, SMALL, SPACE_50, SPACE_100, TITLE};
+use mp_ui::style::{HEADER, ICON, ICON_XL, LINE_TIGHT, SMALL, SPACE_50, SPACE_100, TITLE};
 use mp_ui::turned::{self, Flat};
 use mp_ui::{MEDIUM, icon, pic, scroll};
 use tiny_skia::{FillRule, FilterQuality, IntSize, Paint, PathBuilder, Pixmap, PixmapPaint, Stroke, Transform};
@@ -847,7 +847,9 @@ impl<M> Camera<'_, M> {
         let Some(art) = &st.art else { return Arc::from(Vec::new()) };
         let l = &self.look;
         let (body_colour, detail) = (l.accent, l.on_accent);
-        let faded = |part: Part| if l.off.contains(&part) { DISABLED } else { 1.0 };
+        // His pick 2026-12-05: the one part not greyed by `Colours::greyed` (its grey vanishes
+        // on the accent body): a part out of reach fades its own colours.
+        let faded = |part: Part| if l.off.contains(&part) { mp_ui::style::DISABLED } else { 1.0 }; // raw-ok: his pick, the camera's own fade
         let (s, lift) = (pose.s, st.flash.up.value(now));
 
         // The lens first: behind the body unless a turn shows it.

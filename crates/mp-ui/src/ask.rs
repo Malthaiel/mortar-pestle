@@ -16,9 +16,8 @@ use iced::{Alignment, Color, Element, Length, Padding, Pixels, Point, Vector};
 
 use crate::MEDIUM;
 use crate::colours::Colours;
-use crate::elevation;
-use crate::press;
-use crate::style::{BODY_MEDIUM, CORNER_EXTRA_LARGE, CORNER_FULL, CORNER_SMALL, DISABLED, DISABLED_FACE, HEADLINE_SMALL, LABEL_LARGE, SCRIM, SPACE_50, SPACE_100, SPACE_150, SPACE_200, SPACE_300};
+use crate::style::{BODY_MEDIUM, CORNER_EXTRA_LARGE, CORNER_FULL, CORNER_SMALL, HEADLINE_SMALL, LABEL_LARGE, SCRIM, SPACE_50, SPACE_100, SPACE_150, SPACE_200, SPACE_300};
+use crate::{elevation, press};
 
 /// Round a box's parts: Compose's `dialogPadding` (with a finger; 20 with a mouse).
 pub const PAD: f32 = SPACE_300;
@@ -36,12 +35,12 @@ const PARTS_GAP: f32 = SPACE_200;
 const CHOICES_GAP: f32 = SPACE_300;
 
 /// A pill button: `inside` on `face`, `high` tall, `pad` each side, the hover patch
-/// of its own `words` colour (the side panel's picture buttons, the calendar's details).
-/// No `on`: it can't be used, so it is still and its face greyed (`DISABLED`, every app
-/// the same: Default Components plan, pick 7).
-pub fn press<'a, Message: Clone + 'a>(inside: impl Into<Element<'a, Message>>, high: f32, pad: f32, face: Color, words: Color, on: Option<Message>) -> Element<'a, Message> {
-    let face = if on.is_some() { face } else { face.scale_alpha(DISABLED) };
-    pill(inside, high, pad, face, words, on)
+/// of its own `words` colour (the calendar's details). Always pressable: it can't grey
+/// what it is handed, so a picture button that can be out of reach is a bar's
+/// (`bar::picture`), which greys as every part does (`Colours::greyed`, his rule 2026-12-05: one
+/// greyed look on the desktop; till then this faded its face alone).
+pub fn press<'a, Message: Clone + 'a>(inside: impl Into<Element<'a, Message>>, high: f32, pad: f32, face: Color, words: Color, on: Message) -> Element<'a, Message> {
+    pill(inside, high, pad, face, words, Some(on))
 }
 
 /// Material's button shape (Material Look step 9, his pick 2026-12-01; corners 16 before):
@@ -72,7 +71,8 @@ pub enum Kind {
 pub fn choice<'a, Message: Clone + 'a>(words: &'a str, kind: Kind, on: Option<Message>, c: &Colours) -> Element<'a, Message> {
     let (face, ink) = look(kind, on.is_some(), c);
     let pad = if kind == Kind::Text { SPACE_150 } else { SPACE_200 };
-    let label = text(words).size(LABEL_LARGE.size).font(LABEL_LARGE.font()).line_height(Pixels(LABEL_LARGE.line)).color(ink);
+    // One line always: Pick a Page broke in two beside the right panel's toggles (2026-12-05).
+    let label = text(words).size(LABEL_LARGE.size).font(LABEL_LARGE.font()).line_height(Pixels(LABEL_LARGE.line)).color(ink).wrapping(text::Wrapping::None);
     pill(label, BUTTON, pad, face, ink, on)
 }
 
@@ -83,8 +83,8 @@ fn look(kind: Kind, live: bool, c: &Colours) -> (Color, Color) {
         (Kind::Tonal, true) => (c.secondary_container, c.on_secondary_container),
         (Kind::Text, true) => (Color::TRANSPARENT, c.on_surface),
         (Kind::Danger, true) => (c.error, c.on_error),
-        (Kind::Text, false) => (Color::TRANSPARENT, c.on_surface.scale_alpha(DISABLED)),
-        (_, false) => (c.on_surface.scale_alpha(DISABLED_FACE), c.on_surface.scale_alpha(DISABLED)),
+        (Kind::Text, false) => (Color::TRANSPARENT, c.greyed().1),
+        (_, false) => c.greyed(),
     }
 }
 

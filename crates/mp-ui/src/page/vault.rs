@@ -78,6 +78,14 @@ pub fn untitled(folder: &Path) -> PathBuf {
     (0..).map(|n| folder.join(if n == 0 { "Untitled.md".to_string() } else { format!("Untitled {n}.md") })).find(|p| !p.exists()).unwrap_or_else(|| folder.join("Untitled.md"))
 }
 
+/// What a new page starts with (his asks 2026-12-05: every page made gets properties, so
+/// the right panel's top box always has some): Obsidian's front matter with `created`, `at`
+/// written as Obsidian writes a date and time (`2026-12-05T13:45`), and Obsidian's own
+/// `tags` and `aliases`, empty. No file place: it would go stale when the file moves.
+pub fn fresh(at: &libc::tm) -> String {
+    format!("---\ncreated: {:04}-{:02}-{:02}T{:02}:{:02}\ntags: []\naliases: []\n---\n", at.tm_year + 1900, at.tm_mon + 1, at.tm_mday, at.tm_hour, at.tm_min)
+}
+
 /// What is watched: the vault's own folder and every folder in it.
 pub fn folders(root: &Path, tree: &[Entry]) -> Vec<PathBuf> {
     std::iter::once(root.to_path_buf()).chain(tree.iter().filter(|e| e.kind == Kind::Folder).map(|e| e.path.clone())).collect()
@@ -137,6 +145,20 @@ mod tests {
         ];
         assert_eq!(got, want.map(|(d, n, k)| (d, n.to_string(), k)));
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_new_page_reads_its_created_as_a_date_and_time() {
+        // SAFETY: a zeroed tm is a valid plain struct; only the fields read are set.
+        let mut at: libc::tm = unsafe { std::mem::zeroed() };
+        (at.tm_year, at.tm_mon, at.tm_mday, at.tm_hour, at.tm_min) = (126, 11, 5, 9, 7);
+        let doc = crate::page::doc::read(&fresh(&at));
+        let keys: Vec<_> = doc.details.iter().map(|d| d.key.as_str()).collect();
+        assert_eq!(keys, ["created", "tags", "aliases"]);
+        assert_eq!(doc.details[1].kind, crate::page::props::Kind::Tags);
+        assert_eq!(doc.details[2].kind, crate::page::props::Kind::Aliases);
+        assert_eq!(doc.details[0].kind, crate::page::props::Kind::DateTime, "{}", fresh(&at));
+        assert!(doc.blocks.is_empty(), "the front matter is not words on the page");
     }
 
     #[test]

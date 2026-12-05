@@ -640,7 +640,7 @@ impl Notes {
                 self.context = None;
                 let Some(folder) = folder.or_else(|| self.root.clone()) else { return Task::none() };
                 let path = tree::untitled(&folder);
-                if let Err(why) = mp_save::save(&path, b"") {
+                if let Err(why) = mp_save::save(&path, page::vault::fresh(&mp_ui::time::now())) {
                     self.note = Some(("Could Not Make the Page".into(), why.to_string()));
                     return Task::none();
                 }

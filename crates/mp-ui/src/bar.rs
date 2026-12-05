@@ -26,7 +26,7 @@ use crate::colours::Colours;
 use crate::icon::Pair;
 use crate::motion;
 use crate::press::{self, Look, Width};
-use crate::style::{CORNER_EXTRA_SMALL, CORNER_FULL, CORNER_SMALL, DISABLED, DISABLED_FACE, ICON, LABEL_LARGE, SPACE_25, SPACE_50, SPACE_200, STRIP_PILL};
+use crate::style::{CORNER_EXTRA_SMALL, CORNER_FULL, CORNER_SMALL, ICON, LABEL_LARGE, SPACE_25, SPACE_50, SPACE_200, STRIP_PILL};
 
 /// A bar's thickness, every button's: `ContainerHeight`.
 pub const THICK: f32 = STRIP_PILL;
@@ -34,6 +34,12 @@ pub const THICK: f32 = STRIP_PILL;
 pub const SLOT: f32 = THICK - 2.0 * SPACE_50;
 /// A picture button's picture: `IconButtonSmallTokens.IconSize`.
 pub const PICTURE: u32 = 24;
+/// A bar of `n` buttons' length down a column (or across, picture buttons): `THICK` each,
+/// `SPACE_25` between, as `Bar` lays them out.
+pub fn long(n: usize) -> f32 {
+    n as f32 * THICK + n.saturating_sub(1) as f32 * SPACE_25
+}
+
 /// Where two buttons meet: `InnerCornerCornerSize`.
 pub const INNER: f32 = CORNER_SMALL;
 /// The same while held: `PressedInnerCornerCornerSize`.
@@ -44,24 +50,34 @@ enum Face {
     Words(String),
 }
 
-/// One button: what it shows, its message (none: greyed out) and what wraps it.
+/// One button: what it shows, its message (none: greyed out), lit on its own and what
+/// wraps it.
 pub struct Item<'a, Message> {
     face: Face,
     on: Option<Message>,
+    lit: bool,
     wrap: Option<Box<dyn FnOnce(Element<'a, Message>) -> Element<'a, Message> + 'a>>,
 }
 
 /// A picture button, its picture drawn in the face's ink.
 pub fn picture<'a, Message>(pair: &Pair, on: Option<Message>) -> Item<'a, Message> {
-    Item { face: Face::Picture(pair.clone()), on, wrap: None }
+    Item { face: Face::Picture(pair.clone()), on, lit: false, wrap: None }
 }
 
 /// A word button (Settings' choices, Files' path pieces and Undo).
 pub fn words<'a, Message>(words: impl Into<String>, on: Option<Message>) -> Item<'a, Message> {
-    Item { face: Face::Words(words.into()), on, wrap: None }
+    Item { face: Face::Words(words.into()), on, lit: false, wrap: None }
 }
 
 impl<'a, Message> Item<'a, Message> {
+    /// Lit as a pick whatever the bar's `pick`: a group of on / off buttons, several on at
+    /// once (Material's connected group of toggle buttons; the right panel's top row,
+    /// Material Look app step 5, his ask 2026-12-05).
+    pub fn lit(mut self, lit: bool) -> Self {
+        self.lit = lit;
+        self
+    }
+
     /// Round the whole face (`THICK` tall, its own width): `measured` for a menu opened
     /// under it, a `mouse_area` for the pointer coming and going.
     pub fn wrap(mut self, wrap: impl FnOnce(Element<'a, Message>) -> Element<'a, Message> + 'a) -> Self {
@@ -101,9 +117,9 @@ impl<'a, Message: Clone + 'a> From<Bar<'a, Message>> for Element<'a, Message> {
     fn from(b: Bar<'a, Message>) -> Self {
         let (c, n, across) = (b.colours, b.items.len(), b.across);
         let buttons = b.items.into_iter().enumerate().map(|(i, item)| {
-            let picked = b.pick == Some(i);
+            let picked = b.pick == Some(i) || item.lit;
             let (face, ink) = match (item.on.is_some(), picked) {
-                (false, _) => (c.on_surface.scale_alpha(DISABLED_FACE), c.on_surface.scale_alpha(DISABLED)),
+                (false, _) => c.greyed(),
                 (true, true) => (c.primary, c.on_primary),
                 (true, false) => (c.secondary_container, c.on_secondary_container),
             };

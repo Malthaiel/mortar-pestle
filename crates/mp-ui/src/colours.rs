@@ -104,6 +104,19 @@ colours!(
     scrim,
 );
 
+impl Colours {
+    /// The one greyed-out look on the desktop (his rule 2026-12-05: "make sure that this is
+    /// the only greyed out look throughout the entire desktop"): Material's disabled part, a
+    /// face `on_surface` at `DISABLED_FACE` and its words and pictures `on_surface` at
+    /// `DISABLED`. A part out of reach takes both from here, never a fade of its own (a
+    /// faceless part takes the second alone). The one exception is his pick: the camera's
+    /// drawing fades its own colours (`apps/shell/src/camera.rs`), as this grey vanishes
+    /// on its accent body.
+    pub fn greyed(&self) -> (Color, Color) {
+        (self.on_surface.scale_alpha(crate::style::DISABLED_FACE), self.on_surface.scale_alpha(crate::style::DISABLED))
+    }
+}
+
 /// `$XDG_CONFIG_HOME`, else `~/.config`.
 pub fn config_dir() -> PathBuf {
     crate::desktop::xdg("XDG_CONFIG_HOME", ".config")

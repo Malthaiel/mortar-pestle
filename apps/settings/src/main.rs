@@ -30,7 +30,7 @@ use mp_ui::colours::{self, Colours};
 use mp_ui::icon::Pair;
 use mp_ui::keys::{self, Bind, Combo, Key, Mods};
 use mp_ui::press::{self, Look};
-use mp_ui::style::{BODY, CORNER_EXTRA_LARGE_INCREASED, CORNER_EXTRA_SMALL, CORNER_FULL, CORNER_MEDIUM, DISABLED, HEADER, ICON, ICON_LG, LINE_TIGHT, PANEL_PAD, SMALL, SPACE_25, SPACE_50, SPACE_100, SPACE_150, SPACE_200};
+use mp_ui::style::{BODY, CORNER_EXTRA_LARGE_INCREASED, CORNER_EXTRA_SMALL, CORNER_FULL, CORNER_MEDIUM, HEADER, ICON, ICON_LG, LINE_TIGHT, PANEL_PAD, SMALL, SPACE_25, SPACE_50, SPACE_100, SPACE_150, SPACE_200};
 use mp_ui::time::region;
 use mp_ui::{FONT_TTF, MEDIUM, ask, empty, keycap, parts, pic, scroll, search, see, slider, switch};
 
@@ -877,12 +877,14 @@ impl Settings {
         self.choice_row(name, note, choices.iter().map(|&(words, word)| (words, Message::Region(PICKS[i], word))).collect(), lit)
     }
 
-    /// A setting our apps can't use yet: Material's disabled look, its words at `DISABLED`
-    /// and its buttons greyed (`bar::words` with no message).
+    /// A setting our apps can't use yet: Material's disabled look (`Colours::greyed`, the
+    /// one greyed look), its name and note in the greyed ink (`ListTokens`' disabled label
+    /// and supporting text, both `on_surface`) and its buttons greyed (`bar::words` with no
+    /// message).
     fn greyed<'a>(&self, name: &'a str, note: &'a str, choices: &[&'a str]) -> Element<'a, Message> {
         let mut faded = self.colours;
-        faded.on_surface = faded.on_surface.scale_alpha(DISABLED);
-        faded.outline = faded.outline.scale_alpha(DISABLED);
+        let ink = self.colours.greyed().1;
+        (faded.on_surface, faded.outline) = (ink, ink);
         let items = choices.iter().map(|&words| bar::words(words, None)).collect();
         row![named(name, note, &faded), Bar::new(items, None, &self.colours).across()].align_y(Alignment::Center).into()
     }
