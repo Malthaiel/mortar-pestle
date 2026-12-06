@@ -426,7 +426,7 @@ impl Store {
             self.cal.parts.retain(|q| !covered(q));
         }
         // The run's place once they've gone.
-        let Some(run_at) = self.cal.parts.iter().position(|q| q.get("UID") == Some(old.as_str()) && run(q).is_some()) else { return None };
+        let run_at = self.cal.parts.iter().position(|q| q.get("UID") == Some(old.as_str()) && run(q).is_some())?;
         for (i, q) in self.cal.parts.iter_mut().enumerate() {
             if !off && covered(q) {
                 for (key, to) in set.iter().filter(|(key, _)| *key != "RRULE" && (i == at || !TIMES.contains(&ics::name(key)))) {

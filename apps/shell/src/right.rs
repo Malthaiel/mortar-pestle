@@ -85,6 +85,29 @@ pub enum Msg {
     Run(PathBuf),
     Started(bool),
     Open(PathBuf),
+    /// Naming a done job's voices (Scribe plan step 4, his picks 2026-12-06): its Names
+    /// button (the naming shown or hidden); a voice's Play (its clip); its name button (the
+    /// list at the pointer: the group's names, Someone Else, Skip) for the recording and the
+    /// name the page shows; a name picked (`None`: Skip), Someone Else, the typing and its
+    /// Enter; `mp-scribe name` done.
+    Names(PathBuf),
+    Hear(PathBuf),
+    NameList(PathBuf, String),
+    NamePick(Option<usize>),
+    NameElse,
+    NameTyped(String),
+    NameDone,
+    Named,
+    /// Type a Group (his ask 2026-12-06: type a group in a pop-up or pick its file): the
+    /// pop-up opened, its name and names typed, Enter on the name, Save, Cancel.
+    TypeGroup,
+    /// Edit Group: the pop-up filled with the picked group (his ask 2026-12-06).
+    EditGroup,
+    GroupCancel,
+    GroupName(String),
+    GroupNames(String),
+    GroupNext,
+    GroupSave,
 }
 
 /// A list of pages picked from (`Pages`).
@@ -92,6 +115,8 @@ pub enum Msg {
 pub enum Which {
     Words,
     Group,
+    /// A voice's names (Scribe's naming): not a `Pages` list.
+    Voice,
 }
 
 /// Pages added through the Open window and the one picked: the dictionaries (mp-voice's
@@ -118,6 +143,21 @@ impl Pages {
     fn choose(&mut self, i: Option<usize>) {
         self.picked = i.and_then(|i| self.added.get(i)).map(|d| d.0.clone());
         set_file(&self.pick, self.picked.as_ref().map(|p| p.to_string_lossy().into_owned()).as_deref());
+    }
+
+    /// `old` (a page added) now at `new` under its new name, still picked if it was.
+    fn moved(&mut self, old: &Path, new: PathBuf) {
+        if let Some(d) = self.added.iter_mut().find(|d| d.0 == old) {
+            *d = (new.clone(), name(&new));
+        }
+        let list: String = self.added.iter().map(|d| format!("{}\n", d.0.display())).collect();
+        if let Err(e) = mp_save::save(&self.list, list) {
+            eprintln!("mp-shell: {}: {e}", self.list.display());
+        }
+        if self.picked.as_deref() == Some(old) {
+            set_file(&self.pick, Some(&new.to_string_lossy()));
+            self.picked = Some(new);
+        }
     }
 
     /// `page` added (once) and picked.
@@ -167,6 +207,8 @@ pub struct Pictures {
     /// tab's: the words page goes there).
     run: Pair,
     open: Pair,
+    /// A voice's name button and a done job's Names (a voice's Play is `play`).
+    name: Pair,
 }
 
 impl Pictures {
@@ -188,6 +230,7 @@ impl Pictures {
             stop: Pair::new(pic!("bx-stop"), ICON, c.on_surface, c.on_primary),
             run: Pair::new(pic!("bx-captions"), ICON, c.on_surface, c.on_primary),
             open: Pair::new(pic!("bx-file-detail"), ICON, c.on_surface, c.on_primary),
+            name: Pair::new(pic!("bx-user-voice"), ICON, c.on_surface, c.on_primary),
         }
     }
 }
@@ -248,6 +291,21 @@ pub struct Panel {
     pub lengths: scribe::Lengths,
     folder: Option<PathBuf>,
     launching: Option<PathBuf>,
+    /// The done job whose naming its Names button opened; the voice being named (its
+    /// recording and the name the page shows), its list's names (the group's, him left
+    /// out: the mic's voice), and Someone Else's typing.
+    naming: Option<PathBuf>,
+    voice: Option<(PathBuf, String)>,
+    voice_names: Vec<String>,
+    typed: Option<String>,
+    /// The Type a Group pop-up (shown in the Scribe tab while some): its name and names as
+    /// typed; the group page being edited (none: a new one); why Save failed.
+    new_group: Option<(String, String)>,
+    editing: Option<PathBuf>,
+    /// The voice clip playing (mpv), stopped when another starts (his ask 2026-12-06: never
+    /// two at once) or the panel goes.
+    playing: Option<Clip>,
+    group_error: Option<String>,
 }
 
 impl Panel {
@@ -276,6 +334,14 @@ impl Panel {
             lengths: kept.lengths.clone(),
             folder: std::fs::read_to_string(folder_file()).ok().map(|t| PathBuf::from(t.trim_end())).filter(|p| p.is_dir()),
             launching: None,
+            naming: None,
+            voice: None,
+            voice_names: Vec::new(),
+            typed: None,
+            new_group: None,
+            editing: None,
+            playing: None,
+            group_error: None,
         }
     }
 
@@ -324,7 +390,9 @@ impl Panel {
             Msg::ListShut => self.list = None,
             Msg::PickPage(which, i) => {
                 self.list = None;
-                self.pages(which).choose(i);
+                if let Some(pages) = self.pages(which) {
+                    pages.choose(i);
+                }
             }
             Msg::AddPage(which) => {
                 self.list = None;
@@ -334,8 +402,8 @@ impl Panel {
             }
             Msg::AddedPage(which, added) => {
                 self.picking = false;
-                if let Some(p) = added {
-                    self.pages(which).add(p);
+                if let Some((pages, p)) = self.pages(which).zip(added) {
+                    pages.add(p);
                 }
             }
             Msg::Folder => {
@@ -376,6 +444,105 @@ impl Panel {
             Msg::Open(words) => {
                 self.tab = 0;
                 return self.update(Msg::Picked(Some(words)), page, voice);
+            }
+            Msg::Names(recording) => self.naming = (self.naming.as_ref() != Some(&recording)).then_some(recording),
+            Msg::Hear(clip) => {
+                self.playing = None;
+                let mut mpv = std::process::Command::new("mpv");
+                mpv.args(["--no-video", "--really-quiet"]).arg(&clip).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+                match mp_child::child(&mut mpv).spawn() {
+                    Ok(child) => self.playing = Some(Clip(child)),
+                    Err(e) => eprintln!("mp-shell: mpv {}: {e}", clip.display()),
+                }
+            }
+            Msg::NameList(recording, shown) => {
+                // The group's names as the list opens (the page may have changed), but the
+                // first: him, the mic's voice.
+                let group = self.jobs.iter().find(|j| j.path == recording).and_then(|j| match &j.job {
+                    Some(job::Job::Done { group, .. }) => group.clone(),
+                    _ => None,
+                });
+                self.voice_names = group.and_then(|g| std::fs::read_to_string(g).ok()).map_or(Vec::new(), |t| mp_job::entries(&t).into_iter().skip(1).collect());
+                (self.voice, self.typed) = (Some((recording, shown)), None);
+                (self.list, self.list_at) = (Some(Which::Voice), drop::pointer());
+            }
+            Msg::NamePick(i) => {
+                self.list = None;
+                let name = i.and_then(|i| self.voice_names.get(i).cloned());
+                return self.name(name);
+            }
+            Msg::NameElse => {
+                self.list = None;
+                self.typed = Some(String::new());
+                return iced::widget::operation::focus(scribe::typing());
+            }
+            Msg::NameTyped(t) => self.typed = Some(t),
+            Msg::NameDone => {
+                if let Some(t) = self.typed.take().map(|t| t.trim().to_string()).filter(|t| !t.is_empty()) {
+                    return self.name(Some(t));
+                }
+                self.voice = None;
+            }
+            Msg::Named => return Task::done(Msg::Jobs),
+            Msg::TypeGroup => {
+                (self.list, self.new_group, self.editing, self.group_error) = (None, Some((String::new(), String::new())), None, None);
+                return iced::widget::operation::focus(scribe::group_name());
+            }
+            Msg::EditGroup => {
+                self.list = None;
+                if let Some(page) = self.groups.picked.clone() {
+                    let names = std::fs::read_to_string(&page).map_or(Vec::new(), |t| mp_job::entries(&t));
+                    (self.new_group, self.group_error) = (Some((name(&page), names.join(", "))), None);
+                    self.editing = Some(page);
+                    return iced::widget::operation::focus(scribe::group_names());
+                }
+            }
+            Msg::GroupCancel => self.new_group = None,
+            Msg::GroupName(t) => {
+                if let Some(g) = &mut self.new_group {
+                    (g.0, self.group_error) = (t, None);
+                }
+            }
+            Msg::GroupNames(t) => {
+                if let Some(g) = &mut self.new_group {
+                    g.1 = t;
+                }
+            }
+            Msg::GroupNext => return iced::widget::operation::focus(scribe::group_names()),
+            Msg::GroupSave => {
+                // A page of its own, one name a line, in the pages folder (his pick): beside
+                // the recordings until one is picked; never over a page already there.
+                let Some((name, names)) = &self.new_group else { return Task::none() };
+                let (name, names) = (name.trim(), mp_job::entries(names));
+                if name.is_empty() || names.is_empty() {
+                    return Task::none();
+                }
+                if name.contains('/') || name.starts_with('.') {
+                    self.group_error = Some("A name can't hold / or start with .".into());
+                    return Task::none();
+                }
+                // An edited group stays in its own folder (his pick 2026-12-06: Save writes the
+                // page as its names alone).
+                let folder = match &self.editing {
+                    Some(old) => old.parent().map(Path::to_path_buf).unwrap_or_default(),
+                    None => self.folder.clone().unwrap_or_else(crate::record::scribe_folder),
+                };
+                let page = folder.join(format!("{name}.md"));
+                if page.exists() && self.editing.as_ref() != Some(&page) {
+                    self.group_error = Some("A page with this name is there already".into());
+                    return Task::none();
+                }
+                let text: String = names.iter().map(|n| format!("{n}\n")).collect();
+                if let Err(e) = mp_save::save(&page, text) {
+                    self.group_error = Some(e.to_string());
+                    return Task::none();
+                }
+                self.new_group = None;
+                match self.editing.take() {
+                    Some(old) if old != page => self.renamed(&old, page),
+                    Some(_) => {}
+                    None => self.groups.add(page),
+                }
             }
             Msg::Page(act) => {
                 let Shown::Page(p, _) = &mut self.shown else { return Task::none() };
@@ -429,11 +596,55 @@ impl Panel {
 }
 
 impl Panel {
-    fn pages(&mut self, which: Which) -> &mut Pages {
+    fn pages(&mut self, which: Which) -> Option<&mut Pages> {
         match which {
-            Which::Words => &mut self.words,
-            Which::Group => &mut self.groups,
+            Which::Words => Some(&mut self.words),
+            Which::Group => Some(&mut self.groups),
+            Which::Voice => None,
         }
+    }
+
+    /// A group page edited under a new name: the old page gone, the list, its saved prints'
+    /// folder and the jobs named from it moved along, so naming them still finds it.
+    fn renamed(&mut self, old: &Path, page: PathBuf) {
+        if let Err(e) = std::fs::remove_file(old) {
+            eprintln!("mp-shell: {}: {e}", old.display());
+        }
+        let prints = job::prints();
+        let from = prints.join(name(old));
+        if from.is_dir()
+            && let Err(e) = std::fs::rename(&from, prints.join(name(&page)))
+        {
+            eprintln!("mp-shell: {}: {e}", from.display());
+        }
+        for j in &mut self.jobs {
+            if let Some(job::Job::Done { group, .. }) = &mut j.job
+                && group.as_deref() == Some(old)
+            {
+                *group = Some(page.clone());
+                if let Err(e) = job::write(&j.path, j.job.as_ref().expect("done")) {
+                    eprintln!("mp-shell: {e}");
+                }
+            }
+        }
+        self.groups.moved(old, page);
+    }
+
+    /// The voice being named given `name`, or with none skipped (`mp-scribe name`, which
+    /// changes the page, the prints and the job file, off the drawing thread); the job read
+    /// again after.
+    fn name(&mut self, name: Option<String>) -> Task<Msg> {
+        let Some((recording, shown)) = self.voice.take() else { return Task::none() };
+        let mut command = std::process::Command::new("mp-scribe");
+        command.arg("name").arg(&recording).arg(&shown).args(name);
+        mp_ui::off(
+            move || match mp_child::child(&mut command).output() {
+                Ok(out) if !out.status.success() => eprintln!("mp-shell: mp-scribe name: {}", String::from_utf8_lossy(&out.stderr).trim()),
+                Err(e) => eprintln!("mp-shell: mp-scribe name: {e}"),
+                Ok(_) => {}
+            },
+            |_| Msg::Named,
+        )
     }
 
     /// A Scribe job running or asked for: one at a time (the plan's: each takes most of
@@ -447,7 +658,9 @@ impl Panel {
 fn add_title(which: Which) -> &'static str {
     match which {
         Which::Words => "Add a Dictionary",
-        Which::Group => "Add a Group",
+        Which::Group => "Pick a Group File",
+        // A name not on the group page yet (typed, then added to it).
+        Which::Voice => "Someone Else",
     }
 }
 
@@ -617,11 +830,42 @@ pub fn menu<'a>(p: &'a Panel, room: Size, c: Colours) -> Element<'a, Msg> {
     let Some(which) = p.list else { return space().into() };
     let rows = match which {
         Which::Words => p.words.rows(which, add_title(which)),
-        Which::Group => p.groups.rows(which, add_title(which)),
+        // Two ways to add one (his pick 2026-12-06): typed in a pop-up, or its page picked.
+        Which::Group => {
+            let mut rows = p.groups.rows(which, add_title(which));
+            let plain = |label: &'a str, pick: Msg| drop::Item::Plain(drop::Plain { label, picked: false, pick });
+            let mut more = vec![plain("Type a Group", Msg::TypeGroup)];
+            if p.groups.picked.is_some() {
+                more.insert(0, plain("Edit Group", Msg::EditGroup));
+            }
+            let at = rows.len() - 1;
+            rows.splice(at..at, more);
+            rows
+        }
+        // The group's names (the one shown picked), then Someone Else (typed, added to the
+        // group page) and Skip (no name, no print: for a stray voice).
+        Which::Voice => {
+            let shown = p.voice.as_ref().map(|v| v.1.as_str());
+            let plain = |label: &'a str, picked: bool, pick: Msg| drop::Item::Plain(drop::Plain { label, picked, pick });
+            let mut rows: Vec<_> = p.voice_names.iter().enumerate().map(|(i, n)| plain(n.as_str(), shown == Some(n.as_str()), Msg::NamePick(Some(i)))).collect();
+            rows.extend([plain(add_title(which), false, Msg::NameElse), plain("Skip", false, Msg::NamePick(None))]);
+            rows
+        }
     };
     let at = match which {
         Which::Words => Point::new(p.words_at.x + p.words_at.width - drop::width(&rows), p.words_at.y + p.words_at.height + SPACE_50),
-        Which::Group => drop::at_pointer(&rows, p.list_at, room),
+        Which::Group | Which::Voice => drop::at_pointer(&rows, p.list_at, room),
     };
     drop::layer(rows, Some(&p.pictures.picked), c, at, room, Msg::ListShut)
+}
+
+/// A voice clip playing (mpv): stopped, and its program reaped, when dropped (another
+/// starts, the panel goes).
+struct Clip(std::process::Child);
+
+impl Drop for Clip {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
 }

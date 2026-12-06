@@ -158,7 +158,10 @@ fn scrim<'a, Message: Clone + 'a>(placed: container::Container<'a, Message>, clo
 
 /// The card hung a gap below `at` (its top centre), or above `above` when there's no
 /// room below, kept inside the window; a click off it is `close`. Placed by its own
-/// measured size (iced's `float`), as wide and tall as its words make it.
+/// measured size (iced's `float`), as wide and tall as its words make it. A float draws on
+/// iced's overlay: on a surface that draws no overlays (the shell's popout sheets, the right
+/// panel's included) the card is never seen while its click-off layer still takes clicks
+/// (Scribe's Type a Group, 2026-12-06); there use `over` in the part's own tree.
 pub fn under<'a, Message: Clone + 'a>(card: Element<'a, Message>, at: Point, above: f32, close: Message) -> Element<'a, Message> {
     let placed = float(opaque(card)).translate(move |card, window| {
         let (left, top) = (window.x + SPACE_100, window.y + SPACE_100);

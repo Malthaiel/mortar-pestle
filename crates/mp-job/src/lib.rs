@@ -57,7 +57,9 @@ pub fn entries(page: &str) -> Vec<String> {
 /// of its own and the shell's Scribe tab reads it (watching `folder`), never guessing: while
 /// it runs, its step and the pieces of talk turned into words (counted off the engine's own
 /// files as it writes them); then the words page it wrote, or why it stopped. Kept past a
-/// restart, so a job done still shows Done after the pages' folder changes.
+/// restart, so a job done still shows Done after the pages' folder changes. A done job run
+/// with a group also lists its Discord voices (step 4): each named from the group's saved
+/// prints, or waiting for him to name it in the tab (`mp-scribe name`).
 pub mod scribe {
     use std::path::{Path, PathBuf};
 
@@ -73,9 +75,25 @@ pub mod scribe {
             done: usize,
             of: usize,
         },
-        /// The words page.
-        Done(PathBuf),
+        /// The words page, the group page its voices are named from (none: no naming), and
+        /// its Discord voices (none without a group).
+        Done {
+            page: PathBuf,
+            group: Option<PathBuf>,
+            voices: Vec<Voice>,
+        },
         Failed(String),
+    }
+
+    /// One Discord voice of a done job: its number (`Voice 2`: its print's and clip's file
+    /// name in `voices`), the name the words page shows for it (its number till named),
+    /// whether it waits for him to name it, and its first words.
+    #[derive(Debug, Clone, PartialEq)]
+    pub struct Voice {
+        pub label: String,
+        pub shown: String,
+        pub open: bool,
+        pub said: String,
     }
 
     pub fn folder() -> PathBuf {
@@ -90,6 +108,19 @@ pub mod scribe {
         folder().join(name)
     }
 
+    /// A done job's voices' files, beside its job file: each voice's print
+    /// (`<label>.print`, kept till he names it) and the 5 seconds of its talk the tab's Play
+    /// button plays (`<label>.wav`).
+    pub fn voices(recording: &Path) -> PathBuf {
+        file(recording).with_extension("voices")
+    }
+
+    /// Where a group's saved voice prints live: `<group page's name>/<name>/<print>`
+    /// (mp-scribe saves them; the tab moves a group's along when it is renamed).
+    pub fn prints() -> PathBuf {
+        super::xdg("XDG_DATA_HOME", ".local/share").join("mp-scribe/prints")
+    }
+
     pub fn write(recording: &Path, job: &Job) -> Result<(), String> {
         let path = file(recording);
         mp_save::save(&path, text(job)).map_err(|e| format!("{}: {e}", path.display()))
@@ -101,7 +132,7 @@ pub mod scribe {
     pub fn read(recording: &Path) -> Option<Job> {
         match parse(&std::fs::read_to_string(file(recording)).ok()?)? {
             Job::Running { pid, .. } if !running(pid) => Some(Job::Failed("Stopped before the words were done".into())),
-            Job::Done(page) if !page.is_file() => None,
+            Job::Done { page, .. } if !page.is_file() => None,
             job => Some(job),
         }
     }
@@ -109,7 +140,10 @@ pub mod scribe {
     fn text(job: &Job) -> String {
         match job {
             Job::Running { pid, step, done, of } => json!({"pid": pid, "step": step, "done": done, "of": of}),
-            Job::Done(page) => json!({"page": page.to_string_lossy()}),
+            Job::Done { page, group, voices } => {
+                let voices: Vec<Value> = voices.iter().map(|v| json!({"label": v.label, "shown": v.shown, "open": v.open, "said": v.said})).collect();
+                json!({"page": page.to_string_lossy(), "group": group.as_ref().map(|g| g.to_string_lossy()), "voices": voices})
+            }
             Job::Failed(why) => json!({"error": why}),
         }
         .to_string()
@@ -118,7 +152,9 @@ pub mod scribe {
     fn parse(text: &str) -> Option<Job> {
         let v: Value = serde_json::from_str(text).ok()?;
         if let Some(page) = v["page"].as_str() {
-            return Some(Job::Done(PathBuf::from(page)));
+            let voice = |v: &Value| Some(Voice { label: v["label"].as_str()?.into(), shown: v["shown"].as_str()?.into(), open: v["open"].as_bool()?, said: v["said"].as_str()?.into() });
+            let voices = v["voices"].as_array().map_or(Vec::new(), |l| l.iter().filter_map(voice).collect());
+            return Some(Job::Done { page: page.into(), group: v["group"].as_str().map(PathBuf::from), voices });
         }
         if let Some(why) = v["error"].as_str() {
             return Some(Job::Failed(why.to_string()));
@@ -138,12 +174,20 @@ pub mod scribe {
 
         #[test]
         fn a_job_reads_back_as_written() {
-            for job in [Job::Running { pid: 7, step: "Getting Words".into(), done: 3, of: 73 }, Job::Done("/a/b - Words.md".into()), Job::Failed("out of memory".into())] {
+            for job in [
+                Job::Running { pid: 7, step: "Getting Words".into(), done: 3, of: 73 },
+                Job::Done { page: "/a/b - Words.md".into(), group: None, voices: vec![] },
+                Job::Done { page: "/p.md".into(), group: Some("/Team.md".into()), voices: vec![Voice { label: "Voice 1".into(), shown: "Rook".into(), open: false, said: "Push mid.".into() }] },
+                Job::Failed("out of memory".into()),
+            ] {
                 assert_eq!(parse(&text(&job)), Some(job));
             }
             assert_eq!(parse("{}"), None);
             assert!(!running(u32::MAX), "no such program");
             assert_eq!(file(Path::new("/v/Recording from x.mkv")).file_name().unwrap(), "Recording from x.mkv.json");
+            assert_eq!(voices(Path::new("/v/Recording from x.mkv")).file_name().unwrap(), "Recording from x.mkv.voices");
+            // A done job written before voices were kept: none.
+            assert_eq!(parse(r#"{"page": "/a.md"}"#), Some(Job::Done { page: "/a.md".into(), group: None, voices: vec![] }));
         }
     }
 }

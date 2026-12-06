@@ -19,13 +19,20 @@
 //!   words page in the Notes tab, his pick), Error and why (Run again); Recording for the
 //!   one being made, Starting for one asked for. One job at a time: Run greyed while one
 //!   runs. Re-read when either folder changes (`watch`).
+//! - Naming (step 4, his picks 2026-12-06): a job run with a group whose Discord voices the
+//!   group's saved prints did not all name says Name Voices and grows open (`mp_ui::grow`)
+//!   on each unknown voice: its number over its first words, Play (5 seconds of its own
+//!   talk, in mpv) and its name button (a list at the pointer: the group's names, Someone
+//!   Else typed in a text field under it and added to the group page, Skip). Once all are
+//!   settled, Names beside Open grows it open on every voice, a new pick changing the page.
+//!   Picks go through `mp-scribe name`.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant, SystemTime};
 
-use iced::widget::{column, container, image, row, text};
+use iced::widget::{Id, column, container, image, row, text};
 use iced::{Alignment, Element, Length, Pixels};
 use mp_job::scribe as job;
 use mp_ui::bar::{self, Bar};
@@ -33,7 +40,7 @@ use mp_ui::colours::Colours;
 use mp_ui::icon::Pair;
 use mp_ui::press::{self, Look, Width};
 use mp_ui::style::{BODY_MEDIUM, BODY_SMALL, CORNER_FULL, CORNER_MEDIUM, CORNER_SMALL, ICON_LG, Role, SECTION_GAP, SPACE_100, SPACE_150};
-use mp_ui::{MEDIUM, ask, card, progress, scroll};
+use mp_ui::{MEDIUM, ask, card, field, grow, progress, scroll};
 
 use super::{CARD_PAD, Msg, Panel};
 use crate::record::{self, Live};
@@ -46,6 +53,38 @@ pub struct Job {
     pub when: String,
     pub length: Option<u64>,
     pub job: Option<job::Job>,
+}
+
+/// Someone Else's text field.
+pub fn typing() -> Id {
+    Id::new("scribe-name")
+}
+
+/// The Type a Group pop-up's two fields.
+pub fn group_name() -> Id {
+    Id::new("scribe-group-name")
+}
+
+pub fn group_names() -> Id {
+    Id::new("scribe-group-names")
+}
+
+/// Type a Group (his ask 2026-12-06), Material's dialog centred over the tab under its dim
+/// (`ask::card`, `ask::over`): the group's name and its names (you first, commas between:
+/// `entries` reads a line with commas as several), Cancel and Save (greyed till both hold
+/// words). A click off it is Cancel. Drawn in the tab, not on the panel's menu layer at the
+/// pointer: `ask::under` floats (iced's overlay), and the side panel's sheets
+/// (`popout.rs`) draw no overlays, so a card placed so was never seen while its click-off
+/// layer still took the clicks (his find 2026-12-06: "nothing happens").
+fn new_group<'a>(p: &'a Panel, (name, names): &'a (String, String), c: Colours) -> Element<'a, Msg> {
+    let name_line = field::bare("", name, &c).id(group_name()).on_input(Msg::GroupName).on_submit(Msg::GroupNext);
+    let names_line = field::bare("", names, &c).id(group_names()).on_input(Msg::GroupNames).on_submit(Msg::GroupSave);
+    let inside = column![field::boxed("Group Name", name_line, p.group_error.clone().map(|e| (e, true)), ask::ground(&c), &c), field::boxed("Names", names_line, Some(("You first, commas between".into(), false)), ask::ground(&c), &c),]
+        .spacing(SPACE_150);
+    let ready = !name.trim().is_empty() && !mp_job::entries(names).is_empty();
+    let choices = vec![ask::choice("Cancel", ask::Kind::Text, Some(Msg::GroupCancel), &c), ask::choice("Save", ask::Kind::Filled, ready.then_some(Msg::GroupSave), &c)];
+    let title = if p.editing.is_some() { "Edit Group" } else { "Type a Group" };
+    ask::over(ask::card(title, None, Some(inside.into()), choices, &c), Msg::GroupCancel, &c)
 }
 
 /// How long a Run waits for its job file (mp-scribe writes it first thing, through niri's
@@ -147,27 +186,74 @@ pub fn view<'a>(p: &'a Panel, live: Option<(Live, &'a Path)>, starting: bool, c:
         let rows = p.jobs.iter().map(|j| {
             let now = live.is_some_and(|(_, file)| file == j.path);
             let with_length = |state: &str| j.length.map_or(state.to_string(), |ms| format!("{} · {state}", record::clock(ms)));
-            let run = || Some(bar::picture(&pictures.run, (!busy).then(|| Msg::Run(j.path.clone()))));
-            // Its state, its bar's share while it runs, its button.
-            let (state, share, button) = match &j.job {
-                _ if now => ("Recording".to_string(), None, None),
-                _ if p.launching.as_ref() == Some(&j.path) => ("Starting".to_string(), Some(0.0), None),
+            let run = || vec![bar::picture(&pictures.run, (!busy).then(|| Msg::Run(j.path.clone())))];
+            // Its state, its bar's share while it runs, its buttons.
+            let (state, share, buttons) = match &j.job {
+                _ if now => ("Recording".to_string(), None, vec![]),
+                _ if p.launching.as_ref() == Some(&j.path) => ("Starting".to_string(), Some(0.0), vec![]),
                 None => (with_length("Ready"), None, run()),
-                Some(job::Job::Running { step, done, of, .. }) => (step.clone(), Some(if *of > 0 { *done as f32 / *of as f32 } else { 0.0 }), None),
-                Some(job::Job::Done(page)) => (with_length("Done"), None, Some(bar::picture(&pictures.open, Some(Msg::Open(page.clone()))))),
+                Some(job::Job::Running { step, done, of, .. }) => (step.clone(), Some(if *of > 0 { *done as f32 / *of as f32 } else { 0.0 }), vec![]),
+                Some(job::Job::Done { page, voices, .. }) => {
+                    let waiting = voices.iter().any(|v| v.open);
+                    let mut buttons = vec![bar::picture(&pictures.open, Some(Msg::Open(page.clone())))];
+                    if !voices.is_empty() && !waiting {
+                        buttons.push(bar::picture(&pictures.name, Some(Msg::Names(j.path.clone()))).lit(p.naming.as_ref() == Some(&j.path)));
+                    }
+                    (with_length(if waiting { "Name Voices" } else { "Done" }), None, buttons)
+                }
                 Some(job::Job::Failed(why)) => (format!("Error · {why}"), None, run()),
             };
             let named = column![words(j.when.clone(), BODY_MEDIUM, c.on_surface), words(state, BODY_SMALL, c.on_surface_variant)].width(Length::Fill);
-            let top = row![named].push(button.map(|b| Bar::new(vec![b], None, &c))).spacing(SPACE_150).align_y(Alignment::Center);
-            match share {
-                Some(share) => column![top, progress::bar(share, &c)].spacing(SPACE_100).into(),
-                None => top.into(),
+            let top = row![named].push((!buttons.is_empty()).then(|| Bar::new(buttons, None, &c))).spacing(SPACE_150).align_y(Alignment::Center);
+            let mut job = column![top].spacing(SPACE_100);
+            if let Some(share) = share {
+                job = job.push(progress::bar(share, &c));
             }
+            if let Some(job::Job::Done { voices, .. }) = &j.job
+                && !voices.is_empty()
+            {
+                let all = p.naming.as_ref() == Some(&j.path);
+                job = job.push(grow::grow(naming(p, &j.path, voices, all, c), all || voices.iter().any(|v| v.open)));
+            }
+            job.into()
         });
         scroll::list(column(rows).spacing(SPACE_150).width(Length::Fill), c).height(Length::Fill).into()
     };
     let jobs = card::section(container(jobs).padding(CARD_PAD).width(Length::Fill).height(Length::Fill), &c);
-    column![record, setup, jobs].spacing(SECTION_GAP).height(Length::Fill).into()
+    let tab = column![record, setup, jobs].spacing(SECTION_GAP).height(Length::Fill);
+    match &p.new_group {
+        Some(typed) => iced::widget::stack![tab, new_group(p, typed, c)].into(),
+        None => tab.into(),
+    }
+}
+
+/// A done job's voices to name: each name the page shows once (voices given one name are
+/// one), only those waiting unless `all` (its Names button). Each: the name over its first
+/// words, Play and the name button; Someone Else's text field under the one being typed.
+fn naming<'a>(p: &'a Panel, recording: &'a Path, voices: &'a [job::Voice], all: bool, c: Colours) -> Element<'a, Msg> {
+    let pictures = &p.pictures;
+    let words = |w: &'a str, r: Role, colour| text(w).size(r.size).font(MEDIUM).line_height(Pixels(r.line)).color(colour);
+    let mut shown: Vec<&job::Voice> = Vec::new();
+    for v in voices {
+        if !shown.iter().any(|s| s.shown == v.shown) && (all || voices.iter().any(|o| o.shown == v.shown && o.open)) {
+            shown.push(v);
+        }
+    }
+    let rows = shown.into_iter().map(|v| {
+        let clip = job::voices(recording).join(format!("{}.wav", v.label));
+        let buttons = vec![bar::picture(&pictures.play, Some(Msg::Hear(clip))), bar::picture(&pictures.name, Some(Msg::NameList(recording.to_path_buf(), v.shown.clone())))];
+        let named = column![words(&v.shown, BODY_MEDIUM, c.on_surface), words(&v.said, BODY_SMALL, c.on_surface_variant)].width(Length::Fill);
+        let top = row![named, Bar::new(buttons, None, &c)].spacing(SPACE_150).align_y(Alignment::Center);
+        let typed = p.typed.as_deref().filter(|_| p.voice.as_ref().is_some_and(|(r, s)| r == recording && *s == v.shown));
+        match typed {
+            Some(typed) => {
+                let line = field::bare("", typed, &c).id(typing()).on_input(Msg::NameTyped).on_submit(Msg::NameDone);
+                column![top, field::boxed("Name", line, None, c.surface_container, &c)].spacing(SPACE_150).into()
+            }
+            None => top.into(),
+        }
+    });
+    column(rows).spacing(SPACE_150).width(Length::Fill).into()
 }
 
 #[cfg(test)]

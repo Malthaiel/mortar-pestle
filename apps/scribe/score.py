@@ -6,6 +6,7 @@ or the voices is scored on every kind of recording, never tuned to one (his rule
     python3 apps/scribe/score.py make <a Scribe recording>   # once: builds the set
     python3 apps/scribe/score.py [name ...] [--against FILE]  # runs and scores (all, or some)
     python3 apps/scribe/score.py --rescore [name ...]           # scores the last run's files again
+    python3 apps/scribe/score.py prints [name ...]           # same person or not: voice prints
     python3 apps/scribe/score.py test                         # the scorer's own checks
 
 The set lives outside git, in $XDG_DATA_HOME/mp-scribe/test-set/ (people's voices). `make`
@@ -38,8 +39,16 @@ average), graphics card memory over what it held before, and its load.
 
 The answer key writes numbers in words and the model in digits, so WER counts those wrong:
 compare runs, not one number alone.
+
+`prints` (plan step 4) measures where one person's voice prints end and another's begin:
+mp-scribe's LINE. Four more meetings of the same people on other days (`SPARE`: ES2004b,
+ES2004c, EN2001a, EN2001d, 20 minutes each) are built for it and run only by name or by
+`prints`. Each Discord voice is the person whose words its talk holds most (his clip's
+friends are unknown: only other people to the meetings' ones); every two voices from
+different days are scored (cosine), and the lowest scores of one person and the highest of
+two people are printed with each voice's talk.
 """
-import array, bisect, itertools, json, os, re, shutil, subprocess, sys, tempfile, threading, time, wave, zipfile
+import array, bisect, itertools, json, math, os, re, shutil, subprocess, sys, tempfile, threading, time, wave, zipfile
 import xml.etree.ElementTree as ET
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -56,7 +65,20 @@ MEETINGS = {
     'EN2001e': (1200, False, ['60250610033ba8d6a6618e1c2de0f9f0065838e4b3cf0d492fed71f87bc2007f', '781deec9df9aac718cfd11657b9a85f0eb169dd62540ebefe40795bb97e97251',
                        '45f96c519aa038eaf620cda4344ac40a7619a99f18f7d157bc0b4cb6110b3038', 'a80a30f0be6abbe3954b62ea39e5c08b6920803c1f5ad24ca3c00baa1a1ba348',
                        '939bc99c1325e40f7c3aaa7e957b250164c038371fe9d7d6d3a7283d02fc5469']),
+    # The same people on other days, for `prints` (`SPARE`).
+    'ES2004b': (1200, False, ['f01a8b5e471c94bb40626176924e493844fa0aeeae1eaffcdb531c16da71dee7', '547fa06bd5ad14d2642c87bb8084b67ffbb936ca88734dbd7e7983d2109ff941',
+                       '79fb177559cb69d0e46e4677e2792ecfeb67293ca16d834f2283fc017b313bfd', '5f7a6b7f8e33eabbc710942d20d3bb70c643d003981ed12dbf627f9f8570b18e']),
+    'ES2004c': (1200, False, ['4d1716457b6b14f5f72f73846666c22316f8047c46d86cdde4b032c8c27dfaf2', 'bb485a6b9f45a8576b8632faf5dbec7d429b6ab41783f836292ce5cd9db72e10',
+                       '74154b911a33c82c2b3dd5814cdd952dd4ccb50931b0d4c603c0e122f4dca4af', '00499e50167c736160cbf782bde44e7afaf527c320d04195c19bed62fd3c6235']),
+    'EN2001a': (1200, False, ['0afb38a4601c0ebf945b672bfbec878d88af0efdbe92046fadcae002141ec02b', '8bfea0e1d46cafe9b6c199ae27c4e8ada904f9b72b122e2b981d5ea3396e769d',
+                       '5c60f70cbe07ced8020f4d8379cf0bf0a0be5534968d49fdf7ed2f07fd4743c5', 'e17c99d6f5e54aae0583557651bb6dba775a08eae8815a26497bf38193e4b7b0',
+                       '10de0953b22f621170d0795ff1eddafce7f23312e66507c6a8e8343c965b9211']),
+    'EN2001d': (1200, False, ['37f20f80b9f938de30d6bcc2c6404f6ff174f13cc523f27b9ec483e8887ec934', '689a1d23b57f2abeb999f93f8eb4ae2e619c9644ac822619cf0953a11fb176af',
+                       '844c6361c83dc42a22a968922c11f5f48062d89e5d91cdd1efcfb374393a797c', '8ba553ea8c59c95216bc98c340bba038dfa14af56146bda588114437c8060453',
+                       'f1efcbf9fa3488fb97babefdb38971b5742655d7fc2997bec50bd0a65683e237']),
 }
+# Run only by name or by `prints`: the plain run stays as long as it was.
+SPARE = ('ES2004b', 'ES2004c', 'EN2001a', 'EN2001d')
 NOISY = 5  # dB the game sound sits under each speech track's average loudness, in the noisy copy
 HEADER = 44  # the headsets' WAV header; then 16 kHz, 16-bit, one channel: 32000 bytes a second
 GATE = 0.5  # seconds of a headset kept round its own person's words
@@ -151,6 +173,8 @@ def make(recording):
     keys = os.path.join(dl, os.path.basename(KEYS[0]))
     fetch(keys, f'{AMI}/{KEYS[0]}', KEYS[1])
     for meeting, (keep, noisy_too, shas) in MEETINGS.items():
+        if os.path.exists(os.path.join(SET, f'{meeting}.mkv')) and os.path.exists(os.path.join(SET, f'{meeting}.ref.json')):
+            continue
         heads = []
         for n, sha in enumerate(shas):
             heads.append(os.path.join(dl, f'{meeting}.Headset-{n}.wav'))
@@ -305,9 +329,7 @@ def show(name, s, cost, last):
 
 def run(names, against, rescore=False):
     last = json.load(open(against)) if os.path.exists(against) else {}
-    mkvs = sorted(f for f in os.listdir(SET) if f.endswith('.mkv') and (not names or f[:-4] in names))
-    if not mkvs:
-        sys.exit(f'no recordings in {SET}: run `score.py make <a Scribe recording>` first')
+    mkvs = recordings(names)
     results = json.load(open(os.path.join(SET, 'last.json'))) if os.path.exists(os.path.join(SET, 'last.json')) else {}
     for f in mkvs:
         if rescore:
@@ -327,6 +349,82 @@ def run(names, against, rescore=False):
         results[f] = s
     with open(os.path.join(SET, 'last.json'), 'w') as out:
         json.dump(results, out, indent=1)
+
+
+def recordings(names, spare=False):
+    """The set's recordings: those named, else all but the `SPARE` ones (all with `spare`)."""
+    mkvs = sorted(f for f in os.listdir(SET) if f.endswith('.mkv') and (f[:-4] in names if names else spare or f[:-4] not in SPARE))
+    if not mkvs:
+        sys.exit(f'no recordings in {SET}: run `score.py make <a Scribe recording>` first')
+    return mkvs
+
+
+def cosine(a, b):
+    return sum(x * y for x, y in zip(a, b)) / math.sqrt(sum(x * x for x in a) * sum(y * y for y in b))
+
+
+def prints(names):
+    """Same person or not (see the top): each recording's Discord voices with their people,
+    run first where its detail has no prints yet; then every pair from different days."""
+    with zipfile.ZipFile(os.path.join(SET, 'ami', os.path.basename(KEYS[0]))) as z:
+        meetings = ET.fromstring(z.read('corpusResources/meetings.xml'))
+    voices = []  # (recording, voice, person or None, seconds of talk, share of its words that person's, print)
+    # Not the noisy copy: its game sound is his clip's, so its voices' prints match his friends'.
+    for f in [f for f in recordings(names, spare=True) if ' noisy' not in f]:
+        stem = os.path.join(SET, f[:-4])
+        if os.path.exists(stem + '.detail.json') and os.path.getmtime(stem + '.detail.json') < os.path.getmtime(SCRIBE):
+            os.remove(stem + '.detail.json')  # made before mp-scribe changed: its prints are old
+        d = json.load(open(stem + '.detail.json')) if os.path.exists(stem + '.detail.json') else {}
+        if 'prints' not in d:
+            print(f'running {f}', flush=True)
+            d, _, error, _ = job(os.path.join(SET, f))
+            if error:
+                print(f'  FAILED: {error}')
+                continue
+        key = json.load(open(stem + '.ref.json')) if os.path.exists(stem + '.ref.json') else None
+        if key:
+            m = next(m for m in meetings if m.get('observation') == f[:-4].split(' ')[0])
+            names_of = {s.get('nxt_agent'): s.get('global_name') for s in m.findall('speaker')}
+        for v, p in d['prints'].items():
+            spans = merged(d['talk'][v])
+            person, share = None, 1.0
+            if key:
+                held = {}
+                for who, s, e, _ in key['words']:
+                    if who != key['mic'] and inside((s + e) / 2, spans):
+                        held[who] = held.get(who, 0) + 1
+                if held:
+                    best = max(held, key=held.get)
+                    person, share = names_of[best], held[best] / sum(held.values())
+            voices.append((f[:-4], v, person, sum(e - s for s, e in spans), share, p))
+    same, other = [], []
+    for a, b in itertools.combinations(voices, 2):
+        pair = (cosine(a[5], b[5]), a, b)
+        if a[0] == b[0]:
+            # One recording: two people, unless one person split in two.
+            if a[2] and b[2] and a[2] != b[2]:
+                other.append(pair)
+        elif a[2] is None or b[2] is None:
+            # His friends against the meetings' people: two people for sure.
+            if a[2] or b[2]:
+                other.append(pair)
+        elif a[2] != b[2]:
+            other.append(pair)
+        elif a[0].split(' ')[0] != b[0].split(' ')[0]:
+            # One person on another day (a meeting and its noisy copy are one day).
+            same.append(pair)
+    name = lambda v: f'{v[0]} {v[1]} ({v[2] or "friend"}, {v[3]:.0f} s, {v[4]:.0%})'
+    print(f'\n{len(voices)} voices; {len(same)} pairs of one person on two days, {len(other)} of two people')
+    print('one person, lowest:')
+    for c, a, b in sorted(same, key=lambda p: p[0])[:12]:
+        print(f'  {c:.3f}  {name(a)} / {name(b)}')
+    print('two people, highest:')
+    for c, a, b in sorted(other, key=lambda p: -p[0])[:12]:
+        print(f'  {c:.3f}  {name(a)} / {name(b)}')
+    for line in [x / 20 for x in range(2, 18)]:
+        missed = sum(c < line for c, _, _ in same)
+        wrong = sum(c >= line for c, _, _ in other)
+        print(f'  line {line:.2f}: {missed} of {len(same)} one-person pairs missed, {wrong} of {len(other)} two-people pairs matched')
 
 
 def test():
@@ -360,6 +458,8 @@ if __name__ == '__main__':
         test()
     elif args[:1] == ['make'] and len(args) == 2:
         make(args[1])
+    elif args[:1] == ['prints']:
+        prints(args[1:])
     else:
         against = os.path.join(SET, 'last.json')
         if '--against' in args:
