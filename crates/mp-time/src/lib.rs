@@ -65,6 +65,13 @@ fn spoken(tm: &libc::tm, hours24: bool) -> String {
     format!("{h}:{:02} {half}", tm.tm_min)
 }
 
+/// A date and time as Obsidian writes one in a page's front matter (`2026-12-05T13:45`):
+/// Notes' new pages (`mp_ui::page::vault::fresh`) and Scribe's words pages, which can't
+/// take mp-ui (no window kit).
+pub fn written(tm: &libc::tm) -> String {
+    format!("{:04}-{:02}-{:02}T{:02}:{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min)
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -82,5 +89,7 @@ mod tests {
         tm.tm_hour = 21;
         assert_eq!(super::spoken(&tm, false), "9:05 PM");
         assert_eq!(super::spoken(&tm, true), "21:05");
+        (tm.tm_year, tm.tm_mon, tm.tm_mday) = (126, 11, 5);
+        assert_eq!(super::written(&tm), "2026-12-05T21:05");
     }
 }

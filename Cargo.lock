@@ -1846,6 +1846,17 @@ name = "mp-save"
 version = "0.1.0"
 
 [[package]]
+name = "mp-scribe"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "mp-child",
+ "mp-save",
+ "mp-time",
+ "serde_json",
+]
+
+[[package]]
 name = "mp-settings"
 version = "0.1.0"
 dependencies = [

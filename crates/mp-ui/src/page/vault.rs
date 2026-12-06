@@ -83,7 +83,7 @@ pub fn untitled(folder: &Path) -> PathBuf {
 /// written as Obsidian writes a date and time (`2026-12-05T13:45`), and Obsidian's own
 /// `tags` and `aliases`, empty. No file place: it would go stale when the file moves.
 pub fn fresh(at: &libc::tm) -> String {
-    format!("---\ncreated: {:04}-{:02}-{:02}T{:02}:{:02}\ntags: []\naliases: []\n---\n", at.tm_year + 1900, at.tm_mon + 1, at.tm_mday, at.tm_hour, at.tm_min)
+    format!("---\ncreated: {}\ntags: []\naliases: []\n---\n", mp_time::written(at))
 }
 
 /// What is watched: the vault's own folder and every folder in it.

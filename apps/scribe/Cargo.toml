@@ -1,0 +1,27 @@
+[package]
+name = "mp-scribe"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+# Scribe (Scribe plan): turns a recording into a words page, each line timed and its voice
+# named. No window: started for one job (`mp-scribe run <recording>`) and gone after, so
+# nothing runs or stays loaded between jobs. The speech engine is NVIDIA's NeMo-Speech.cpp
+# command line (nemo/fetch.sh), run as a child, its JSON read back: nothing linked.
+
+[dependencies]
+# The tm the page's time is read into (mp-time's).
+libc.workspace = true
+# nemo-speech's words and voices (JSON): the serde_json every app builds.
+serde_json.workspace = true
+# ffmpeg and nemo-speech start with no signal held and end with us.
+mp-child = { path = "../../crates/mp-child" }
+# The words page, whole or not at all.
+mp-save = { path = "../../crates/mp-save" }
+# The page's `created`, as Obsidian writes it (Notes' new pages the same).
+mp-time = { path = "../../crates/mp-time" }
+
+[lints]
+workspace = true
