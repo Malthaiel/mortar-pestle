@@ -29,15 +29,21 @@
 //! them through `mp-scribe name <recording> <shown> [<new>]` (Skip: no new name). Only his
 //! picks save a print: `$XDG_DATA_HOME/mp-scribe/prints/<group>/<name>/<recording> -
 //! <voice>.print`.
+//!
+//! The AI (plan step 5): with `--instructions <page>` (and `--model <id>`, `MODELS`) a run
+//! goes on to Claude's answer, `<recording> - <instructions>.md` beside the words page,
+//! once every voice is named (`answer`); while voices wait the job keeps the pick and the
+//! tab starts `mp-scribe ask <recording> --instructions <page> --model <id>` after the last
+//! is named (his pick 2026-12-06). `ask` alone is Run Again: Claude only, the words kept.
 
 use std::collections::HashMap;
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
-use mp_job::scribe::{self, Job, Voice};
+use mp_job::scribe::{self, Ask, Done, Job, Voice};
 use mp_job::xdg;
 use serde_json::Value;
 
@@ -106,7 +112,7 @@ const CLIP: f64 = 12.0;
 /// measured 2026-12-06 on the test set), and an hour-long match would not fit.
 const PRINT: f64 = 60.0;
 
-const USAGE: &str = "usage: mp-scribe run <recording> [--to <folder>] [--group <page>] [--detail <file>]\n       mp-scribe name <recording> <shown> [<new>]";
+const USAGE: &str = "usage: mp-scribe run <recording> [--to <folder>] [--group <page>] [--instructions <page> [--model <id>]] [--detail <file>]\n       mp-scribe ask <recording> --instructions <page> [--model <id>]\n       mp-scribe name <recording> <shown> [<new>]";
 
 fn main() {
     let list: Vec<String> = std::env::args().skip(1).collect();
@@ -133,53 +139,102 @@ fn main() {
     }
     let report = Report(tell.then_some(args.recording.as_path()));
     let name = args.recording.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    match run_job(&args, &report) {
-        Ok((page, voices)) => {
+    let stopped = |e: String, job: Job| -> ! {
+        eprintln!("mp-scribe: {e}");
+        report.put(&job);
+        if tell {
+            mp_job::notice("Scribe", 0, "Scribe stopped", &format!("{name}: {e}"));
+        }
+        std::process::exit(1);
+    };
+    let done = if args.ask {
+        match scribe::read(&args.recording) {
+            Some(Job::Done(done)) => done,
+            // Its job file stays as it was.
+            _ => {
+                eprintln!("mp-scribe: {}: no words page to ask about", args.recording.display());
+                std::process::exit(1);
+            }
+        }
+    } else {
+        match run_job(&args, &report) {
+            Ok((page, voices)) => {
+                println!("{}", page.display());
+                Done { page, group: args.group.clone(), voices, ..Done::default() }
+            }
+            Err(e) => stopped(e.clone(), Job::Failed(e)),
+        }
+    };
+    // Words only (no instructions), or Claude waiting for the names (the tab asks once the
+    // last is named, his pick 2026-12-06): the words are the news.
+    let ask = args.claude();
+    let waiting = done.voices.iter().any(|v| v.open);
+    if ask.is_none() || waiting {
+        report.put(&Job::Done(Done { ask: ask.filter(|_| waiting), ..done }));
+        if tell {
+            mp_job::notice("Scribe", 0, "Words ready", &name);
+        }
+        return;
+    }
+    let ask = ask.expect("asked");
+    // Still done while Claude writes: a crash here leaves the words and Run Again.
+    report.put(&Job::Done(Done { ask: None, writing: Some(std::process::id()), ..done.clone() }));
+    match answer(&args.recording, &done, &ask) {
+        Ok(page) => {
             println!("{}", page.display());
-            report.put(&Job::Done { page, group: args.group.clone(), voices });
+            report.put(&Job::Done(Done { ask: None, answer: Some(page), fresh: true, ..done }));
             if tell {
-                mp_job::notice("Scribe", 0, "Words ready", &name);
+                mp_job::notice("Scribe", 0, "Answer ready", &name);
             }
         }
-        Err(e) => {
-            eprintln!("mp-scribe: {e}");
-            report.put(&Job::Failed(e.clone()));
-            if tell {
-                mp_job::notice("Scribe", 0, "Scribe stopped", &format!("{name}: {e}"));
-            }
-            std::process::exit(1);
-        }
+        // The words page kept: Run Again (the plan's failure row: Claude signed out or at
+        // the plan's limit).
+        Err(e) => stopped(e, Job::Done(Done { ask: None, ..done })),
     }
 }
 
 /// `run <recording>`, then `--to <folder>` (where the words page goes), `--group <page>` (a
-/// group page: one name a line, the first him) and `--detail <file>` (the test set's).
+/// group page: one name a line, the first him), `--instructions <page>` and `--model <id>`
+/// (Claude's, step 5) and `--detail <file>` (the test set's). `ask <recording>` (Run Again:
+/// Claude only, on a done job's words page) takes the instructions, needed, and the model.
 #[derive(Debug, Default, PartialEq)]
 struct Args {
+    ask: bool,
     recording: PathBuf,
     to: Option<PathBuf>,
     group: Option<PathBuf>,
+    instructions: Option<PathBuf>,
+    model: Option<String>,
     detail: Option<PathBuf>,
 }
 
 impl Args {
     fn read(list: &[String]) -> Option<Args> {
-        let [run, recording, rest @ ..] = list else { return None };
-        if run != "run" {
-            return None;
-        }
-        let mut args = Args { recording: recording.into(), ..Args::default() };
+        let [cmd, recording, rest @ ..] = list else { return None };
+        let ask = match cmd.as_str() {
+            "run" => false,
+            "ask" => true,
+            _ => return None,
+        };
+        let mut args = Args { ask, recording: recording.into(), ..Args::default() };
         for pair in rest.chunks(2) {
             let [flag, value] = pair else { return None };
-            let slot = match flag.as_str() {
-                "--to" => &mut args.to,
-                "--group" => &mut args.group,
-                "--detail" => &mut args.detail,
+            match flag.as_str() {
+                "--instructions" => args.instructions = Some(value.into()),
+                "--model" => args.model = Some(value.clone()),
+                "--to" if !ask => args.to = Some(value.into()),
+                "--group" if !ask => args.group = Some(value.into()),
+                "--detail" if !ask => args.detail = Some(value.into()),
                 _ => return None,
-            };
-            *slot = Some(value.into());
+            }
         }
-        Some(args)
+        (!ask || args.instructions.is_some()).then_some(args)
+    }
+
+    /// What Claude is asked with, if anything: the model by its id, the first when none.
+    fn claude(&self) -> Option<Ask> {
+        let model = scribe::model(self.model.as_deref()).1.to_string();
+        self.instructions.clone().map(|instructions| Ask { instructions, model })
     }
 }
 
@@ -414,10 +469,11 @@ fn wav_of(pcm: &[u8]) -> Vec<u8> {
 /// given one name stay one); each voice's print moves from the old name's prints to the new
 /// one's; a name not on the group page yet is added to it.
 fn name(recording: &Path, shown: &str, new: Option<&str>) -> Result<(), String> {
-    let Some(Job::Done { page, group: Some(group), mut voices }) = scribe::read(recording) else {
+    let Some(Job::Done(mut done @ Done { group: Some(_), .. })) = scribe::read(recording) else {
         return Err(format!("{}: no named job to change", recording.display()));
     };
-    let group = Group::read(&group)?;
+    let group = Group::read(done.group.as_deref().expect("a group"))?;
+    let (page, voices) = (&done.page, &mut done.voices);
     let first = voices.iter().find(|v| v.shown == shown).ok_or_else(|| format!("no voice shown as {shown}"))?.label.clone();
     let to = new.map(str::trim).unwrap_or(&first).to_string();
     if to.is_empty() || to.contains(['/', '\n']) || to.starts_with('.') || to.contains(":**") {
@@ -431,8 +487,8 @@ fn name(recording: &Path, shown: &str, new: Option<&str>) -> Result<(), String> 
         add_name(&group.page, &to)?;
     }
     if to != shown {
-        let text = fs::read_to_string(&page).map_err(|e| format!("{}: {e}", page.display()))?;
-        mp_save::save(&page, text.replace(&format!("] {shown}:**"), &format!("] {to}:**"))).map_err(|e| format!("{}: {e}", page.display()))?;
+        let text = fs::read_to_string(page).map_err(|e| format!("{}: {e}", page.display()))?;
+        mp_save::save(page, text.replace(&format!("] {shown}:**"), &format!("] {to}:**"))).map_err(|e| format!("{}: {e}", page.display()))?;
     }
     let stem = recording.file_stem().unwrap_or_default().to_string_lossy();
     for v in voices.iter_mut().filter(|v| v.shown == shown) {
@@ -449,7 +505,80 @@ fn name(recording: &Path, shown: &str, new: Option<&str>) -> Result<(), String> 
         }
         (v.shown, v.open) = (to.clone(), false);
     }
-    scribe::write(recording, &Job::Done { page, group: Some(group.page), voices })
+    scribe::write(recording, &Job::Done(done))
+}
+
+/// Claude's answer (plan step 5): the instructions page its system prompt, the group's names
+/// and the words page what it is asked (`prompt`), through Claude Code on his plan
+/// (`claude`). Written beside the words page as `<recording> - <instructions>.md`, numbered
+/// when one is there (his pick 2026-12-06: both kept, his changes to the old one too), its
+/// front matter linking the words page and the instructions; its path.
+fn answer(recording: &Path, done: &Done, ask: &Ask) -> Result<PathBuf, String> {
+    let words = fs::read_to_string(&done.page).map_err(|e| format!("{}: {e}", done.page.display()))?;
+    let names = done.group.as_deref().map(Group::read).transpose()?.map(|g| g.names).unwrap_or_default();
+    let (model, id) = scribe::model(Some(&ask.model));
+    let began = Instant::now();
+    let said = claude(&ask.instructions, id, &prompt(&names, &words))?;
+    eprintln!("mp-scribe: claude ({model}): {:.1} s", began.elapsed().as_secs_f64());
+    let stem = |p: &Path| p.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    let page = free(done.page.parent().unwrap_or(Path::new(".")), &format!("{} - {}", stem(recording), stem(&ask.instructions)));
+    let link = |p: &Path| Value::from(format!("[[{}]]", stem(p)));
+    let front = format!("---\ncreated: {}\nwords: {}\ninstructions: {}\nmodel: {}\n---\n\n", mp_time::written(&mp_time::now()), link(&done.page), link(&ask.instructions), Value::from(model));
+    mp_save::save(&page, format!("{front}{}\n", said.trim())).map_err(|e| format!("{}: {e}", page.display()))?;
+    Ok(page)
+}
+
+/// `<base>.md` in `folder`, else the first of `<base> 2.md`, `<base> 3.md`... not there yet.
+fn free(folder: &Path, base: &str) -> PathBuf {
+    (1..).map(|n| folder.join(if n == 1 { format!("{base}.md") } else { format!("{base} {n}.md") })).find(|p| !p.exists()).expect("a free name")
+}
+
+/// What Claude is asked: who talks (the group's names, the first on the mic) and the words
+/// page less its front matter (his pick 2026-12-05: the words only).
+fn prompt(names: &[String], words: &str) -> String {
+    let body = words.strip_prefix("---\n").and_then(|r| r.split_once("\n---\n")).map_or(words, |(_, b)| b);
+    let mut out = String::new();
+    if let [me, rest @ ..] = names {
+        out.push_str(&format!("The people talking: {me} (the recording's own mic){}.\n\n", rest.iter().map(|n| format!(", {n}")).collect::<String>()));
+    }
+    out.push_str("The recording's words, a line a turn, timed from its start:\n\n");
+    out.push_str(body.trim());
+    out
+}
+
+/// Claude Code's answer to `prompt`, `instructions` its system prompt: one turn, no tools,
+/// nothing kept, `xhigh` effort (the plan's), and none of this PC's settings, rules pages,
+/// hooks or add-ons (`--setting-sources ""`: checked 2026-12-06, none reach it; `--bare`
+/// would want an API key, and Scribe runs on his plan's own sign-in). Its error (signed
+/// out, the plan's limit) is the job's.
+fn claude(instructions: &Path, model: &str, prompt: &str) -> Result<String, String> {
+    let mut cmd = Command::new("claude");
+    cmd.args(["-p", "--model", model, "--effort", "xhigh", "--setting-sources", "", "--strict-mcp-config", "--tools", "", "--no-session-persistence", "--output-format", "json", "--system-prompt-file"])
+        .arg(instructions)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = mp_child::child(&mut cmd).spawn().map_err(|e| format!("claude: {e}"))?;
+    // All of it before any answer: `-p` reads to the end first, so no pipe fills.
+    let sent = child.stdin.take().expect("piped").write_all(prompt.as_bytes());
+    let out = child.wait_with_output().map_err(|e| format!("claude: {e}"))?;
+    sent.map_err(|e| format!("claude: {e}"))?;
+    reply(&out.stdout, &String::from_utf8_lossy(&out.stderr), out.status)
+}
+
+/// Claude Code's JSON answer read: its words, or its own error (`is_error`), else why it
+/// ended.
+fn reply(out: &[u8], said: &str, status: ExitStatus) -> Result<String, String> {
+    let Ok(v) = serde_json::from_slice::<Value>(out) else {
+        ended("claude", status, said)?;
+        return Err("claude gave no answer".into());
+    };
+    let result = v["result"].as_str().unwrap_or_default().trim();
+    match v["is_error"].as_bool() {
+        Some(false) if !result.is_empty() => Ok(result.to_string()),
+        Some(false) => Err("Claude gave an empty answer".into()),
+        _ => Err(if result.is_empty() { "Claude stopped".into() } else { format!("Claude: {result}") }),
+    }
 }
 
 /// `name` added to the end of a group page as its own line, marked as the line before it.
@@ -1217,8 +1346,40 @@ mod tests {
         assert_eq!(read(&["run", "r.mkv"]), Some(Args { recording: "r.mkv".into(), ..Args::default() }));
         let all = read(&["run", "r.mkv", "--group", "g.md", "--to", "/p", "--detail", "d.json"]).unwrap();
         assert_eq!((all.to, all.group, all.detail), (Some("/p".into()), Some("g.md".into()), Some("d.json".into())));
-        for bad in [&["run"][..], &["go", "r.mkv"], &["run", "r.mkv", "--to"], &["run", "r.mkv", "--what", "x"]] {
+        let asked = read(&["ask", "r.mkv", "--instructions", "Recap.md"]).unwrap();
+        assert_eq!(asked.claude(), Some(Ask { instructions: "Recap.md".into(), model: "claude-opus-5-5".into() }));
+        let sonnet = read(&["run", "r.mkv", "--instructions", "i.md", "--model", "claude-sonnet-5-5"]).unwrap();
+        assert_eq!(sonnet.claude().unwrap().model, "claude-sonnet-5-5");
+        assert_eq!(read(&["run", "r.mkv"]).unwrap().claude(), None);
+        for bad in [&["run"][..], &["go", "r.mkv"], &["run", "r.mkv", "--to"], &["run", "r.mkv", "--what", "x"], &["ask", "r.mkv"], &["ask", "r.mkv", "--instructions", "i.md", "--group", "g.md"]] {
             assert_eq!(read(bad), None, "{bad:?}");
         }
+    }
+
+    #[test]
+    fn claude_is_asked_with_the_names_and_the_words_alone() {
+        let page = "---\ncreated: x\ngroup: \"Team\"\n---\n\n**[00:01] Me:** Push mid.\n";
+        let names = ["Malthaiel".to_string(), "Rook".into(), "Ivy".into()];
+        assert_eq!(prompt(&names, page), "The people talking: Malthaiel (the recording's own mic), Rook, Ivy.\n\nThe recording's words, a line a turn, timed from its start:\n\n**[00:01] Me:** Push mid.");
+        assert!(prompt(&[], page).starts_with("The recording's words"));
+    }
+
+    #[test]
+    fn claudes_reply_or_its_error() {
+        let ok = std::process::ExitStatus::default();
+        assert_eq!(reply(br#"{"is_error": false, "result": " Recap. "}"#, "", ok), Ok("Recap.".into()));
+        assert_eq!(reply(br#"{"is_error": true, "result": "Not signed in"}"#, "", ok), Err("Claude: Not signed in".into()));
+        assert_eq!(reply(br#"{"is_error": false, "result": ""}"#, "", ok), Err("Claude gave an empty answer".into()));
+        assert_eq!(reply(b"", "", ok), Err("claude gave no answer".into()));
+    }
+
+    #[test]
+    fn a_new_answer_never_writes_over_an_old_one() {
+        let folder = std::env::temp_dir().join(format!("mp-scribe-free-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        assert_eq!(free(&folder, "R - Recap"), folder.join("R - Recap.md"));
+        mp_save::save(folder.join("R - Recap.md"), "").unwrap();
+        assert_eq!(free(&folder, "R - Recap"), folder.join("R - Recap 2.md"));
+        fs::remove_dir_all(&folder).unwrap();
     }
 }

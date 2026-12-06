@@ -7,16 +7,22 @@
 //!   While one runs: Pause (Play, lit, while paused) | Stop. The recorder is `record.rs`'s
 //!   (`record::scribe`: three sound tracks, mic / Discord / the rest), followed by
 //!   `capture.rs` beside the camera's; the shell asks for it (`main.rs`, `Msg::Record`).
-//! - Setup: Group and Folder, Material's segmented list (`press::segmented`, the calendar's
-//!   details page's): the group (a page, one name a line, the first him: the mic's voice)
-//!   from a page list at the pointer (`Pages`, the dictionaries' code), the folder words
-//!   pages go to from the Open window (until one is picked, beside the recordings).
+//! - Setup: Group, Instructions, AI and Folder, Material's segmented list
+//!   (`press::segmented`, the calendar's details page's): the group (a page, one name a
+//!   line, the first him: the mic's voice) and the instructions (a page, Claude's system
+//!   prompt; None: words only) each from a page list at the pointer (`Pages`, the
+//!   dictionaries' code), the AI a list of Claude's models (`mp_job::scribe::MODELS`), the
+//!   folder words pages go to from the Open window (until one is picked, beside the
+//!   recordings).
 //! - Jobs: Scribe's recordings (`record::scribes`), newest first: when, its length
 //!   (ffprobe, read once a file and kept while the shell runs) and its state, read off its
 //!   job file (`mp_job::scribe`, written by mp-scribe; never guessed): Ready (Run), the
 //!   step it is on over Material's progress bar (`mp_ui::progress`: the pieces of talk
-//!   done, empty while nothing can be counted yet, his pick 2026-12-05), Done (Open: the
-//!   words page in the Notes tab, his pick), Error and why (Run again); Recording for the
+//!   done, empty while nothing can be counted yet, his pick 2026-12-05; AI Writing while
+//!   Claude writes), Done (Open: the words page in the Notes tab, his pick; Answer: Claude's
+//!   last answer there, and Run Again: Claude only, with the instructions and model picked
+//!   now, greyed with no instructions: step 5, his picks 2026-12-06; a new answer shows in
+//!   the Notes tab by itself, once), Error and why (Run again); Recording for the
 //!   one being made, Starting for one asked for. One job at a time: Run greyed while one
 //!   runs. Re-read when either folder changes (`watch`).
 //! - Naming (step 4, his picks 2026-12-06): a job run with a group whose Discord voices the
@@ -87,15 +93,17 @@ fn new_group<'a>(p: &'a Panel, (name, names): &'a (String, String), c: Colours) 
     ask::over(ask::card(title, None, Some(inside.into()), choices, &c), Msg::GroupCancel, &c)
 }
 
-/// How long a Run waits for its job file (mp-scribe writes it first thing, through niri's
-/// start: well under a second) before it gives up and Run comes back.
+/// How long a Run waits for its job file to change (mp-scribe writes it first thing,
+/// through niri's start: well under a second) before it gives up and Run comes back.
 pub const STARTS: Duration = Duration::from_secs(5);
 
-/// Whether `recording`'s job file showed within `STARTS` (blocking: off the drawing thread).
-pub fn started(recording: &Path) -> bool {
+/// Whether `recording`'s job file changed from `before` (when it was last written; none: no
+/// file) within `STARTS` (blocking: off the drawing thread). A Run removes the file first;
+/// Run Again's job is already there, Done.
+pub fn started(recording: &Path, before: Option<SystemTime>) -> bool {
     let (file, began) = (job::file(recording), Instant::now());
     while began.elapsed() < STARTS {
-        if file.exists() {
+        if std::fs::metadata(&file).and_then(|m| m.modified()).ok() != before {
             return true;
         }
         std::thread::sleep(Duration::from_millis(50));
@@ -176,7 +184,15 @@ pub fn view<'a>(p: &'a Panel, live: Option<(Live, &'a Path)>, starting: bool, c:
 
     let group = p.groups.picked.as_deref().map_or("None".to_string(), super::name);
     let folder = p.folder.as_deref().and_then(Path::file_name).map_or("Beside the Recordings".to_string(), |f| f.to_string_lossy().into_owned());
-    let setup = press::segmented(vec![("Group", press::value(group, &c), Some(Msg::Group)), ("Folder", press::value(folder, &c), Some(Msg::Folder))], &c);
+    let instructions = p.instructions.picked.as_deref().map_or("None".to_string(), super::name);
+    let model = job::model(Some(&p.model)).0.to_string();
+    let rows = vec![
+        ("Group", press::value(group, &c), Some(Msg::Group)),
+        ("Instructions", press::value(instructions, &c), Some(Msg::Instructions)),
+        ("AI", press::value(model, &c), Some(Msg::Model)),
+        ("Folder", press::value(folder, &c), Some(Msg::Folder)),
+    ];
+    let setup = press::segmented(rows, &c);
     let setup = card::section(container(setup).padding(CARD_PAD).width(Length::Fill), &c);
 
     let jobs: Element<'a, Msg> = if p.jobs.is_empty() {
@@ -193,11 +209,20 @@ pub fn view<'a>(p: &'a Panel, live: Option<(Live, &'a Path)>, starting: bool, c:
                 _ if p.launching.as_ref() == Some(&j.path) => ("Starting".to_string(), Some(0.0), vec![]),
                 None => (with_length("Ready"), None, run()),
                 Some(job::Job::Running { step, done, of, .. }) => (step.clone(), Some(if *of > 0 { *done as f32 / *of as f32 } else { 0.0 }), vec![]),
-                Some(job::Job::Done { page, voices, .. }) => {
+                // Claude writing: nothing to count, so the bar sits empty (his pick 2026-12-05).
+                Some(job::Job::Done(job::Done { writing: Some(_), .. })) => ("AI Writing".to_string(), Some(0.0), vec![]),
+                Some(job::Job::Done(job::Done { page, voices, answer, .. })) => {
                     let waiting = voices.iter().any(|v| v.open);
                     let mut buttons = vec![bar::picture(&pictures.open, Some(Msg::Open(page.clone())))];
+                    if let Some(answer) = answer {
+                        buttons.push(bar::picture(&pictures.answer, Some(Msg::Open(answer.clone()))));
+                    }
                     if !voices.is_empty() && !waiting {
                         buttons.push(bar::picture(&pictures.name, Some(Msg::Names(j.path.clone()))).lit(p.naming.as_ref() == Some(&j.path)));
+                    }
+                    // Claude only, the words kept; once the voices are named (his picks).
+                    if !waiting {
+                        buttons.push(bar::picture(&pictures.again, (!busy && p.instructions.picked.is_some()).then(|| Msg::Again(j.path.clone()))));
                     }
                     (with_length(if waiting { "Name Voices" } else { "Done" }), None, buttons)
                 }
@@ -209,7 +234,7 @@ pub fn view<'a>(p: &'a Panel, live: Option<(Live, &'a Path)>, starting: bool, c:
             if let Some(share) = share {
                 job = job.push(progress::bar(share, &c));
             }
-            if let Some(job::Job::Done { voices, .. }) = &j.job
+            if let Some(job::Job::Done(job::Done { voices, .. })) = &j.job
                 && !voices.is_empty()
             {
                 let all = p.naming.as_ref() == Some(&j.path);

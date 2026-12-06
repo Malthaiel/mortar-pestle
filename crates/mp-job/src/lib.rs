@@ -75,15 +75,39 @@ pub mod scribe {
             done: usize,
             of: usize,
         },
-        /// The words page, the group page its voices are named from (none: no naming), and
-        /// its Discord voices (none without a group).
-        Done {
-            page: PathBuf,
-            group: Option<PathBuf>,
-            voices: Vec<Voice>,
-        },
+        Done(Done),
         Failed(String),
     }
+
+    /// A done job: the words page, the group page its voices are named from (none: no
+    /// naming), its Discord voices (none without a group), and Claude's part (step 5): the
+    /// instructions and model it waits on while voices wait for names (his pick 2026-12-06:
+    /// Claude starts once the last is named and no other job runs), the mp-scribe writing
+    /// its answer now (a done job stays done meanwhile, so a crash or restart there leaves
+    /// the words and Run Again), its last answer page, and whether that answer is yet to be
+    /// shown in the Notes tab (the tab shows it once, then clears it).
+    #[derive(Debug, Clone, Default, PartialEq)]
+    pub struct Done {
+        pub page: PathBuf,
+        pub group: Option<PathBuf>,
+        pub voices: Vec<Voice>,
+        pub ask: Option<Ask>,
+        pub writing: Option<u32>,
+        pub answer: Option<PathBuf>,
+        pub fresh: bool,
+    }
+
+    /// What Claude is asked with: the instructions page (its system prompt) and the model.
+    #[derive(Debug, Clone, PartialEq)]
+    pub struct Ask {
+        pub instructions: PathBuf,
+        pub model: String,
+    }
+
+    /// The models Scribe's AI list offers, name and Claude Code's id, the first picked until
+    /// he picks (his pick 2026-12-06: Opus 5.5). Fable 5.2 dropped (his pick 2026-12-06): it
+    /// now asks for paid usage credits, and Scribe stays on his plan alone.
+    pub const MODELS: [(&str, &str); 3] = [("Opus 5.5", "claude-opus-5-5"), ("Sonnet 5.5", "claude-sonnet-5-5"), ("Haiku 5.5", "claude-haiku-5-5")];
 
     /// One Discord voice of a done job: its number (`Voice 2`: its print's and clip's file
     /// name in `voices`), the name the words page shows for it (its number till named),
@@ -128,11 +152,12 @@ pub mod scribe {
 
     /// A recording's job as its file says it; none with no file. A running job whose
     /// program is gone (a crash, the computer restarted) failed; a done one whose words page
-    /// is gone is none again.
+    /// is gone is none again, and one whose answer's writer is gone writes no more.
     pub fn read(recording: &Path) -> Option<Job> {
         match parse(&std::fs::read_to_string(file(recording)).ok()?)? {
             Job::Running { pid, .. } if !running(pid) => Some(Job::Failed("Stopped before the words were done".into())),
-            Job::Done { page, .. } if !page.is_file() => None,
+            Job::Done(Done { page, .. }) if !page.is_file() => None,
+            Job::Done(done) => Some(Job::Done(Done { writing: done.writing.filter(|&pid| running(pid)), ..done })),
             job => Some(job),
         }
     }
@@ -140,9 +165,11 @@ pub mod scribe {
     fn text(job: &Job) -> String {
         match job {
             Job::Running { pid, step, done, of } => json!({"pid": pid, "step": step, "done": done, "of": of}),
-            Job::Done { page, group, voices } => {
-                let voices: Vec<Value> = voices.iter().map(|v| json!({"label": v.label, "shown": v.shown, "open": v.open, "said": v.said})).collect();
-                json!({"page": page.to_string_lossy(), "group": group.as_ref().map(|g| g.to_string_lossy()), "voices": voices})
+            Job::Done(d) => {
+                let voices: Vec<Value> = d.voices.iter().map(|v| json!({"label": v.label, "shown": v.shown, "open": v.open, "said": v.said})).collect();
+                let ask = d.ask.as_ref().map(|a| json!({"instructions": a.instructions.to_string_lossy(), "model": a.model}));
+                let path = |p: &Option<PathBuf>| p.as_ref().map(|p| p.to_string_lossy().into_owned());
+                json!({"page": d.page.to_string_lossy(), "group": path(&d.group), "voices": voices, "ask": ask, "writing": d.writing, "answer": path(&d.answer), "fresh": d.fresh})
             }
             Job::Failed(why) => json!({"error": why}),
         }
@@ -154,13 +181,21 @@ pub mod scribe {
         if let Some(page) = v["page"].as_str() {
             let voice = |v: &Value| Some(Voice { label: v["label"].as_str()?.into(), shown: v["shown"].as_str()?.into(), open: v["open"].as_bool()?, said: v["said"].as_str()?.into() });
             let voices = v["voices"].as_array().map_or(Vec::new(), |l| l.iter().filter_map(voice).collect());
-            return Some(Job::Done { page: page.into(), group: v["group"].as_str().map(PathBuf::from), voices });
+            let ask = (|| Some(Ask { instructions: v["ask"]["instructions"].as_str()?.into(), model: v["ask"]["model"].as_str()?.into() }))();
+            let path = |key: &str| v[key].as_str().map(PathBuf::from);
+            let writing = v["writing"].as_u64().map(|p| p as u32);
+            return Some(Job::Done(Done { page: page.into(), group: path("group"), voices, ask, writing, answer: path("answer"), fresh: v["fresh"].as_bool().unwrap_or(false) }));
         }
         if let Some(why) = v["error"].as_str() {
             return Some(Job::Failed(why.to_string()));
         }
         let n = |key: &str| v[key].as_u64().map(|n| n as usize);
         Some(Job::Running { pid: v["pid"].as_u64()? as u32, step: v["step"].as_str()?.to_string(), done: n("done")?, of: n("of")? })
+    }
+
+    /// The model named by `id`, else the first (an old pick, or none yet).
+    pub fn model(id: Option<&str>) -> (&'static str, &'static str) {
+        MODELS.into_iter().find(|m| Some(m.1) == id).unwrap_or(MODELS[0])
     }
 
     /// Whether `pid` is an mp-scribe still running (a pid is reused after a restart).
@@ -176,8 +211,16 @@ pub mod scribe {
         fn a_job_reads_back_as_written() {
             for job in [
                 Job::Running { pid: 7, step: "Getting Words".into(), done: 3, of: 73 },
-                Job::Done { page: "/a/b - Words.md".into(), group: None, voices: vec![] },
-                Job::Done { page: "/p.md".into(), group: Some("/Team.md".into()), voices: vec![Voice { label: "Voice 1".into(), shown: "Rook".into(), open: false, said: "Push mid.".into() }] },
+                Job::Done(Done { page: "/a/b - Words.md".into(), ..Done::default() }),
+                Job::Done(Done {
+                    page: "/p.md".into(),
+                    group: Some("/Team.md".into()),
+                    voices: vec![Voice { label: "Voice 1".into(), shown: "Rook".into(), open: true, said: "Push mid.".into() }],
+                    ask: Some(Ask { instructions: "/Recap.md".into(), model: "claude-opus-5-5".into() }),
+                    ..Done::default()
+                }),
+                Job::Done(Done { page: "/p.md".into(), answer: Some("/p - Recap.md".into()), fresh: true, ..Done::default() }),
+                Job::Done(Done { page: "/p.md".into(), writing: Some(7), ..Done::default() }),
                 Job::Failed("out of memory".into()),
             ] {
                 assert_eq!(parse(&text(&job)), Some(job));
@@ -187,7 +230,7 @@ pub mod scribe {
             assert_eq!(file(Path::new("/v/Recording from x.mkv")).file_name().unwrap(), "Recording from x.mkv.json");
             assert_eq!(voices(Path::new("/v/Recording from x.mkv")).file_name().unwrap(), "Recording from x.mkv.voices");
             // A done job written before voices were kept: none.
-            assert_eq!(parse(r#"{"page": "/a.md"}"#), Some(Job::Done { page: "/a.md".into(), group: None, voices: vec![] }));
+            assert_eq!(parse(r#"{"page": "/a.md"}"#), Some(Job::Done(Done { page: "/a.md".into(), ..Done::default() })));
         }
     }
 }

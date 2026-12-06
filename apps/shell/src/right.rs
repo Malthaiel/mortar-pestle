@@ -76,13 +76,19 @@ pub enum Msg {
     Stop,
     Jobs,
     JobsRead(Option<(Vec<scribe::Job>, scribe::Lengths)>),
-    /// Scribe's Setup: the Group row (its menu at the pointer), the Folder row and the Open
-    /// window's answer. A recording's Run, its job seen started (or given up on), a done
-    /// one's Open (its words page in the Notes tab, his pick 2026-12-05).
+    /// Scribe's Setup: the Group, Instructions and AI rows (each its menu at the pointer), a
+    /// model picked, the Folder row and the Open window's answer. A recording's Run, a done
+    /// one's Run Again (Claude only, step 5), its job seen started (or given up on), a done
+    /// one's Open and Answer (its words page or Claude's answer in the Notes tab, his picks
+    /// 2026-12-05 / 2026-12-06).
     Group,
+    Instructions,
+    Model,
+    PickModel(usize),
     Folder,
     FolderPicked(Option<PathBuf>),
     Run(PathBuf),
+    Again(PathBuf),
     Started(bool),
     Open(PathBuf),
     /// Naming a done job's voices (Scribe plan step 4, his picks 2026-12-06): its Names
@@ -115,14 +121,16 @@ pub enum Msg {
 pub enum Which {
     Words,
     Group,
-    /// A voice's names (Scribe's naming): not a `Pages` list.
+    Instructions,
+    /// A voice's names (Scribe's naming) and Claude's models: not `Pages` lists.
     Voice,
+    Model,
 }
 
 /// Pages added through the Open window and the one picked: the dictionaries (mp-voice's
-/// model leans on the picked one's words, `voice-words`) and Scribe's groups (one name a
-/// line, the first him: `mp-scribe --group`). One list's code for every such row (Scribe
-/// plan step 3; step 5's instructions next).
+/// model leans on the picked one's words, `voice-words`), Scribe's groups (one name a line,
+/// the first him: `mp-scribe --group`) and Scribe's instructions (Claude's system prompt:
+/// `mp-scribe --instructions`, step 5). One list's code for every such row.
 struct Pages {
     /// The pages added, one path a line; the one picked, its path (no file: none).
     list: PathBuf,
@@ -209,6 +217,9 @@ pub struct Pictures {
     open: Pair,
     /// A voice's name button and a done job's Names (a voice's Play is `play`).
     name: Pair,
+    /// A done job's Answer (Claude's page) and Run Again (Claude only).
+    answer: Pair,
+    again: Pair,
 }
 
 impl Pictures {
@@ -231,6 +242,8 @@ impl Pictures {
             run: Pair::new(pic!("bx-captions"), ICON, c.on_surface, c.on_primary),
             open: Pair::new(pic!("bx-file-detail"), ICON, c.on_surface, c.on_primary),
             name: Pair::new(pic!("bx-user-voice"), ICON, c.on_surface, c.on_primary),
+            answer: Pair::new(pic!("bx-message"), ICON, c.on_surface, c.on_primary),
+            again: Pair::new(pic!("bx-refresh-cw"), ICON, c.on_surface, c.on_primary),
         }
     }
 }
@@ -281,6 +294,9 @@ pub struct Panel {
     /// button was laid out (its menu opens under it).
     words: Pages,
     groups: Pages,
+    /// Scribe's instructions pages, and the model's id (`mp_job::scribe::MODELS`).
+    instructions: Pages,
+    model: String,
     pub list: Option<Which>,
     list_at: Point,
     words_at: Rectangle,
@@ -298,6 +314,9 @@ pub struct Panel {
     voice: Option<(PathBuf, String)>,
     voice_names: Vec<String>,
     typed: Option<String>,
+    /// The job whose waiting Claude pick was last started (`JobsRead`): not again while the
+    /// panel shows, should its start fail.
+    asked: Option<PathBuf>,
     /// The Type a Group pop-up (shown in the Scribe tab while some): its name and names as
     /// typed; the group page being edited (none: a new one); why Save failed.
     new_group: Option<(String, String)>,
@@ -326,6 +345,8 @@ impl Panel {
             stamp: stamp_file().exists(),
             words: Pages::load(dictionaries_file(), words_file()),
             groups: Pages::load(colours::config_dir().join("mp-shell/scribe-groups"), colours::config_dir().join("mp-shell/scribe-group")),
+            instructions: Pages::load(colours::config_dir().join("mp-shell/scribe-instructions-pages"), colours::config_dir().join("mp-shell/scribe-instructions")),
+            model: job::model(std::fs::read_to_string(model_file()).ok().as_deref().map(str::trim)).1.to_string(),
             list: None,
             list_at: Point::ORIGIN,
             words_at: Rectangle::default(),
@@ -338,6 +359,7 @@ impl Panel {
             voice: None,
             voice_names: Vec::new(),
             typed: None,
+            asked: None,
             new_group: None,
             editing: None,
             playing: None,
@@ -387,6 +409,15 @@ impl Panel {
             Msg::Words => self.list = (self.list != Some(Which::Words)).then_some(Which::Words),
             Msg::WordsAt(r) => self.words_at = r,
             Msg::Group => (self.list, self.list_at) = (Some(Which::Group), drop::pointer()),
+            Msg::Instructions => (self.list, self.list_at) = (Some(Which::Instructions), drop::pointer()),
+            Msg::Model => (self.list, self.list_at) = (Some(Which::Model), drop::pointer()),
+            Msg::PickModel(i) => {
+                self.list = None;
+                if let Some(&(_, id)) = job::MODELS.get(i) {
+                    self.model = id.to_string();
+                    set_file(&model_file(), Some(id));
+                }
+            }
             Msg::ListShut => self.list = None,
             Msg::PickPage(which, i) => {
                 self.list = None;
@@ -424,15 +455,18 @@ impl Panel {
                 // A failed run's file goes first: the new job is seen when its file shows.
                 let _ = std::fs::remove_file(job::file(&recording));
                 let mut command = vec!["mp-scribe".to_string(), "run".into(), recording.to_string_lossy().into_owned()];
-                for (flag, value) in [("--to", &self.folder), ("--group", &self.groups.picked)] {
+                for (flag, value) in [("--to", &self.folder), ("--group", &self.groups.picked), ("--instructions", &self.instructions.picked)] {
                     if let Some(v) = value {
                         command.extend([flag.to_string(), v.to_string_lossy().into_owned()]);
                     }
                 }
-                // Through niri, so the job runs on after the shell restarts (the plan's).
-                niri::act(json!({ "Spawn": { "command": command } }));
-                self.launching = Some(recording.clone());
-                return mp_ui::off(move || scribe::started(&recording), |seen| Msg::Started(seen.unwrap_or(false)));
+                command.extend(["--model".into(), self.model.clone()]);
+                return self.start(recording, command);
+            }
+            Msg::Again(recording) => {
+                if let Some(instructions) = self.instructions.picked.clone().filter(|_| !self.busy()) {
+                    return self.ask(recording, job::Ask { instructions, model: self.model.clone() });
+                }
             }
             Msg::Started(seen) => {
                 if !seen {
@@ -459,7 +493,7 @@ impl Panel {
                 // The group's names as the list opens (the page may have changed), but the
                 // first: him, the mic's voice.
                 let group = self.jobs.iter().find(|j| j.path == recording).and_then(|j| match &j.job {
-                    Some(job::Job::Done { group, .. }) => group.clone(),
+                    Some(job::Job::Done(done)) => done.group.clone(),
                     _ => None,
                 });
                 self.voice_names = group.and_then(|g| std::fs::read_to_string(g).ok()).map_or(Vec::new(), |t| mp_job::entries(&t).into_iter().skip(1).collect());
@@ -573,6 +607,36 @@ impl Panel {
                 if let Some((jobs, lengths)) = read {
                     (self.jobs, self.lengths) = (jobs, lengths);
                 }
+                // A new answer shows in the Notes tab, once (the plan's: it comes to the
+                // front, on the next open if the panel was shut); the newest of several.
+                let mut show = None;
+                for j in &mut self.jobs {
+                    let Some(job::Job::Done(done)) = &mut j.job else { continue };
+                    if done.fresh {
+                        done.fresh = false;
+                        show = show.or_else(|| done.answer.clone());
+                        if let Err(e) = job::write(&j.path, &job::Job::Done(done.clone())) {
+                            eprintln!("mp-shell: {e}");
+                        }
+                    }
+                }
+                if let Some(answer) = show {
+                    return self.update(Msg::Open(answer), page, voice);
+                }
+                // Claude's turn once the last voice is named (his pick 2026-12-06), with the
+                // pick the job was run with, as soon as no other job runs (one at a time):
+                // read off the job files each time they change, so naming during another job
+                // starts it when that one ends (or on the panel's next open).
+                if !self.busy() {
+                    let waiting = self.jobs.iter().find_map(|j| match &j.job {
+                        Some(job::Job::Done(done)) if !done.voices.iter().any(|v| v.open) && self.asked.as_ref() != Some(&j.path) => done.ask.clone().map(|a| (j.path.clone(), a)),
+                        _ => None,
+                    });
+                    if let Some((recording, ask)) = waiting {
+                        self.asked = Some(recording.clone());
+                        return self.ask(recording, ask);
+                    }
+                }
             }
             Msg::CopyDone(n) => self.reading.copy_done(n),
             Msg::Frame(now) => self.reading.frame(now),
@@ -600,7 +664,8 @@ impl Panel {
         match which {
             Which::Words => Some(&mut self.words),
             Which::Group => Some(&mut self.groups),
-            Which::Voice => None,
+            Which::Instructions => Some(&mut self.instructions),
+            Which::Voice | Which::Model => None,
         }
     }
 
@@ -618,7 +683,7 @@ impl Panel {
             eprintln!("mp-shell: {}: {e}", from.display());
         }
         for j in &mut self.jobs {
-            if let Some(job::Job::Done { group, .. }) = &mut j.job
+            if let Some(job::Job::Done(job::Done { group, .. })) = &mut j.job
                 && group.as_deref() == Some(old)
             {
                 *group = Some(page.clone());
@@ -632,7 +697,7 @@ impl Panel {
 
     /// The voice being named given `name`, or with none skipped (`mp-scribe name`, which
     /// changes the page, the prints and the job file, off the drawing thread); the job read
-    /// again after.
+    /// again after (Claude's turn, if it waited on the names: `JobsRead`).
     fn name(&mut self, name: Option<String>) -> Task<Msg> {
         let Some((recording, shown)) = self.voice.take() else { return Task::none() };
         let mut command = std::process::Command::new("mp-scribe");
@@ -647,10 +712,26 @@ impl Panel {
         )
     }
 
-    /// A Scribe job running or asked for: one at a time (the plan's: each takes most of
-    /// the graphics card).
+    /// Claude asked about a done job's words page (`mp-scribe ask`): Run Again, or the
+    /// job's own pick once its voices are named.
+    fn ask(&mut self, recording: PathBuf, ask: job::Ask) -> Task<Msg> {
+        let (path, instructions) = (recording.to_string_lossy().into_owned(), ask.instructions.to_string_lossy().into_owned());
+        self.start(recording, vec!["mp-scribe".into(), "ask".into(), path, "--instructions".into(), instructions, "--model".into(), ask.model])
+    }
+
+    /// `command`, a job on `recording`, started through niri, so it runs on after the shell
+    /// restarts (the plan's); Run greyed till its job file changes (`scribe::started`).
+    fn start(&mut self, recording: PathBuf, command: Vec<String>) -> Task<Msg> {
+        let before = modified(&job::file(&recording));
+        niri::act(json!({ "Spawn": { "command": command } }));
+        self.launching = Some(recording.clone());
+        mp_ui::off(move || scribe::started(&recording, before), |seen| Msg::Started(seen.unwrap_or(false)))
+    }
+
+    /// A Scribe job running, Claude writing or one asked for: one at a time (the plan's:
+    /// each words job takes most of the graphics card).
     fn busy(&self) -> bool {
-        self.launching.is_some() || self.jobs.iter().any(|j| matches!(j.job, Some(job::Job::Running { .. })))
+        self.launching.is_some() || self.jobs.iter().any(|j| matches!(j.job, Some(job::Job::Running { .. } | job::Job::Done(job::Done { writing: Some(_), .. }))))
     }
 }
 
@@ -659,9 +740,16 @@ fn add_title(which: Which) -> &'static str {
     match which {
         Which::Words => "Add a Dictionary",
         Which::Group => "Pick a Group File",
+        Which::Instructions => "Add Instructions",
         // A name not on the group page yet (typed, then added to it).
         Which::Voice => "Someone Else",
+        Which::Model => "",
     }
+}
+
+/// Claude's model for Scribe, its id (no file: the first, `MODELS`).
+fn model_file() -> PathBuf {
+    colours::config_dir().join("mp-shell/scribe-model")
 }
 
 /// Where Scribe's words pages go, the folder's path (no file: beside the recordings).
@@ -842,6 +930,8 @@ pub fn menu<'a>(p: &'a Panel, room: Size, c: Colours) -> Element<'a, Msg> {
             rows.splice(at..at, more);
             rows
         }
+        Which::Instructions => p.instructions.rows(which, add_title(which)),
+        Which::Model => job::MODELS.iter().enumerate().map(|(i, m)| drop::Item::Plain(drop::Plain { label: m.0, picked: p.model == m.1, pick: Msg::PickModel(i) })).collect(),
         // The group's names (the one shown picked), then Someone Else (typed, added to the
         // group page) and Skip (no name, no print: for a stray voice).
         Which::Voice => {
@@ -854,7 +944,7 @@ pub fn menu<'a>(p: &'a Panel, room: Size, c: Colours) -> Element<'a, Msg> {
     };
     let at = match which {
         Which::Words => Point::new(p.words_at.x + p.words_at.width - drop::width(&rows), p.words_at.y + p.words_at.height + SPACE_50),
-        Which::Group | Which::Voice => drop::at_pointer(&rows, p.list_at, room),
+        Which::Group | Which::Instructions | Which::Voice | Which::Model => drop::at_pointer(&rows, p.list_at, room),
     };
     drop::layer(rows, Some(&p.pictures.picked), c, at, room, Msg::ListShut)
 }
