@@ -13,7 +13,8 @@
 //! across strip restarts in a file of their own (`choices`, his pick "Remember both"),
 //! the replay's file keeping its shape.
 //!
-//! One `Capture` (what runs) serves the tools. Nothing runs at rest:
+//! One `Capture` (what runs) serves the tools and the right panel's Scribe tab, whose
+//! recording runs beside the camera's (`Run`, one each). Nothing runs at rest:
 //! /proc is read ten times a second only while a start, stop or save is awaited, once a
 //! second while a recording runs.
 
@@ -68,8 +69,18 @@ pub enum Kind {
     Record {
         region: bool,
     },
-    Stop,
-    Pause,
+    /// A Scribe recording: its sound alone, or with video (a screen or an area picked
+    /// first).
+    Scribe {
+        video: bool,
+    },
+    /// The camera's recording stopped or paused, or (`scribe`) Scribe's.
+    Stop {
+        scribe: bool,
+    },
+    Pause {
+        scribe: bool,
+    },
     Shot(Shot),
 }
 
@@ -122,10 +133,60 @@ enum Wait {
     Stop(Instant),
 }
 
-/// What runs, as of the last read: one for the panel and the pop-ups.
-pub struct Capture {
+/// One recording as of the last read, a start or stop awaited, and (Scribe's) its file.
+#[derive(Default)]
+struct Run {
     live: Option<Live>,
     wait: Option<Wait>,
+    file: Option<std::path::PathBuf>,
+}
+
+impl Run {
+    /// Read again: `seen` is /proc's look (taken while any start is awaited) at this
+    /// run's slot (the recording, its file), and slurp up.
+    fn tick(&mut self, now: Instant, seen: Option<(Option<Live>, Option<std::path::PathBuf>, bool)>) {
+        match (self.wait, seen) {
+            (Some(Wait::Start(asked, slurp)), Some((found, file, picking))) => {
+                let slurp = if picking { now } else { slurp };
+                (self.live, self.file) = (found, file);
+                self.wait = (self.live.is_none() && now < asked.max(slurp) + GIVE_UP).then_some(Wait::Start(asked, slurp));
+            }
+            (Some(Wait::Stop(asked)), _) => {
+                self.live = self.live.and_then(|l| l.again());
+                if self.live.is_none() || now > asked + GIVE_UP {
+                    self.wait = None;
+                }
+            }
+            _ => self.live = self.live.and_then(|l| l.again()),
+        }
+        if self.live.is_none() {
+            self.file = None;
+        }
+    }
+
+    fn starting(&self) -> bool {
+        matches!(self.wait, Some(Wait::Start(..)))
+    }
+
+    fn stop(&mut self, now: Instant) {
+        if let Some(l) = self.live {
+            record::stop(&l);
+            self.wait = Some(Wait::Stop(now));
+        }
+    }
+
+    fn pause(&mut self) {
+        if let Some(l) = self.live {
+            self.live = record::pause(&l);
+        }
+    }
+}
+
+/// What runs, as of the last read: one for the panel and the pop-ups.
+pub struct Capture {
+    /// The camera's recording, Scribe's.
+    film: Run,
+    scribe: Run,
     /// A clip asked for at, and `SAVED` then: waited for till it changes.
     saving: Option<(Instant, u64)>,
     /// His replay choices, and niri's screens to pick from (read as the menu first
@@ -143,7 +204,9 @@ impl Capture {
         let kept = std::fs::read_to_string(choices()).unwrap_or_default();
         let mut words = kept.split_whitespace();
         let (sound, pointer) = (words.next() == Some("sound"), words.next() != Some("no-pointer"));
-        Self { live: record::look().live, wait: None, saving: None, want: record::want(), screens: Vec::new(), sound, pointer }
+        let seen = record::look();
+        let (live, file) = seen.scribe.unzip();
+        Self { film: Run { live: seen.live, ..Run::default() }, scribe: Run { live, wait: None, file }, saving: None, want: record::want(), screens: Vec::new(), sound, pointer }
     }
 
     /// The instant replay on (Save Clip in reach).
@@ -153,16 +216,22 @@ impl Capture {
 
     /// The recording running, and a start asked for and not yet seen (the box's state).
     pub fn live(&self) -> Option<Live> {
-        self.live
+        self.film.live
     }
 
     pub fn starting(&self) -> bool {
-        matches!(self.wait, Some(Wait::Start(..)))
+        self.film.starting()
+    }
+
+    /// Scribe's recording: running (and its file), a start awaited.
+    pub fn scribe(&self) -> (Option<(Live, &std::path::Path)>, bool) {
+        (self.scribe.live.zip(self.scribe.file.as_deref()), self.scribe.starting())
     }
 
     /// How often it wants reading now, in ms; none at rest.
     fn pace(&self) -> Option<u64> {
-        if self.wait.is_some() || self.saving.is_some() { Some(POLL) } else { self.live.map(|_| SECOND) }
+        let runs = [&self.film, &self.scribe];
+        if runs.iter().any(|r| r.wait.is_some()) || self.saving.is_some() { Some(POLL) } else { runs.iter().any(|r| r.live.is_some()).then_some(SECOND) }
     }
 
     /// Its reads, on a thread of their own at `pace` (as the clock's minutes).
@@ -187,21 +256,16 @@ impl Capture {
         {
             self.saving = None;
         }
-        match self.wait {
-            Some(Wait::Start(asked, slurp)) => {
-                let seen = record::look();
-                let slurp = if seen.picking { now } else { slurp };
-                self.live = seen.live;
-                self.wait = (self.live.is_none() && now < asked.max(slurp) + GIVE_UP).then_some(Wait::Start(asked, slurp));
-            }
-            Some(Wait::Stop(asked)) => {
-                self.live = self.live.and_then(|l| l.again());
-                if self.live.is_none() || now > asked + GIVE_UP {
-                    self.wait = None;
-                }
-            }
-            None => self.live = self.live.and_then(|l| l.again()),
-        }
+        // One look at /proc for both, taken only while a start is awaited.
+        let seen = (self.film.starting() || self.scribe.starting()).then(record::look);
+        self.film.tick(now, seen.as_ref().map(|s| (s.live, None, s.picking)));
+        self.scribe.tick(
+            now,
+            seen.map(|s| {
+                let (live, file) = s.scribe.unzip();
+                (live, file, s.picking)
+            }),
+        );
     }
 
     /// The box's job (a shot once the panel has gone): a recording films `output` (the
@@ -215,19 +279,14 @@ impl Capture {
             }
             Kind::Record { region } => {
                 record::start(output, region, self.sound, c.primary, c.surface);
-                self.wait = Some(Wait::Start(now, now));
+                self.film.wait = Some(Wait::Start(now, now));
             }
-            Kind::Stop => {
-                if let Some(l) = self.live {
-                    record::stop(&l);
-                    self.wait = Some(Wait::Stop(now));
-                }
+            Kind::Scribe { video } => {
+                record::scribe(video, c.primary, c.surface);
+                self.scribe.wait = Some(Wait::Start(now, now));
             }
-            Kind::Pause => {
-                if let Some(l) = self.live {
-                    self.live = record::pause(&l);
-                }
-            }
+            Kind::Stop { scribe } => if scribe { &mut self.scribe } else { &mut self.film }.stop(now),
+            Kind::Pause { scribe } => if scribe { &mut self.scribe } else { &mut self.film }.pause(),
             Kind::Shot(shot) => niri::act(match shot {
                 Shot::Screen => json!({ "ScreenshotScreen": { "write_to_disk": true, "show_pointer": self.pointer, "path": null } }),
                 Shot::Region => json!({ "Screenshot": { "show_pointer": self.pointer, "path": null } }),
@@ -348,4 +407,29 @@ pub fn share<'a>(tabs: [&'a Pair; 2], tab: usize, tiles: Vec<ShareTile<'a>>, pic
     let grid = mp_ui::scroll::list(column(lines).spacing(SPACE_150), *c).height(tall);
     let inside = column![tabs, grid, foot].spacing(SPACE_150).width(wide);
     ask::over(ask::bare(inside, c), Out::Close, c)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_start_waits_for_its_recording_then_takes_it_and_its_file() {
+        let now = Instant::now();
+        let mut run = Run { wait: Some(Wait::Start(now, now)), ..Run::default() };
+        // Not seen yet: still awaited.
+        run.tick(now, Some((None, None, false)));
+        assert!(run.starting() && run.live.is_none());
+        // Seen: running, with its file, no longer awaited.
+        let live = Live { pid: 7, since: 0, paused_ms: 0, paused_at: 0, inside: false };
+        run.tick(now, Some((Some(live), Some("/x/Recording.mkv".into()), false)));
+        assert_eq!((run.live, run.file.as_deref(), run.starting()), (Some(live), Some(std::path::Path::new("/x/Recording.mkv")), false));
+        // Never seen: given up after GIVE_UP, slurp up holding it longer.
+        let mut run = Run { wait: Some(Wait::Start(now, now)), ..Run::default() };
+        run.tick(now + GIVE_UP / 2, Some((None, None, true)));
+        run.tick(now + GIVE_UP + GIVE_UP / 4, Some((None, None, false)));
+        assert!(run.starting());
+        run.tick(now + GIVE_UP * 2, Some((None, None, false)));
+        assert!(!run.starting() && run.file.is_none());
+    }
 }

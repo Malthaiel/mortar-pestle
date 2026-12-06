@@ -2,9 +2,10 @@
 //! side on the bar menu's sheet (`Popout::side`), between the bell's menu and the tools
 //! (Caelestia's sidebar, `modules/drawers/Panels.qml` @0e6da61: `anchors.top:
 //! notifications.bottom`, `anchors.bottom: utilities.top`), opened from the right edge's
-//! band. Its tabs Notes | Browser bare on its top (his pick: Caelestia's dashboard way, no
-//! box), the two side by side in `mp_ui::slide`; Browser an empty box for now (his words:
-//! "swapping to the browser panel just goes to an empty panel for right now").
+//! band. Its tabs Notes | Scribe | Browser bare on its top (his pick: Caelestia's
+//! dashboard way, no box), side by side in `mp_ui::slide`; Scribe records a game call to
+//! be turned into words (`scribe.rs`, Scribe plan step 2); Browser an empty box for now
+//! (his words: "swapping to the browser panel just goes to an empty panel for right now").
 //!
 //! Notes (Voice Notes' Notes tab, moved here 2026-11-26): one picked page drawn as Notes
 //! draws it (`mp_ui::page`, its acts through `page::reading`), re-read when its file
@@ -35,7 +36,10 @@ use mp_ui::style::{BODY, ICON, SECTION_GAP, SPACE_50, SPACE_150, SPACE_200};
 use mp_ui::{card, drop, pic, scroll, slide, tabs};
 use serde_json::json;
 
+use crate::record::Live;
 use crate::{hold, niri, side};
+
+mod scribe;
 
 #[derive(Debug, Clone)]
 pub enum Msg {
@@ -64,13 +68,20 @@ pub enum Msg {
     Frame(iced::time::Instant),
     /// The page's folder changed (`watch`).
     Changed,
+    /// Scribe: a recording started (`true`: with video), paused or stopped (the shell's
+    /// own: `capture.rs` runs them); its folder changed (`watch`) and what was read there.
+    Record(bool),
+    Pause,
+    Stop,
+    Jobs,
+    JobsRead(Option<(Vec<scribe::Job>, scribe::Lengths)>),
 }
 
 /// Its pictures, made with it: the two tabs' (`muted`, lit `accent`), the top row's
 /// (`ask::toggle` draws them in its own colours), and the page's own (the round tick's
 /// check, a code block's copy picture and its check: Notes').
 pub struct Pictures {
-    tabs: [Pair; 2],
+    tabs: [Pair; 3],
     mic: Pair,
     clock: Pair,
     book: Pair,
@@ -81,13 +92,18 @@ pub struct Pictures {
     tick: Pair,
     copy: Pair,
     copied: Pair,
+    /// Scribe's Record box: Audio is `mic`'s.
+    video: Pair,
+    pause: Pair,
+    play: Pair,
+    stop: Pair,
 }
 
 impl Pictures {
     pub fn new(c: &Colours) -> Self {
         let tab = |data: &'static [u8]| Pair::new(data, mp_ui::style::ICON_LG, c.on_surface_variant, c.primary);
         Self {
-            tabs: [tab(pic!("bx-file-detail")), tab(pic!("bx-globe"))],
+            tabs: [tab(pic!("bx-file-detail")), tab(pic!("bx-captions")), tab(pic!("bx-globe"))],
             mic: Pair::new(pic!("bx-microphone"), ICON, c.on_surface, c.on_primary),
             clock: Pair::new(pic!("bx-clock"), ICON, c.on_surface, c.on_primary),
             book: Pair::new(pic!("bx-book"), ICON, c.on_surface, c.on_primary),
@@ -96,16 +112,22 @@ impl Pictures {
             tick: Pair::new(pic!("bx-check"), ICON, c.on_primary, c.on_primary),
             copy: Pair::new(pic!("bx-copy"), ICON, c.on_surface_variant, c.on_surface),
             copied: Pair::new(pic!("bx-check"), ICON, c.success, c.success),
+            video: Pair::new(pic!("bx-video"), ICON, c.on_surface, c.on_primary),
+            pause: Pair::new(pic!("bx-pause"), ICON, c.on_surface, c.on_primary),
+            play: Pair::new(pic!("bx-play"), ICON, c.on_surface, c.on_primary),
+            stop: Pair::new(pic!("bx-stop"), ICON, c.on_surface, c.on_primary),
         }
     }
 }
 
 /// What it keeps while shut, for the next open (the reopen-as-shut rule, his pick
-/// 2026-11-23): the tab, its lists' scroll spots (read off it as it goes).
+/// 2026-11-23): the tab, its lists' scroll spots (read off it as it goes); Scribe's
+/// recordings' lengths read.
 #[derive(Default)]
 pub struct Kept {
     pub tab: usize,
     pub spots: Vec<(Id, Vector)>,
+    pub lengths: scribe::Lengths,
 }
 
 /// The page in the Notes tab: drawn, or why it couldn't be read.
@@ -145,6 +167,9 @@ pub struct Panel {
     words: Option<PathBuf>,
     pub words_menu: bool,
     words_at: Rectangle,
+    /// Scribe's recordings, and their lengths read.
+    jobs: Vec<scribe::Job>,
+    pub lengths: scribe::Lengths,
 }
 
 impl Panel {
@@ -167,6 +192,9 @@ impl Panel {
             words: std::fs::read_to_string(words_file()).ok().map(|t| PathBuf::from(t.trim_end())).filter(|p| p.is_file()),
             words_menu: false,
             words_at: Rectangle::default(),
+            // What is known now (no length read here: `Msg::Jobs`, sent as it opens).
+            jobs: scribe::read(kept.lengths.clone(), false).0,
+            lengths: kept.lengths.clone(),
         }
     }
 
@@ -256,7 +284,16 @@ impl Panel {
                 }
                 return task;
             }
-            Msg::Room => {}
+            Msg::Room | Msg::Record(_) | Msg::Pause | Msg::Stop => {}
+            Msg::Jobs => {
+                let known = self.lengths.clone();
+                return mp_ui::off(move || scribe::read(known, true), Msg::JobsRead);
+            }
+            Msg::JobsRead(read) => {
+                if let Some((jobs, lengths)) = read {
+                    (self.jobs, self.lengths) = (jobs, lengths);
+                }
+            }
             Msg::CopyDone(n) => self.reading.copy_done(n),
             Msg::Frame(now) => self.reading.frame(now),
             // Read again only when its file did change (the folder holds others), and not
@@ -398,11 +435,12 @@ fn follow(dest: Option<&Dest>, page: Option<&Path>) {
 pub const CARD_PAD: f32 = SPACE_200;
 
 /// The panel: its tabs bare on top, then the tab shown, 12 under them, filling the rest.
-pub fn view<'a>(p: &'a Panel, page: Option<&'a Path>, voice: bool, c: Colours) -> Element<'a, Msg> {
+/// `scribe`: Scribe's recording running and its file, a start awaited (`capture.rs`).
+pub fn view<'a>(p: &'a Panel, page: Option<&'a Path>, voice: bool, scribe: (Option<(Live, &'a Path)>, bool), c: Colours) -> Element<'a, Msg> {
     let pictures = &p.pictures;
-    let tabs = tabs::tabs(vec![(&pictures.tabs[0], "Notes"), (&pictures.tabs[1], "Browser")], p.tab, Msg::Tab, &c);
+    let tabs = tabs::tabs(vec![(&pictures.tabs[0], "Notes"), (&pictures.tabs[1], "Scribe"), (&pictures.tabs[2], "Browser")], p.tab, Msg::Tab, &c);
     let browser = card::section(container(space()).width(Length::Fill).height(Length::Fill), &c);
-    let pages = slide::slide(vec![notes(p, page, voice, c), browser.into()], p.tab);
+    let pages = slide::slide(vec![notes(p, page, voice, c), scribe::view(p, scribe.0, scribe.1, c), browser.into()], p.tab);
     column![tabs, pages].spacing(SECTION_GAP).width(Length::Fill).height(Length::Fill).into()
 }
 

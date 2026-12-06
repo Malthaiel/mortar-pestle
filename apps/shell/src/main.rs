@@ -734,6 +734,8 @@ impl Shell {
             // While the right panel shows: its page's folder watched (the page read again
             // when it changes: voice words added, edits in Notes), frames while a fold moves.
             self.right.as_ref().zip(self.right_page.as_ref()).map_or_else(Subscription::none, |(_, page)| mp_ui::watch::changes(page.clone(), right::folder(page)).map(|_| Message::Right(right::Msg::Changed))),
+            // Scribe's recordings come and go (one ends: its file closed).
+            if self.right.is_some() { mp_ui::watch::changes("scribe", vec![record::scribe_folder()]).map(|_| Message::Right(right::Msg::Jobs)) } else { Subscription::none() },
             if self.right.as_ref().is_some_and(|p| p.reading.moving(iced::time::Instant::now())) { iced::window::frames().map(|now| Message::Right(right::Msg::Frame(now))) } else { Subscription::none() },
             music::bus::calls().map(Message::MusicCall),
             self.music.as_ref().map_or_else(Subscription::none, music::Music::subscription),
@@ -939,6 +941,10 @@ impl Shell {
             Message::Menu(id, event) if self.start.as_ref().is_some_and(|s| s.id == id) => return self.start_event(event),
             Message::Tools(event) => return self.tools_event(event),
             Message::RightPanel(event) => return self.right_event(event),
+            // Scribe's recording: the shell's to run, beside the camera's.
+            Message::Right(right::Msg::Record(video)) => self.capture.act(capture::Kind::Scribe { video }, "", None, &self.colours),
+            Message::Right(right::Msg::Pause) => self.capture.act(capture::Kind::Pause { scribe: true }, "", None, &self.colours),
+            Message::Right(right::Msg::Stop) => self.capture.act(capture::Kind::Stop { scribe: true }, "", None, &self.colours),
             Message::Right(msg) => {
                 let Some(p) = &mut self.right else { return Task::none() };
                 return p.update(msg, &mut self.right_page, &mut self.voice_page).map(Message::Right);
@@ -1654,8 +1660,8 @@ impl Shell {
         let Some(p) = &mut self.tools else { return Task::none() };
         let (output, c) = (p.output.clone(), &self.colours);
         match tool {
-            Tool::Pause => self.capture.act(capture::Kind::Pause, &output, None, c),
-            Tool::Stop => self.capture.act(capture::Kind::Stop, &output, None, c),
+            Tool::Pause => self.capture.act(capture::Kind::Pause { scribe: false }, &output, None, c),
+            Tool::Stop => self.capture.act(capture::Kind::Stop { scribe: false }, &output, None, c),
             Tool::Save => self.capture.act(capture::Kind::Replay, &output, None, c),
             Tool::Gear(l) => {
                 p.menu = Some(l);
@@ -1748,7 +1754,9 @@ impl Shell {
         let bar = self.bar_over.is_some_and(|b| self.screens.values().any(|s| s.strip == b && s.output() == name));
         let menu = self.screens.values().any(|s| s.output() == name && s.menu_over);
         self.right = Some(right::Panel::new(name.clone(), bar, menu, &self.right_kept, self.right_page.as_deref(), &self.colours));
-        let fonts = if std::mem::replace(&mut self.page_fonts, true) { Task::none() } else { Task::batch(mp_ui::page::FONTS.map(|f| iced::font::load(f).discard())) };
+        // Scribe's recordings' lengths not yet read.
+        let jobs = Task::done(Message::Right(right::Msg::Jobs));
+        let fonts = Task::batch([jobs, if std::mem::replace(&mut self.page_fonts, true) { Task::none() } else { Task::batch(mp_ui::page::FONTS.map(|f| iced::font::load(f).discard())) }]);
         let Some(s) = self.screens.values_mut().find(|s| s.output() == name) else { return fonts };
         if s.menu.is_none() {
             return Task::batch([fonts, sheet(s, bar)]);
@@ -1794,7 +1802,7 @@ impl Shell {
             self.right_to = None;
             return Task::none();
         };
-        self.right_kept = right::Kept { tab: p.tab, spots };
+        self.right_kept = right::Kept { tab: p.tab, spots, lengths: p.lengths };
         let close = self.close_sheet(&p.output);
         let moved = self.right_to.take().map_or_else(Task::none, |name| self.open_right(name));
         Task::batch([close, moved])
@@ -1998,7 +2006,7 @@ impl Shell {
             // the bell's menu and the tools (Right Panel Split step 3).
             let popout = match self.right.as_ref().filter(|p| p.output == s.output()) {
                 Some(p) => {
-                    let popout = popout.side(right::view(p, self.right_page.as_deref(), self.voice_page, *c).map(Message::Right), self.right_open(p), Message::RightPanel);
+                    let popout = popout.side(right::view(p, self.right_page.as_deref(), self.voice_page, self.capture.scribe(), *c).map(Message::Right), self.right_open(p), Message::RightPanel);
                     // Its dictionary menu on the sheet's top layer (`Popout::over`).
                     if p.words_menu && self.right_open(p) { popout.over(right::menu(p, Size::new(s.sheet_width, s.hole()), *c).map(Message::Right)) } else { popout }
                 }

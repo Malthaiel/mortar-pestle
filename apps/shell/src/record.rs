@@ -22,7 +22,11 @@
 //! from /proc (`comm` is cut to 15 letters), the replay's settings from its own command
 //! line, a recording inside it from the file it holds open, how long a recording has
 //! run from its start. Paused is the one thing a process can't tell, so each pause is
-//! noted in a file in the runtime folder (memory, gone at sign-out) with its pid.
+//! noted in a file named by its pid in the runtime folder (memory, gone at sign-out).
+//!
+//! - **A Scribe recording** (Scribe plan step 2, the right panel's Scribe tab): its own
+//!   gpu-screen-recorder, told from the camera's by the file it writes (in `scribe_folder`),
+//!   keeping three sound tracks, sound alone or with video of a screen or an area.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -49,6 +53,11 @@ const NAME: &str = "dev.malthaiel.MortarPestle.Replay";
 const PATH: &str = "/dev/malthaiel/MortarPestle/Replay";
 /// The word a recording's file name starts with (`Recording from <date>.mp4`).
 const RECORDING: &str = "Recording";
+/// A Scribe recording's sound tracks, in `mp-scribe`'s order (`apps/scribe` `TRACKS`): the
+/// mic, Discord's call, everything but Discord. Discord's sound is named `WEBRTC
+/// VoiceEngine`, and only while in a call (Scribe step 1): out of one, gpu-screen-recorder
+/// says so and starts anyway ("for applications that haven't started yet", 2026-12-05).
+const SCRIBE_SOUND: [&str; 3] = ["default_input", "app:WEBRTC VoiceEngine", "app-inverse:WEBRTC VoiceEngine"];
 /// The replay's lengths, his rows: 30 s (the default), 1 min, 2 min.
 pub const LENGTHS: [u32; 3] = [30, 60, 120];
 /// A started replay answers on the bus in ~0.3 s, warm or cold (measured 2026-11-24): one
@@ -117,6 +126,8 @@ pub struct Replay {
 /// What runs now.
 pub struct Seen {
     pub live: Option<Live>,
+    /// A Scribe recording, and its file.
+    pub scribe: Option<(Live, PathBuf)>,
     pub replay: Option<Replay>,
     /// slurp is up: an area being picked.
     pub picking: bool,
@@ -131,7 +142,7 @@ fn recorders() -> impl Iterator<Item = i32> {
 }
 
 pub fn look() -> Seen {
-    let mut seen = Seen { live: None, replay: None, picking: false };
+    let mut seen = Seen { live: None, scribe: None, replay: None, picking: false };
     for pid in recorders() {
         match fs::read_to_string(format!("/proc/{pid}/comm")).as_deref().map(str::trim_end) {
             Ok(ENGINE) => {
@@ -144,7 +155,10 @@ pub fn look() -> Seen {
                     seen.replay = Some(r);
                 }
             }
-            Ok(COMM) if seen.live.is_none() => seen.live = live(pid),
+            Ok(COMM) => match output(pid) {
+                Some(file) if file.starts_with(scribe_folder()) => seen.scribe = seen.scribe.take().or_else(|| Some((live(pid)?, file))),
+                _ => seen.live = seen.live.or_else(|| live(pid)),
+            },
             Ok("slurp") => seen.picking = true,
             _ => {}
         }
@@ -157,11 +171,22 @@ fn replays() -> Vec<Replay> {
     recorders().filter(|pid| fs::read_to_string(format!("/proc/{pid}/comm")).is_ok_and(|c| c.trim_end() == ENGINE)).filter_map(replay_of).collect()
 }
 
+/// Process `pid`'s command line, its words.
+fn args(pid: i32) -> Vec<String> {
+    let line = fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+    line.split(|b| *b == 0).filter(|a| !a.is_empty()).map(|a| String::from_utf8_lossy(a).into_owned()).collect()
+}
+
 /// Replay `pid`'s settings, from its command line.
 fn replay_of(pid: i32) -> Option<Replay> {
-    let line = fs::read(format!("/proc/{pid}/cmdline")).ok()?;
-    let args: Vec<&str> = line.split(|b| *b == 0).filter_map(|a| std::str::from_utf8(a).ok()).collect();
-    parse(pid, &args)
+    let args = args(pid);
+    parse(pid, &args.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
+/// The file recorder `pid` writes (its `-o`).
+fn output(pid: i32) -> Option<PathBuf> {
+    let args = args(pid);
+    args.iter().position(|a| a == "-o").and_then(|i| args.get(i + 1)).map(PathBuf::from)
 }
 
 /// A replay's settings from its command line (`mp-replay --screen DP-2 --keep 120 --log ...
@@ -216,20 +241,20 @@ fn alive(pid: i32) -> bool {
     stat(pid).is_some_and(|s| !s.1)
 }
 
-fn note_path() -> PathBuf {
-    mp_ui::desktop::runtime().join("mp-shell-recording")
+/// Recording `pid`'s pause note (one a recording: the camera's and Scribe's can run at once).
+fn note_path(pid: i32) -> PathBuf {
+    mp_ui::desktop::runtime().join("mp-shell-pauses").join(pid.to_string())
 }
 
-/// The pause note: the pid, ms paused before, the pause now's start (0: none).
-fn note() -> Option<(i32, u64, u64)> {
-    let s = fs::read_to_string(note_path()).ok()?;
-    let mut n = s.split_whitespace().map(str::parse::<u64>);
-    Some((n.next()?.ok()? as i32, n.next()?.ok()?, n.next()?.ok()?))
-}
-
-/// The pause note's times for recording `pid`: ms paused before, the pause now's start.
+/// The pause note's times for recording `pid`: ms paused before, the pause now's start
+/// (0: not paused).
 fn paused(pid: i32) -> (u64, u64) {
-    note().filter(|n| n.0 == pid).map_or((0, 0), |n| (n.1, n.2))
+    let s = fs::read_to_string(note_path(pid)).unwrap_or_default();
+    let mut n = s.split_whitespace().map(str::parse::<u64>);
+    match (n.next(), n.next()) {
+        (Some(Ok(before)), Some(Ok(at))) => (before, at),
+        _ => (0, 0),
+    }
 }
 
 /// Pauses or goes on (the replay by its call, its own recorder by SIGUSR2, which toggles
@@ -245,7 +270,7 @@ pub fn pause(r: &Live) -> Option<Live> {
     if done {
         let now = now_ms();
         let (paused_ms, paused_at) = if r.paused() { (r.paused_ms + now.saturating_sub(r.paused_at), 0) } else { (r.paused_ms, now) };
-        let _ = mp_save::save(note_path(), format!("{} {paused_ms} {paused_at}", r.pid));
+        let _ = mp_save::save(note_path(r.pid), format!("{paused_ms} {paused_at}"));
     }
     r.again()
 }
@@ -254,17 +279,18 @@ pub fn pause(r: &Live) -> Option<Live> {
 /// to end its recording (the file already has its name), and a replay change put off
 /// while it ran is made.
 pub fn stop(r: &Live) {
+    let note = note_path(r.pid);
     if !r.inside {
         // SAFETY: as `pause`.
         unsafe { libc::kill(r.pid, libc::SIGINT) };
-        let _ = fs::remove_file(note_path());
+        let _ = fs::remove_file(note);
         return;
     }
-    thread::spawn(|| {
+    thread::spawn(move || {
         if let Err(e) = ask(Ask::Stop) {
             eprintln!("mp-shell: recording: {e}");
         }
-        let _ = fs::remove_file(note_path());
+        let _ = fs::remove_file(note);
         sync();
     });
 }
@@ -319,12 +345,16 @@ pub fn folder() -> PathBuf {
     mp_ui::desktop::home().join("Videos/Recordings")
 }
 
-/// A new file in the recordings folder (made if missing): `<word> from <date>.mp4`, as
-/// niri names its screenshots.
-fn new_file(word: &str) -> PathBuf {
-    let dir = folder();
-    let _ = fs::create_dir_all(&dir);
-    dir.join(format!("{word} from {}.mp4", stamp()))
+/// Scribe's recordings (mkv: sound alone, three opus tracks, with or without video).
+pub fn scribe_folder() -> PathBuf {
+    folder().join("Scribe")
+}
+
+/// A new file in `dir` (made if missing): `<word> from <date>.<ext>`, as niri names its
+/// screenshots.
+fn new_file(dir: &Path, word: &str, ext: &str) -> PathBuf {
+    let _ = fs::create_dir_all(dir);
+    dir.join(format!("{word} from {}.{ext}", stamp()))
 }
 
 /// A recording or clip in the folder: where, and what and when as the box's row says it.
@@ -336,6 +366,11 @@ pub struct Saved {
 /// The folder's recordings and clips, newest first (Caelestia's `RecordingList`).
 pub fn saved() -> Vec<Saved> {
     newest(&folder(), "mp4", |name| if name.starts_with("Clip") { "Clip" } else { "Recording" })
+}
+
+/// Scribe's recordings, newest first (its Jobs list).
+pub fn scribes() -> Vec<Saved> {
+    newest(&scribe_folder(), "mkv", |_| "Recording")
 }
 
 /// niri's screenshots, newest first (the recorder box's second list, his ask 2026-11-06).
@@ -380,46 +415,74 @@ fn when(t: SystemTime) -> String {
 
 /// Starts recording screen `output`, or an `area` of it, with or without the PC's
 /// `sound`: inside the replay when it films that screen with that sound, else on a
-/// recorder of its own. An area is picked first with slurp (Esc = nothing recorded),
-/// run here on a side thread and waited for, so the recorder's start in /proc is the
-/// recording's own; slurp in our colours: the border `ink`, the rest under the frame's
-/// colour at the faded 40%.
+/// recorder of its own. An area is picked first (`pick`; Esc = nothing recorded).
 pub fn start(output: &str, area: bool, sound: bool, accent: Color, frame: Color) {
-    if !area && look().replay.is_some_and(|r| r.screen == output && r.sound == sound) {
-        thread::spawn(|| {
+    if !area && let Some(r) = look().replay.filter(|r| r.screen == output && r.sound == sound) {
+        thread::spawn(move || {
             // An earlier recording's note, in the same replay, would read as paused.
-            let _ = fs::remove_file(note_path());
-            if let Err(e) = ask(Ask::Record(&new_file(RECORDING).to_string_lossy())) {
+            let _ = fs::remove_file(note_path(r.pid));
+            if let Err(e) = ask(Ask::Record(&new_file(&folder(), RECORDING, "mp4").to_string_lossy())) {
                 eprintln!("mp-shell: recording: {e}");
             }
         });
         return;
     }
-    let spawn = move |target: &str| {
-        let file = new_file(RECORDING);
-        let mut command: Vec<String> = ["gpu-screen-recorder", "-w", target, "-f", "60", "-k", "hevc_vulkan", "-v", "no"].map(String::from).into();
-        if sound {
-            command.extend(["-a".into(), "default_output".into()]);
-        }
-        command.extend(["-o".into(), file.to_string_lossy().into_owned()]);
-        niri::act(json!({ "Spawn": { "command": command } }));
-    };
-    if !area {
-        return spawn(output);
+    let sound: &'static [&str] = if sound { &["default_output"] } else { &[] };
+    if area {
+        return pick(false, accent, frame, move |area| spawn(Some(&area), sound, &new_file(&folder(), RECORDING, "mp4")));
     }
+    spawn(Some(output), sound, &new_file(&folder(), RECORDING, "mp4"));
+}
+
+/// Starts a Scribe recording: its three sound tracks alone, or with video of a screen or
+/// an area picked first (slurp: a click picks a whole screen, a drag an area; Esc =
+/// nothing recorded).
+pub fn scribe(video: bool, accent: Color, frame: Color) {
+    let file = || new_file(&scribe_folder(), RECORDING, "mkv");
+    if video {
+        return pick(true, accent, frame, move |area| spawn(Some(&area), &SCRIBE_SOUND, &file()));
+    }
+    spawn(None, &SCRIBE_SOUND, &file());
+}
+
+/// A recorder of its own, started by niri: video of `target` (a screen, or an area as
+/// `WxH+X+Y`) or none (sound alone), each of `sound` a track of its own, into `file`.
+fn spawn(target: Option<&str>, sound: &[&str], file: &Path) {
+    let mut command = vec!["gpu-screen-recorder".to_string()];
+    if let Some(target) = target {
+        command.extend(["-w", target, "-f", "60", "-k", "hevc_vulkan"].map(String::from));
+    }
+    command.extend(["-v".into(), "no".into()]);
+    for s in sound {
+        command.extend(["-a".into(), s.to_string()]);
+    }
+    command.extend(["-o".into(), file.to_string_lossy().into_owned()]);
+    niri::act(json!({ "Spawn": { "command": command } }));
+}
+
+/// An area picked with slurp, on a side thread and waited for (so the recorder's start in
+/// /proc is the recording's own), then `then` with it; `screens`: a click picks a whole
+/// screen. slurp in our colours: the border `accent`, the rest under the frame's colour at
+/// the faded 40%.
+fn pick(screens: bool, accent: Color, frame: Color, then: impl FnOnce(String) + Send + 'static) {
     let hex = |c: Color, a: f32| {
         let [r, g, b, _] = c.into_rgba8();
         format!("#{r:02x}{g:02x}{b:02x}{:02x}", (a * 255.0).round() as u8)
     };
     let (dim, border) = (hex(frame, mp_ui::style::FADED), hex(accent, 1.0));
     thread::spawn(move || {
-        let picked = Command::new("slurp").args(["-f", "%wx%h+%x+%y", "-b", &dim, "-c", &border]).stdin(Stdio::null()).stderr(Stdio::null()).output();
+        let mut slurp = Command::new("slurp");
+        slurp.args(["-f", "%wx%h+%x+%y", "-b", &dim, "-c", &border]);
+        if screens {
+            slurp.arg("-o");
+        }
+        let picked = slurp.stdin(Stdio::null()).stderr(Stdio::null()).output();
         if let Ok(out) = picked
             && out.status.success()
         {
             let area = String::from_utf8_lossy(&out.stdout).trim().to_string();
             if !area.is_empty() {
-                spawn(&area);
+                then(area);
             }
         }
     });
@@ -614,7 +677,7 @@ pub fn save() {
         let saved = match look().replay {
             None => Err("Instant replay is off.".to_string()),
             Some(_) => {
-                let clip = new_file("Clip");
+                let clip = new_file(&folder(), "Clip", "mp4");
                 ask(Ask::Save(&clip.to_string_lossy())).map(|_| clip)
             }
         };

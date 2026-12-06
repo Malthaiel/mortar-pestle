@@ -114,7 +114,7 @@ impl Shell {
         self.drive = Some(n + 1);
         let hover = |pop, on| Message::ButtonHover(strip, pop, on);
         let swap = |from, to| vec![hover(from, false), hover(to, true)];
-        let tab = self.right.as_ref().map(|p| Message::Right(right::Msg::Tab(1 - p.tab)));
+        let tab = self.right.as_ref().map(|p| Message::Right(right::Msg::Tab((p.tab + 1) % 3)));
         // The item nearest the left panel's day (60 days either way), to slide over to its
         // details page and back (Back saves only what changed: nothing; the month goes back
         // to the day it was opened from).
