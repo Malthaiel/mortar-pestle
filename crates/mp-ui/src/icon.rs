@@ -24,8 +24,11 @@ pub fn svg(data: &[u8], size: u32, colour: Color) -> image::Handle {
     let mut pixmap = tiny_skia::Pixmap::new(size, size).expect("icon size");
     let scale = size as f32 / tree.size().width();
     resvg::render(&tree, tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
-    let [r, g, b, _] = colour.into_rgba8();
-    let pixels: Vec<u8> = pixmap.pixels().iter().flat_map(|p| [r, g, b, p.alpha()]).collect();
+    // The colour's own alpha too: a greyed picture is `on_surface` at 0.38 (`Colours::greyed`).
+    // Dropped until 2026-12-06, every greyed picture button drew its picture at full
+    // strength over its greyed face, so it looked pressable (his find, Scribe step 3).
+    let [r, g, b, a] = colour.into_rgba8();
+    let pixels: Vec<u8> = pixmap.pixels().iter().flat_map(|p| [r, g, b, (u16::from(p.alpha()) * u16::from(a) / 255) as u8]).collect();
     image::Handle::from_rgba(size, size, pixels)
 }
 
@@ -114,4 +117,16 @@ fn kept(data: &'static [u8], size: u32, colour: Color) -> image::Handle {
     let handle = svg(data, size, colour);
     kept.push((key.0, key.1, key.2, handle.clone()));
     handle
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_picture_keeps_its_colours_alpha() {
+        // A greyed picture (`Colours::greyed`'s ink, 0.38): the drawn square no stronger.
+        let square = br#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width="4" height="4"/></svg>"#;
+        let greyed = iced::Color { a: crate::style::DISABLED, ..iced::Color::WHITE };
+        let iced::advanced::image::Handle::Rgba { pixels, .. } = super::svg(square, 4, greyed) else { panic!("drawn") };
+        assert_eq!(pixels[..4], [255, 255, 255, (crate::style::DISABLED * 255.0).round() as u8]);
+    }
 }

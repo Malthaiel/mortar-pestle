@@ -16,8 +16,10 @@ publish = false
 libc.workspace = true
 # nemo-speech's words and voices (JSON): the serde_json every app builds.
 serde_json.workspace = true
-# ffmpeg and nemo-speech start with no signal held and end with us.
+# ffmpeg and nemo-speech start with no signal held and end with us; its lines into its log.
 mp-child = { path = "../../crates/mp-child" }
+# Its job file (the Scribe tab reads it), its notices, a group page's names, the XDG folders.
+mp-job = { path = "../../crates/mp-job" }
 # The words page, whole or not at all.
 mp-save = { path = "../../crates/mp-save" }
 # The page's `created`, as Obsidian writes it (Notes' new pages the same).

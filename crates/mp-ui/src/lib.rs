@@ -39,6 +39,7 @@ pub mod parts;
 pub mod pill;
 pub mod portal;
 pub mod press;
+pub mod progress;
 pub mod scroll;
 pub mod seam;
 pub mod search;

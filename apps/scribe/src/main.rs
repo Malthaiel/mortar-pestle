@@ -1,9 +1,16 @@
-//! mp-scribe: Scribe's job runner (Scribe plan). `mp-scribe run <recording>` turns a Scribe
-//! recording (three sound tracks: his mic, Discord, everything but Discord) into a words
-//! page beside it, `<recording> - Words.md`: one line per turn, timed from the recording's
-//! start, its voice named: "Me" for the mic, and Discord's voices "Voice 1", "Voice 2"...
-//! in the order they first speak (plan step 4 puts names on them). The game track is never
-//! turned into words.
+//! mp-scribe: Scribe's job runner (Scribe plan). `mp-scribe run <recording> [--to <folder>]
+//! [--group <page>]` turns a Scribe recording (three sound tracks: his mic, Discord,
+//! everything but Discord) into a words page, `<recording> - Words.md`, in the folder (beside
+//! the recording without one): one line per turn, timed from the recording's start, its
+//! voice named: the group's first name for the mic ("Me" with no group), and Discord's
+//! voices "Voice 1", "Voice 2"... in the order they first speak (plan step 4 puts names on
+//! them). The game track is never turned into words.
+//!
+//! The Scribe tab's Run starts it through niri (plan step 3): its lines then go into
+//! `$XDG_STATE_HOME/mp-scribe.log`, it tells how it goes in its job file (`mp_job::scribe`:
+//! its step and the pieces done, then the words page or why it stopped) and ends with a
+//! notice. The test set's runs (`--detail <file>`, `score.py`) do neither and keep their
+//! lines on stderr.
 //!
 //! The work is NVIDIA's NeMo-Speech.cpp command line (`nemo/fetch.sh`), run as a child and
 //! its JSON read back: ffmpeg first pulls the mic and Discord tracks out as 16 kHz WAVs (the
@@ -18,9 +25,13 @@
 
 use std::collections::HashMap;
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, ExitStatus, Stdio};
+use std::time::{Duration, Instant};
 
+use mp_job::scribe::{self, Job};
+use mp_job::xdg;
 use serde_json::Value;
 
 /// NeMo-Speech.cpp's command line, unpacked by nemo/fetch.sh.
@@ -78,46 +89,118 @@ const JOIN: f64 = 2.0;
 /// third, everything but Discord, never does).
 const TRACKS: [&str; 2] = ["mic", "discord"];
 
+const USAGE: &str = "usage: mp-scribe run <recording> [--to <folder>] [--group <page>] [--detail <file>]";
+
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let done = match args.as_slice() {
-        [run, recording] if run == "run" => run_job(Path::new(recording), None),
-        [run, recording, flag, detail] if run == "run" && flag == "--detail" => run_job(Path::new(recording), Some(Path::new(detail))),
-        _ => Err("usage: mp-scribe run <recording> [--detail <file>]".into()),
+    let list: Vec<String> = std::env::args().skip(1).collect();
+    let Some(args) = Args::read(&list) else {
+        eprintln!("{USAGE}");
+        std::process::exit(2);
     };
-    match done {
-        Ok(page) => println!("{}", page.display()),
+    // A test-set run tells no one: no job file, no notice, its lines where score.py reads them.
+    let tell = args.detail.is_none();
+    if tell {
+        let _ = mp_child::log_to(&xdg("XDG_STATE_HOME", ".local/state").join("mp-scribe.log"));
+    }
+    let report = Report(tell.then_some(args.recording.as_path()));
+    let name = args.recording.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    match run_job(&args, &report) {
+        Ok(page) => {
+            println!("{}", page.display());
+            report.put(&Job::Done(page));
+            if tell {
+                mp_job::notice("Scribe", 0, "Words ready", &name);
+            }
+        }
         Err(e) => {
             eprintln!("mp-scribe: {e}");
+            report.put(&Job::Failed(e.clone()));
+            if tell {
+                mp_job::notice("Scribe", 0, "Scribe stopped", &format!("{name}: {e}"));
+            }
             std::process::exit(1);
         }
     }
 }
 
-fn xdg(var: &str, default: &str) -> PathBuf {
-    let home = || PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(default);
-    std::env::var_os(var).filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(home)
+/// `run <recording>`, then `--to <folder>` (where the words page goes), `--group <page>` (a
+/// group page: one name a line, the first him) and `--detail <file>` (the test set's).
+#[derive(Debug, Default, PartialEq)]
+struct Args {
+    recording: PathBuf,
+    to: Option<PathBuf>,
+    group: Option<PathBuf>,
+    detail: Option<PathBuf>,
 }
 
-/// Writes the words page for `recording` and gives its path. `detail`, the test set's
-/// (`score.py`): each word with its time and voice, and when each voice talks, as JSON.
-fn run_job(recording: &Path, detail: Option<&Path>) -> Result<PathBuf, String> {
+impl Args {
+    fn read(list: &[String]) -> Option<Args> {
+        let [run, recording, rest @ ..] = list else { return None };
+        if run != "run" {
+            return None;
+        }
+        let mut args = Args { recording: recording.into(), ..Args::default() };
+        for pair in rest.chunks(2) {
+            let [flag, value] = pair else { return None };
+            let slot = match flag.as_str() {
+                "--to" => &mut args.to,
+                "--group" => &mut args.group,
+                "--detail" => &mut args.detail,
+                _ => return None,
+            };
+            *slot = Some(value.into());
+        }
+        Some(args)
+    }
+}
+
+/// Where a job tells how it goes (`mp_job::scribe`): its recording's job file, none for a
+/// test-set run. A file that can't be written is said in the log; the job goes on.
+struct Report<'a>(Option<&'a Path>);
+
+impl Report<'_> {
+    fn step(&self, step: &str, done: usize, of: usize) {
+        self.put(&Job::Running { pid: std::process::id(), step: step.into(), done, of });
+    }
+
+    fn put(&self, job: &Job) {
+        if let Some(Err(e)) = self.0.map(|r| scribe::write(r, job)) {
+            eprintln!("mp-scribe: {e}");
+        }
+    }
+}
+
+/// Writes the words page and gives its path. `detail`, the test set's (`score.py`): each
+/// word with its time and voice, and when each voice talks, as JSON.
+fn run_job(args: &Args, report: &Report) -> Result<PathBuf, String> {
+    let recording = args.recording.as_path();
     let stem = recording.file_stem().ok_or_else(|| format!("{}: not a file", recording.display()))?.to_string_lossy();
+    // The group: its page's name, and its first name the mic's voice.
+    let group = match &args.group {
+        Some(page) => {
+            let text = fs::read_to_string(page).map_err(|e| format!("group {}: {e}", page.display()))?;
+            Some((page.file_stem().unwrap_or_default().to_string_lossy().into_owned(), mp_job::entries(&text).into_iter().next()))
+        }
+        None => None,
+    };
+    let me = group.as_ref().and_then(|g| g.1.as_deref()).unwrap_or("Me");
     let work = xdg("XDG_CACHE_HOME", ".cache").join("mp-scribe").join(&*stem);
-    let found = words(recording, &work);
+    let found = words(recording, &work, me, report);
     let _ = fs::remove_dir_all(&work);
     let (all, talk) = found?;
-    if let Some(file) = detail {
+    if let Some(file) = &args.detail {
         let list: Vec<Value> = all.iter().map(|(w, voice)| serde_json::json!({"word": w.text, "start": w.start, "end": w.end, "voice": voice})).collect();
         mp_save::save(file, serde_json::json!({"words": list, "talk": talk}).to_string()).map_err(|e| format!("{}: {e}", file.display()))?;
     }
-    let page = recording.with_file_name(format!("{stem} - Words.md"));
-    mp_save::save(&page, page_text(recording, &turns(all, &talk), &mp_time::now())).map_err(|e| format!("{}: {e}", page.display()))?;
+    let folder = args.to.as_deref().or(recording.parent()).unwrap_or(Path::new("."));
+    let page = folder.join(format!("{stem} - Words.md"));
+    mp_save::save(&page, page_text(recording, group.as_ref().map(|g| g.0.as_str()), &turns(all, &talk), &mp_time::now())).map_err(|e| format!("{}: {e}", page.display()))?;
     Ok(page)
 }
 
-/// Every word of both tracks with its voice, and when each voice talks (the voice model's).
-fn words(recording: &Path, work: &Path) -> Result<(Vec<(Word, String)>, HashMap<String, Vec<(f64, f64)>>), String> {
+/// Every word of both tracks with its voice (`me` the mic's), and when each voice talks (the
+/// voice model's).
+fn words(recording: &Path, work: &Path, me: &str, report: &Report) -> Result<(Vec<(Word, String)>, HashMap<String, Vec<(f64, f64)>>), String> {
     let (full, wav) = (work.join("full"), work.join("wav"));
     for dir in [&full, &wav] {
         fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -127,10 +210,12 @@ fn words(recording: &Path, work: &Path) -> Result<(Vec<(Word, String)>, HashMap<
     for (n, track) in TRACKS.iter().enumerate() {
         pull.args(["-map", &format!("0:a:{n}"), "-ac", "1", "-ar", "16000"]).arg(full.join(format!("{track}.wav")));
     }
+    report.step("Reading the Tracks", 0, 0);
     exec("ffmpeg", &mut pull)?;
     // The voice model hears each whole track: Discord's voices keep one number all through,
     // and the mic's quiet spots are found too, where its pieces are cut.
     let voices = work.join("voices");
+    report.step("Finding Voices", 0, 0);
     exec("nemo-speech diarize", nemo().arg("diarize").arg(&full).args(["--format", "json", "--force", "--output-dir"]).arg(&voices))?;
     let mut spoken = Vec::new();
     for track in TRACKS {
@@ -166,14 +251,16 @@ fn words(recording: &Path, work: &Path) -> Result<(Vec<(Word, String)>, HashMap<
     }
     // One load of the big model for every piece of both tracks (none when no one talks).
     let out = work.join("words");
-    if spoken.iter().any(|(_, sent)| !sent.is_empty()) {
-        exec("nemo-speech transcribe", nemo().arg("transcribe").arg(&wav).args(["--model", MODEL, "--format", "json", "--word-times", "--diarize", "--force", "--output-dir"]).arg(&out).args(SETTINGS).args(["--instruction", INSTRUCTION]))?;
+    let of = spoken.iter().map(|(_, sent)| sent.len()).sum();
+    if of > 0 {
+        report.step("Loading the Model", 0, of);
+        transcribe(nemo().arg("transcribe").arg(&wav).args(["--model", MODEL, "--format", "json", "--word-times", "--diarize", "--force", "--output-dir"]).arg(&out).args(SETTINGS).args(["--instruction", INSTRUCTION]), &out, of, report)?;
     }
     let [(mic_voices, mic_list), (discord_voices, discord_list)] = <[_; 2]>::try_from(spoken).map_err(|_| "two tracks")?;
     let (mut all, mut talk) = name_voices(track_words(&discord_list, &out)?, &discord_voices);
     // Whatever the voice model hears on the mic track is him.
-    talk.insert("Me".to_string(), mic_voices.iter().map(|&(s, e, _)| (s, e)).collect());
-    all.extend(track_words(&mic_list, &out)?.into_iter().map(|w| (w, "Me".to_string())));
+    talk.insert(me.to_string(), mic_voices.iter().map(|&(s, e, _)| (s, e)).collect());
+    all.extend(track_words(&mic_list, &out)?.into_iter().map(|w| (w, me.to_string())));
     Ok((all, talk))
 }
 
@@ -276,15 +363,50 @@ fn nemo() -> Command {
 
 /// Runs `cmd` to its end, saying how long it took; a failure gives its last line said.
 fn exec(what: &str, cmd: &mut Command) -> Result<(), String> {
-    let began = std::time::Instant::now();
+    let began = Instant::now();
     let out = mp_child::child(cmd).output().map_err(|e| format!("{what}: {e}"))?;
     eprintln!("mp-scribe: {what}: {:.1} s", began.elapsed().as_secs_f64());
-    if out.status.success() {
+    ended(what, out.status, &String::from_utf8_lossy(&out.stderr))
+}
+
+/// The big model's run (`exec`'s), telling `report` the pieces done of `of` as it goes: the
+/// engine writes each piece's JSON into `out` the moment that piece is done (measured
+/// 2026-12-05 on his clip: none for the first ~18 s, the model loading, then the 73 at an
+/// even pace), so what is done is counted, never guessed from the time.
+fn transcribe(cmd: &mut Command, out: &Path, of: usize, report: &Report) -> Result<(), String> {
+    let what = "nemo-speech transcribe";
+    let began = Instant::now();
+    let mut child = mp_child::child(cmd).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().map_err(|e| format!("{what}: {e}"))?;
+    // Read as it comes: a full pipe would stop the engine mid-job.
+    let mut err = child.stderr.take().ok_or("no stderr")?;
+    let said = std::thread::spawn(move || {
+        let mut said = String::new();
+        let _ = err.read_to_string(&mut said);
+        said
+    });
+    let mut done = 0;
+    let status = loop {
+        if let Some(status) = child.try_wait().map_err(|e| format!("{what}: {e}"))? {
+            break status;
+        }
+        let now = fs::read_dir(out).map_or(0, |d| d.flatten().filter(|e| e.path().extension().is_some_and(|x| x == "json")).count());
+        if now != done {
+            done = now;
+            report.step("Getting Words", done, of);
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    };
+    eprintln!("mp-scribe: {what}: {:.1} s", began.elapsed().as_secs_f64());
+    ended(what, status, &said.join().unwrap_or_default())
+}
+
+/// A child's end: a failure gives its last line `said`.
+fn ended(what: &str, status: ExitStatus, said: &str) -> Result<(), String> {
+    if status.success() {
         return Ok(());
     }
-    let said = String::from_utf8_lossy(&out.stderr);
     let last = said.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("no message");
-    Err(format!("{what} failed ({}): {last}", out.status))
+    Err(format!("{what} failed ({status}): {last}"))
 }
 
 fn json(path: &Path) -> Result<Value, String> {
@@ -389,18 +511,29 @@ fn name_voices(words: Vec<Word>, segments: &[(f64, f64, u64)]) -> (Vec<(Word, St
 }
 
 /// Words to turns, in time order. Voices taking turns close each other's lines; two voices
-/// talking at once (the voice model hears both, `talk`, at that word) each keep their own
-/// line, not a word-by-word weave (his finds 2026-12-05: a weave, then a reply glued onto
-/// the line before the question); a voice's pause past `PAUSE` closes its own.
+/// talking at once each keep their own line, not a word-by-word weave (his finds
+/// 2026-12-05: a weave, then a reply glued onto the line before the question); a voice's
+/// pause past `PAUSE` closes its own. At once: the voice model hears both (`talk`) at that
+/// word, or the word shares its time with one of the other voice's (`together`): the voice
+/// model can miss a voice under another (his clip at 02:52, his find 2026-12-05: 1.7 s of a
+/// friend's talk heard as the other's alone wove both sentences a word a line), where the
+/// big model gives both voices' words the same times.
 fn turns(mut words: Vec<(Word, String)>, talk: &HashMap<String, Vec<(f64, f64)>>) -> Vec<Turn> {
     words.sort_by(|a, b| a.0.start.total_cmp(&b.0.start));
     let talking = |voice: &str, t: f64| talk.get(voice).is_some_and(|spans| spans.iter().any(|&(s, e)| s <= t && t <= e));
+    // Each voice's words' times, in order of their starts.
+    let mut said: HashMap<String, Vec<(f64, f64)>> = HashMap::new();
+    for (w, voice) in &words {
+        said.entry(voice.clone()).or_default().push((w.start, w.end));
+    }
+    // A word is never longer than a piece (an untimed piece's words are kept as one).
+    let over = |voice: &str, w: &Word| said.get(voice).is_some_and(|spans| spans[..spans.partition_point(|s| s.0 < w.end)].iter().rev().take_while(|s| s.0 > w.start - PIECE).any(|&s| together(s, (w.start, w.end))));
     let mut out: Vec<Turn> = Vec::new();
     // Each voice's open turn (its place in `out`) and where its last word ended.
     let mut open: HashMap<String, (usize, f64)> = HashMap::new();
     for (w, voice) in words {
         let mid = (w.start + w.end) / 2.0;
-        open.retain(|other, _| *other == voice || talking(other, mid) && talking(&voice, mid));
+        open.retain(|other, _| *other == voice || talking(other, mid) && talking(&voice, mid) || over(other, &w));
         match open.get_mut(&voice) {
             Some((i, end)) if w.start - *end <= PAUSE => {
                 out[*i].text.push(' ');
@@ -417,6 +550,14 @@ fn turns(mut words: Vec<(Word, String)>, talk: &HashMap<String, Vec<(f64, f64)>>
     out
 }
 
+/// Whether two words (start, end) were said at once: they share at least half of the
+/// shorter one's time. A reply's first word starting just before the question's last one
+/// ends shares a sliver (his clip at 02:29: 0.01 s of a 0.03 s word), which stays a reply.
+fn together(a: (f64, f64), b: (f64, f64)) -> bool {
+    let both = a.1.min(b.1) - a.0.max(b.0);
+    both > 0.0 && both >= 0.5 * (a.1 - a.0).min(b.1 - b.0)
+}
+
 /// A time from the recording's start: `12:04`, or `1:02:04` past an hour.
 fn stamp(secs: f64) -> String {
     let s = secs.max(0.0) as u64;
@@ -424,11 +565,15 @@ fn stamp(secs: f64) -> String {
     if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m:02}:{s:02}") }
 }
 
-/// The page: front matter (when it was made, as Obsidian writes it, and the recording),
-/// then a line a turn.
-fn page_text(recording: &Path, turns: &[Turn], at: &libc::tm) -> String {
+/// The page: front matter (when it was made, as Obsidian writes it, the recording and the
+/// group, if any), then a line a turn.
+fn page_text(recording: &Path, group: Option<&str>, turns: &[Turn], at: &libc::tm) -> String {
     // A JSON string is a YAML double-quoted one: spaces, colons and quotes stay safe.
-    let mut page = format!("---\ncreated: {}\nrecording: {}\n---\n", mp_time::written(at), Value::from(recording.display().to_string()));
+    let mut page = format!("---\ncreated: {}\nrecording: {}\n", mp_time::written(at), Value::from(recording.display().to_string()));
+    if let Some(group) = group {
+        page.push_str(&format!("group: {}\n", Value::from(group)));
+    }
+    page.push_str("---\n");
     for t in turns {
         page.push_str(&format!("\n**[{}] {}:** {}\n", stamp(t.start), t.voice, t.text));
     }
@@ -478,6 +623,24 @@ mod tests {
         let got = turns(named, &talk);
         let lines: Vec<(&str, &str)> = got.iter().map(|t| (t.voice.as_str(), t.text.as_str())).collect();
         assert_eq!(lines, [("Voice 1", "hi there"), ("Voice 2", "yo"), ("Voice 1", "where is teleport"), ("Voice 2", "quick brown fox")]);
+    }
+
+    #[test]
+    fn words_said_at_once_keep_two_lines_where_the_voice_model_hears_one() {
+        // His clip at 02:52 (the big model's times): the voice model heard only the first
+        // friend from 172.8 to 174.5, and each word closed the other's line.
+        let one = [("I", 172.62, 172.70), ("don't", 173.06, 173.34), ("blame", 173.34, 173.42), ("you,", 173.42, 173.58), ("I", 173.58, 173.62), ("don't", 173.62, 173.90), ("know", 173.90, 174.22)];
+        let two = [("Oh,", 172.62, 172.73), ("is", 173.18, 173.42), ("it", 173.42, 173.58), ("mid", 173.58, 173.74), ("bossing?", 173.74, 173.90), ("or", 173.90, 174.22), ("what?", 174.22, 174.90)];
+        let mut words: Vec<(Word, String)> = one.iter().map(|&(t, s, e)| (w(t, s, e), "Voice 1".to_string())).collect();
+        words.extend(two.iter().map(|&(t, s, e)| (w(t, s, e), "Voice 2".to_string())));
+        let talk = HashMap::from([("Voice 1".to_string(), vec![(172.49, 175.26)]), ("Voice 2".to_string(), vec![(171.87, 172.83), (174.49, 178.38)])]);
+        let lines: Vec<(String, String)> = turns(words, &talk).into_iter().map(|t| (t.voice, t.text)).collect();
+        assert_eq!(lines, [("Voice 1".into(), "I don't blame you, I don't know".into()), ("Voice 2".into(), "Oh, is it mid bossing? or what?".into())]);
+        // His clip at 02:29: a reply's first word over the last 0.01 s of his still ends his
+        // line, so his next words start a line of their own.
+        let words = vec![(w("it,", 150.59, 150.94), "Me".to_string()), (w("Oh,", 150.93, 150.96), "Voice 1".into()), (w("sick,", 151.41, 151.71), "Voice 1".into()), (w("yeah", 152.0, 152.3), "Me".into())];
+        let lines: Vec<String> = turns(words, &HashMap::new()).into_iter().map(|t| t.text).collect();
+        assert_eq!(lines, ["it,", "Oh, sick,", "yeah"]);
     }
 
     #[test]
@@ -572,7 +735,20 @@ mod tests {
         // SAFETY: a plain C struct; all zeros is a valid tm.
         let mut at: libc::tm = unsafe { std::mem::zeroed() };
         (at.tm_year, at.tm_mon, at.tm_mday, at.tm_hour, at.tm_min) = (126, 11, 5, 19, 31);
-        let page = page_text(Path::new("/r/A \"b\": c.mkv"), &[Turn { voice: "Me".into(), start: 3.0, text: "Hi.".into() }], &at);
+        let page = page_text(Path::new("/r/A \"b\": c.mkv"), None, &[Turn { voice: "Me".into(), start: 3.0, text: "Hi.".into() }], &at);
         assert_eq!(page, "---\ncreated: 2026-12-05T19:31\nrecording: \"/r/A \\\"b\\\": c.mkv\"\n---\n\n**[00:03] Me:** Hi.\n");
+        let page = page_text(Path::new("/r/c.mkv"), Some("Team"), &[], &at);
+        assert_eq!(page, "---\ncreated: 2026-12-05T19:31\nrecording: \"/r/c.mkv\"\ngroup: \"Team\"\n---\n");
+    }
+
+    #[test]
+    fn reads_its_arguments() {
+        let read = |list: &[&str]| Args::read(&list.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert_eq!(read(&["run", "r.mkv"]), Some(Args { recording: "r.mkv".into(), ..Args::default() }));
+        let all = read(&["run", "r.mkv", "--group", "g.md", "--to", "/p", "--detail", "d.json"]).unwrap();
+        assert_eq!((all.to, all.group, all.detail), (Some("/p".into()), Some("g.md".into()), Some("d.json".into())));
+        for bad in [&["run"][..], &["go", "r.mkv"], &["run", "r.mkv", "--to"], &["run", "r.mkv", "--what", "x"]] {
+            assert_eq!(read(bad), None, "{bad:?}");
+        }
     }
 }

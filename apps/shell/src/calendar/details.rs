@@ -11,7 +11,7 @@
 //! the day before (Google's); a timed one's before its start.
 
 use iced::advanced::image;
-use iced::widget::{column, image as picture, row, space, text, text_editor};
+use iced::widget::{column, image as picture, row, space, text_editor};
 use iced::{Alignment, Color, Element, Length, Pixels};
 
 use super::day::{self, DAY, STEP};
@@ -22,8 +22,8 @@ use super::{Act, Scope};
 use crate::colours::Colours;
 use mp_ui::bar::PICTURE;
 use mp_ui::icon::Pair;
-use mp_ui::style::{BODY_LARGE, BODY_MEDIUM, CORNER_EXTRA_SMALL, CORNER_LARGE, Role, SPACE_25, SPACE_100, SPACE_150, SPACE_200, TITLE_LARGE};
-use mp_ui::{MEDIUM, ask, drop, field, press, switch};
+use mp_ui::style::{BODY_LARGE, SPACE_100, SPACE_150, SPACE_200, TITLE_LARGE};
+use mp_ui::{ask, drop, field, press, switch};
 
 /// Our six repeats (his pick 2026-11-21): the menu's word, the file's rule.
 const REPEATS: [(&str, Option<&str>); 6] =
@@ -243,22 +243,17 @@ pub fn scopes(one: bool, task: bool) -> Vec<drop::Item<'static, Act>> {
 }
 
 /// The page (Material Look app step 4, his pick 2026-12-04 off a compare page: Google's
-/// segmented list, Compose `ListTokens`): Back, the name (title large) and Delete along the
+/// segmented list, `press::segmented`): Back, the name (title large) and Delete along the
 /// top, Material's standard icon buttons (40, a 24 picture, no face); every word Rubik
 /// Medium, as the desktop's (his call; `field::bare` / `area` draw Medium); 12 under them the
-/// rows, each a 56 face of its own (`surface_container_high`, as the hour boxes), 2 apart,
-/// 16 round at the group's ends and 4 between, rounding to 16 while held
-/// (`ItemPressedContainerExpressiveShape`; the 12 while pointed at is not copied), the name
-/// body large and the value body medium `on_surface_variant` at its end (or a switch), a
-/// click anywhere on a row its act; the notes 16 under, body large, filling the rest.
+/// rows, each a 56 face of its own (`surface_container_high`, as the hour boxes), the value
+/// at its end (`press::value`) or a switch, a click anywhere on a row its act; the notes 16
+/// under, body large, filling the rest.
 /// While a repeating item's change waits (`waiting`), Delete's place holds three picture
 /// buttons, this event, this and following, all events (his ask 2026-12-04, over Google's
 /// question box; no words under them till tooltips come): one saves the change so.
 pub fn view<'a>(d: &'a Details, back: &image::Handle, trash: &Pair, ways: &[Pair; 3], c: Colours) -> Element<'a, Act> {
     let now = &d.now;
-    // Material's sizes and line heights, but the desktop's Medium (his call 2026-12-04:
-    // the roles' regular weight looked thin beside the rest of the desktop).
-    let role = |s: String, r: Role, colour| text(s).size(r.size).font(MEDIUM).line_height(Pixels(r.line)).color(colour);
     let picture = |handle: image::Handle| picture(handle).width(PICTURE as f32).height(PICTURE as f32);
     let button = |handle: image::Handle, act| ask::press(picture(handle), ask::BUTTON, SPACE_100, Color::TRANSPARENT, c.on_surface_variant, act);
     let back = button(back.clone(), Act::Back);
@@ -274,7 +269,7 @@ pub fn view<'a>(d: &'a Details, back: &image::Handle, trash: &Pair, ways: &[Pair
         top = top.push(trash);
     }
     // Each row: its name, what sits at its end, its act (None: a plain face).
-    let value = |s: String| -> Element<'a, Act> { role(s, BODY_MEDIUM, c.on_surface_variant).into() };
+    let value = |s: String| press::value(s, &c);
     let mut rows: Vec<(&str, Element<'a, Act>, Option<Act>)> = Vec::new();
     if d.task {
         // A repeating task keeps its day: no switch, no act. A day set: a click opens the
@@ -303,18 +298,9 @@ pub fn view<'a>(d: &'a Details, back: &image::Handle, trash: &Pair, ways: &[Pair
         rows.push(("Repeat", value(repeat.into()), Some(Act::List(Field::Repeat))));
         rows.push(("Reminder", value(remind.into()), Some(Act::List(Field::Remind))));
     }
-    let n = rows.len();
-    let rows = rows.into_iter().enumerate().map(|(i, (label, end, act))| -> Element<'a, Act> {
-        let look = press::Look { face: c.surface_container_high, words: c.on_surface, rest: press::joined_ends(i, n, CORNER_LARGE, CORNER_EXTRA_SMALL), held: Some([CORNER_LARGE; 4]) };
-        let inside = row![role(label.into(), BODY_LARGE, c.on_surface), space::horizontal(), end].align_y(Alignment::Center);
-        press::button(inside, look, act).height(ROW).padding([0.0, SPACE_200]).into()
-    });
     let notes = field::area("Add notes", &d.notes, &c).id(notes_id()).on_action(Act::Notes).size(BODY_LARGE.size).line_height(Pixels(BODY_LARGE.line)).height(Length::Fill);
-    column![top, space().height(SPACE_150), column(rows).spacing(SPACE_25), space().height(SPACE_200), notes].height(Length::Fill).into()
+    column![top, space().height(SPACE_150), press::segmented(rows, &c), space().height(SPACE_200), notes].height(Length::Fill).into()
 }
-
-/// A row's height (`ListTokens.ItemOneLineContainerHeight`).
-const ROW: f32 = 56.0;
 
 impl Details {
     /// The minutes `field`'s typed time box opens on (`Field::Start`: the start, which an

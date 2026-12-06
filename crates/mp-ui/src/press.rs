@@ -32,6 +32,7 @@ use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
 use iced::time::Instant;
 use iced::{Border, Color, Element, Event, Length, Padding, Point, Rectangle, Renderer, Size, Theme, Vector, border, window};
 
+use crate::colours::Colours;
 use crate::icon::Pair;
 use crate::motion::{self, Tween};
 use crate::style::{CORNER_EXTRA_LARGE, HOVER, ICON, PRESS, SPACE_50, SPACE_150};
@@ -532,6 +533,36 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Picture<M> {
     fn mouse_interaction(&self, _tree: &Tree, layout: Layout<'_>, cursor: mouse::Cursor, _viewport: &Rectangle, _renderer: &Renderer) -> mouse::Interaction {
         if cursor.is_over(layout.bounds()) { mouse::Interaction::Pointer } else { mouse::Interaction::None }
     }
+}
+
+/// A segmented list row's height (`ListTokens.ItemOneLineContainerHeight`).
+pub const LIST_ROW: f32 = 56.0;
+
+/// Material's segmented list (Expressive, Compose `ListTokens`; the Material Sheet's Lists
+/// row, his pick 2026-12-04 off a compare page), moved here from the calendar's details
+/// page with its second user, Scribe's Setup box (Scribe plan step 3): each row a face of
+/// its own, `LIST_ROW` tall, on `surface_container_high`, 2 apart, 16 round at the group's
+/// ends and 4 between, rounding to 16 while held (`ItemPressedContainerExpressiveShape`;
+/// the 12 while pointed at is not copied); its name body large `on_surface` 16 in from its
+/// start, `end` (a `value`, a switch) 16 in from its end; a press anywhere on it its act
+/// (`None`: a plain face). Rubik Medium at the roles' sizes (his call 2026-12-04: the
+/// roles' regular weight looked thin beside the rest of the desktop).
+pub fn segmented<'a, M: Clone + 'a>(rows: Vec<(&'a str, Element<'a, M>, Option<M>)>, c: &Colours) -> Element<'a, M> {
+    use crate::style::{BODY_LARGE, CORNER_EXTRA_SMALL, CORNER_LARGE, SPACE_25, SPACE_200};
+    let n = rows.len();
+    let rows = rows.into_iter().enumerate().map(|(i, (label, end, act))| -> Element<'a, M> {
+        let look = Look { face: c.surface_container_high, words: c.on_surface, rest: joined_ends(i, n, CORNER_LARGE, CORNER_EXTRA_SMALL), held: Some([CORNER_LARGE; 4]) };
+        let name = iced::widget::text(label).size(BODY_LARGE.size).font(crate::MEDIUM).line_height(iced::Pixels(BODY_LARGE.line)).color(c.on_surface);
+        let inside = iced::widget::row![name, iced::widget::space::horizontal(), end].align_y(iced::Alignment::Center);
+        button(inside, look, act).height(LIST_ROW).padding([0.0, SPACE_200]).into()
+    });
+    iced::widget::Column::with_children(rows).spacing(SPACE_25).into()
+}
+
+/// A segmented row's value at its end: body medium, `on_surface_variant`, Rubik Medium.
+pub fn value<'a, M: 'a>(words: String, c: &Colours) -> Element<'a, M> {
+    use crate::style::BODY_MEDIUM;
+    iced::widget::text(words).size(BODY_MEDIUM.size).font(crate::MEDIUM).line_height(iced::Pixels(BODY_MEDIUM.line)).color(c.on_surface_variant).into()
 }
 
 #[cfg(test)]

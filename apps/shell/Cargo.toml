@@ -12,6 +12,8 @@ mp-ui = { path = "../../crates/mp-ui" }
 # The cookie cover's sound bars read the music player's tap (his pick 2026-11-21).
 mp-tap = { path = "../../crates/mp-tap" }
 # Every save of his, whole or not at all (Ponytail Audit finding 3).
+# Scribe's job files (mp-scribe writes them, the Scribe tab reads them).
+mp-job = { path = "../../crates/mp-job" }
 mp-save = { path = "../../crates/mp-save" }
 # The music box's yt-dlp starts with no signal held and ends with the strip.
 mp-child = { path = "../../crates/mp-child" }

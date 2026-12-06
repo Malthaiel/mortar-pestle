@@ -734,8 +734,8 @@ impl Shell {
             // While the right panel shows: its page's folder watched (the page read again
             // when it changes: voice words added, edits in Notes), frames while a fold moves.
             self.right.as_ref().zip(self.right_page.as_ref()).map_or_else(Subscription::none, |(_, page)| mp_ui::watch::changes(page.clone(), right::folder(page)).map(|_| Message::Right(right::Msg::Changed))),
-            // Scribe's recordings come and go (one ends: its file closed).
-            if self.right.is_some() { mp_ui::watch::changes("scribe", vec![record::scribe_folder()]).map(|_| Message::Right(right::Msg::Jobs)) } else { Subscription::none() },
+            // Scribe's recordings come and go (one ends: its file closed), its jobs move on.
+            if self.right.is_some() { mp_ui::watch::changes("scribe", vec![record::scribe_folder(), mp_job::scribe::folder()]).map(|_| Message::Right(right::Msg::Jobs)) } else { Subscription::none() },
             if self.right.as_ref().is_some_and(|p| p.reading.moving(iced::time::Instant::now())) { iced::window::frames().map(|now| Message::Right(right::Msg::Frame(now))) } else { Subscription::none() },
             music::bus::calls().map(Message::MusicCall),
             self.music.as_ref().map_or_else(Subscription::none, music::Music::subscription),
@@ -2007,8 +2007,8 @@ impl Shell {
             let popout = match self.right.as_ref().filter(|p| p.output == s.output()) {
                 Some(p) => {
                     let popout = popout.side(right::view(p, self.right_page.as_deref(), self.voice_page, self.capture.scribe(), *c).map(Message::Right), self.right_open(p), Message::RightPanel);
-                    // Its dictionary menu on the sheet's top layer (`Popout::over`).
-                    if p.words_menu && self.right_open(p) { popout.over(right::menu(p, Size::new(s.sheet_width, s.hole()), *c).map(Message::Right)) } else { popout }
+                    // Its menu (a dictionary, a group) on the sheet's top layer (`Popout::over`).
+                    if p.list.is_some() && self.right_open(p) { popout.over(right::menu(p, Size::new(s.sheet_width, s.hole()), *c).map(Message::Right)) } else { popout }
                 }
                 None => popout,
             };

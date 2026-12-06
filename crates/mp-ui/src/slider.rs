@@ -35,8 +35,8 @@ const HANDLE: f32 = 4.0;
 pub const TALL: f32 = 44.0;
 const HELD: f32 = 2.0;
 /// The track's height, the gap each side of the handle, the corners beside it, the dot.
-/// `INSIDE` is also the inside corners of the calendar's event-as-progress-bar (Material's
-/// progress bar is fully round at 4 thick: 2).
+/// `INSIDE` is also the inside corners of Material's progress bar (`progress`: fully round
+/// at 4 thick, 2).
 const TRACK: f32 = 16.0;
 const GAP: f32 = 6.0;
 pub const INSIDE: f32 = 2.0;

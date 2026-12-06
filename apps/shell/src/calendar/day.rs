@@ -466,15 +466,7 @@ impl Hours {
                 vec![(r, c.on_primary)]
             }
             Some(p) => {
-                if let Some((bounds, radius)) = p.done {
-                    face(renderer, bounds, radius, c.primary);
-                }
-                if let Some((bounds, radius)) = p.rest {
-                    face(renderer, bounds, radius, c.secondary_container);
-                }
-                if let Some(bounds) = p.stop {
-                    face(renderer, bounds, border::radius(STOP / 2.0), c.primary);
-                }
+                mp_ui::progress::draw(renderer, p, &c);
                 [p.done.map(|d| (d.0, c.on_primary)), p.rest.map(|t| (t.0, c.on_secondary_container))].into_iter().flatten().max_by(|a, b| a.0.width.total_cmp(&b.0.width)).into_iter().collect()
             }
         };
@@ -651,40 +643,13 @@ impl Widget<Act, Theme, Renderer> for Hours {
     }
 }
 
-/// Material's progress bar (`LinearProgressIndicatorTokens`, the Material Sheet's Progress
-/// indicators row): `TrackActiveSpace` 4 between the done part and the rest, `StopSize` 4
-/// (they move into mp-ui with Material Look app step 7, sliders and progress bars).
-const TRACK_GAP: f32 = SPACE_50;
-const STOP: f32 = 4.0;
-
-/// The event happening now drawn as Material's progress bar (his pick 2026-12-05 off a
-/// compare page, over a line split round the event: a short one had no room): the part
-/// done `primary`, `TRACK_GAP`, the rest `secondary_container` with the `primary` stop dot
-/// `STOP` in from its end; inside corners `slider::INSIDE` (the bar's full round at 4
-/// thick). How much is done is read off where `line` crosses the block (a block's height is
-/// its minutes), so a block laid narrow or still being dragged fills the same.
-struct Progress {
-    done: Option<(Rectangle, border::Radius)>,
-    rest: Option<(Rectangle, border::Radius)>,
-    stop: Option<Rectangle>,
-}
-
-fn progress(r: Rectangle, radius: border::Radius, l: Rectangle) -> Option<Progress> {
-    use mp_ui::slider::INSIDE;
-    if !crosses(r, l) {
-        return None;
-    }
-    let share = ((l.y + l.height / 2.0 - r.y) / r.height).clamp(0.0, 1.0);
-    let at = (r.x + r.width * share).round();
-    let half = TRACK_GAP / 2.0;
-    let done = Rectangle { width: at - half - r.x, ..r };
-    let rest = Rectangle { x: at + half, width: r.x + r.width - at - half, ..r };
-    let stop = (rest.width > 3.0 * STOP).then(|| Rectangle::new(Point::new(rest.x + rest.width - 2.0 * STOP, (r.y + (r.height - STOP) / 2.0).round()), Size::new(STOP, STOP)));
-    Some(Progress {
-        done: (done.width > 0.0).then_some((done, border::Radius { top_right: INSIDE, bottom_right: INSIDE, ..radius })),
-        rest: (rest.width > 0.0).then_some((rest, border::Radius { top_left: INSIDE, bottom_left: INSIDE, ..radius })),
-        stop,
-    })
+/// The event happening now drawn as Material's progress bar (`mp_ui::progress`, his pick
+/// 2026-12-05 off a compare page, over a line split round the event: a short one had no
+/// room) in its block's shape. How much is done is read off where `line` crosses the block
+/// (a block's height is its minutes), so a block laid narrow or still being dragged fills
+/// the same.
+fn progress(r: Rectangle, radius: border::Radius, l: Rectangle) -> Option<mp_ui::progress::Parts> {
+    crosses(r, l).then(|| mp_ui::progress::parts(r, radius, (l.y + l.height / 2.0 - r.y) / r.height))
 }
 
 /// Whether line `l` crosses block `r`.
@@ -816,10 +781,10 @@ mod tests {
         let half = progress(r, round, line(144.0)).expect("half way through");
         let (done, rest) = (half.done.unwrap(), half.rest.unwrap());
         assert_eq!((done.0.x, done.0.width), (10.0, 98.0));
-        assert_eq!((rest.0.x, rest.0.width), (112.0, 98.0), "TRACK_GAP between the parts");
+        assert_eq!((rest.0.x, rest.0.width), (112.0, 98.0), "GAP between the parts");
         assert_eq!((done.1.top_left, done.1.top_right), (BLOCK, mp_ui::slider::INSIDE));
         assert_eq!((rest.1.bottom_left, rest.1.bottom_right), (mp_ui::slider::INSIDE, BLOCK));
-        assert_eq!(half.stop.map(|s| s.x + s.width), Some(210.0 - STOP));
+        assert_eq!(half.stop.map(|s| s.x + s.width), Some(210.0 - mp_ui::progress::STOP));
         let short = Rectangle::new(Point::new(10.0, 100.0), Size::new(200.0, HOUR / 4.0));
         assert!(progress(short, round, line(104.0)).is_some_and(|p| p.done.is_some() && p.rest.is_some()), "a 15-minute event fills too");
         assert!(progress(r, round, line(100.5)).is_some_and(|p| p.done.is_none()), "just started: nothing done yet");

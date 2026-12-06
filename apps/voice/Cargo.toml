@@ -16,13 +16,12 @@ publish = false
 libc.workspace = true
 # Moonshine's own list of a model's files (JSON): the serde_json every app builds.
 serde_json.workspace = true
-# The model-download notices (org.freedesktop.Notifications, served by mp-shell): the zbus
-# every app builds.
-zbus = { workspace = true, features = ["service"] }
 
 # pw-record starts with no signal held (the let go's SIGINT reaches it) and ends with us;
 # what it says goes into a file when niri starts it (`log_to`).
 mp-child = { path = "../../crates/mp-child" }
+# The model-download notices, the dictionary page's words and the XDG folders (mp-scribe's too).
+mp-job = { path = "../../crates/mp-job" }
 mp-save = { path = "../../crates/mp-save" }
 # A page line's time, as the top bar's clock writes it (the right panel's time button).
 mp-time = { path = "../../crates/mp-time" }

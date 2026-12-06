@@ -18,13 +18,14 @@
 //! with no page) and the dictionary button (lit while one is picked), its menu None, the
 //! dictionaries added, Add a Dictionary (the Open window): a dictionary is a page of words,
 //! one a line, that the voice model leans toward on every hold (`voice-words`, read by
-//! `mp-voice`).
+//! `mp-voice`). The dictionaries and Scribe's groups are one kind of list (`Pages`).
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use iced::widget::{Id, column, container, space, text};
 use iced::{Element, Length, Point, Rectangle, Size, Task, Vector};
+use mp_job::scribe as job;
 use mp_ui::bar::{self, Bar};
 use mp_ui::colours::{self, Colours};
 use mp_ui::icon::Pair;
@@ -51,15 +52,15 @@ pub enum Msg {
     Voice,
     /// The time button.
     Stamp,
-    /// The dictionary button (its menu shown or hidden), where it was laid out, a pick in
-    /// its menu (`None`: no dictionary), Add a Dictionary and the Open window's answer, a
-    /// click off the menu.
+    /// The dictionary button (its menu shown or hidden), where it was laid out.
     Words,
     WordsAt(Rectangle),
-    PickWords(Option<usize>),
-    AddWords,
-    AddedWords(Option<PathBuf>),
-    WordsShut,
+    /// A page list's menu (`Pages`): a pick (`None`: none), its Add row and the Open
+    /// window's answer, a click off the menu.
+    PickPage(Which, Option<usize>),
+    AddPage(Which),
+    AddedPage(Which, Option<PathBuf>),
+    ListShut,
     Page(Act),
     /// The page's room changed: told as its own message, which builds every surface
     /// again (`crate::redraws` builds none for the page's places).
@@ -75,6 +76,71 @@ pub enum Msg {
     Stop,
     Jobs,
     JobsRead(Option<(Vec<scribe::Job>, scribe::Lengths)>),
+    /// Scribe's Setup: the Group row (its menu at the pointer), the Folder row and the Open
+    /// window's answer. A recording's Run, its job seen started (or given up on), a done
+    /// one's Open (its words page in the Notes tab, his pick 2026-12-05).
+    Group,
+    Folder,
+    FolderPicked(Option<PathBuf>),
+    Run(PathBuf),
+    Started(bool),
+    Open(PathBuf),
+}
+
+/// A list of pages picked from (`Pages`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Which {
+    Words,
+    Group,
+}
+
+/// Pages added through the Open window and the one picked: the dictionaries (mp-voice's
+/// model leans on the picked one's words, `voice-words`) and Scribe's groups (one name a
+/// line, the first him: `mp-scribe --group`). One list's code for every such row (Scribe
+/// plan step 3; step 5's instructions next).
+struct Pages {
+    /// The pages added, one path a line; the one picked, its path (no file: none).
+    list: PathBuf,
+    pick: PathBuf,
+    /// Those still there, with their names.
+    added: Vec<(PathBuf, String)>,
+    picked: Option<PathBuf>,
+}
+
+impl Pages {
+    fn load(list: PathBuf, pick: PathBuf) -> Self {
+        let added = std::fs::read_to_string(&list).unwrap_or_default().lines().map(PathBuf::from).filter(|p| p.is_file()).map(|p| (p.clone(), name(&p))).collect();
+        let picked = std::fs::read_to_string(&pick).ok().map(|t| PathBuf::from(t.trim_end())).filter(|p| p.is_file());
+        Self { list, pick, added, picked }
+    }
+
+    /// Page `i` picked, or none.
+    fn choose(&mut self, i: Option<usize>) {
+        self.picked = i.and_then(|i| self.added.get(i)).map(|d| d.0.clone());
+        set_file(&self.pick, self.picked.as_ref().map(|p| p.to_string_lossy().into_owned()).as_deref());
+    }
+
+    /// `page` added (once) and picked.
+    fn add(&mut self, page: PathBuf) {
+        if !self.added.iter().any(|d| d.0 == page) {
+            self.added.push((page.clone(), name(&page)));
+            let list: String = self.added.iter().map(|d| format!("{}\n", d.0.display())).collect();
+            if let Err(e) = mp_save::save(&self.list, list) {
+                eprintln!("mp-shell: {}: {e}", self.list.display());
+            }
+        }
+        set_file(&self.pick, Some(&page.to_string_lossy()));
+        self.picked = Some(page);
+    }
+
+    /// Its menu: None, each page, then `add`.
+    fn rows<'a>(&'a self, which: Which, add: &'a str) -> Vec<drop::Item<'a, Msg>> {
+        let plain = |label: &'a str, picked: bool, pick: Msg| drop::Item::Plain(drop::Plain { label, picked, pick });
+        let mut rows = vec![plain("None", self.picked.is_none(), Msg::PickPage(which, None))];
+        rows.extend(self.added.iter().enumerate().map(|(i, d)| plain(d.1.as_str(), self.picked.as_ref() == Some(&d.0), Msg::PickPage(which, Some(i)))));
+        rows.push(plain(add, false, Msg::AddPage(which)));
+        rows
+    }
 }
 
 /// Its pictures, made with it: the two tabs' (`muted`, lit `accent`), the top row's
@@ -97,6 +163,10 @@ pub struct Pictures {
     pause: Pair,
     play: Pair,
     stop: Pair,
+    /// Scribe's job rows: Run (the tab's own picture: speech to words), Open (the Notes
+    /// tab's: the words page goes there).
+    run: Pair,
+    open: Pair,
 }
 
 impl Pictures {
@@ -116,6 +186,8 @@ impl Pictures {
             pause: Pair::new(pic!("bx-pause"), ICON, c.on_surface, c.on_primary),
             play: Pair::new(pic!("bx-play"), ICON, c.on_surface, c.on_primary),
             stop: Pair::new(pic!("bx-stop"), ICON, c.on_surface, c.on_primary),
+            run: Pair::new(pic!("bx-captions"), ICON, c.on_surface, c.on_primary),
+            open: Pair::new(pic!("bx-file-detail"), ICON, c.on_surface, c.on_primary),
         }
     }
 }
@@ -161,15 +233,21 @@ pub struct Panel {
     pub back: Vec<(Id, Vector)>,
     /// The time button lit (`voice-stamp` there).
     stamp: bool,
-    /// The dictionaries added (their pages, names), the one picked, its menu showing and
-    /// where its button was laid out (the menu opens under it, on the sheet's top layer).
-    dictionaries: Vec<(PathBuf, String)>,
-    words: Option<PathBuf>,
-    pub words_menu: bool,
+    /// The dictionaries and Scribe's groups; the list whose menu shows (on the sheet's top
+    /// layer), where the pointer was when the Group row opened its; where the dictionary
+    /// button was laid out (its menu opens under it).
+    words: Pages,
+    groups: Pages,
+    pub list: Option<Which>,
+    list_at: Point,
     words_at: Rectangle,
-    /// Scribe's recordings, and their lengths read.
+    /// Scribe's recordings, and their lengths read; where words pages go (none: beside the
+    /// recordings, his pick 2026-12-05); the recording whose job was asked for, till its
+    /// job file shows.
     jobs: Vec<scribe::Job>,
     pub lengths: scribe::Lengths,
+    folder: Option<PathBuf>,
+    launching: Option<PathBuf>,
 }
 
 impl Panel {
@@ -188,13 +266,16 @@ impl Panel {
             reading: Reading::default(),
             back: kept.spots.clone(),
             stamp: stamp_file().exists(),
-            dictionaries: dictionaries(),
-            words: std::fs::read_to_string(words_file()).ok().map(|t| PathBuf::from(t.trim_end())).filter(|p| p.is_file()),
-            words_menu: false,
+            words: Pages::load(dictionaries_file(), words_file()),
+            groups: Pages::load(colours::config_dir().join("mp-shell/scribe-groups"), colours::config_dir().join("mp-shell/scribe-group")),
+            list: None,
+            list_at: Point::ORIGIN,
             words_at: Rectangle::default(),
             // What is known now (no length read here: `Msg::Jobs`, sent as it opens).
             jobs: scribe::read(kept.lengths.clone(), false).0,
             lengths: kept.lengths.clone(),
+            folder: std::fs::read_to_string(folder_file()).ok().map(|t| PathBuf::from(t.trim_end())).filter(|p| p.is_dir()),
+            launching: None,
         }
     }
 
@@ -237,32 +318,64 @@ impl Panel {
                 self.stamp = !self.stamp;
                 set_file(&stamp_file(), self.stamp.then_some(""));
             }
-            Msg::Words => self.words_menu = !self.words_menu,
+            Msg::Words => self.list = (self.list != Some(Which::Words)).then_some(Which::Words),
             Msg::WordsAt(r) => self.words_at = r,
-            Msg::WordsShut => self.words_menu = false,
-            Msg::PickWords(i) => {
-                self.words_menu = false;
-                self.words = i.and_then(|i| self.dictionaries.get(i)).map(|d| d.0.clone());
-                set_file(&words_file(), self.words.as_ref().map(|p| p.to_string_lossy().into_owned()).as_deref());
+            Msg::Group => (self.list, self.list_at) = (Some(Which::Group), drop::pointer()),
+            Msg::ListShut => self.list = None,
+            Msg::PickPage(which, i) => {
+                self.list = None;
+                self.pages(which).choose(i);
             }
-            Msg::AddWords => {
-                self.words_menu = false;
+            Msg::AddPage(which) => {
+                self.list = None;
                 self.picking = true;
-                return mp_ui::off(|| mp_ui::portal::open("Add a Dictionary", Some(("Pages", &["text/markdown", "text/plain"])), false).into_iter().next(), |p| Msg::AddedWords(p.flatten()));
+                let title = add_title(which);
+                return mp_ui::off(move || mp_ui::portal::open(title, Some(("Pages", &["text/markdown", "text/plain"])), false).into_iter().next(), move |p| Msg::AddedPage(which, p.flatten()));
             }
-            Msg::AddedWords(added) => {
+            Msg::AddedPage(which, added) => {
                 self.picking = false;
                 if let Some(p) = added {
-                    if !self.dictionaries.iter().any(|d| d.0 == p) {
-                        self.dictionaries.push((p.clone(), name(&p)));
-                        let list: String = self.dictionaries.iter().map(|d| format!("{}\n", d.0.display())).collect();
-                        if let Err(e) = mp_save::save(dictionaries_file(), list) {
-                            eprintln!("mp-shell: dictionaries: {e}");
-                        }
-                    }
-                    set_file(&words_file(), Some(&p.to_string_lossy()));
-                    self.words = Some(p);
+                    self.pages(which).add(p);
                 }
+            }
+            Msg::Folder => {
+                self.picking = true;
+                return mp_ui::off(|| mp_ui::portal::folder("Pick a Folder"), |f| Msg::FolderPicked(f.flatten()));
+            }
+            Msg::FolderPicked(folder) => {
+                self.picking = false;
+                if let Some(f) = folder {
+                    set_file(&folder_file(), Some(&f.to_string_lossy()));
+                    self.folder = Some(f);
+                }
+            }
+            Msg::Run(recording) => {
+                if self.busy() {
+                    return Task::none();
+                }
+                // A failed run's file goes first: the new job is seen when its file shows.
+                let _ = std::fs::remove_file(job::file(&recording));
+                let mut command = vec!["mp-scribe".to_string(), "run".into(), recording.to_string_lossy().into_owned()];
+                for (flag, value) in [("--to", &self.folder), ("--group", &self.groups.picked)] {
+                    if let Some(v) = value {
+                        command.extend([flag.to_string(), v.to_string_lossy().into_owned()]);
+                    }
+                }
+                // Through niri, so the job runs on after the shell restarts (the plan's).
+                niri::act(json!({ "Spawn": { "command": command } }));
+                self.launching = Some(recording.clone());
+                return mp_ui::off(move || scribe::started(&recording), |seen| Msg::Started(seen.unwrap_or(false)));
+            }
+            Msg::Started(seen) => {
+                if !seen {
+                    eprintln!("mp-shell: mp-scribe did not start: no job file after {:?}", scribe::STARTS);
+                }
+                self.launching = None;
+                return Task::done(Msg::Jobs);
+            }
+            Msg::Open(words) => {
+                self.tab = 0;
+                return self.update(Msg::Picked(Some(words)), page, voice);
             }
             Msg::Page(act) => {
                 let Shown::Page(p, _) = &mut self.shown else { return Task::none() };
@@ -313,6 +426,34 @@ impl Panel {
         }
         Task::none()
     }
+}
+
+impl Panel {
+    fn pages(&mut self, which: Which) -> &mut Pages {
+        match which {
+            Which::Words => &mut self.words,
+            Which::Group => &mut self.groups,
+        }
+    }
+
+    /// A Scribe job running or asked for: one at a time (the plan's: each takes most of
+    /// the graphics card).
+    fn busy(&self) -> bool {
+        self.launching.is_some() || self.jobs.iter().any(|j| matches!(j.job, Some(job::Job::Running { .. })))
+    }
+}
+
+/// A page list's Add row, and its Open window's title.
+fn add_title(which: Which) -> &'static str {
+    match which {
+        Which::Words => "Add a Dictionary",
+        Which::Group => "Add a Group",
+    }
+}
+
+/// Where Scribe's words pages go, the folder's path (no file: beside the recordings).
+fn folder_file() -> PathBuf {
+    colours::config_dir().join("mp-shell/scribe-folder")
 }
 
 /// The Notes tab's list.
@@ -370,18 +511,12 @@ fn dictionaries_file() -> PathBuf {
     colours::config_dir().join("mp-shell/dictionaries")
 }
 
-/// The dictionaries added whose pages are still there, with their names.
-fn dictionaries() -> Vec<(PathBuf, String)> {
-    let list = std::fs::read_to_string(dictionaries_file()).unwrap_or_default();
-    list.lines().map(PathBuf::from).filter(|p| p.is_file()).map(|p| (p.clone(), name(&p))).collect()
-}
-
 /// A page's name: its file's, less `.md`.
 fn name(page: &Path) -> String {
     page.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-/// A setting file of mp-voice's made with `words`, or gone with `None`.
+/// A setting file made with `words`, or gone with `None`.
 fn set_file(path: &Path, words: Option<&str>) {
     let done = match words {
         Some(w) => mp_save::save(path, w),
@@ -454,7 +589,7 @@ fn notes<'a>(p: &'a Panel, page: Option<&'a Path>, voice: bool, c: Colours) -> E
     // menu shows), the time and voice greyed with no page; Pick a Page a picture too.
     let items = vec![
         bar::picture(&pictures.clock, page.map(|_| Msg::Stamp)).lit(p.stamp && page.is_some()),
-        bar::picture(&pictures.book, Some(Msg::Words)).lit(p.words.is_some() || p.words_menu).wrap(|face| measured(face, Msg::WordsAt).into()),
+        bar::picture(&pictures.book, Some(Msg::Words)).lit(p.words.picked.is_some() || p.list == Some(Which::Words)).wrap(|face| measured(face, Msg::WordsAt).into()),
         bar::picture(&pictures.mic, page.map(|_| Msg::Voice)).lit(voice && page.is_some()),
         bar::picture(&pictures.pick, Some(Msg::Pick)),
     ];
@@ -474,15 +609,19 @@ fn notes<'a>(p: &'a Panel, page: Option<&'a Path>, voice: bool, c: Colours) -> E
     column![top, words].spacing(SECTION_GAP).height(Length::Fill).into()
 }
 
-/// The dictionary menu, on the sheet's top layer (`Popout::over`), under its button and
-/// flush with its right side, inside the panel (the pointer on it holds the panel):
-/// None, each dictionary, Add a Dictionary. `room` is the sheet's.
+/// The menu showing, on the sheet's top layer (`Popout::over`), inside the panel (the
+/// pointer on it holds the panel): None, each page, its Add row. The dictionaries' under
+/// their button, flush with its right side; the groups' at the pointer, as the calendar's
+/// segmented rows open theirs. `room` is the sheet's.
 pub fn menu<'a>(p: &'a Panel, room: Size, c: Colours) -> Element<'a, Msg> {
-    let plain = |label: &'a str, picked: bool, pick: Msg| drop::Item::Plain(drop::Plain { label, picked, pick });
-    let mut rows = vec![plain("None", p.words.is_none(), Msg::PickWords(None))];
-    rows.extend(p.dictionaries.iter().enumerate().map(|(i, d)| plain(d.1.as_str(), p.words.as_ref() == Some(&d.0), Msg::PickWords(Some(i)))));
-    rows.push(plain("Add a Dictionary", false, Msg::AddWords));
-    let r = p.words_at;
-    let at = Point::new(r.x + r.width - drop::width(&rows), r.y + r.height + SPACE_50);
-    drop::layer(rows, Some(&p.pictures.picked), c, at, room, Msg::WordsShut)
+    let Some(which) = p.list else { return space().into() };
+    let rows = match which {
+        Which::Words => p.words.rows(which, add_title(which)),
+        Which::Group => p.groups.rows(which, add_title(which)),
+    };
+    let at = match which {
+        Which::Words => Point::new(p.words_at.x + p.words_at.width - drop::width(&rows), p.words_at.y + p.words_at.height + SPACE_50),
+        Which::Group => drop::at_pointer(&rows, p.list_at, room),
+    };
+    drop::layer(rows, Some(&p.pictures.picked), c, at, room, Msg::ListShut)
 }

@@ -25,6 +25,7 @@ mod moonshine;
 mod typing;
 
 use mp_child::child;
+use mp_job::xdg;
 
 use std::fs;
 use std::io::Read;
@@ -116,12 +117,6 @@ fn stop_signals() -> i32 {
 /// `$XDG_RUNTIME_DIR` (`/tmp` when unset), read here as mp-replay does: no window kit.
 fn runtime() -> PathBuf {
     std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/tmp"))
-}
-
-/// `$XDG_<…>` when set, else `~/<default>`.
-fn xdg(var: &str, default: &str) -> PathBuf {
-    let home = || PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(default);
-    std::env::var_os(var).filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(home)
 }
 
 /// Takes the pid file at `path`, or false while a live copy of this program holds it. The
@@ -304,39 +299,12 @@ fn page_line(all: &[u8], words: &str, stamp: Option<&str>) -> Vec<u8> {
 fn dictionary() -> String {
     let Ok(page) = fs::read_to_string(config().join("voice-words")) else { return String::new() };
     match fs::read_to_string(page.trim_end()) {
-        Ok(text) => terms(&text),
+        Ok(text) => mp_job::entries(&text).join(","),
         Err(e) => {
             eprintln!("mp-voice: dictionary {}: {e}", page.trim_end());
             String::new()
         }
     }
-}
-
-/// A dictionary page's words: one a line, a list's mark (`- `, `* `, `1. `, a tick) taken
-/// off, headings, the frontmatter and empty lines skipped; a comma splits a line in two
-/// (the comma is how the terms are told apart).
-fn terms(page: &str) -> String {
-    let mut lines = page.lines().peekable();
-    if lines.peek().is_some_and(|l| l.trim_end() == "---") {
-        lines.next();
-        lines.by_ref().find(|l| l.trim_end() == "---");
-    }
-    let mut out: Vec<&str> = Vec::new();
-    for line in lines {
-        let mut l = line.trim();
-        if l.starts_with('#') {
-            continue;
-        }
-        l = l.strip_prefix(['-', '*', '+']).map_or(l, str::trim_start);
-        if let Some((_, rest)) = l.split_once(". ").filter(|(n, _)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())) {
-            l = rest.trim_start();
-        }
-        for tick in ["[ ] ", "[x] ", "[X] "] {
-            l = l.strip_prefix(tick).unwrap_or(l);
-        }
-        out.extend(l.split(',').map(str::trim).filter(|t| !t.is_empty()));
-    }
-    out.join(",")
 }
 
 /// Reads pw-record's sound (little-endian floats) and sends it on in pieces as it comes.
@@ -419,19 +387,9 @@ fn fetch(dir: &Path, arch: u32, label: &'static str) -> Result<(), String> {
     Ok(())
 }
 
-/// A desktop notice (mp-shell serves them), in place of notice `replaces` when not 0; its id,
-/// 0 when it failed (said on stderr).
+/// A notice from voice typing (`mp_job::notice`).
 fn notice(replaces: u32, summary: &str, body: &str) -> u32 {
-    let sent = zbus::block_on(async {
-        let bus = zbus::Connection::session().await?;
-        let hints = std::collections::HashMap::<&str, zbus::Variant>::new();
-        let call = ("Voice typing", replaces, "", summary, body, Vec::<&str>::new(), hints, -1i32);
-        bus.call_method(Some("org.freedesktop.Notifications"), "/org/freedesktop/Notifications", Some("org.freedesktop.Notifications"), "Notify", &call).await?.body().deserialize::<u32>()
-    });
-    sent.unwrap_or_else(|e| {
-        eprintln!("mp-voice: notice: {e}");
-        0
-    })
+    mp_job::notice("Voice typing", replaces, summary, body)
 }
 
 /// This run's peak RAM (MB) and processor time (s), as the kernel counted them.
@@ -454,12 +412,6 @@ mod tests {
         assert_eq!(super::page_line(b"# Page\n", "hi", None), b"hi\n");
         assert_eq!(super::page_line(b"# Page", "hi", None), b"\nhi\n");
         assert_eq!(super::page_line(b"", "hi", Some("09:21PM")), b"**09:21PM** hi\n");
-    }
-
-    #[test]
-    fn a_dictionary_page_is_its_words() {
-        let page = "---\ntags: words\n---\n# Deadlock\n\n- Lady Geist\n* Mo & Krill\n1. McGinnis\n- [ ] Vindicta\nHaze, Ivy\n";
-        assert_eq!(super::terms(page), "Lady Geist,Mo & Krill,McGinnis,Vindicta,Haze,Ivy");
     }
 
     use super::*;

@@ -1794,6 +1794,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mp-job"
+version = "0.1.0"
+dependencies = [
+ "mp-save",
+ "serde_json",
+ "zbus",
+]
+
+[[package]]
 name = "mp-music"
 version = "0.1.0"
 dependencies = [
@@ -1851,6 +1860,7 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "mp-child",
+ "mp-job",
  "mp-save",
  "mp-time",
  "serde_json",
@@ -1881,6 +1891,7 @@ dependencies = [
  "libc",
  "lofty",
  "mp-child",
+ "mp-job",
  "mp-music",
  "mp-save",
  "mp-tap",
@@ -1937,13 +1948,13 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "mp-child",
+ "mp-job",
  "mp-save",
  "mp-time",
  "serde_json",
  "wayland-client",
  "wayland-protocols-misc",
  "xkbcommon",
- "zbus",
 ]
 
 [[package]]

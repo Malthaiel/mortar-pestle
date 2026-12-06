@@ -1,0 +1,23 @@
+[package]
+name = "mp-job"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+# What our windowless programs share (mp-voice, mp-scribe), with no window kit: a desktop
+# notice, a page read as a list (a dictionary's words, a group's names), the XDG folders,
+# and Scribe's job file, which mp-scribe writes and the shell's Scribe tab reads (one
+# place for its shape, so the two can't drift apart). Each moved here with its second
+# user (Scribe plan step 3, 2026-12-05).
+[dependencies]
+# The job file, whole or not at all.
+mp-save = { path = "../mp-save" }
+# The job file's shape (JSON): the serde_json every app builds.
+serde_json.workspace = true
+# The notices (org.freedesktop.Notifications, served by mp-shell): the zbus every app builds.
+zbus.workspace = true
+
+[lints]
+workspace = true
