@@ -751,7 +751,8 @@ const STRAY: f64 = 5.0;
 /// label is tied to the voice model's voice most of its words' times fall in, so a friend
 /// keeps one number across pieces; a word with no label goes by its own time. Tried on the
 /// test set (2026-12-05): the voice model deciding wherever it hears one voice put more words
-/// on a wrong voice (EN2001e 7.9% against 7.0%). Also gives when each voice talks.
+/// on a wrong voice (EN2001e 7.9% against 7.0%). Where the labels lump two people talking at
+/// once, `untangle` parts them. Also gives when each voice talks.
 fn name_voices(words: Vec<Word>, segments: &[(f64, f64, u64)]) -> (Vec<(Word, String)>, HashMap<String, Vec<(f64, f64)>>) {
     let mut held: HashMap<u64, f64> = HashMap::new();
     for &(s, e, n) in segments {
@@ -767,11 +768,13 @@ fn name_voices(words: Vec<Word>, segments: &[(f64, f64, u64)]) -> (Vec<(Word, St
     }
     // Most votes; a tie to the lower number, so a run reads the same each time.
     let tied: HashMap<(usize, u64), u64> = votes.into_iter().filter_map(|(who, v)| v.into_iter().max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0))).map(|(n, _)| (who, n))).collect();
+    let mut whose: Vec<Option<u64>> = words.iter().map(|w| w.who.and_then(|who| tied.get(&who).copied()).or_else(|| speaker_of(w, segments))).collect();
+    untangle(&words, &mut whose, segments);
     let mut names: HashMap<u64, String> = HashMap::new();
     let named = words
         .into_iter()
-        .map(|w| {
-            let who = w.who.and_then(|who| tied.get(&who).copied()).or_else(|| speaker_of(&w, segments));
+        .zip(whose)
+        .map(|(w, who)| {
             let voice = match who {
                 Some(n) => {
                     let next = names.len() + 1;
@@ -789,6 +792,69 @@ fn name_voices(words: Vec<Word>, segments: &[(f64, f64, u64)]) -> (Vec<(Word, St
         }
     }
     (named, talk)
+}
+
+/// One person never says two words at once: where one voice (`whose`, the voice model's
+/// numbers) has words said at once (`together`), the big model's labels lumped two people
+/// (his clip at 04:16: one friend's "Where the fuck is the teleporter?" woven into another's
+/// reading, all on the reader's voice). Its words are strung into chains, each word after
+/// the one it follows with no overlap; a word said at once with every chain still going
+/// starts one beside them. Of two such chains one goes to the other voice the voice model
+/// hears over them only on proof: that chain lies more in that voice's talk with no one
+/// over it than in its own voice's, and the other chain the reverse (two people rarely start
+/// and stop at one instant, and the voice model hears each alone at those ends). One
+/// person's words at once (the big model's times wobble, or it writes a word twice) are
+/// more common than two people's: on Scribe's test set (2026-12-06) 36 knots against 15,
+/// none of the 36 moved and both chains moved were right.
+fn untangle(words: &[Word], whose: &mut [Option<u64>], segments: &[(f64, f64, u64)]) {
+    let mut talk: HashMap<u64, Vec<(f64, f64)>> = HashMap::new();
+    for &(s, e, n) in segments {
+        talk.entry(n).or_default().push((s, e));
+    }
+    let lone: HashMap<u64, Vec<(f64, f64)>> = talk.keys().map(|&n| (n, alone(&talk[&n], &segments.iter().filter(|s| s.2 != n).map(|&(s, e, _)| (s, e)).collect::<Vec<_>>()))).collect();
+    let span = |i: usize| (words[i].start, words[i].end);
+    // Seconds of `at` inside `spans`.
+    let held = |spans: &[(f64, f64)], at: (f64, f64)| spans.iter().map(|&(s, e)| (at.1.min(e) - at.0.max(s)).max(0.0)).sum::<f64>();
+    let alone_in = |chain: &[usize], n: u64| chain.iter().map(|&i| held(lone.get(&n).map_or(&[][..], Vec::as_slice), span(i))).sum::<f64>();
+    let mut voices: Vec<u64> = whose.iter().flatten().copied().collect();
+    voices.sort_unstable();
+    voices.dedup();
+    for v in voices {
+        let mut mine: Vec<usize> = (0..words.len()).filter(|&i| whose[i] == Some(v)).collect();
+        mine.sort_by(|&a, &b| span(a).0.total_cmp(&span(b).0).then(span(a).1.total_cmp(&span(b).1)));
+        let mut chains: Vec<Vec<usize>> = Vec::new();
+        let mut knots: Vec<(usize, usize)> = Vec::new();
+        for i in mine {
+            let (s, e) = span(i);
+            let last = |c: &[usize]| span(c[c.len() - 1]);
+            // The chain it follows: of those it is not said at once with, within `PAUSE`, one
+            // that ended by its start (the latest), else the one it overlaps least. A bit of
+            // slack for the pieces' start times added to the engine's.
+            let rank = |c: usize| {
+                let end = last(&chains[c]).1;
+                if end <= s + 1e-6 { (1, end) } else { (0, -end) }
+            };
+            let fits = (0..chains.len()).filter(|&c| !together(last(&chains[c]), (s, e)) && s - last(&chains[c]).1 <= PAUSE);
+            match fits.max_by(|&a, &b| rank(a).0.cmp(&rank(b).0).then(rank(a).1.total_cmp(&rank(b).1))) {
+                Some(c) => chains[c].push(i),
+                None => {
+                    knots.extend((0..chains.len()).filter(|&c| together(last(&chains[c]), (s, e))).map(|c| (c, chains.len())));
+                    chains.push(vec![i]);
+                }
+            }
+        }
+        for (a, b) in knots {
+            let (one, two) = (&chains[a], &chains[b]);
+            let both = (span(two[0]).0, span(one[one.len() - 1]).1.min(span(two[two.len() - 1]).1));
+            // The voice heard most over both, a tie to the lower number.
+            let Some((_, other)) = talk.iter().filter(|(n, _)| **n != v).map(|(n, t)| (held(t, both), *n)).filter(|h| h.0 > 0.0).max_by(|x, y| x.0.total_cmp(&y.0).then(y.1.cmp(&x.1))) else { continue };
+            if let Some(go) = [(one, two), (two, one)].into_iter().find(|(go, stay)| alone_in(go, other) > alone_in(go, v) && alone_in(stay, v) > alone_in(stay, other)).map(|(go, _)| go) {
+                for &i in go {
+                    whose[i] = Some(other);
+                }
+            }
+        }
+    }
 }
 
 /// Words to turns, in time order. Voices taking turns close each other's lines; two voices
@@ -905,6 +971,44 @@ mod tests {
         let got = turns(named, &talk);
         let lines: Vec<(&str, &str)> = got.iter().map(|t| (t.voice.as_str(), t.text.as_str())).collect();
         assert_eq!(lines, [("Voice 1", "hi there"), ("Voice 2", "yo"), ("Voice 1", "where is teleport"), ("Voice 2", "quick brown fox")]);
+    }
+
+    #[test]
+    fn two_friends_on_one_label_are_parted() {
+        // His clip at 04:16 (the big model's times; one label for every word): a friend's
+        // question woven into another's reading. The voice model hears the asker (1) from
+        // 256.45 and the reader (3) from 257.3, each alone at one end.
+        let words = [
+            ("You", 250.43, 250.61),
+            ("do?", 250.61, 251.01),
+            ("Where", 256.68, 257.24),
+            ("the", 257.24, 257.4),
+            ("fuck", 257.4, 257.8),
+            ("Uh,", 257.52, 258.11),
+            ("is", 257.8, 258.03),
+            ("the", 258.03, 258.27),
+            ("quick", 258.11, 258.35),
+            ("teleporter?", 258.27, 258.94),
+            ("qu", 258.35, 258.75),
+            ("the", 258.75, 259.23),
+            ("the", 259.23, 259.39),
+            ("quick", 259.39, 259.63),
+            ("brown", 259.63, 260.03),
+            ("fox.", 260.03, 260.34),
+            ("Why?", 269.48, 269.85),
+        ];
+        let words = words.iter().map(|&(t, s, e)| Word { who: Some((0, 1)), ..w(t, s, e) }).collect();
+        let segs = [(242.25, 245.49, 1), (244.7, 246.66, 3), (247.93, 248.64, 1), (250.21, 251.08, 3), (256.45, 259.04, 1), (257.3, 266.31, 3), (269.25, 269.93, 3)];
+        let (named, talk) = name_voices(words, &segs);
+        let lines: Vec<(String, String)> = turns(named, &talk).into_iter().map(|t| (t.voice, t.text)).collect();
+        let line = |v: &str, t: &str| (v.to_string(), t.to_string());
+        assert_eq!(lines, [line("Voice 1", "You do?"), line("Voice 2", "Where the fuck is the teleporter?"), line("Voice 1", "Uh, quick qu the the quick brown fox."), line("Voice 1", "Why?")]);
+        // One person's words said at once (a word written twice) with another voice over
+        // them, but neither part heard alone: nothing moves.
+        let doubled = [("it", 4.0, 4.3), ("can", 4.3, 4.6), ("be", 4.6, 4.8), ("be", 4.6, 4.85), ("a", 4.85, 5.0), ("crocodile", 5.0, 5.6)];
+        let words = doubled.iter().map(|&(t, s, e)| Word { who: Some((0, 1)), ..w(t, s, e) }).collect();
+        let (named, _) = name_voices(words, &[(0.0, 6.0, 4), (3.8, 5.8, 2), (10.0, 13.0, 2)]);
+        assert!(named.iter().all(|(_, v)| v == "Voice 1"));
     }
 
     #[test]
