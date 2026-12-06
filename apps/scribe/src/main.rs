@@ -9,9 +9,10 @@
 //! its JSON read back: ffmpeg first pulls the mic and Discord tracks out as 16 kHz WAVs (the
 //! only sound it reads) into `$XDG_CACHE_HOME/mp-scribe/<recording>/`, removed after; its
 //! own voice model then hears each whole track once (`diarize`); ffmpeg cuts each track
-//! into pieces of at most 10 minutes at quiet spots; the words of every piece, each with
-//! the big model's own speaker label, come in one more run that loads it once (`name_voices`
-//! ties those labels to the voice model's voices). Its models live in
+//! into pieces of the talk it heard, at most 30 seconds, at quiet spots (what it heard no
+//! one in is never sent); the words of every piece, each with the big model's own speaker
+//! label, come in one more run that loads it once (`name_voices` ties those labels to the
+//! voice model's voices). Its models live in
 //! `$XDG_DATA_HOME/mp-scribe` (`NEMO_SPEECH_MODEL_DIR`); a missing one it downloads itself,
 //! checked against its pinned size and SHA-256.
 
@@ -58,10 +59,21 @@ const INSTRUCTION: &str =
     "Transcribe this audio with punctuation and capitalization. Include all spoken words and verbal fillers. Write numbers in their standard written form. Put speaker tags <spk:0> <spk:1> <spk:2> <spk:3> on the transcription.";
 /// A turn ends at a pause longer than this, so a line's time stays near its words.
 const PAUSE: f64 = 2.0;
-/// The longest piece of sound the model gets at once, in seconds. A 9.8 min track came
-/// back whole; a 59 min one lost 4 words in 5, and its word times ran out of card memory
-/// (measured 2026-12-05). Every piece goes through one load, so more pieces cost no wait.
-const PIECE: f64 = 600.0;
+/// The longest piece of sound the model gets at once, in seconds. In a long piece it skips
+/// talk, the more so with noise between the talk: of a noisy meeting's mic track a 9.7 min
+/// piece gave 18 words, a 10 min one 134 (162 said); of its Discord track 30 s pieces of
+/// talk gave a third fewer wrong words than 2 min ones (Scribe's test set, 2026-12-05). A
+/// 59 min piece also lost 4 words in 5 and its word times ran out of card memory (step 1).
+/// The engine also ends a piece early without a word of warning when its loop guard fires
+/// or its allowance of 6 tokens a second runs out (salm_guards.h, salm_policy.cpp, v0.3.1):
+/// a short piece loses little then. Every piece goes through one load.
+const PIECE: f64 = 30.0;
+/// Sound kept each side of the voice model's talk, in seconds, so first and last words stay
+/// whole (the engine's own silence filter keeps 0.2; it is not offered for this model).
+const PAD: f64 = 0.25;
+/// Talk this close after a piece (seconds) goes in it while it stays within `PIECE`, else
+/// the next piece starts where it ends: pieces meet, or more than this lies between them.
+const JOIN: f64 = 2.0;
 /// The recording's sound tracks, in order, that become words: the mic, then Discord (the
 /// third, everything but Discord, never does).
 const TRACKS: [&str; 2] = ["mic", "discord"];
@@ -69,8 +81,9 @@ const TRACKS: [&str; 2] = ["mic", "discord"];
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let done = match args.as_slice() {
-        [run, recording] if run == "run" => run_job(Path::new(recording)),
-        _ => Err("usage: mp-scribe run <recording>".into()),
+        [run, recording] if run == "run" => run_job(Path::new(recording), None),
+        [run, recording, flag, detail] if run == "run" && flag == "--detail" => run_job(Path::new(recording), Some(Path::new(detail))),
+        _ => Err("usage: mp-scribe run <recording> [--detail <file>]".into()),
     };
     match done {
         Ok(page) => println!("{}", page.display()),
@@ -86,19 +99,25 @@ fn xdg(var: &str, default: &str) -> PathBuf {
     std::env::var_os(var).filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(home)
 }
 
-/// Writes the words page for `recording` and gives its path.
-fn run_job(recording: &Path) -> Result<PathBuf, String> {
+/// Writes the words page for `recording` and gives its path. `detail`, the test set's
+/// (`score.py`): each word with its time and voice, and when each voice talks, as JSON.
+fn run_job(recording: &Path, detail: Option<&Path>) -> Result<PathBuf, String> {
     let stem = recording.file_stem().ok_or_else(|| format!("{}: not a file", recording.display()))?.to_string_lossy();
     let work = xdg("XDG_CACHE_HOME", ".cache").join("mp-scribe").join(&*stem);
-    let turns = words(recording, &work);
+    let found = words(recording, &work);
     let _ = fs::remove_dir_all(&work);
+    let (all, talk) = found?;
+    if let Some(file) = detail {
+        let list: Vec<Value> = all.iter().map(|(w, voice)| serde_json::json!({"word": w.text, "start": w.start, "end": w.end, "voice": voice})).collect();
+        mp_save::save(file, serde_json::json!({"words": list, "talk": talk}).to_string()).map_err(|e| format!("{}: {e}", file.display()))?;
+    }
     let page = recording.with_file_name(format!("{stem} - Words.md"));
-    mp_save::save(&page, page_text(recording, &turns?, &mp_time::now())).map_err(|e| format!("{}: {e}", page.display()))?;
+    mp_save::save(&page, page_text(recording, &turns(all, &talk), &mp_time::now())).map_err(|e| format!("{}: {e}", page.display()))?;
     Ok(page)
 }
 
-/// Every turn of both tracks, in time order.
-fn words(recording: &Path, work: &Path) -> Result<Vec<Turn>, String> {
+/// Every word of both tracks with its voice, and when each voice talks (the voice model's).
+fn words(recording: &Path, work: &Path) -> Result<(Vec<(Word, String)>, HashMap<String, Vec<(f64, f64)>>), String> {
     let (full, wav) = (work.join("full"), work.join("wav"));
     for dir in [&full, &wav] {
         fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -117,12 +136,17 @@ fn words(recording: &Path, work: &Path) -> Result<Vec<Turn>, String> {
     for track in TRACKS {
         let segments = read_segments(&json(&voices.join(format!("{track}.json")))?);
         let whole = full.join(format!("{track}.wav"));
-        // 16 kHz, one channel, 16 bits: 32000 bytes a second (its 78-byte header is 2 ms).
-        let length = fs::metadata(&whole).map_err(|e| format!("{}: {e}", whole.display()))?.len() as f64 / 32000.0;
+        let bytes = fs::read(&whole).map_err(|e| format!("{}: {e}", whole.display()))?;
+        let pcm = samples(&bytes).ok_or_else(|| format!("{}: no sound in it", whole.display()))?;
+        // 16 kHz, one channel, 16 bits: 32000 bytes a second.
+        let length = pcm.len() as f64 / 32000.0;
+        let talk = pieces(&segments, pcm);
+        // A cut at each piece's start and end: talk and the stretches between take turns.
+        let mut at: Vec<f64> = talk.iter().flat_map(|&(s, e)| [s, e]).filter(|&t| t > 0.0 && t < length).collect();
+        at.dedup();
         let list = work.join(format!("{track}.csv"));
         let mut cut = Command::new("ffmpeg");
         cut.args(["-nostdin", "-v", "error", "-y", "-i"]).arg(&whole).args(["-f", "segment", "-c", "copy", "-segment_list_type", "csv", "-segment_list"]).arg(&list);
-        let at = cuts(&segments, length);
         // With no cut times ffmpeg's cutter makes a piece every 2 s (its `segment_time`
         // default): one piece longer than the track instead. Both at once it refuses.
         match at.iter().map(|c| format!("{c:.3}")).collect::<Vec<_>>().join(",") {
@@ -130,38 +154,52 @@ fn words(recording: &Path, work: &Path) -> Result<Vec<Turn>, String> {
             times => cut.args(["-segment_times", &times]),
         };
         exec("ffmpeg", cut.arg(wav.join(format!("{track}-%03d.wav"))))?;
-        let made = fs::read_to_string(&list).map_err(|e| format!("{}: {e}", list.display()))?.lines().filter(|l| !l.trim().is_empty()).count();
-        if made != at.len() + 1 {
-            return Err(format!("ffmpeg cut the {track} track into {made} pieces, not {}", at.len() + 1));
+        let made = read_list(&list)?;
+        if made.len() != at.len() + 1 {
+            return Err(format!("ffmpeg cut the {track} track into {} pieces, not {}", made.len(), at.len() + 1));
         }
-        spoken.push((segments, list));
+        let (sent, between): (Vec<_>, Vec<_>) = made.into_iter().partition(|(_, s, e)| talk.iter().any(|&(a, b)| a <= (s + e) / 2.0 && (s + e) / 2.0 <= b));
+        for (file, _, _) in between {
+            fs::remove_file(wav.join(&file)).map_err(|e| format!("{file}: {e}"))?;
+        }
+        spoken.push((segments, sent));
     }
-    // One load of the big model for every piece of both tracks.
+    // One load of the big model for every piece of both tracks (none when no one talks).
     let out = work.join("words");
-    exec("nemo-speech transcribe", nemo().arg("transcribe").arg(&wav).args(["--model", MODEL, "--format", "json", "--word-times", "--diarize", "--force", "--output-dir"]).arg(&out).args(SETTINGS).args(["--instruction", INSTRUCTION]))?;
+    if spoken.iter().any(|(_, sent)| !sent.is_empty()) {
+        exec("nemo-speech transcribe", nemo().arg("transcribe").arg(&wav).args(["--model", MODEL, "--format", "json", "--word-times", "--diarize", "--force", "--output-dir"]).arg(&out).args(SETTINGS).args(["--instruction", INSTRUCTION]))?;
+    }
     let [(mic_voices, mic_list), (discord_voices, discord_list)] = <[_; 2]>::try_from(spoken).map_err(|_| "two tracks")?;
     let (mut all, mut talk) = name_voices(track_words(&discord_list, &out)?, &discord_voices);
     // Whatever the voice model hears on the mic track is him.
     talk.insert("Me".to_string(), mic_voices.iter().map(|&(s, e, _)| (s, e)).collect());
     all.extend(track_words(&mic_list, &out)?.into_iter().map(|w| (w, "Me".to_string())));
-    Ok(turns(all, &talk))
+    Ok((all, talk))
 }
 
-/// A track's words from its pieces, each piece's times moved by where it starts and its
-/// labels marked with its number (each piece numbers its speakers afresh). `list` is
-/// ffmpeg's piece list: `mic-001.wav,600.512000,1201.024000` a line. A piece whose words
+/// ffmpeg's piece list, `mic-001.wav,600.512000,1201.024000` a line: each piece's file,
+/// start and end.
+fn read_list(list: &Path) -> Result<Vec<(String, f64, f64)>, String> {
+    let text = fs::read_to_string(list).map_err(|e| format!("{}: {e}", list.display()))?;
+    let read = |line: &str| {
+        let mut cells = line.split(',');
+        match (cells.next(), cells.next().map(str::parse::<f64>), cells.next().map(str::parse::<f64>)) {
+            (Some(file), Some(Ok(start)), Some(Ok(end))) => Ok((file.to_string(), start, end)),
+            _ => Err(format!("{}: {line}: not a piece", list.display())),
+        }
+    };
+    text.lines().filter(|l| !l.trim().is_empty()).map(read).collect()
+}
+
+/// A track's words from the pieces sent, each piece's times moved by where it starts and its
+/// labels marked with its number (each piece numbers its speakers afresh). A piece whose words
 /// could not be timed (the engine still gives its words: docs/salm/README.md) keeps them as
 /// one word at its start, never dropped.
-fn track_words(list: &Path, out: &Path) -> Result<Vec<Word>, String> {
-    let text = fs::read_to_string(list).map_err(|e| format!("{}: {e}", list.display()))?;
+fn track_words(pieces: &[(String, f64, f64)], out: &Path) -> Result<Vec<Word>, String> {
     let mut words = Vec::new();
-    for (n, line) in text.lines().filter(|l| !l.trim().is_empty()).enumerate() {
-        let mut cells = line.split(',');
-        let (Some(file), Some(Ok(start)), Some(Ok(end))) = (cells.next(), cells.next().map(str::parse::<f64>), cells.next().map(str::parse::<f64>)) else {
-            return Err(format!("{}: {line}: not a piece", list.display()));
-        };
-        let piece = Path::new(file).with_extension("json");
-        let found = json(&out.join(piece.file_name().unwrap_or_default()))?;
+    for (n, (file, start, end)) in pieces.iter().enumerate() {
+        let (start, end) = (*start, *end);
+        let found = json(&out.join(Path::new(file).with_extension("json")))?;
         let timed = read_words(&found);
         let said = found["text"].as_str().unwrap_or_default().trim();
         if timed.is_empty() && !said.is_empty() {
@@ -172,28 +210,61 @@ fn track_words(list: &Path, out: &Path) -> Result<Vec<Word>, String> {
     Ok(words)
 }
 
-/// Where to cut a track `length` seconds long so no piece passes `PIECE`: each cut in the
-/// middle of the last quiet spot between the voice model's `segments` in a piece's second
-/// half, so no word is cut in two; a piece with no quiet spot there is cut at `PIECE`.
-fn cuts(segments: &[(f64, f64, u64)], length: f64) -> Vec<f64> {
-    let mut spans: Vec<(f64, f64)> = segments.iter().map(|&(s, e, _)| (s, e)).collect();
+/// The stretches of a track (`pcm`: 16 kHz, one channel, 16 bits) that go to the big model,
+/// in order: the voice model's talk (`segments`) with `PAD` each side; talk within `JOIN` of a
+/// piece added to it while it stays within `PIECE`, else starting the next where it ends; a
+/// longer stretch cut at its quietest spot in a piece's last third, most likely between two
+/// words. Nothing else is sent: the model makes words up from noise, and long stretches of it
+/// make it skip talk.
+fn pieces(segments: &[(f64, f64, u64)], pcm: &[u8]) -> Vec<(f64, f64)> {
+    let length = pcm.len() as f64 / 32000.0;
+    let mut spans: Vec<(f64, f64)> = segments.iter().map(|&(s, e, _)| ((s - PAD).max(0.0), (e + PAD).min(length))).collect();
     spans.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let mut quiet = Vec::new();
-    let mut end = f64::NEG_INFINITY;
+    let mut out: Vec<(f64, f64)> = Vec::new();
     for (s, e) in spans {
-        if s > end && end.is_finite() {
-            quiet.push((end + s) / 2.0);
+        let mut from = s;
+        if let Some(last) = out.last_mut() {
+            if e <= last.1 {
+                continue;
+            }
+            if s - last.1 <= JOIN {
+                if e - last.0 <= PIECE {
+                    last.1 = e;
+                    continue;
+                }
+                from = last.1;
+            }
         }
-        end = end.max(e);
-    }
-    let mut out = Vec::new();
-    let mut from = 0.0;
-    while length - from > PIECE {
-        let cut = quiet.iter().copied().rfind(|&q| q > from + PIECE / 2.0 && q <= from + PIECE).unwrap_or(from + PIECE);
-        out.push(cut);
-        from = cut;
+        while e - from > PIECE {
+            let cut = quietest(pcm, from + PIECE * 2.0 / 3.0, from + PIECE);
+            out.push((from, cut));
+            from = cut;
+        }
+        out.push((from, e));
     }
     out
+}
+
+/// The middle of the quietest tenth of a second of `pcm` between `from` and `to` seconds
+/// (looked at every twentieth): inside one voice's talk the voice model hears no gap, but the
+/// sound dips between words.
+fn quietest(pcm: &[u8], from: f64, to: f64) -> f64 {
+    let energy = |at: usize| pcm.get(at * 2..(at + 1600) * 2).map_or(f64::MAX, |w| w.as_chunks::<2>().0.iter().map(|&b| f64::from(i16::from_le_bytes(b)).powi(2)).sum::<f64>());
+    let (first, last) = ((from * 16000.0) as usize, ((to - 0.1) * 16000.0) as usize);
+    (first..=last).step_by(800).min_by(|&a, &b| energy(a).total_cmp(&energy(b))).map_or(to, |at| (at + 800) as f64 / 16000.0)
+}
+
+/// The sound of a WAV ffmpeg wrote: its "data" chunk.
+fn samples(wav: &[u8]) -> Option<&[u8]> {
+    let mut at = 12;
+    while let Some(head) = wav.get(at..at + 8) {
+        let size = u32::from_le_bytes([head[4], head[5], head[6], head[7]]) as usize;
+        if &head[..4] == b"data" {
+            return wav.get(at + 8..).map(|d| &d[..d.len().min(size)]);
+        }
+        at += 8 + size + size % 2;
+    }
+    None
 }
 
 /// nemo-speech with its models in our folder.
@@ -263,14 +334,28 @@ fn speaker_of(w: &Word, segments: &[(f64, f64, u64)]) -> Option<u64> {
     segments.iter().min_by(|a, b| gap(a).total_cmp(&gap(b))).map(|s| s.2)
 }
 
+/// A voice the voice model hears for less than this share of a track's talk is a stray (a
+/// cough, a sound it took for a person), never a voice of its own: on his clip two held 0.5%
+/// and 0.8%, where every real voice in the test set held 5% or more. With 30 s pieces a
+/// one-word label in a stray's turn made a voice of it (2026-12-05).
+const STRAY: f64 = 0.02;
+
 /// Each Discord word with its voice, "Voice 1", "Voice 2"... in the order they first speak
 /// (the voice model's own numbers skip a voice that said no word). Who said a word is the
 /// big model's label: it splits two friends talking at once, where timing each word against
 /// the voice model's turns gave both to one (his find 2026-12-05, "lines get mixed"). Each
 /// label is tied to the voice model's voice most of its words' times fall in, so a friend
-/// keeps one number across pieces and the voice model's 2-second blips win no label; a word
-/// with no label goes by its own time. Also gives when each voice talks, by the voice model.
+/// keeps one number across pieces; a word with no label goes by its own time. Tried on the
+/// test set (2026-12-05): the voice model deciding wherever it hears one voice put more words
+/// on a wrong voice (EN2001e 7.9% against 7.0%). Also gives when each voice talks.
 fn name_voices(words: Vec<Word>, segments: &[(f64, f64, u64)]) -> (Vec<(Word, String)>, HashMap<String, Vec<(f64, f64)>>) {
+    let mut held: HashMap<u64, f64> = HashMap::new();
+    for &(s, e, n) in segments {
+        *held.entry(n).or_default() += e - s;
+    }
+    let all: f64 = held.values().sum();
+    let segments: Vec<(f64, f64, u64)> = segments.iter().copied().filter(|&(_, _, n)| held[&n] >= STRAY * all).collect();
+    let segments = segments.as_slice();
     let mut votes: HashMap<(usize, u64), HashMap<u64, usize>> = HashMap::new();
     for w in &words {
         if let (Some(who), Some(n)) = (w.who, speaker_of(w, segments)) {
@@ -283,7 +368,8 @@ fn name_voices(words: Vec<Word>, segments: &[(f64, f64, u64)]) -> (Vec<(Word, St
     let named = words
         .into_iter()
         .map(|w| {
-            let voice = match w.who.and_then(|who| tied.get(&who).copied()).or_else(|| speaker_of(&w, segments)) {
+            let who = w.who.and_then(|who| tied.get(&who).copied()).or_else(|| speaker_of(&w, segments));
+            let voice = match who {
                 Some(n) => {
                     let next = names.len() + 1;
                     names.entry(n).or_insert_with(|| format!("Voice {next}")).clone()
@@ -413,6 +499,17 @@ mod tests {
     }
 
     #[test]
+    fn a_stray_is_no_voice() {
+        // Voice 7 holds 1 s of 101 s of talk: its one word goes by its label, tied to the
+        // voice nearest, and no third voice is made.
+        let segs = [(0.0, 50.0, 4), (50.0, 51.0, 7), (51.0, 101.0, 2)];
+        let (named, talk) = name_voices(vec![said("hi", 10.0, 1), said("sure", 50.3, 2), said("ok", 60.0, 3)], &segs);
+        let voices: Vec<&str> = named.iter().map(|(_, v)| v.as_str()).collect();
+        assert_eq!(voices, ["Voice 1", "Voice 1", "Voice 2"]);
+        assert_eq!(talk.len(), 2);
+    }
+
+    #[test]
     fn voices_are_numbered_as_they_first_speak() {
         let segs = [(0.0, 1.0, 4), (1.0, 2.0, 2), (2.0, 3.0, 4)];
         let (named, _) = name_voices(vec![w("a", 0.1, 0.5), w("b", 1.1, 1.5), w("c", 2.1, 2.5)], &segs);
@@ -430,15 +527,26 @@ mod tests {
     }
 
     #[test]
-    fn cuts_land_in_quiet_spots_and_no_piece_passes_ten_minutes() {
-        assert!(cuts(&[(1.0, 500.0, 1)], 590.0).is_empty());
-        // Quiet at 450 and 550 (the last in the second half wins), then none: cut at 1150.
-        let segs = [(0.0, 440.0, 1), (460.0, 540.0, 2), (560.0, 1500.0, 1)];
-        assert_eq!(cuts(&segs, 1500.0), vec![550.0, 1150.0]);
-        // A quiet spot in a piece's first half is too early: cut at 600.
-        assert_eq!(cuts(&[(0.0, 100.0, 1), (120.0, 900.0, 2)], 900.0), vec![600.0]);
-        // Overlapping voices are one stretch of talk: no quiet spot inside it.
-        assert_eq!(cuts(&[(0.0, 400.0, 1), (350.0, 700.0, 2), (720.0, 800.0, 1)], 800.0), vec![600.0]);
+    fn only_talk_is_sent_in_pieces_of_at_most_thirty_seconds() {
+        // 100 s of sound, loud but for a dip at 50.0-50.1 s.
+        let mut pcm: Vec<u8> = (0..1_600_000).flat_map(|i| i16::to_le_bytes(if i % 2 == 0 { 9000 } else { -9000 })).collect();
+        pcm[50 * 32000..50 * 32000 + 3200].fill(0);
+        assert!(pieces(&[], &pcm).is_empty());
+        // Padded, and talk a second apart joined; five seconds apart kept apart.
+        assert_eq!(pieces(&[(10.0, 12.0, 1), (13.0, 14.0, 2), (19.0, 20.0, 1)], &pcm), vec![(9.75, 14.25), (18.75, 20.25)]);
+        // Joining would pass 30 s: the next piece starts where the last ends.
+        assert_eq!(pieces(&[(0.0, 20.0, 1), (21.0, 35.0, 2)], &pcm), vec![(0.0, 20.25), (20.25, 35.25)]);
+        // One voice talking 75 s: cut at the dip (its middle, 50.05 s); with none, at the
+        // first of the quietest spots in the last third.
+        assert_eq!(pieces(&[(25.0, 99.0, 1)], &pcm), vec![(24.75, 50.05), (50.05, 70.1), (70.1, 99.25)]);
+    }
+
+    #[test]
+    fn the_sound_is_found_after_any_other_chunk() {
+        let mut wav = b"RIFF\0\0\0\0WAVELIST\x03\0\0\0abc\0".to_vec();
+        wav.extend(b"data\x04\0\0\0\x01\x02\x03\x04junk");
+        assert_eq!(samples(&wav), Some(&[1u8, 2, 3, 4][..]));
+        assert_eq!(samples(b"RIFF\0\0\0\0WAVE"), None);
     }
 
     #[test]
@@ -451,7 +559,7 @@ mod tests {
         // Words the engine could not time: kept whole at the piece's start.
         mp_save::save(dir.join("mic-002.json"), r#"{"text": "c d", "words": []}"#).unwrap();
         mp_save::save(dir.join("mic.csv"), "mic-000.wav,0.000000,600.512000\nmic-001.wav,600.512000,700.000000\nmic-002.wav,700.000000,710.000000\n").unwrap();
-        let got = track_words(&dir.join("mic.csv"), &dir).unwrap();
+        let got = track_words(&read_list(&dir.join("mic.csv")).unwrap(), &dir).unwrap();
         fs::remove_dir_all(&dir).unwrap();
         let labelled = |t, s, e, n| Word { who: Some((n, 1)), ..w(t, s, e) };
         assert_eq!(got, vec![labelled("a", 1.0, 1.5, 0), labelled("b", 602.512, 603.012, 1), w("c d", 700.0, 710.0)]);
