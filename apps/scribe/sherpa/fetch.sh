@@ -2,17 +2,19 @@
 # Fetches what mp-scribe's voice prints need (Scribe plan step 4): sherpa-onnx's own
 # ready-made Linux library (libsherpa-onnx-c-api.so and the libonnxruntime.so it finds
 # beside it through its RPATH $ORIGIN), release v2.0.3 (2026-11-22), Apache-2.0, the
-# build without speech synthesis; and the voice model, WeSpeaker's ResNet293-LM
-# (VoxCeleb, the lowest error in WeSpeaker's own table: vox1-O EER 0.532%), as sherpa-onnx
-# publishes it (its release tag is spelled `speaker-recongition-models`). Both land in out/
+# build without speech synthesis; and the voice model, 3D-Speaker's ERes2Net (VoxCeleb), as
+# sherpa-onnx publishes it (its release tag is spelled `speaker-recongition-models`): picked
+# 2026-12-06 by test, not by the makers' tables. On his Discord clip's clean lines,
+# WeSpeaker's ResNet293-LM (first in its makers' table) put 30% of friend pairs wrong,
+# ERes2Net 2%; on the meetings (one person on two days) 11% vs 5%; at half the memory. Both land in out/
 # beside this script, where build.rs and mp-scribe look: run this once before the first
 # build. Each file is pinned by the SHA-256 GitHub lists for it; a second run with this
 # script unchanged does nothing. x86_64 only.
 set -eu
 V=2.0.3
 LIB_SHA=7e8dcc277dfab8efdb4a3461df46983fa565a95313732ecb4ae1682f0b3ff58d
-MODEL=wespeaker_en_voxceleb_resnet293_LM.onnx
-MODEL_SHA=f65dbc820e534eef64ae12d1e289e20244d60e60f7f00d7b092092b1c458be2e
+MODEL=3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx
+MODEL_SHA=c4947caf150b8502fdd75bbe4089b971ab1ec42e90ee3ba547faca2cde44d9ee
 HERE=$(dirname "$(realpath "$0")")
 OUT=$HERE/out
 if [ "$(cat "$OUT/fetched" 2>/dev/null)" = "$LIB_SHA $MODEL_SHA" ]; then
