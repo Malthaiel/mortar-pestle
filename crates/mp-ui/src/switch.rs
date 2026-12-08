@@ -124,11 +124,17 @@ const TICK_LINE: f32 = 2.0;
 /// box `TICK` square, corners 2; not ticked a 2 line, `on_surface_variant` (`on_surface`
 /// pointed at or held); ticked `primary` with `check` in `on_primary` at its size. With
 /// `on`, pressable as a switch (sent on a release over it) anywhere in the 40 circle
-/// round it, no patch drawn there (the calendar's tasks); `None` only shows (Notes'
-/// page). Its colour changes at once and the check shows whole: Compose eases the face and
-/// draws the check in, not copied (the check is Boxicons', a picture, not a line).
+/// round it, no patch drawn there (the calendar's tasks); `None` only shows (a page's
+/// details). Its colour changes at once and the check shows whole: Compose eases the face
+/// and draws the check in, not copied (the check is Boxicons', a picture, not a line).
 pub fn tick<'a, M: Clone + 'a>(done: bool, check: &Pair, on: Option<M>, c: &Colours) -> Element<'a, M> {
-    Element::new(Tick { done, check: check.tinted(TICK as u32, c.on_primary), on, colours: *c })
+    tick_room(done, check, on, c, LAYER)
+}
+
+/// `tick` pressable in a circle `room` across, where its rows stand closer than 40 and
+/// the circles would meet (one press flipping two): a page's list items, 26.4 apart.
+pub fn tick_room<'a, M: Clone + 'a>(done: bool, check: &Pair, on: Option<M>, c: &Colours, room: f32) -> Element<'a, M> {
+    Element::new(Tick { done, check: check.tinted(TICK as u32, c.on_primary), on, colours: *c, room })
 }
 
 struct Tick<M> {
@@ -136,6 +142,7 @@ struct Tick<M> {
     check: picture::Handle,
     on: Option<M>,
     colours: Colours,
+    room: f32,
 }
 
 #[derive(Default)]
@@ -145,9 +152,9 @@ struct Held {
 }
 
 impl<M> Tick<M> {
-    /// The pointer within `LAYER`'s circle (the box's press room).
+    /// The pointer within the box's press room, a circle `room` across.
     fn over(&self, bounds: Rectangle, cursor: mouse::Cursor) -> bool {
-        self.on.is_some() && cursor.position().is_some_and(|p| p.distance(bounds.center()) <= LAYER / 2.0)
+        self.on.is_some() && cursor.position().is_some_and(|p| p.distance(bounds.center()) <= self.room / 2.0)
     }
 }
 

@@ -68,6 +68,14 @@ struct Edit {
     whole: String,
 }
 
+impl Edit {
+    /// A place on the page as drawn as a place on the drive: one after the words typed in
+    /// moves on by what they changed.
+    fn on_drive(&self, at: usize) -> usize {
+        if at >= self.start + self.drawn { at - self.drawn + self.saved.len() } else { at }
+    }
+}
+
 /// The words being typed in: one at a time, so one name (its keys asked for on a click).
 pub fn typing() -> iced::widget::Id {
     iced::widget::Id::new("mp-ui-page-typing")
@@ -161,6 +169,33 @@ impl Reading {
                     return (Task::none(), Some(Act::Saved));
                 }
             }
+            // A list tick (piece D, the plan's decision 7): flipped in the file, only if the
+            // file is still the page as drawn (as typing left it, while typing: the tick
+            // stood outside the words typed in, so typing goes on, Obsidian's).
+            Act::Tick(at) => {
+                // Its press made no `Down`: the let go's `Up` is no click to type with.
+                self.held = None;
+                let (known, at) = match &self.edit {
+                    Some(e) => (e.whole.as_str(), e.on_drive(at)),
+                    None => (page.source.as_str(), at),
+                };
+                match flip(known, &page.path, at) {
+                    Ok(whole) => {
+                        if let Some(e) = self.edit.as_mut() {
+                            // A letter of more than a byte made one (`[✓]`): what follows
+                            // it moves back by as much (never below it).
+                            if at < e.start {
+                                e.start = e.start + whole.len() - e.whole.len();
+                            }
+                            e.whole = whole;
+                        }
+                    }
+                    Err(why) => eprintln!("mp-ui: ticking on {}: {why}", page.path.display()),
+                }
+                // The typing box lost its keys to the press (any press outside it does).
+                let keys = if self.edit.is_some() { iced::widget::operation::focus(typing()) } else { Task::none() };
+                return (keys, Some(Act::Saved));
+            }
             Act::Saved => {}
             Act::Name(words) => {
                 if self.name.is_some() {
@@ -181,8 +216,7 @@ impl Reading {
         if let Some(b) = &behind
             && start >= b.start + b.drawn
         {
-            let moved = |at: usize| at - b.drawn + b.saved.len();
-            (start, end) = (moved(start), moved(end));
+            (start, end) = (b.on_drive(start), b.on_drive(end));
         }
         let disk = std::fs::read_to_string(&page.path).unwrap_or_else(|_| page.source.clone());
         let (start, end) = (start.min(disk.len()), end.min(disk.len()));
@@ -312,6 +346,21 @@ fn save(e: &mut Edit, path: &std::path::Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Flips the tick whose letter is at `at`: a space (or tab) made `x`, any other letter a
+/// space. Refused unless the page on the drive is `known`, the page its tick was read
+/// from. The page as saved.
+fn flip(known: &str, path: &std::path::Path, at: usize) -> Result<String, String> {
+    let disk = std::fs::read_to_string(path).map_err(|why| why.to_string())?;
+    if disk != known {
+        return Err("the page changed meanwhile".into());
+    }
+    let letter = disk.get(at..).and_then(|s| s.chars().next()).ok_or("no tick there")?;
+    let to = if letter.is_whitespace() { "x" } else { " " };
+    let whole = format!("{}{to}{}", &disk[..at], &disk[at + letter.len_utf8()..]);
+    mp_save::save(path, &whole).map_err(|why| why.to_string())?;
+    Ok(whole)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -341,6 +390,25 @@ mod tests {
         save(&mut e, &path).unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "# A\n\nother\n\nmore");
         assert_eq!(e.start, 12);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_tick_flips_only_on_the_page_drawn() {
+        let dir = std::env::temp_dir().join(format!("mp-ui-tick-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("p.md");
+        let page = "- [ ] a\n- [x] b\n- [~] c\n";
+        mp_save::save(&path, page).unwrap();
+        let page = flip(page, &path, 3).unwrap();
+        let page = flip(&page, &path, 11).unwrap();
+        let page = flip(&page, &path, 19).unwrap();
+        assert_eq!(page, "- [x] a\n- [ ] b\n- [ ] c\n");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), page);
+        // Changed on the drive since: refused, the page as it is.
+        mp_save::save(&path, "- [ ] a\nnew\n").unwrap();
+        assert!(flip(&page, &path, 3).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "- [ ] a\nnew\n");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

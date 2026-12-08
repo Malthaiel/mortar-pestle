@@ -93,7 +93,9 @@ pub enum Block {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Item {
-    pub tick: Option<bool>,
+    /// A tick: ticked, and the byte of its letter between the brackets in the page's own
+    /// words (what a press flips: `reading`).
+    pub tick: Option<(bool, usize)>,
     pub blocks: Vec<Block>,
 }
 
@@ -145,7 +147,7 @@ pub enum Shown {
 enum Level {
     Quote(Vec<Block>),
     List(Option<u64>, Vec<Item>),
-    Item(Option<bool>, Vec<Block>),
+    Item(Option<(bool, usize)>, Vec<Block>),
     Note(String, Vec<Block>),
 }
 
@@ -182,6 +184,12 @@ struct Reader {
     defined: HashMap<String, Vec<Block>>,
     /// The page-level block being read: its place in the words read (`spans`).
     at: std::ops::Range<usize>,
+    /// The tick being read: its letter's byte in the page's own words.
+    tick_at: usize,
+    /// A tick of Obsidian's own (`[~]`, `custom_tick`) opens the next item: its letter's
+    /// byte; and the words read up to `cut` are the tick's, not the item's.
+    custom: Option<usize>,
+    cut: usize,
 }
 
 /// A page's words read.
@@ -190,10 +198,27 @@ pub fn read(source: &str) -> Doc {
     let options = Options::ENABLE_TABLES | Options::ENABLE_FOOTNOTES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS | Options::ENABLE_MATH | Options::ENABLE_WIKILINKS;
     let mut r = Reader::default();
     let mut depth = 0usize;
-    for (event, range) in Parser::new_ext(&text, options).into_offset_iter() {
+    for (mut event, range) in Parser::new_ext(&text, options).into_offset_iter() {
         // A page-level block starts (or a rule stands alone): the place its block takes.
         if depth == 0 && !matches!(event, Event::End(_)) {
-            r.at = range;
+            r.at = range.clone();
+        }
+        match &mut event {
+            // `[ ]`, after up to 3 spaces.
+            Event::TaskListMarker(_) => r.tick_at = place(&moved, range.start + text[range.clone()].find('[').unwrap_or(0) + 1),
+            Event::Start(Tag::Item) => {
+                if let Some((letter, cut)) = custom_tick(&text[range.start..]) {
+                    r.custom = Some(place(&moved, range.start + letter));
+                    r.cut = range.start + cut;
+                }
+            }
+            Event::Text(t) if range.start < r.cut => {
+                if range.end <= r.cut {
+                    continue;
+                }
+                *t = t.get(r.cut - range.start..).unwrap_or_default().to_string().into();
+            }
+            _ => {}
         }
         match event {
             Event::Start(_) => depth += 1,
@@ -384,7 +409,7 @@ impl Reader {
             }
             Event::TaskListMarker(done) => {
                 if let Some(Level::Item(tick, _)) = self.levels.iter_mut().rev().find(|l| matches!(l, Level::Item(..))) {
-                    *tick = Some(done);
+                    *tick = Some((done, self.tick_at));
                 }
             }
             Event::FootnoteReference(label) => {
@@ -414,7 +439,11 @@ impl Reader {
                 self.flush();
                 self.levels.push(Level::List(start, Vec::new()));
             }
-            Tag::Item => self.levels.push(Level::Item(None, Vec::new())),
+            // Obsidian's own tick (`custom_tick`), found by `read`: ticked.
+            Tag::Item => {
+                let tick = self.custom.take().map(|at| (true, at));
+                self.levels.push(Level::Item(tick, Vec::new()));
+            }
             Tag::FootnoteDefinition(label) => {
                 self.flush();
                 self.levels.push(Level::Note(label.to_string(), Vec::new()));
@@ -922,6 +951,33 @@ fn uncomment(source: &str) -> (std::borrow::Cow<'_, str>, Vec<(usize, usize)>) {
     (out.into(), moved)
 }
 
+/// A list item's first line opening with a tick of Obsidian's own: any one letter but a
+/// space or `x` (pulldown-cmark reads those) in the brackets, "marks it as complete"
+/// (Obsidian's help, Task lists). Its letter's byte in `line`, and the byte after the
+/// tick and the one space or tab past it. As pulldown-cmark's tick (`scan_task_list_marker`):
+/// after the item's mark and its spaces, and ASCII whitespace after the `]`.
+fn custom_tick(line: &str) -> Option<(usize, usize)> {
+    let rest = line.trim_start_matches([' ', '\t']);
+    let rest = match rest.strip_prefix(['-', '*', '+']) {
+        Some(r) => r,
+        None => {
+            let d = rest.trim_start_matches(|c: char| c.is_ascii_digit());
+            if d.len() == rest.len() {
+                return None;
+            }
+            d.strip_prefix(['.', ')'])?
+        }
+    };
+    let after = rest.trim_start_matches([' ', '\t']);
+    let mut chars = after.strip_prefix('[').filter(|_| after.len() < rest.len())?.chars();
+    let letter = chars.next().filter(|c| !c.is_whitespace() && !matches!(c, 'x' | 'X' | ']'))?;
+    let past = chars.as_str().strip_prefix(']')?;
+    let end = past.chars().next().filter(char::is_ascii_whitespace)?;
+    let at = line.len() - after.len() + 1;
+    let cut = at + letter.len_utf8() + 1 + if matches!(end, ' ' | '\t') { 1 } else { 0 };
+    Some((at, cut))
+}
+
 /// A place in the words read (comments taken out, `uncomment`) as a place in the page's own.
 fn place(moved: &[(usize, usize)], at: usize) -> usize {
     match moved.partition_point(|&(o, _)| o <= at) {
@@ -984,10 +1040,41 @@ mod tests {
     }
 
     #[test]
+    fn ticks_know_their_letter() {
+        let page = "- [ ] open\n%%a hidden note%%\n\n1. [X] big\n   - [x] in\n\n> - [~] squiggle\n\n- [✓] mark\n- [~]word\n- [?]\n";
+        let d = read(page);
+        let mut ticks = Vec::new();
+        fn walk(blocks: &[Block], out: &mut Vec<(bool, usize, String)>) {
+            for b in blocks {
+                match b {
+                    Block::List { items, .. } => {
+                        for i in items {
+                            let first = i.blocks.first().map(|b| runs(b).iter().map(|x| x.0.clone()).collect()).unwrap_or_default();
+                            if let Some((done, at)) = i.tick {
+                                out.push((done, at, first));
+                            }
+                            walk(&i.blocks, out);
+                        }
+                    }
+                    Block::Quote(inner) | Block::Callout { blocks: inner, .. } => walk(inner, out),
+                    _ => {}
+                }
+            }
+        }
+        walk(&d.blocks, &mut ticks);
+        let letters: Vec<(bool, char, &str)> = ticks.iter().map(|(done, at, words)| (*done, page[*at..].chars().next().unwrap(), words.as_str())).collect();
+        assert_eq!(letters, [(false, ' ', "open"), (true, 'X', "big"), (true, 'x', "in"), (true, '~', "squiggle"), (true, '✓', "mark"), (true, '?', "")]);
+        // `[~]word`: no space after it, so no tick: words.
+        let Block::List { items, .. } = &d.blocks[3] else { panic!() };
+        assert_eq!(items[1].tick, None);
+        assert_eq!(runs(&items[1].blocks[0])[0].0, "[~]word");
+    }
+
+    #[test]
     fn lists_ticks_code_notes_pictures() {
         let d = read("- [x] done\n- [ ] open\n  - inner\n\n```rust\nfn a() {}\n```\nA note[^n].\n\n[^n]: The note.\n\n![[pic.png|300]] ![[Note]]\n");
         let Block::List { items, .. } = &d.blocks[0] else { panic!() };
-        assert_eq!((items[0].tick, items[1].tick), (Some(true), Some(false)));
+        assert_eq!((items[0].tick, items[1].tick), (Some((true, 3)), Some((false, 14))));
         assert!(matches!(items[1].blocks[1], Block::List { .. }));
         assert_eq!(d.blocks[1], Block::Code { text: "fn a() {}".into(), at: 0 });
         assert_eq!(d.notes.len(), 1);

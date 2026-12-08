@@ -221,6 +221,9 @@ pub enum Act {
     Point(usize, usize, bool),
     Down(Option<usize>),
     Up,
+    /// A list item's tick pressed: its letter's byte in `Page::source` (`reading` flips it
+    /// in the file).
+    Tick(usize),
 }
 
 /// A place in the drawn words: the selectable text (draw order) and the byte in it.
@@ -838,7 +841,8 @@ impl Page {
         Column::with_children(items.iter().enumerate().map(|(n, item)| {
             self.gap("\n");
             let (mark, gap): (Element<'a, Act>, f32) = match (item.tick, start) {
-                (Some(done), _) => (crate::switch::tick(done, l.check, None, &c), SPACE_100),
+                // Pressable within its own line: items stand closer than the tick's 40 room.
+                (Some((done, at)), _) => (crate::switch::tick_room(done, l.check, Some(Act::Tick(at)), &c, line), SPACE_100),
                 (None, Some(first)) => (text(format!("{}.", first + n as u64)).size(TITLE).line_height(Pixels(line)).color(c.outline).into(), SPACE_100),
                 (None, None) => {
                     let dot = container(space()).width(bullet).height(bullet).style(move |_| container::Style { background: Some(c.outline.into()), border: border::rounded(CORNER_FULL), ..Default::default() });
@@ -847,7 +851,7 @@ impl Page {
             };
             let mark = container(mark).width(step).height(line).padding(Padding::default().right(gap)).align_x(Alignment::End).align_y(Alignment::Center);
             let room_over = Padding::default().top(item_at(2 * n + 1) - item_at(2 * n)).bottom(item_at(2 * n + 2) - item_at(2 * n + 1));
-            container(row![mark, self.blocks(&item.blocks, room - step, l, item.tick == Some(true), within)]).padding(room_over).into()
+            container(row![mark, self.blocks(&item.blocks, room - step, l, item.tick.is_some_and(|(done, _)| done), within)]).padding(room_over).into()
         }))
         .into()
     }
