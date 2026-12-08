@@ -36,6 +36,9 @@ unsafe extern "C" {
     safe fn engine_mouse_click(x: c_int, y: c_int, mods: u32, button: c_int, up: c_int, clicks: c_int);
     safe fn engine_wheel(x: c_int, y: c_int, mods: u32, dx: c_int, dy: c_int);
     safe fn engine_key(kind: c_int, windows_code: c_int, native_code: c_int, character: u16, mods: u32);
+    safe fn engine_mute(id: c_int, on: c_int);
+    safe fn engine_zoom(id: c_int, bigger: c_int);
+    safe fn engine_can_zoom(id: c_int, bigger: c_int) -> c_int;
 }
 
 /// The engine's modifier bits (CEF's `cef_event_flags_t`).
@@ -90,6 +93,11 @@ pub enum Event {
     Renderer {
         id: Id,
         client: i32,
+    },
+    /// How far the page has loaded, 0 to 1.
+    Loading {
+        id: Id,
+        share: f32,
     },
     /// The page's main scroll: how far down (`y`) and how long it is in all (`full`).
     Scrolled {
@@ -196,6 +204,21 @@ pub fn close(id: Id) {
 pub fn view(width: f32, height: f32, scale: f32) {
     VIEW.set(((width.round() as i32).max(1), (height.round() as i32).max(1), scale));
     engine_resized();
+}
+
+/// Page `id`'s sound off (`on`) or back on.
+pub fn mute(id: Id, on: bool) {
+    engine_mute(id, on as c_int);
+}
+
+/// Page `id` a zoom step bigger or smaller (Chromium keeps it for the site).
+pub fn zoom(id: Id, bigger: bool) {
+    engine_zoom(id, bigger as c_int);
+}
+
+/// Page `id` can zoom that way (Chromium's ends, 25% and 500%).
+pub fn can_zoom(id: Id, bigger: bool) -> bool {
+    engine_can_zoom(id, bigger as c_int) != 0
 }
 
 pub fn dark(on: bool) {
@@ -379,6 +402,11 @@ extern "C" fn mp_sound(id: c_int, frame: *const c_char, on: c_int) {
 #[unsafe(no_mangle)]
 extern "C" fn mp_renderer(id: c_int, client: c_int) {
     said(Event::Renderer { id, client });
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mp_loading(id: c_int, share: f64) {
+    said(Event::Loading { id, share: share as f32 });
 }
 
 #[unsafe(no_mangle)]

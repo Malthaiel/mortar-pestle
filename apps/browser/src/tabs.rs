@@ -25,6 +25,10 @@ pub struct Tab {
     pub left: Instant,
     /// Its frames playing sound (`engine::Event::Sound`).
     pub sound: HashSet<String>,
+    /// Its sound off (the watch face's mute), put back on its page when it wakes.
+    pub muted: bool,
+    /// How far its page has loaded, 0 to 1.
+    pub loading: f32,
     /// Its page's main scroll: how far down and how long.
     pub page_y: f32,
     pub page_full: f32,
@@ -32,7 +36,7 @@ pub struct Tab {
 
 impl Tab {
     pub fn new(address: &str) -> Self {
-        Tab { id: None, address: address.into(), title: String::new(), logo: None, pinned: false, from: None, left: Instant::now(), sound: HashSet::new(), page_y: 0.0, page_full: 0.0 }
+        Tab { id: None, address: address.into(), title: String::new(), logo: None, pinned: false, from: None, left: Instant::now(), sound: HashSet::new(), muted: false, loading: 0.0, page_y: 0.0, page_full: 0.0 }
     }
 
     /// An empty page: the address box shows on it.
@@ -139,9 +143,10 @@ impl Tabs {
         self.shown = follow(self.shown, i, to);
     }
 
-    /// The awake tabs unseen for `SLEEP` and playing no sound, at `now`.
-    pub fn sleepy(&self, now: Instant) -> Vec<usize> {
-        (0..self.list.len()).filter(|&i| i != self.shown && self.list[i].id.is_some() && self.list[i].sound.is_empty() && now.duration_since(self.list[i].left) >= SLEEP).collect()
+    /// The awake tabs unseen for `after` and playing no sound, at `now`: `SLEEP` for the
+    /// sleep check, none for the watch face's "sleep the other tabs".
+    pub fn sleepy(&self, now: Instant, after: Duration) -> Vec<usize> {
+        (0..self.list.len()).filter(|&i| i != self.shown && self.list[i].id.is_some() && self.list[i].sound.is_empty() && now.duration_since(self.list[i].left) >= after).collect()
     }
 
     /// The tabs as saved: a line each, `flags<TAB>address<TAB>title` (`p` pinned, `>` shown).
@@ -249,8 +254,9 @@ mod tests {
         }
         t.list[2].sound.insert("f".into());
         t.list[3].id = None;
-        assert_eq!(t.sleepy(later), vec![1]);
-        assert!(t.sleepy(then).is_empty());
+        assert_eq!(t.sleepy(later, SLEEP), vec![1]);
+        assert!(t.sleepy(then, SLEEP).is_empty());
+        assert_eq!(t.sleepy(then, Duration::ZERO), vec![1]);
     }
 
     #[test]

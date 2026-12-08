@@ -9,6 +9,9 @@
 //! then 12 on, the name over a second line (Settings: the page's note; the browser: a tab's
 //! numbers). A row with no second line (his ask: the browser's asleep tabs) has 8 over and
 //! under instead of 16 and the same circle, so the pictures line up down a list of both.
+//! `bare`: the same rows with no face at all (his tries 2026-12-08, the browser's tabs): the
+//! pick's circle `primary` instead (the watch face's lit tool; Material's rail marks the pick
+//! behind its icon), the words as any row's (his rule: never accent words).
 
 use iced::widget::{Column, Text, column, container, text};
 use iced::{Alignment, Color, Element, Length, Padding, border};
@@ -36,9 +39,9 @@ pub fn ink(lit: bool, c: &Colours) -> (Color, Color) {
     if lit { (c.on_primary, c.on_primary) } else { (c.on_surface, c.on_surface_variant) }
 }
 
-/// The picture's ink on its circle.
-pub fn picture_ink(c: &Colours) -> Color {
-    c.on_surface
+/// The picture's ink on its circle; `lit`: a bare row's picked circle (`primary`).
+pub fn picture_ink(lit: bool, c: &Colours) -> Color {
+    if lit { c.on_primary } else { c.on_surface }
 }
 
 /// A row's name, on one line (cut at the row's end).
@@ -55,7 +58,19 @@ pub fn note<'a>(words: impl text::IntoFragment<'a>, lit: bool, c: &Colours) -> T
 /// `lit` the pick, `on` its press.
 #[allow(clippy::too_many_arguments)]
 pub fn row<'a, M: 'a>(picture: impl Into<Element<'a, M>>, top: impl Into<Element<'a, M>>, second: Option<Element<'a, M>>, i: usize, n: usize, lit: bool, on: Option<M>, c: &Colours) -> Press<'a, M> {
-    let ground = c.secondary_container;
+    made(picture, top, second, lit, on, c, Some(press::joined(i, n, CORNER_EXTRA_SMALL)))
+}
+
+/// A row bare on the frame (his tries 2026-12-08, the browser's tabs): no face, the pick's
+/// circle `primary`; every row round, so the hover and press layers are round too. Its words
+/// take `ink(false, ..)` and a letter in the pick's circle `picture_ink(true, ..)`.
+pub fn bare<'a, M: 'a>(picture: impl Into<Element<'a, M>>, top: impl Into<Element<'a, M>>, second: Option<Element<'a, M>>, lit: bool, on: Option<M>, c: &Colours) -> Press<'a, M> {
+    made(picture, top, second, lit, on, c, None)
+}
+
+/// A row; `joined`: its corners in the group (none: bare, no face).
+fn made<'a, M: 'a>(picture: impl Into<Element<'a, M>>, top: impl Into<Element<'a, M>>, second: Option<Element<'a, M>>, lit: bool, on: Option<M>, c: &Colours, joined: Option<[f32; 4]>) -> Press<'a, M> {
+    let ground = if lit && joined.is_none() { c.primary } else { c.secondary_container };
     let dot = container(picture).center(circle()).style(move |_| container::Style { background: Some(ground.into()), border: border::rounded(CORNER_FULL), ..Default::default() });
     let one = second.is_none();
     let words: Column<'a, M> = match second {
@@ -63,8 +78,13 @@ pub fn row<'a, M: 'a>(picture: impl Into<Element<'a, M>>, top: impl Into<Element
         None => column![top.into()],
     };
     let inside = iced::widget::row![dot, container(words).width(Length::Fill).clip(true)].spacing(SPACE_150).align_y(Alignment::Center).width(Length::Fill);
-    let rest = if lit { [CORNER_EXTRA_LARGE_INCREASED; 4] } else { press::joined(i, n, CORNER_EXTRA_SMALL) };
-    let look = Look { face: if lit { c.primary } else { c.surface_container_high }, words: ink(lit, c).0, rest, held: Some([CORNER_MEDIUM; 4]) };
+    let rest = joined.filter(|_| !lit).unwrap_or([CORNER_EXTRA_LARGE_INCREASED; 4]);
+    let (face, words) = match joined {
+        None => (Color::TRANSPARENT, ink(false, c).0),
+        Some(_) if lit => (c.primary, ink(true, c).0),
+        Some(_) => (c.surface_container_high, ink(false, c).0),
+    };
+    let look = Look { face, words, rest, held: Some([CORNER_MEDIUM; 4]) };
     let tall = if one { SPACE_100 } else { SPACE_200 };
     press::button(inside, look, on).padding(Padding { top: tall, bottom: tall, left: SPACE_200, right: SPACE_200 })
 }

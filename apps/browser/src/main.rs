@@ -10,7 +10,10 @@
 //! (`page`), so the address box draws over the page. Every engine detail lives in
 //! `engine` (the seam). Step 3: many tabs (`tabs`), one page each while awake; pinned
 //! ones as logo buttons over the rest; Ctrl+T / W / Shift+T / Tab / 1-9 / S, a middle
-//! click closes, a right click pins or closes.
+//! click closes, a right click pins or closes. Over them the watch face (`mp_ui::face`,
+//! Side List Look plan, his picks 2026-12-08): the shown tab's less-common tools on its
+//! ring, what the browser costs round its edge.
+mod brands;
 mod engine;
 mod keys;
 mod meter;
@@ -164,9 +167,9 @@ struct Browser {
     stat_pictures: [Pair; 4],
 }
 
-/// A tab's numbers' pictures, in its second line's ink (`rail::ink`).
+/// A tab's numbers' pictures, in its second line's ink (`rail::ink`; a bare row's words never light).
 fn stat_pictures(c: &Colours) -> [Pair; 4] {
-    [pic!("bx-chip"), pic!("bx-tachometer"), pic!("bx-moon"), pic!("bx-volume-full")].map(|d| Pair::new(d, ICON_SM, rail::ink(false, c).1, rail::ink(true, c).1))
+    [pic!("bx-chip"), pic!("bx-tachometer"), pic!("bx-moon"), pic!("bx-volume-full")].map(|d| Pair::new(d, ICON_SM, rail::ink(false, c).1, rail::ink(false, c).1))
 }
 
 /// Each number's slot: as wide as the widest its format writes (so the numbers never shift),
@@ -178,6 +181,12 @@ fn slots() -> [f32; 3] {
         let all: [Box<dyn Iterator<Item = String>>; 3] = [Box::new(sizes), Box::new((0..=100).map(|p| format!("{p}%"))), Box::new((0..=10).map(|m| format!("{m}m")))];
         all.map(|set| words::width(&face::widest(set), SMALL).ceil())
     })
+}
+
+/// The widest tab count the pill shows (0 to 999), so one size fits every count.
+fn widest_count() -> &'static str {
+    static WIDEST: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    WIDEST.get_or_init(|| face::widest((0..1000).map(|n| n.to_string())))
 }
 
 /// A tab's numbers' line at its widest: each picture, 4, its slot; 8 between.
@@ -213,6 +222,12 @@ enum Message {
     /// A tab held to drag (the lifted copy draws it), then dropped at a new place.
     Lifted,
     Moved(usize, usize),
+    /// The watch face's tools: every other tab to sleep, the shown tab's sound off or on,
+    /// its zoom a step bigger (`true`) or smaller, its address copied.
+    SleepOthers,
+    Mute,
+    Zoom(bool),
+    Copy,
 }
 
 impl Browser {
@@ -287,6 +302,9 @@ impl Browser {
         if tab.id.is_none() {
             let url = if tab.blank() { "about:blank".to_string() } else { tab.address.clone() };
             tab.id = engine::open(&url);
+            if let Some(id) = tab.id.filter(|_| tab.muted) {
+                engine::mute(id, true);
+            }
         }
         if let Some(id) = tab.id {
             engine::show(id);
@@ -340,14 +358,19 @@ impl Browser {
         }
     }
 
-    /// Awake tabs unseen for `tabs::SLEEP` and quiet: their pages close, their places stay.
+    /// Awake tabs unseen for `tabs::SLEEP` and quiet sleep.
     fn naps(&mut self) {
         let now = Instant::now();
         if now.duration_since(self.nap_checked) < NAP_CHECK {
             return;
         }
         self.nap_checked = now;
-        for i in self.tabs.sleepy(now) {
+        self.sleep(self.tabs.sleepy(now, tabs::SLEEP));
+    }
+
+    /// Tabs `which` sleep: their pages close, their places stay.
+    fn sleep(&mut self, which: Vec<usize>) {
+        for i in which {
             let tab = &mut self.tabs.list[i];
             if let Some(id) = tab.id.take() {
                 engine::close(id);
@@ -427,6 +450,11 @@ impl Browser {
                     }
                 }
             }
+            E::Loading { id, share } => {
+                if let Some(i) = at(&self.tabs, id) {
+                    self.tabs.list[i].loading = share;
+                }
+            }
             E::Renderer { id, client } => {
                 self.renderers.entry(id).or_default().insert(client);
             }
@@ -493,6 +521,20 @@ impl Browser {
                 }
                 self.menu = None;
             }
+            Message::SleepOthers => self.sleep(self.tabs.sleepy(Instant::now(), Duration::ZERO)),
+            Message::Mute => {
+                let tab = self.tabs.shown_mut();
+                tab.muted = !tab.muted;
+                if let Some(id) = tab.id {
+                    engine::mute(id, tab.muted);
+                }
+            }
+            Message::Zoom(bigger) => {
+                if let Some(id) = self.tabs.shown().id {
+                    engine::zoom(id, bigger);
+                }
+            }
+            Message::Copy => return iced::clipboard::write(self.tabs.shown().address.clone()),
             Message::Lifted => {}
             Message::Moved(from, to) => {
                 let pins = self.tabs.pins();
@@ -717,8 +759,56 @@ impl Browser {
         layers.into()
     }
 
-    /// The tabs' card: the pinned ones as logo buttons (Material's icon buttons, a bar a
-    /// row), then the rest as Settings' side list rows, held and dragged into order.
+    /// A tab's site logo in one colour (`brands`), in its circle's ink (the pick's `primary`
+    /// one too); a pinned square tints it its own way. Drawn once and kept (`Pair::kept`).
+    /// shortcut: the kept store empties past 256 pictures (about 60 different sites open);
+    /// give the browser its own store if that many show.
+    fn brand(&self, t: &Tab) -> Option<Pair> {
+        let c = &self.colours;
+        brands::find(&t.address).map(|data| Pair::kept(data, ICON_LG, rail::picture_ink(false, c), rail::picture_ink(true, c)))
+    }
+
+    /// The shown tab's tools on the watch face's ring (his picks 2026-12-08): pin it (lit
+    /// while pinned), sleep the other tabs (greyed when none can), its sound off (lit while
+    /// off), zoom in and out (greyed at Chromium's ends), copy its address (greyed on a new tab).
+    fn tools(&self) -> Vec<face::Tool<Message>> {
+        let (i, shown) = (self.tabs.shown, self.tabs.shown());
+        let zoom = |bigger| shown.id.filter(|id| engine::can_zoom(*id, bigger)).map(|_| Message::Zoom(bigger));
+        let tool = |mark, lit, on| face::Tool { mark, lit, on };
+        vec![
+            tool(pic!("bx-pin"), shown.pinned, Some(Message::Pin(i, !shown.pinned))),
+            tool(pic!("bx-moon"), false, (!self.tabs.sleepy(Instant::now(), Duration::ZERO).is_empty()).then_some(Message::SleepOthers)),
+            tool(pic!("bx-volume-mute"), shown.muted, Some(Message::Mute)),
+            tool(pic!("bx-plus-circle"), false, zoom(true)),
+            tool(pic!("bx-minus-circle"), false, zoom(false)),
+            tool(pic!("bx-link"), false, (!shown.blank()).then_some(Message::Copy)),
+        ]
+    }
+
+    /// The watch face's edge (his picks 2026-12-08): the browser's memory (its share of what
+    /// every program uses), its processor, the shown page's loading, the tabs awake of all;
+    /// one not read yet greyed. The pill: the tabs open.
+    fn dial(&self) -> face::Face<Message> {
+        let gauge = |mark, read: Option<(f32, String)>| {
+            let (share, words) = read.map_or((None, "-".to_string()), |(s, w)| (Some(s), w));
+            face::Gauge { mark, share, words }
+        };
+        let all = self.meter.all();
+        let (n, loading) = (self.tabs.list.len(), self.tabs.shown().loading);
+        let awake = self.tabs.list.iter().filter(|t| t.id.is_some()).count();
+        let gauges = [
+            gauge(pic!("bx-chip"), all.map(|(m, of, _)| (of, meter::size(m)))),
+            gauge(pic!("bx-tachometer"), all.map(|(.., cpu)| (cpu, meter::percent(cpu)))),
+            gauge(pic!("bx-loader-lines"), Some((loading, meter::percent(loading)))),
+            gauge(pic!("bx-bolt"), Some((awake as f32 / n as f32, format!("{awake}/{n}")))),
+        ];
+        let pill = face::Pill { mark: pic!("bx-tabs"), words: n.to_string(), widest: widest_count() };
+        face::face(self.tools(), gauges, pill, self.colours)
+    }
+
+    /// The tabs' card: the watch face on top, then the pinned tabs as logo buttons
+    /// (Material's icon buttons, a bar a row), then the rest as Settings' side list rows,
+    /// held and dragged into order.
     fn side(&self) -> Element<'_, Message> {
         let c = self.colours;
         let (pins, shown) = (self.tabs.pins(), self.tabs.shown);
@@ -730,9 +820,10 @@ impl Browser {
                     .enumerate()
                     .map(|(k, t)| {
                         let i = r * PINS + k;
-                        let item = match &t.logo {
-                            Some(logo) => bar::logo(logo.clone(), Some(Message::Pick(i))),
-                            None => bar::words(t.letter().to_uppercase().to_string(), Some(Message::Pick(i))),
+                        let item = match (self.brand(t), &t.logo) {
+                            (Some(pair), _) => bar::picture(&pair, Some(Message::Pick(i))),
+                            (None, Some(logo)) => bar::logo(logo.clone(), Some(Message::Pick(i))),
+                            (None, None) => bar::words(t.letter().to_uppercase().to_string(), Some(Message::Pick(i))),
                         };
                         item.wrap(move |face| mouse_area(face).on_middle_press(Message::Close(i)).on_right_press(Message::Menu(Some(i))).into())
                     })
@@ -745,24 +836,24 @@ impl Browser {
         // till one comes) in the circle, its name, the speaker while it plays; an awake tab's
         // numbers under it (memory, processor, minutes till it sleeps), an asleep one on one line.
         let now = Instant::now();
-        let n = self.tabs.list.len() - pins;
         let rows = self.tabs.list[pins..].iter().enumerate().map(|(k, t)| {
             let i = pins + k;
             let lit = i == shown;
-            let picture: Element<'_, Message> = match &t.logo {
-                Some(logo) => image(logo.clone()).width(ICON_LG as f32).height(ICON_LG as f32).into(),
-                None => text(t.letter().to_uppercase().to_string()).size(BODY).color(rail::picture_ink(&c)).into(),
+            let picture: Element<'_, Message> = match (self.brand(t), &t.logo) {
+                (Some(pair), _) => image(pair.get(lit)).width(ICON_LG as f32).height(ICON_LG as f32).into(),
+                (None, Some(logo)) => image(logo.clone()).width(ICON_LG as f32).height(ICON_LG as f32).into(),
+                (None, None) => text(t.letter().to_uppercase().to_string()).size(BODY).color(rail::picture_ink(lit, &c)).into(),
             };
             let p = &self.stat_pictures;
-            let mark = |pair: &Pair| image(pair.get(lit)).width(ICON_SM as f32).height(ICON_SM as f32);
-            let mut top = row![rail::name(t.name(), lit, &c)].spacing(SPACE_50).align_y(Alignment::Center);
+            let mark = |pair: &Pair| image(pair.get(false)).width(ICON_SM as f32).height(ICON_SM as f32);
+            let mut top = row![rail::name(t.name(), false, &c)].spacing(SPACE_50).align_y(Alignment::Center);
             if !t.sound.is_empty() {
                 top = top.push(mark(&p[3]));
             }
             let second = t.id.map(|id| {
                 let stat = self.stats.get(&id);
                 let [w_mem, w_cpu, w_min] = slots();
-                let slot = |pair: &Pair, words: String, w: f32| row![mark(pair), container(rail::note(words, lit, &c)).width(w)].spacing(SPACE_50).align_y(Alignment::Center);
+                let slot = |pair: &Pair, words: String, w: f32| row![mark(pair), container(rail::note(words, false, &c)).width(w)].spacing(SPACE_50).align_y(Alignment::Center);
                 let dash = || "-".to_string();
                 let mut line = row![slot(&p[0], stat.map_or_else(dash, |s| meter::size(s.0)), w_mem), slot(&p[1], stat.map_or_else(dash, |s| meter::percent(s.1)), w_cpu),].spacing(SPACE_100).align_y(Alignment::Center);
                 // Minutes till it sleeps: never for the shown one or one playing sound.
@@ -772,13 +863,15 @@ impl Browser {
                 }
                 Element::from(line)
             });
-            let face = rail::row(picture, top, second, k, n, lit, Some(Message::Pick(i)), &c).shared();
+            // Bare on the frame, no face; the pick's circle accent (his tries 2026-12-08).
+            let face = rail::bare(picture, top, second, lit, Some(Message::Pick(i)), &c).shared();
             mouse_area(face).on_middle_press(Message::Close(i)).on_right_press(Message::Menu(Some(i))).into()
         });
         let list = Reorder::new(rows.collect()).spacing(rail::BETWEEN).lift(c.primary, CORNER_MEDIUM, drag::ROW_LEVEL).on_drag(|_| Message::Lifted, Message::Moved);
         parts = parts.push(scroll::list(list, c).height(Length::Fill));
-        // Straight on the window's frame, no card (his ask 2026-12-08, every app's side list).
-        container(parts).width(side_width()).height(Length::Fill).into()
+        // Straight on the window's frame, no card (his ask 2026-12-08, every app's side list);
+        // the face fills the column's width, the window edge's gap under it (as in Files).
+        container(column![self.dial(), parts].spacing(drawer::PAD)).width(side_width()).height(Length::Fill).into()
     }
 }
 

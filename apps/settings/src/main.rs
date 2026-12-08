@@ -122,7 +122,7 @@ const SLIDER: f32 = 240.0;
 /// `apps/settings/assets/README.md`).
 fn page_pictures(c: &Colours) -> [Pair; 6] {
     let svgs: [&'static [u8]; 6] = [pic!("bx-image"), pic!("bx-keyboard"), pic!("bx-desktop"), pic!("bx-sidebar"), pic!("bx-microphone"), pic!("bx-globe")];
-    let ink = rail::picture_ink(c);
+    let ink = rail::picture_ink(false, c);
     svgs.map(|d| Pair::new(d, ICON_LG, ink, ink))
 }
 

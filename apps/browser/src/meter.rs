@@ -4,9 +4,9 @@
 //! `/proc/<pid>/status` (`queued_request_dispatcher.cc` `CalculatePrivateFootprintKb`, read
 //! 2026-12-08): two lines, no walk of the page tables. Processor: the `utime + stime` change
 //! over the wall time, as a share of every core. A page process is found by the number the
-//! browser gives it, `--renderer-client-id`, on its command line (the engine tells which
-//! tab each one draws for: `engine::Event::Renderer`), as the sandbox gives it process
-//! numbers of its own.
+//! browser gives it, `--renderer-client-id`, which it takes as its name (`page <number>`,
+//! `cef/engine.c`; the engine tells which tab each one draws for: `engine::Event::Renderer`),
+//! as the sandbox gives it process numbers of its own and its command line is the zygote's.
 
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -28,6 +28,8 @@ pub struct Meter {
     at: Option<Instant>,
     /// Each process's last reading: private memory in bytes, share of all cores.
     now: HashMap<u32, (u64, f32)>,
+    /// The memory every program used at the last reading (`used`).
+    used: Option<u64>,
 }
 
 impl Meter {
@@ -45,14 +47,19 @@ impl Meter {
         let mut seen = HashSet::new();
         let mut todo = vec![std::process::id()];
         self.now.clear();
+        self.used = std::fs::read_to_string("/proc/meminfo").ok().and_then(|s| used(&s));
         while let Some(pid) = todo.pop() {
             if !seen.insert(pid) {
                 continue;
             }
             let p = self.known.entry(pid).or_insert_with(|| {
-                let (kind, client) = std::fs::read(format!("/proc/{pid}/cmdline")).map(|c| kind(&c)).unwrap_or_default();
-                Proc { client, parent: !matches!(kind.as_deref(), Some("renderer" | "gpu-process" | "utility")), ticks: None }
+                let kind = std::fs::read(format!("/proc/{pid}/cmdline")).ok().and_then(|c| kind(&c));
+                Proc { client: None, parent: !matches!(kind.as_deref(), Some("renderer" | "gpu-process" | "utility")), ticks: None }
             });
+            // A page process names itself as its first script starts, maybe after we met it.
+            if p.client.is_none() {
+                p.client = std::fs::read_to_string(format!("/proc/{pid}/comm")).ok().and_then(|n| client(&n));
+            }
             let Some(memory) = std::fs::read_to_string(format!("/proc/{pid}/status")).ok().and_then(|s| footprint(&s)) else { continue };
             let ticks = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok().and_then(|s| busy(&s));
             let share = match (gone, p.ticks, ticks) {
@@ -74,6 +81,14 @@ impl Meter {
         let mine: Vec<_> = self.known.iter().filter(|(_, p)| p.client.is_some_and(|c| clients.contains(&c))).filter_map(|(pid, _)| self.now.get(pid)).collect();
         (!mine.is_empty()).then(|| mine.iter().fold((0, 0.0), |(m, s), (a, b)| (m + a, s + b)))
     }
+
+    /// The whole browser at the last reading: its memory, its share of the memory every
+    /// program uses, its share of all cores (none read yet: `None`).
+    pub fn all(&self) -> Option<(u64, f32, f32)> {
+        let used = self.used.filter(|u| *u > 0 && !self.now.is_empty())?;
+        let (m, s) = self.now.values().fold((0, 0.0), |(m, s), (a, b)| (m + a, s + b));
+        Some((m, m as f32 / used as f32, s))
+    }
 }
 
 /// Every child of `pid`, over all its threads.
@@ -88,23 +103,29 @@ fn clock_ticks() -> f32 {
     (unsafe { libc::sysconf(libc::_SC_CLK_TCK) }).max(1) as f32
 }
 
-/// A Chromium process's `--type` and `--renderer-client-id` from its command line.
-fn kind(cmdline: &[u8]) -> (Option<String>, Option<i32>) {
-    let (mut kind, mut client) = (None, None);
-    for arg in cmdline.split(|&b| b == 0).map(String::from_utf8_lossy) {
-        if let Some(v) = arg.strip_prefix("--type=") {
-            kind = Some(v.to_string());
-        } else if let Some(v) = arg.strip_prefix("--renderer-client-id=") {
-            client = v.parse().ok();
-        }
-    }
-    (kind, client)
+/// A Chromium process's `--type` from its command line.
+fn kind(cmdline: &[u8]) -> Option<String> {
+    cmdline.split(|&b| b == 0).find_map(|a| a.strip_prefix(b"--type=")).map(|v| String::from_utf8_lossy(v).into_owned())
+}
+
+/// A page process's number from its name, `page <number>` (`cef/engine.c`).
+fn client(comm: &str) -> Option<i32> {
+    comm.trim_end().strip_prefix("page ")?.parse().ok()
+}
+
+/// The number after `key` in a `/proc` file of `key  value kB` lines.
+fn kb(text: &str, key: &str) -> Option<u64> {
+    text.lines().find_map(|l| l.strip_prefix(key)).and_then(|v| v.split_whitespace().next()?.parse().ok())
 }
 
 /// `RssAnon + VmSwap` in bytes from `/proc/<pid>/status`.
 fn footprint(status: &str) -> Option<u64> {
-    let kb = |key: &str| status.lines().find_map(|l| l.strip_prefix(key)).and_then(|v| v.split_whitespace().next()?.parse::<u64>().ok());
-    Some((kb("RssAnon:")? + kb("VmSwap:").unwrap_or(0)) * 1024)
+    Some((kb(status, "RssAnon:")? + kb(status, "VmSwap:").unwrap_or(0)) * 1024)
+}
+
+/// The memory every program uses, `MemTotal - MemAvailable` in bytes, from `/proc/meminfo`.
+fn used(meminfo: &str) -> Option<u64> {
+    Some(kb(meminfo, "MemTotal:")?.saturating_sub(kb(meminfo, "MemAvailable:")?) * 1024)
 }
 
 /// `utime + stime` from `/proc/<pid>/stat` (fields 14 and 15; the name may hold spaces).
@@ -141,8 +162,11 @@ mod tests {
     fn reads_proc_lines() {
         assert_eq!(footprint("Name:\tx\nRssAnon:\t  2048 kB\nVmSwap:\t  1024 kB\n"), Some(3 * 1024 * 1024));
         assert_eq!(footprint("RssAnon:\t 10 kB\n"), Some(10 * 1024));
+        assert_eq!(used("MemTotal:       32000 kB\nMemFree:  1 kB\nMemAvailable:   24000 kB\n"), Some(8000 * 1024));
         assert_eq!(busy("42 (mp browser) S 1 2 3 4 5 6 7 8 9 10 70 30 0 0"), Some(100));
-        assert_eq!(kind(b"/x/mp-browser\0--type=renderer\0--renderer-client-id=7\0"), (Some("renderer".into()), Some(7)));
+        assert_eq!(kind(b"/x/mp-browser\0--type=zygote\0--no-sandbox\0"), Some("zygote".into()));
+        assert_eq!(client("page 7\n"), Some(7));
+        assert_eq!(client("mp-browser\n"), None);
     }
 
     #[test]

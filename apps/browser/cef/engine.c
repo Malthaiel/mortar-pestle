@@ -15,6 +15,7 @@
 #include <stdlib.h>
 #include <time.h>
 #include <string.h>
+#include <sys/prctl.h>
 #include "include/cef_api_hash.h"
 #include "include/capi/cef_app_capi.h"
 #include "include/capi/cef_browser_capi.h"
@@ -48,6 +49,7 @@ extern void mp_open(int from, const char *url, int shown);
 extern void mp_logo(int id, const void *rgba, int width, int height);
 extern void mp_sound(int id, const char *frame, int on);
 extern void mp_renderer(int id, int client);
+extern void mp_loading(int id, double share);
 
 // Our objects live as long as the program: reference counts are not kept.
 static void CEF_CALLBACK add_ref(cef_base_ref_counted_t *self) { (void)self; }
@@ -204,6 +206,12 @@ static int CEF_CALLBACK console(cef_display_handler_t *self, cef_browser_t *b, c
     let_go(b);
     cef_string_utf8_clear(&m);
     return ours;
+}
+// How far the page has loaded, 0 to 1 (the tab card's watch face).
+static void CEF_CALLBACK loading(cef_display_handler_t *self, cef_browser_t *b, double share) {
+    (void)self;
+    mp_loading(id_of(b), share);
+    let_go(b);
 }
 // The engine's pointer shapes, cut to the ones the app can show (src/engine.rs `Cursor`).
 static int CEF_CALLBACK cursor(cef_display_handler_t *self, cef_browser_t *b, cef_cursor_handle_t h,
@@ -430,9 +438,13 @@ static void CEF_CALLBACK switches(cef_app_t *self, const cef_string_t *type, cef
 
 // ---- which processes draw a tab (its numbers in the tab card, `src/meter.rs`) ----------
 // Chromium's sandbox gives a page's process process numbers of its own, so each page process
-// names itself by the browser's number for it, its `--renderer-client-id`, which the app
-// finds on that process's command line. Said as each frame's script starts (a frame from
-// another site runs in a process of its own). CEF's C API: a callback owns a reference to
+// tells the browser the browser's number for it, its `--renderer-client-id`, and takes the
+// name `page <number>`, which the app reads from outside (`/proc/<pid>/comm`). Its command
+// line can't tell: a page process is a copy of the zygote and keeps the zygote's (measured
+// 2026-12-08: `--type=zygote`, no number, every one named `mp-browser`). Said as each frame's
+// script starts (a frame from another site runs in a process of its own), on the process's
+// main thread, whose name is the process's; the sandbox lets `PR_SET_NAME` through (Chromium
+// names its own threads with it). CEF's C API: a callback owns a reference to
 // each object it is handed (release it), and an object handed to a call goes with our
 // reference (CEF's `cpptoc_ref_counted.h` Wrap / Unwrap, read 2026-12-08).
 static const char *RENDERER = "mp-renderer";
@@ -454,6 +466,9 @@ static void CEF_CALLBACK context_made(cef_render_process_handler_t *self, cef_br
     }
     if (line) line->base.release(&line->base);
     if (client > 0) {
+        char me[16];
+        snprintf(me, sizeof me, "page %d", client);  // 15 letters at most, the kernel's limit
+        prctl(PR_SET_NAME, me);
         set(&name, RENDERER);
         cef_process_message_t *m = cef_process_message_create(&name);
         cef_list_value_t *args = m->get_argument_list(m);
@@ -536,6 +551,7 @@ int engine_start(int argc, char **argv, const char *folder, int fps, int is_dark
     display.on_cursor_change = cursor;
     display.on_favicon_urlchange = favicon;
     display.on_console_message = console;
+    display.on_loading_progress_change = loading;
     base(&watcher.base, sizeof watcher);
     watcher.on_dev_tools_method_result = answered;
     for (int i = 0; i < PAGES; i++) {
@@ -640,6 +656,22 @@ void engine_show(int id) {
 void engine_close(int id) {
     page_t *p = page_of(id);
     if (p) p->host->close_browser(p->host, 1);
+}
+
+// The tab card's watch face's tools on page `id` (his picks 2026-12-08). Chromium keeps each
+// site's zoom itself and refuses past its ends (`can_zoom`, 25% and 500%).
+void engine_mute(int id, int on) {
+    page_t *p = page_of(id);
+    if (p) p->host->set_audio_muted(p->host, on);
+}
+static cef_zoom_command_t way(int bigger) { return bigger ? CEF_ZOOM_COMMAND_IN : CEF_ZOOM_COMMAND_OUT; }
+void engine_zoom(int id, int bigger) {
+    page_t *p = page_of(id);
+    if (p) p->host->zoom(p->host, way(bigger));
+}
+int engine_can_zoom(int id, int bigger) {
+    page_t *p = page_of(id);
+    return p && p->host->can_zoom(p->host, way(bigger));
 }
 
 // ---- what we tell the shown page (each does nothing while none is shown) ---------------
