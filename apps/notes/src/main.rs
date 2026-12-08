@@ -23,8 +23,8 @@ use mp_ui::measured::measured;
 use mp_ui::page::{self, doc, icons, links};
 use mp_ui::pill::{self, Highlight};
 use mp_ui::seam::{self, Seam};
-use mp_ui::style::{BODY, CORNER_MEDIUM, ICON, ICON_SM, LINE_TIGHT, SPACE_50, SPACE_100, SPACE_150, SPACE_200};
-use mp_ui::{FONT_TTF, MEDIUM, ask, empty, pic, scroll, search, see};
+use mp_ui::style::{BODY, CORNER_MEDIUM, ICON, ICON_SM, LINE_TIGHT, PANEL_PAD, SECTION_GAP, SPACE_50, SPACE_100, SPACE_150, SPACE_200};
+use mp_ui::{FONT_TTF, MEDIUM, ask, card, drawer, empty, pic, scroll, search, see};
 
 use links::{Dest, Index};
 use mp_ui::page::vault as tree;
@@ -80,7 +80,7 @@ fn main() -> iced::Result {
     iced::application(move || Notes::new(start.clone()), Notes::update, Notes::view)
         .title(|_: &Notes| "Notes".to_string())
         .subscription(Notes::subscription)
-        .style(|s: &Notes, _| iced::theme::Style { background_color: s.colours.surface_container, text_color: s.colours.on_surface })
+        .style(|s: &Notes, _| iced::theme::Style { background_color: s.colours.surface, text_color: s.colours.on_surface })
         .settings(iced::Settings { fonts: std::iter::once(FONT_TTF).chain(page::FONTS).map(Into::into).collect(), default_font: MEDIUM, default_text_size: BODY.into(), ..Default::default() })
         // See-through (`transparent`): its grounds fade as windows do (`see::window`), its words stay whole.
         .window(window::Settings { transparent: true, platform_specific: window::settings::PlatformSpecific { application_id: APP_ID.into(), ..Default::default() }, ..Default::default() })
@@ -743,7 +743,13 @@ impl Notes {
 
     fn view(&self) -> Element<'_, Message> {
         let c = self.colours;
-        let body = row![container(self.side()).width(self.seam.width()).height(Length::Fill), self.seam.edge().map(Message::Seam), column![self.top(), self.page()].spacing(SPACE_100).width(Length::Fill)].padding(SPACE_100);
+        // Each part on its own box on the frame, as the strip's menus (his ask 2026-12-07):
+        // the side list, the top row, the page under it; as far from the window's edge as
+        // the side panel's boxes from what shows (his ask: the same gaps on every box).
+        let side = card::section(container(self.side()).padding(SPACE_150).width(self.seam.width()).height(Length::Fill), &c);
+        let top = card::section(container(self.top()).padding(PANEL_PAD).width(Length::Fill), &c);
+        let page = card::section(container(self.page()).padding(scroll::margin()).width(Length::Fill).height(Length::Fill), &c);
+        let body = row![side, self.seam.edge().map(Message::Seam), column![top, page].spacing(SECTION_GAP).width(Length::Fill)].padding(drawer::PAD);
         let mut layers: Vec<Element<'_, Message>> = vec![body.into()];
         if self.menu {
             let items = self.menu_items();
@@ -960,8 +966,8 @@ impl Notes {
             Shown::Nothing => space().into(),
             Shown::Page(p) => {
                 let look = self.reading.look(c, &self.pictures.tick, &self.pictures.copy, &self.pictures.copied);
-                let drawn = container(p.view(&look).map(Message::Page)).padding([0.0, SPACE_200]).width(Length::Fill).align_x(Alignment::Center);
-                scroll::list(drawn, c).id(page_id()).height(Length::Fill).into()
+                let drawn = container(p.view(&look).map(Message::Page)).padding([PANEL_PAD, SPACE_200]).width(Length::Fill).align_x(Alignment::Center);
+                scroll::list(drawn, c).id(page_id()).height(Length::Fill).card(true).into()
             }
             Shown::Picture(h) => container(image(h.clone()).content_fit(ContentFit::ScaleDown)).center(Length::Fill).into(),
             Shown::Unread(why) => container(text(why.as_str()).size(BODY).color(c.on_surface_variant)).center(Length::Fill).into(),
