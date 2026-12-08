@@ -24,10 +24,22 @@ pub enum Primitive {
 
 impl Primitive {
     /// Returns the visible bounds of the [`Primitive`].
+    ///
+    /// M&P: what it paints, not its path: a stroke reaches half its width past the path
+    /// (a miter join further), and smoothing touches 1 more pixel round either. The
+    /// path's bounds alone left the outer half of a moving thick line on screen as a
+    /// trail where it had been (the File Explorer's watch face, filmed 2026-12-08).
     pub fn visible_bounds(&self) -> Rectangle {
-        let bounds = match self {
-            Primitive::Fill { path, .. } => path.bounds(),
-            Primitive::Stroke { path, .. } => path.bounds(),
+        let (bounds, reach) = match self {
+            Primitive::Fill { path, .. } => (path.bounds(), 1.0),
+            Primitive::Stroke { path, stroke, .. } => {
+                let join = if stroke.line_join == tiny_skia::LineJoin::Miter {
+                    stroke.miter_limit.max(1.0)
+                } else {
+                    1.0
+                };
+                (path.bounds(), stroke.width / 2.0 * join + 1.0)
+            }
         };
 
         Rectangle {
@@ -36,5 +48,6 @@ impl Primitive {
             width: bounds.width(),
             height: bounds.height(),
         }
+        .expand(reach)
     }
 }
