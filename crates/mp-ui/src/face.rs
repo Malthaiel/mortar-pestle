@@ -1,7 +1,8 @@
-//! The File Explorer's watch face (Side List Look plan, his pick 2026-12-08 over the music
-//! panel's joined-button stack): Files' less-common tools on a ring the wheel turns (his ask
-//! 2026-12-08, chat 6: the places moved to `bar::Bar::grid` buttons under it); round the edge
-//! four arcs with live numbers, a pill with the last change. Every
+//! The watch face (Side List Look plan, his pick 2026-12-08 over the music panel's
+//! joined-button stack): an app's less-common tools on a ring the wheel turns (his ask
+//! 2026-12-08, chat 6); round the edge four arcs with live numbers, a pill with one number
+//! and its icon. The File Explorer's side column first, then the browser's tab card (his
+//! ask 2026-12-08, chat 7: it moved here for its second user). Every
 //! number is measured off his screenshot of Google's Pixel Watch face video (1920 x 1080,
 //! his 1080p screen) in that picture's dots, the face's middle at 0,0, then his tweaks; the
 //! test page holding them all is the Citadel's `.trash/side-list-ideas-2026-12-07/watch.html`.
@@ -12,10 +13,16 @@
 //! `surface_container_highest`), filled parts `primary` (progress indicator), every icon
 //! `primary` (tonal icon button), words `on_surface`; a tool switched on (hidden files, a
 //! pinned folder) `primary` with an `on_primary` icon, one out of reach `Colours::greyed`.
-//! Lives in Files until a second app wants it (his pick).
 
 use std::sync::{Arc, Mutex, OnceLock};
 
+use crate::colours::Colours;
+use crate::icon::{Outline, outline};
+use crate::motion::{EFFECTS, SPATIAL, Tween};
+use crate::paint::mix;
+use crate::scroll;
+use crate::style::{HOVER, LINE_TIGHT, PRESS};
+use crate::words;
 use iced::advanced::graphics::geometry::Renderer as _;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::text::{Alignment, LineHeight, Shaping};
@@ -25,17 +32,9 @@ use iced::alignment::Vertical;
 use iced::time::Instant;
 use iced::widget::canvas::{Fill, Frame, Path, Stroke, Text, fill::Rule, path::Arc as Curve, stroke::LineCap};
 use iced::{Color, Element, Event, Font, Length, Pixels, Point, Radians, Rectangle, Renderer, Size, Theme, Vector, window};
-use mp_ui::colours::Colours;
-use mp_ui::icon::{Outline, outline};
-use mp_ui::motion::{EFFECTS, SPATIAL, Tween};
-use mp_ui::paint::mix;
-use mp_ui::pic;
-use mp_ui::scroll;
-use mp_ui::style::{HOVER, LINE_TIGHT, PRESS};
-use mp_ui::words;
 
 /// Rubik Medium with no added letter room, as the test page draws it.
-const FONT: Font = Font { weight: mp_ui::style::WEIGHT, ..mp_ui::FONT };
+const FONT: Font = Font { weight: crate::style::WEIGHT, ..crate::FONT };
 
 /// His asks 2026-12-08: the edge arcs, their words and icons 25% over the watch's (`OUTER`),
 /// then 40% thicker again growing outward (`THICK`); every inner part 15% under (`INNER`).
@@ -56,8 +55,8 @@ const LAB_CAP: f32 = 22.0 * OUTER * THICK;
 const LAB_ICON: f32 = 28.0 * OUTER * THICK;
 const LAB_GAP_ICON: f32 = 11.0 * OUTER * THICK;
 const LAB_GAP_ARC: f32 = 10.5 * OUTER * THICK;
-/// The edge arcs: [the icon's far edge, the arc's free end, reading way (1 clockwise)]: drive
-/// used, Files' memory share, this folder's size against free space, the Bin against 1 GB.
+/// The edge arcs: [the icon's far edge, the arc's free end, reading way (1 clockwise)]: top,
+/// right, bottom, left (Files: drive used, its memory share, the folder's size, the Bin).
 const EDGES: [(f32, f32, f32); 4] = [(279.75, 350.03, 1.0), (81.16, 9.95, -1.0), (168.47, 101.54, -1.0), (190.05, 258.36, 1.0)];
 /// A tool icon's ink against its circle's radius (the watch's big button).
 const ICON_REST: f32 = 85.0 / 81.91;
@@ -130,7 +129,7 @@ fn at(c: f32) -> Raw {
 
 /// The pill where the watch's clock is: its left end, right end, middle height, end radius,
 /// padding and cap height.
-struct Pill {
+struct PillShape {
     left: f32,
     right: f32,
     y: f32,
@@ -141,7 +140,7 @@ struct Pill {
 
 /// His ask 2026-12-08: the right end as near gauge A's circle as the top and bottom are to
 /// theirs (the mean: 40 above, 53 below; 83 before), the left end kept.
-fn pill() -> Pill {
+fn pill() -> PillShape {
     let (sb, ga, gc) = (turned(small_button()), turned(GA), turned(GC));
     let (h, y) = (144.1 * INNER, ga[1]);
     let r = h / 2.0;
@@ -150,7 +149,7 @@ fn pill() -> Pill {
     let below = (gc[1] - gc[2] * INNER) - (y + r);
     let gap = (above + below) / 2.0;
     let right = ga[0] - ((gap + r + ga[2] * INNER).powi(2) - (ga[1] - y).powi(2)).sqrt() + r;
-    Pill { left, right, y, r, pad: 36.3 * INNER, cap: 77.0 * INNER }
+    PillShape { left, right, y, r, pad: 36.3 * INNER, cap: 77.0 * INNER }
 }
 
 /// Time since a change, never over 3 characters (past 99 days weeks, then years), so one
@@ -178,23 +177,37 @@ pub struct Tool<M> {
     pub on: Option<M>,
 }
 
-/// An edge arc's reading: its share (none: unread, greyed) and words.
+/// An edge arc's reading: its icon, its share (none: unread, greyed) and words.
 pub struct Gauge {
+    pub mark: &'static [u8],
     pub share: Option<f32>,
     pub words: String,
+}
+
+/// The pill's icon and words, sized once for `widest`: the widest words its format can
+/// write (`widest`), so one size fits every value (his ask 2026-12-08).
+pub struct Pill {
+    pub mark: &'static [u8],
+    pub words: String,
+    pub widest: &'static str,
 }
 
 pub struct Face<M> {
     tools: Vec<Tool<M>>,
     gauges: [Gauge; 4],
-    pill: String,
+    pill: Pill,
     c: Colours,
 }
 
-/// The face with `tools` on its ring (in ring order), the four edge `gauges`, the pill's
-/// words. A tool sends its message on a release over it.
-pub fn face<M>(tools: Vec<Tool<M>>, gauges: [Gauge; 4], pill: String, c: Colours) -> Face<M> {
+/// The face with `tools` on its ring (in ring order), the four edge `gauges` (top, right,
+/// bottom, left), the `pill`. A tool sends its message on a release over it.
+pub fn face<M>(tools: Vec<Tool<M>>, gauges: [Gauge; 4], pill: Pill, c: Colours) -> Face<M> {
     Face { tools, gauges, pill, c }
+}
+
+/// The widest of `all` by advance (Rubik Medium): a pill's `widest`.
+pub fn widest(all: impl Iterator<Item = String>) -> String {
+    all.max_by(|a, b| words::width_in(a, 100.0, FONT).total_cmp(&words::width_in(b, 100.0, FONT))).unwrap_or_default()
 }
 
 struct State {
@@ -284,10 +297,6 @@ fn kept_outline(data: &'static [u8]) -> Arc<Outline> {
     o
 }
 
-fn edge_icons() -> [&'static [u8]; 4] {
-    [pic!("bx-server"), pic!("bx-chip"), pic!("bx-folder"), pic!("bx-trash")]
-}
-
 /// A point `r` out from `o` at angle `a` (degrees).
 fn out(o: Point, r: f32, a: f32) -> Point {
     let a = a.to_radians();
@@ -365,7 +374,7 @@ impl<M> Face<M> {
         let w = WIDE * k;
         let r = E - w / 2.0;
         let to_a = |px: f32| (px / r).to_degrees();
-        let ic = kept_outline(edge_icons()[n]);
+        let ic = kept_outline(g.mark);
         let size = LAB_ICON * k;
         let iw = ic.ink.width * size / ic.ink.width.max(ic.ink.height);
         let ac = far + way * to_a(iw / 2.0);
@@ -532,21 +541,22 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Face<M> {
         for (n, g) in st.grow.iter().enumerate() {
             self.edge(&mut f, o, s, n, 1.0 + GROW * g.value(now), rot);
         }
-        // The pill: the history icon then the words, one size for every value: the widest
-        // the format can write fits inside the pads (his ask 2026-12-08).
+        // The pill: its icon then the words, one size for every value: the widest the
+        // format can write fits inside the pads (his ask 2026-12-08).
         let p = pill();
         f.fill(&Path::rounded_rectangle(px(Point::new(p.left, p.y - p.r)), Size::new((p.right - p.left) * s, 2.0 * p.r * s), (p.r * s).into()), c.surface_container_highest);
-        let hist = kept_outline(pic!("bx-history"));
+        let hist = kept_outline(self.pill.mark);
         let icon_per_cap = 28.0 / 22.0 * hist.ink.width / hist.ink.width.max(hist.ink.height);
-        let tall = ((p.right - p.left - 2.0 * p.pad) / (icon_per_cap + 0.5 + widest_age())).min(p.cap);
+        let widest = measure(self.pill.widest).ink_wide / (100.0 * cap_ratio());
+        let tall = ((p.right - p.left - 2.0 * p.pad) / (icon_per_cap + 0.5 + widest)).min(p.cap);
         let z = tall / cap_ratio();
-        let m = measure(&self.pill);
+        let m = measure(&self.pill.words);
         let (iw, tw) = (tall * icon_per_cap, m.ink_wide * z / 100.0);
         let x0 = (p.left + p.right) / 2.0 - (iw + tall / 2.0 + tw) / 2.0;
         icon(&mut f, &hist, px(Point::new(x0 + iw / 2.0, p.y)), 0.0, tall * 28.0 / 22.0 * s, c.primary);
         let (capr, top) = cap();
         let ink_x = x0 + iw + tall / 2.0;
-        f.fill_text(words_at(&self.pill, px(Point::new(ink_x - m.ink_left * z / 100.0, p.y - (top + capr / 2.0) * z)), z * s, c.on_surface));
+        f.fill_text(words_at(&self.pill.words, px(Point::new(ink_x - m.ink_left * z / 100.0, p.y - (top + capr / 2.0) * z)), z * s, c.on_surface));
         // The tools: every spot wears its circle, a tool switched on the accent, one out of
         // reach greyed, with Material's hover / press layer of its icon's colour.
         for (i, m, r, _) in self.shown(ring) {
@@ -574,15 +584,11 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Face<M> {
     }
 }
 
-/// The widest time-since the pill can show, per dot of cap height (ink, Rubik Medium).
-fn widest_age() -> f32 {
-    static WIDEST: OnceLock<f32> = OnceLock::new();
-    *WIDEST.get_or_init(|| {
-        let all = [(60, "m"), (48, "h"), (99, "d"), (99, "w"), (99, "y")].iter().flat_map(|(n, u)| (0..=*n).map(move |v| format!("{v}{u}"))).collect::<Vec<_>>();
-        // The widest by advance (cheap), then its ink (a picture each).
-        let widest = all.iter().max_by(|a, b| words::width_in(a, 100.0, FONT).total_cmp(&words::width_in(b, 100.0, FONT))).expect("ages");
-        measure(widest).ink_wide / (100.0 * cap_ratio())
-    })
+/// The widest `age` can write (by advance; its ink is measured as the pill draws): a
+/// time-since pill's `widest`.
+pub fn widest_age() -> &'static str {
+    static WIDEST: OnceLock<String> = OnceLock::new();
+    WIDEST.get_or_init(|| widest([(60, "m"), (48, "h"), (99, "d"), (99, "w"), (99, "y")].iter().flat_map(|(n, u)| (0..=*n).map(move |v| format!("{v}{u}")))))
 }
 
 impl<'a, M: Clone + 'a> From<Face<M>> for Element<'a, M> {

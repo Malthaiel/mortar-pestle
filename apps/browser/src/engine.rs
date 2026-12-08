@@ -86,6 +86,11 @@ pub enum Event {
         on: bool,
     },
     Cursor(Cursor),
+    /// A process drawing for the page: the browser's own number for it (`--renderer-client-id`).
+    Renderer {
+        id: Id,
+        client: i32,
+    },
     /// The page's main scroll: how far down (`y`) and how long it is in all (`full`).
     Scrolled {
         y: f32,
@@ -369,6 +374,11 @@ extern "C" fn mp_sound(id: c_int, frame: *const c_char, on: c_int) {
     if let Some(frame) = words(frame) {
         said(Event::Sound { id, frame, on: on != 0 });
     }
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mp_renderer(id: c_int, client: c_int) {
+    said(Event::Renderer { id, client });
 }
 
 #[unsafe(no_mangle)]

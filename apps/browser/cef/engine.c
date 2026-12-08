@@ -29,6 +29,9 @@
 #include "include/capi/cef_image_capi.h"
 #include "include/capi/cef_request_handler_capi.h"
 #include "include/capi/cef_values_capi.h"
+#include "include/capi/cef_render_process_handler_capi.h"
+#include "include/capi/cef_process_message_capi.h"
+#include "include/capi/cef_v8_capi.h"
 
 // Answered by src/engine.rs.
 extern void mp_ready(void);
@@ -44,6 +47,7 @@ extern void mp_closed(int id);
 extern void mp_open(int from, const char *url, int shown);
 extern void mp_logo(int id, const void *rgba, int width, int height);
 extern void mp_sound(int id, const char *frame, int on);
+extern void mp_renderer(int id, int client);
 
 // Our objects live as long as the program: reference counts are not kept.
 static void CEF_CALLBACK add_ref(cef_base_ref_counted_t *self) { (void)self; }
@@ -54,6 +58,13 @@ static void base(cef_base_ref_counted_t *b, size_t size) {
     b->has_one_ref = one_ref; b->has_at_least_one_ref = one_ref;
 }
 static void set(cef_string_t *out, const char *s) { cef_string_utf8_to_utf16(s, strlen(s), out); }
+// CEF's C API: a callback owns a reference to each object it is handed, a call that returns
+// one hands us a reference, and an object handed to a call goes with ours (CEF's
+// `cpptoc_ref_counted.h` Wrap / Unwrap, read 2026-12-08). Each is let go here once used;
+// until 2026-12-08 none was, so every page event leaked a small wrapper.
+static void let_go(void *o) {
+    if (o) ((cef_base_ref_counted_t *)o)->release((cef_base_ref_counted_t *)o);
+}
 
 static cef_app_t app;
 static cef_browser_process_handler_t process;
@@ -98,46 +109,58 @@ static void send_text(int id, int kind, const cef_string_t *s) {
     cef_string_utf8_clear(&t);
 }
 static void CEF_CALLBACK view_rect(cef_render_handler_t *self, cef_browser_t *b, cef_rect_t *r) {
-    (void)self; (void)b;
+    (void)self;
+    let_go(b);
     float scale;
     r->x = 0; r->y = 0;
     mp_view(&r->width, &r->height, &scale);
 }
 static int CEF_CALLBACK screen_info(cef_render_handler_t *self, cef_browser_t *b, cef_screen_info_t *info) {
-    (void)self; (void)b;
+    (void)self;
+    let_go(b);
     int w, h;
     mp_view(&w, &h, &info->device_scale_factor);
     return 1;
 }
 static void CEF_CALLBACK popup_show(cef_render_handler_t *self, cef_browser_t *b, int show) {
     (void)self;
-    if (!show && is_shown(b)) {
+    int on = is_shown(b);
+    let_go(b);
+    if (!show && on) {
         mp_popup(0, 0, 0, 0, 0);
         shown->host->invalidate(shown->host, PET_VIEW);  // the page under the list draws again
     }
 }
 static void CEF_CALLBACK popup_size(cef_render_handler_t *self, cef_browser_t *b, const cef_rect_t *r) {
     (void)self;
-    if (is_shown(b)) mp_popup(1, r->x, r->y, r->width, r->height);
+    int on = is_shown(b);
+    let_go(b);
+    if (on) mp_popup(1, r->x, r->y, r->width, r->height);
 }
 static void CEF_CALLBACK paint(cef_render_handler_t *self, cef_browser_t *b, cef_paint_element_type_t type,
                                size_t count, cef_rect_t const *rects, const void *pixels, int width, int height) {
     (void)self;
-    if (is_shown(b)) mp_paint(type == PET_POPUP, pixels, width, height, rects, count);
+    int on = is_shown(b);
+    let_go(b);
+    if (on) mp_paint(type == PET_POPUP, pixels, width, height, rects, count);
 }
 static void CEF_CALLBACK title(cef_display_handler_t *self, cef_browser_t *b, const cef_string_t *t) {
     (void)self;
     send_text(id_of(b), 0, t);
+    let_go(b);
 }
 static void CEF_CALLBACK address(cef_display_handler_t *self, cef_browser_t *b, cef_frame_t *f, const cef_string_t *url) {
     (void)self;
     if (f->is_main(f)) send_text(id_of(b), 1, url);
+    let_go(f);
+    let_go(b);
 }
 // The page's logo for its tab: the first icon the page names, fetched by the engine (the
 // page's cookies and cache), at most 48 dots, handed on as RGBA.
 static void CEF_CALLBACK favicon(cef_display_handler_t *self, cef_browser_t *b, cef_string_list_t urls) {
     (void)self;
     page_t *p = page_of(id_of(b));
+    let_go(b);
     cef_string_t url = {0};
     if (!p || !urls || !cef_string_list_size(urls) || !cef_string_list_value(urls, 0, &url)) return;
     cef_string_utf8_t u = {0};
@@ -151,14 +174,15 @@ static void CEF_CALLBACK favicon(cef_display_handler_t *self, cef_browser_t *b, 
 static void CEF_CALLBACK logo(cef_download_image_callback_t *self, const cef_string_t *url, int status, cef_image_t *image) {
     (void)status;
     page_t *p = (page_t *)self;  // `logo` is the page's first member
-    if (!image || !p->browser || !p->asked) return;
+    if (!image) return;
     cef_string_utf8_t u = {0};
     if (url) cef_string_utf16_to_utf8(url->str, url->length, &u);
-    int same = u.str && !strcmp(u.str, p->asked);
+    int same = u.str && p->browser && p->asked && !strcmp(u.str, p->asked);
     cef_string_utf8_clear(&u);
-    if (!same) return;  // an older ask's answer
     int w = 0, h = 0;
-    cef_binary_value_t *bits = image->get_as_bitmap(image, 1.0f, CEF_COLOR_TYPE_RGBA_8888, CEF_ALPHA_TYPE_POSTMULTIPLIED, &w, &h);
+    // An older ask's answer is dropped.
+    cef_binary_value_t *bits = same ? image->get_as_bitmap(image, 1.0f, CEF_COLOR_TYPE_RGBA_8888, CEF_ALPHA_TYPE_POSTMULTIPLIED, &w, &h) : NULL;
+    let_go(image);
     if (!bits) return;
     size_t n = bits->get_size(bits);
     void *rgba = malloc(n);
@@ -177,6 +201,7 @@ static int CEF_CALLBACK console(cef_display_handler_t *self, cef_browser_t *b, c
     int on = 0;
     int ours = m.str && sscanf(m.str, "mp-sound %31s %d", frame, &on) == 2;
     if (ours) mp_sound(id_of(b), frame, on);
+    let_go(b);
     cef_string_utf8_clear(&m);
     return ours;
 }
@@ -184,7 +209,9 @@ static int CEF_CALLBACK console(cef_display_handler_t *self, cef_browser_t *b, c
 static int CEF_CALLBACK cursor(cef_display_handler_t *self, cef_browser_t *b, cef_cursor_handle_t h,
                                cef_cursor_type_t type, const cef_cursor_info_t *custom) {
     (void)self; (void)h; (void)custom;
-    if (!is_shown(b)) return 1;
+    int on = is_shown(b);
+    let_go(b);
+    if (!on) return 1;
     int shape = 0;
     switch (type) {
     case CT_HAND: shape = 1; break;
@@ -238,9 +265,11 @@ static double field(const char *json, const char *in, const char *key) {
 static void CEF_CALLBACK answered(cef_dev_tools_message_observer_t *self, cef_browser_t *b, int id, int ok,
                                   const void *result, size_t size) {
     (void)self;
+    int on = is_shown(b);
+    let_go(b);
     if (id != asking) return;
     asking = 0;
-    if (!is_shown(b)) return;
+    if (!on) return;
     char *json = ok ? strndup(result, size) : NULL;  // not NUL-ended as it comes
     if (!json) return;
     mp_scroll(field(json, "\"cssVisualViewport\"", "\"pageY\":"), field(json, "\"cssContentSize\"", "\"height\":"));
@@ -248,14 +277,21 @@ static void CEF_CALLBACK answered(cef_dev_tools_message_observer_t *self, cef_br
 }
 static void CEF_CALLBACK scrolled(cef_render_handler_t *self, cef_browser_t *b, double x, double y) {
     (void)self; (void)x; (void)y;
-    if (is_shown(b)) measure();
+    int on = is_shown(b);
+    let_go(b);
+    if (on) measure();
 }
 
 // Every new browser gets a page, hidden till shown: ours (`engine_open`) or a popup the
-// page asked for, which becomes a tab (`mp_opened`). None left: it is closed.
+// page asked for, which becomes a tab (`mp_opened`). It takes the caller's reference to `b`
+// (the page keeps it, or lets it go when the page already holds one); no room: NULL, the
+// reference still the caller's.
 static page_t *adopt(cef_browser_t *b) {
     page_t *p = page_of(id_of(b));
-    if (p) return p;
+    if (p) {
+        let_go(b);
+        return p;
+    }
     for (int i = 0; i < PAGES && !p; i++)
         if (!pages[i].browser) p = &pages[i];
     if (!p) return NULL;
@@ -274,6 +310,8 @@ static void CEF_CALLBACK made(cef_life_span_handler_t *self, cef_browser_t *b) {
     if (!p) {
         cef_browser_host_t *h = b->get_host(b);
         h->close_browser(h, 1);
+        let_go(h);
+        let_go(b);
     } else if (!ours) {
         mp_opened(p->id, popup_from, popup_shown);
     }
@@ -281,12 +319,15 @@ static void CEF_CALLBACK made(cef_life_span_handler_t *self, cef_browser_t *b) {
 static void CEF_CALLBACK closing(cef_life_span_handler_t *self, cef_browser_t *b) {
     (void)self;
     page_t *p = page_of(id_of(b));
+    let_go(b);
     if (!p) return;
     if (p == shown) {
         shown = NULL;
         asking = 0;
     }
     if (p->watching) p->watching->base.release(&p->watching->base);
+    let_go(p->host);
+    let_go(p->browser);
     free(p->asked);
     int id = p->id;
     *p = (page_t){ .logo = p->logo };
@@ -305,6 +346,8 @@ static int CEF_CALLBACK before_popup(cef_life_span_handler_t *self, cef_browser_
     info->windowless_rendering_enabled = 1;
     popup_from = id_of(b);
     popup_shown = how != CEF_WOD_NEW_BACKGROUND_TAB;
+    let_go(frame);
+    let_go(b);
     return 0;
 }
 static cef_render_handler_t *CEF_CALLBACK get_render(cef_client_t *self) { (void)self; return &render; }
@@ -316,11 +359,14 @@ static cef_life_span_handler_t *CEF_CALLBACK get_life(cef_client_t *self) { (voi
 static cef_request_handler_t requests;
 static int CEF_CALLBACK open_from_tab(cef_request_handler_t *self, cef_browser_t *b, cef_frame_t *f,
                                       const cef_string_t *url, cef_window_open_disposition_t how, int gesture) {
-    (void)self; (void)f; (void)gesture;
+    (void)self; (void)gesture;
+    int from = id_of(b);
+    let_go(f);
+    let_go(b);
     if (how != CEF_WOD_NEW_BACKGROUND_TAB && how != CEF_WOD_NEW_FOREGROUND_TAB && how != CEF_WOD_NEW_WINDOW && how != CEF_WOD_NEW_POPUP) return 0;
     cef_string_utf8_t u = {0};
     if (url) cef_string_utf16_to_utf8(url->str, url->length, &u);
-    if (u.str && *u.str) mp_open(id_of(b), u.str, how != CEF_WOD_NEW_BACKGROUND_TAB);
+    if (u.str && *u.str) mp_open(from, u.str, how != CEF_WOD_NEW_BACKGROUND_TAB);
     cef_string_utf8_clear(&u);
     return 1;
 }
@@ -382,6 +428,66 @@ static void CEF_CALLBACK switches(cef_app_t *self, const cef_string_t *type, cef
     cef_string_clear(&value);
 }
 
+// ---- which processes draw a tab (its numbers in the tab card, `src/meter.rs`) ----------
+// Chromium's sandbox gives a page's process process numbers of its own, so each page process
+// names itself by the browser's number for it, its `--renderer-client-id`, which the app
+// finds on that process's command line. Said as each frame's script starts (a frame from
+// another site runs in a process of its own). CEF's C API: a callback owns a reference to
+// each object it is handed (release it), and an object handed to a call goes with our
+// reference (CEF's `cpptoc_ref_counted.h` Wrap / Unwrap, read 2026-12-08).
+static const char *RENDERER = "mp-renderer";
+static cef_render_process_handler_t renderer;
+static void CEF_CALLBACK context_made(cef_render_process_handler_t *self, cef_browser_t *b, cef_frame_t *f,
+                                      cef_v8_context_t *ctx) {
+    (void)self;
+    cef_command_line_t *line = cef_command_line_get_global();
+    cef_string_t name = {0};
+    set(&name, "renderer-client-id");
+    cef_string_userfree_t v = line ? line->get_switch_value(line, &name) : NULL;
+    int client = 0;
+    if (v) {
+        cef_string_utf8_t t = {0};
+        cef_string_utf16_to_utf8(v->str, v->length, &t);
+        client = t.str ? atoi(t.str) : 0;
+        cef_string_utf8_clear(&t);
+        cef_string_userfree_free(v);
+    }
+    if (line) line->base.release(&line->base);
+    if (client > 0) {
+        set(&name, RENDERER);
+        cef_process_message_t *m = cef_process_message_create(&name);
+        cef_list_value_t *args = m->get_argument_list(m);
+        args->set_int(args, 0, client);
+        args->base.release(&args->base);
+        f->send_process_message(f, PID_BROWSER, m);  // m goes with the call
+    }
+    cef_string_clear(&name);
+    let_go(ctx);
+    let_go(f);
+    let_go(b);
+}
+static cef_render_process_handler_t *CEF_CALLBACK get_renderer(cef_app_t *self) { (void)self; return &renderer; }
+// The browser process hears it.
+static int CEF_CALLBACK heard(cef_client_t *self, cef_browser_t *b, cef_frame_t *f, cef_process_id_t from,
+                              cef_process_message_t *m) {
+    (void)self; (void)from;
+    cef_string_userfree_t n = m->get_name(m);
+    cef_string_utf8_t t = {0};
+    if (n) cef_string_utf16_to_utf8(n->str, n->length, &t);
+    int ours = t.str && strcmp(t.str, RENDERER) == 0;
+    if (ours) {
+        cef_list_value_t *args = m->get_argument_list(m);
+        mp_renderer(id_of(b), args->get_int(args, 0));
+        args->base.release(&args->base);
+    }
+    cef_string_utf8_clear(&t);
+    if (n) cef_string_userfree_free(n);
+    let_go(m);
+    let_go(f);
+    let_go(b);
+    return ours;
+}
+
 // A helper process (the page's, the card's...) runs here and ends; -1 = we are the browser.
 // No stack guard (CEF marks its own CefExecuteProcess the same, cef_app.h): the helpers
 // split off with a new guard value (`--change-stack-guard-on-fork`) and end by returning
@@ -391,6 +497,9 @@ __attribute__((no_stack_protector)) int engine_helper(int argc, char **argv) {
     base(&app.base, sizeof app);
     app.get_browser_process_handler = get_process;
     app.on_before_command_line_processing = switches;
+    base(&renderer.base, sizeof renderer);
+    renderer.on_context_created = context_made;
+    app.get_render_process_handler = get_renderer;
     cef_main_args_t args = { argc, argv };
     return cef_execute_process(&args, &app, NULL);
 }
@@ -411,6 +520,7 @@ int engine_start(int argc, char **argv, const char *folder, int fps, int is_dark
     client.get_display_handler = get_display;
     client.get_life_span_handler = get_life;
     client.get_request_handler = get_requests;
+    client.on_process_message_received = heard;
     base(&requests.base, sizeof requests);
     requests.on_open_urlfrom_tab = open_from_tab;
     base(&render.base, sizeof render);
@@ -503,6 +613,8 @@ int engine_open(const char *url) {
     if (b && !p) {
         cef_browser_host_t *h = b->get_host(b);
         h->close_browser(h, 1);
+        let_go(h);
+        let_go(b);
     }
     return p ? p->id : -1;
 }
@@ -541,6 +653,7 @@ void engine_go(const char *url) {
     cef_string_t u = {0};
     set(&u, url);
     f->load_url(f, &u);
+    let_go(f);
     cef_string_clear(&u);
 }
 void engine_back(void) { if (shown) shown->browser->go_back(shown->browser); }

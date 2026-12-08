@@ -823,10 +823,11 @@ impl Notes {
 
     fn view(&self) -> Element<'_, Message> {
         let c = self.colours;
-        // Each part on its own box on the frame, as the strip's menus (his ask 2026-12-07):
-        // the side list, the top row, the page under it; as far from the window's edge as
-        // the side panel's boxes from what shows (his ask: the same gaps on every box).
-        let side = card::section(container(self.side()).padding(SPACE_150).width(self.seam.width()).height(Length::Fill), &c);
+        // The top row and the page each on its own box on the frame, as the strip's menus
+        // (his ask 2026-12-07), the side list bare on the frame (his ask 2026-12-08); as far
+        // from the window's edge as the side panel's boxes from what shows (the same gaps).
+        // The side list straight on the window's frame, no card (his ask 2026-12-08, every app's side list).
+        let side = container(self.side()).width(self.seam.width()).height(Length::Fill);
         let top = card::section(container(self.top()).padding(PANEL_PAD).width(Length::Fill), &c);
         let page = card::section(container(self.page()).padding(scroll::margin()).width(Length::Fill).height(Length::Fill), &c);
         let body = row![side, self.seam.edge().map(Message::Seam), column![top, page].spacing(SECTION_GAP).width(Length::Fill)].padding(drawer::PAD);

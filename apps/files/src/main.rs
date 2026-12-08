@@ -6,7 +6,6 @@
 
 mod acts;
 mod bus;
-mod face;
 mod folder;
 mod kind;
 mod ops;
@@ -24,6 +23,7 @@ use mp_ui::bar::{self, Bar};
 use mp_ui::bin;
 use mp_ui::colours::{self, Colours};
 use mp_ui::drop;
+use mp_ui::face;
 use mp_ui::icon::Pair;
 use mp_ui::measured::measured;
 use mp_ui::paint::mix;

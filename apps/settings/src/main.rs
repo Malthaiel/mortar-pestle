@@ -22,7 +22,6 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::sync::Arc;
 
-use iced::border;
 use iced::widget::{Column, Id, column, container, image, mouse_area, row, space, stack, text};
 use iced::{Alignment, Element, Length, Size, Subscription, Task, keyboard, mouse, window};
 use mp_ui::bar::{self, Bar};
@@ -30,9 +29,9 @@ use mp_ui::colours::{self, Colours};
 use mp_ui::icon::Pair;
 use mp_ui::keys::{self, Bind, Combo, Key, Mods};
 use mp_ui::press::{self, Look};
-use mp_ui::style::{BODY, CORNER_EXTRA_LARGE_INCREASED, CORNER_EXTRA_SMALL, CORNER_FULL, CORNER_MEDIUM, HEADER, ICON, ICON_LG, LINE_TIGHT, SECTION_GAP, SMALL, SPACE_25, SPACE_50, SPACE_100, SPACE_150, SPACE_200};
+use mp_ui::style::{BODY, CORNER_EXTRA_LARGE_INCREASED, CORNER_EXTRA_SMALL, HEADER, ICON, ICON_LG, LINE_TIGHT, SECTION_GAP, SMALL, SPACE_25, SPACE_50, SPACE_100, SPACE_150, SPACE_200};
 use mp_ui::time::region;
-use mp_ui::{FONT_TTF, MEDIUM, ask, card, empty, keycap, parts, pic, scroll, search, see, slider, switch};
+use mp_ui::{FONT_TTF, MEDIUM, ask, card, empty, keycap, parts, pic, rail, scroll, search, see, slider, switch};
 
 /// The window's name to niri (its window rules match it).
 const APP_ID: &str = "mp-settings";
@@ -119,11 +118,12 @@ const SIDE_MOST: f32 = 600.0;
 /// gives a slider none.
 const SLIDER: f32 = 240.0;
 
-/// Each page's picture in the side list, `ink` on its `wash` circle, `on_accent` on the
-/// picked page's `accent` one (`apps/settings/assets/README.md`).
+/// Each page's picture in the side list, in its circle's ink on every row (`rail`;
+/// `apps/settings/assets/README.md`).
 fn page_pictures(c: &Colours) -> [Pair; 6] {
     let svgs: [&'static [u8]; 6] = [pic!("bx-image"), pic!("bx-keyboard"), pic!("bx-desktop"), pic!("bx-sidebar"), pic!("bx-microphone"), pic!("bx-globe")];
-    svgs.map(|d| Pair::new(d, ICON_LG, c.on_surface, c.on_primary))
+    let ink = rail::picture_ink(c);
+    svgs.map(|d| Pair::new(d, ICON_LG, ink, ink))
 }
 
 /// A screen on the Display page.
@@ -758,28 +758,17 @@ impl Settings {
         }
     }
 
-    /// Appearance, Keybinds, Display and Panels as Caelestia's settings side list
-    /// (`modules/nexus/navpane/NavLocations.qml` @0e6da61, his ask 2026-11-22): a row
-    /// each, 4 apart, `raised`, joined (one group: the ends `CORNER_EXTRA_LARGE`, 4 between), the
-    /// picked one `wash` and round all over (32); held, each eases to 12. In a row, 16
-    /// in: a circle as tall as the words and 1 over each end (`wash`, the picked one's
-    /// `accent`) with the page's picture, then its name over its note (`muted`), 12
-    /// apart. A third of the window, at most `SIDE_MOST`.
+    /// The pages as Caelestia's settings side list (`mp_ui::rail`, his ask 2026-11-22; the
+    /// pick `primary` since 2026-12-08): the page's picture in the circle, its name over its
+    /// note. A third of the window, at most `SIDE_MOST`.
     fn side(&self) -> Element<'_, Message> {
         let c = self.colours;
-        let circle = (BODY * LINE_TIGHT + SMALL * LINE_TIGHT).ceil() + 2.0;
         let rows = TABS.iter().zip(&self.pages).enumerate().map(|(i, (&(tab, name, note), picture))| {
             let lit = tab == self.tab;
-            let face = if lit { c.primary } else { c.secondary_container };
-            let dot =
-                container(image(picture.get(lit)).width(ICON_LG as f32).height(ICON_LG as f32)).center(circle).style(move |_| container::Style { background: Some(face.into()), border: border::rounded(CORNER_FULL), ..Default::default() });
-            let words = column![text(name).size(BODY).line_height(LINE_TIGHT).color(c.on_surface), text(note).size(SMALL).line_height(LINE_TIGHT).color(c.on_surface_variant)];
-            let inside = row![dot, words].spacing(SPACE_150).align_y(Alignment::Center).width(Length::Fill);
-            let rest = if lit { [CORNER_EXTRA_LARGE_INCREASED; 4] } else { press::joined(i, TABS.len(), CORNER_EXTRA_SMALL) };
-            let look = Look { face: if lit { c.secondary_container } else { c.surface_container_high }, words: c.on_surface, rest, held: Some([CORNER_MEDIUM; 4]) };
-            press::button(inside, look, Some(Message::Tab(tab))).padding(SPACE_200).into()
+            let dot = image(picture.get(false)).width(ICON_LG as f32).height(ICON_LG as f32);
+            rail::row(dot, rail::name(name, lit, &c), Some(rail::note(note, lit, &c).into()), i, TABS.len(), lit, Some(Message::Tab(tab)), &c).into()
         });
-        container(Column::with_children(rows).spacing(SPACE_50)).width(Length::FillPortion(1)).max_width(SIDE_MOST).into()
+        container(Column::with_children(rows).spacing(rail::BETWEEN)).width(Length::FillPortion(1)).max_width(SIDE_MOST).into()
     }
 
     /// One of a page's joined rows (Caelestia's `ConnectedRect`): `raised`, row `i` of

@@ -10,13 +10,15 @@ use mp_ui::ask;
 use mp_ui::bar::{self, Bar};
 use mp_ui::drag::{self, Reorder};
 use mp_ui::drop::{self, Item};
+use mp_ui::face;
 use mp_ui::icon::Pair;
+use mp_ui::pic;
 use mp_ui::style::{BODY, CORNER_MEDIUM, ICON, LINE_TIGHT, SMALL, SPACE_25, SPACE_50, SPACE_100, SPACE_150, TOUCH};
 
 use crate::acts::{key, name_note};
 use crate::ops::{Kind, Pick};
 use crate::recents::Act;
-use crate::{Ask, DATE_W, DRAG_PICTURE, Do, Drag, Files, GRID, Message, Page, ROWS, SORTS, Spot, Target, Win, face, folder, kind, row_height, show_name};
+use crate::{Ask, DATE_W, DRAG_PICTURE, Do, Drag, Files, GRID, Message, Page, ROWS, SORTS, Spot, Target, Win, folder, kind, row_height, show_name};
 
 const WHERE_W: f32 = 220.0;
 
@@ -32,9 +34,11 @@ impl Files {
     pub(crate) fn side<'a>(&'a self, id: window::Id, w: &'a Win) -> Element<'a, Message> {
         let c = self.colours;
         let pic = &self.pictures;
-        let made_up = |share: f32, words: &str| face::Gauge { share: Some(share), words: words.into() };
-        let gauges = [made_up(0.64, "64%"), made_up(0.04, "4%"), made_up(0.3, "2.1G"), made_up(0.2, "208M")];
-        let dial = face::face(self.tools(id, w), gauges, face::age(0.7), c);
+        let made_up = |mark, share: f32, words: &str| face::Gauge { mark, share: Some(share), words: words.into() };
+        // Drive used, Files' memory share, this folder's size against free space, the Bin against 1 GB.
+        let gauges = [made_up(pic!("bx-server"), 0.64, "64%"), made_up(pic!("bx-chip"), 0.04, "4%"), made_up(pic!("bx-folder"), 0.3, "2.1G"), made_up(pic!("bx-trash"), 0.2, "208M")];
+        let pill = face::Pill { mark: pic!("bx-history"), words: face::age(0.7), widest: face::widest_age() };
+        let dial = face::face(self.tools(id, w), gauges, pill, c);
         // Each place: its picture or letter, where it goes, where a drop on it lands (Recents
         // takes none), its pin.
         let mut rows: Vec<(&Pair, Option<char>, Message, Option<Spot>, Option<usize>)> = vec![(&pic.history, None, Message::Page(id, Page::Recents), None, None)];
