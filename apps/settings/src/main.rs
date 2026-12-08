@@ -897,7 +897,7 @@ impl Settings {
         let c = self.colours;
         let p = &self.place;
         let n = 1 + p.found.len();
-        let field = search::field(Id::new("region-town"), "Search a town", &p.query, Message::Town, None, !p.query.is_empty(), Length::Fill, &self.glass, &c);
+        let field = search::field(Id::new("region-town"), "Search a town", &p.query, Message::Town, None, !p.query.is_empty(), Length::Fill, &self.glass, None, &c);
         let mut rows = vec![self.joined(column![named("Location", p.note(), &c), field].spacing(SPACE_100), 0, n, None)];
         rows.extend(p.found.iter().enumerate().map(|(i, t)| self.joined(named(&t.name, t.state.as_str(), &c), i + 1, n, Some(Message::PickTown(i)))));
         let foot = match p.doing {
@@ -955,7 +955,7 @@ impl Settings {
             .spacing(SPACE_200)
             .into()
         };
-        let field = search::field(Id::new("keybinds-search"), "Search", &self.query, Message::Query, None, !self.query.is_empty(), Length::Fill, &self.glass, &c);
+        let field = search::field(Id::new("keybinds-search"), "Search", &self.query, Message::Query, None, !self.query.is_empty(), Length::Fill, &self.glass, None, &c);
         let mut page = column![text("Keybinds").size(HEADER).line_height(LINE_TIGHT).color(c.on_surface), field, scroll::list(list, c).height(Length::Fill)].spacing(SPACE_100);
         if self.binds.iter().any(Bind::changed) {
             page = page.push(row![space::horizontal(), ask::choice("Reset all", ask::Kind::Tonal, Some(Message::AskResetAll), &c)]);

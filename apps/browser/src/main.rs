@@ -407,7 +407,7 @@ impl Browser {
         let mut layers = stack![hole, row![side, card]];
         if let Some(words) = &self.field {
             // The shared search field (Settings', the calendar's), lit: it always has the keys.
-            let field = search::field(address_id(), "Enter a web address or search", words, Message::Field, Some(Message::Go), true, Length::Fill, &self.glass, &c);
+            let field = search::field(address_id(), "Enter a web address or search", words, Message::Field, Some(Message::Go), true, Length::Fill, &self.glass, None, &c);
             let boxed = container(ask::bare(field, &c)).width(FIELD);
             let over = self.card.unwrap_or_default();
             layers = layers.push(
