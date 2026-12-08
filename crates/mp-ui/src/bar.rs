@@ -52,6 +52,7 @@ enum Face {
     Picture(Pair),
     Words(String),
     Named(Pair, String),
+    Logo(image::Handle),
 }
 
 /// A side list's button (his pick 2026-12-07, off a compare page: the music box's button
@@ -79,6 +80,12 @@ pub struct Item<'a, Message> {
 /// A picture button, its picture drawn in the face's ink.
 pub fn picture<'a, Message>(pair: &Pair, on: Option<Message>) -> Item<'a, Message> {
     Item { face: Face::Picture(pair.clone()), on, lit: false, wrap: None }
+}
+
+/// A picture button whose picture keeps its own colours: a site's logo (the browser's
+/// pinned tabs, M&P Browser step 3).
+pub fn logo<'a, Message>(picture: image::Handle, on: Option<Message>) -> Item<'a, Message> {
+    Item { face: Face::Logo(picture), on, lit: false, wrap: None }
 }
 
 /// A word button (Settings' choices, Files' path pieces and Undo).
@@ -166,6 +173,7 @@ impl<'a, Message: Clone + 'a> Bar<'a, Message> {
                 let width = if matches!(item.face, Face::Named(..)) { Width::Fill } else { Width::Shrink };
                 let inside: Element<'a, Message> = match item.face {
                     Face::Picture(pair) => container(picture(pair)).center(THICK).into(),
+                    Face::Logo(handle) => container(image(handle).width(PICTURE as f32).height(PICTURE as f32)).center(THICK).into(),
                     Face::Words(words) => container(label(words, ink)).padding([0.0, SPACE_200]).height(THICK).align_y(Alignment::Center).into(),
                     Face::Named(pair, words) => container(row![picture(pair), label(words, ink)].spacing(SPACE_100).align_y(Alignment::Center))
                         .padding(Padding { left: (THICK - PICTURE as f32) / 2.0, right: SPACE_200, ..Padding::ZERO })

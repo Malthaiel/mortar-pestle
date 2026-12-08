@@ -1,38 +1,50 @@
 //! mp-browser, "Browser" (M&P Browser plan, `Knowledge/Mortar & Pestle/Plans/M&P Browser.md`):
 //! Chromium (the system's `cef`) drawing pages inside our own window, in the Search
-//! browser's bare layout (his pick 2026-11-21): a column of tabs on the frame colour and
-//! the page as a rounded card beside it, no buttons. The address box shows in the middle
+//! browser's bare layout (his pick 2026-11-21): the tabs on one card and the page on
+//! another beside it, both on the window's `surface` frame as every app's boxes (his ask
+//! 2026-12-07), no buttons. The address box shows in the middle
 //! of a new tab; Ctrl+L brings it over a page, Esc puts it away. Back / forward: the
 //! mouse's side buttons or Alt+Left / Right; reload Ctrl+R or F5.
 //!
-//! Step 1: one tab. The window leaves the card see-through (`Hole`) and the page is a
-//! surface under it (`page`), so the address box draws over the page. Every engine
-//! detail lives in `engine` (the seam).
+//! The window leaves the card see-through (`Hole`) and the page is a surface under it
+//! (`page`), so the address box draws over the page. Every engine detail lives in
+//! `engine` (the seam). Step 3: many tabs (`tabs`), one page each while awake; pinned
+//! ones as logo buttons over the rest; Ctrl+T / W / Shift+T / Tab / 1-9 / S, a middle
+//! click closes, a right click pins or closes.
 mod engine;
 mod keys;
 mod page;
+mod tabs;
 
-use std::time::Instant;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use iced::keyboard::{self, Key, key::Named};
 use iced::mouse::{self, Button};
 use iced::widget::{Id, canvas, column, container, mouse_area, operation, row, space, stack};
 use iced::window::raw_window_handle::{RawDisplayHandle, RawWindowHandle};
-use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Subscription, Task, Theme, Vector, window};
+use iced::{Alignment, Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Subscription, Task, Theme, Vector, window};
+use mp_ui::bar::{self, Bar};
 use mp_ui::colours::{self, Colours};
+use mp_ui::drag::{self, Reorder};
+use mp_ui::drop::{self, Item};
 use mp_ui::icon::Pair;
 use mp_ui::measured::measured;
+use mp_ui::pic;
 use mp_ui::pill::{self, Highlight};
-use mp_ui::style::{BODY, SPACE_100};
+use mp_ui::style::{BODY, SECTION_CORNER, SECTION_GAP, SPACE_150};
 use mp_ui::{FONT_TTF, MEDIUM};
-use mp_ui::{ask, scroll, search, see};
+use mp_ui::{ask, card, drawer, scroll, search, see};
+use tabs::{Tab, Tabs};
 
-/// Search's column of tabs (`Metrics.side`, `driceroland/Search` `Design.swift`).
+/// Search's column of tabs (`Metrics.side`, `driceroland/Search` `Design.swift`): the tabs' card.
 const SIDE: f32 = 232.0;
+/// Pinned tabs a row: as many 40 buttons, 2 apart, as fill the card's 208 inside.
+const PINS: usize = 5;
+/// How often the tabs are checked for sleep (the engine wakes us at least once a second).
+const NAP_CHECK: Duration = Duration::from_secs(30);
 /// Search's address field, "in both the places it shows up" (`Metrics.fieldWidth`).
 const FIELD: f32 = 560.0;
-/// The card's distance from the window's edges and the column (Search's `cardGap`).
-const CARD_GAP: f32 = SPACE_100;
 
 fn main() -> iced::Result {
     // The engine's helper processes start this same program: they run and end here.
@@ -48,16 +60,16 @@ fn main() -> iced::Result {
         libc::mallopt(libc::M_MMAP_THRESHOLD, 131_072);
     }
     let first = std::env::args().skip(1).find(|a| !a.starts_with("--"));
-    let folder = mp_ui::desktop::xdg("XDG_DATA_HOME", ".local/share").join("mp-browser").to_string_lossy().into_owned();
+    let data = mp_ui::desktop::xdg("XDG_DATA_HOME", ".local/share").join("mp-browser");
     let c = colours::load();
-    if !engine::start(&folder, first.as_deref().unwrap_or("about:blank"), refresh(), c.dark, c.surface_container) {
+    if !engine::start(&data.to_string_lossy(), refresh(), c.dark, c.surface_container) {
         eprintln!("mp-browser: the engine did not start");
         return Ok(());
     }
     // After the engine's start, which clears the signal mask its threads start with:
     // the shared listener catches the tap wherever it lands (`mp_ui::signals`).
     colours::hold();
-    let done = iced::daemon(move || Browser::new(first.is_none()), Browser::update, Browser::view)
+    let done = iced::daemon(move || Browser::new(data.join("tabs"), first.clone()), Browser::update, Browser::view)
         .title(Browser::title)
         .subscription(Browser::subscription)
         .style(|s: &Browser, _| iced::theme::Style { background_color: Color::TRANSPARENT, text_color: s.colours.on_surface })
@@ -109,15 +121,23 @@ fn address_id() -> Id {
 struct Browser {
     colours: Colours,
     card: Option<Rectangle>,
-    title: String,
-    address: String,
+    tabs: Tabs,
+    /// Where the tabs are kept between starts.
+    file: PathBuf,
+    /// The engine can make pages.
+    ready: bool,
+    /// The tabs' card folded away (Ctrl+S).
+    folded: bool,
+    /// A tab's right-click menu: the tab and where it opened.
+    menu: Option<(usize, Point)>,
+    menu_pictures: [Pair; 3],
+    /// When the tabs were last checked for sleep.
+    nap_checked: Instant,
     cursor: engine::Cursor,
     /// The address box's words while it shows.
     field: Option<String>,
     /// The address box's glass (the shared search field's).
     glass: Pair,
-    /// The card's corner: niri's window corner less the card's gap (the even-gap rule).
-    corner: f32,
     pointer: Point,
     inside: bool,
     mods: u32,
@@ -131,10 +151,8 @@ struct Browser {
     gliding: bool,
     wheel_at: Point,
     /// The page's main scroll shown with every list's bar (his pick 2026-12-07), Chromium's
-    /// own hidden: how far down the page is (`page_y`) and how long in all (`page_full`).
+    /// own hidden; how far down and how long live on the shown tab.
     bar: scroll::Bar,
-    page_y: f32,
-    page_full: f32,
 }
 
 #[derive(Debug, Clone)]
@@ -151,22 +169,39 @@ enum Message {
     Go,
     Colours,
     Closed,
+    /// A tab pressed: it shows.
+    Pick(usize),
+    /// A tab middle-clicked, or Close in its menu.
+    Close(usize),
+    Menu(Option<usize>),
+    Pin(usize, bool),
+    /// A tab held to drag (the lifted copy draws it), then dropped at a new place.
+    Lifted,
+    Moved(usize, usize),
 }
 
 impl Browser {
-    fn new(blank: bool) -> (Self, Task<Message>) {
+    fn new(file: PathBuf, first: Option<String>) -> (Self, Task<Message>) {
         let (_, open) = window::open(window::Settings { transparent: true, platform_specific: window::settings::PlatformSpecific { application_id: "mp-browser".into(), ..Default::default() }, ..Default::default() });
-        let corner = (mp_ui::shape::window_corner() - CARD_GAP).max(0.0);
         let c = see::window(colours::load());
+        let mut tabs = Tabs::read(&std::fs::read_to_string(&file).unwrap_or_default());
+        if let Some(url) = first {
+            tabs.shown = tabs.insert(tabs.list.len(), Tab::new(&url));
+        }
         let state = Browser {
             colours: c,
             card: None,
-            title: String::new(),
-            address: String::new(),
+            field: tabs.shown().blank().then(String::new),
+            tabs,
+            file,
+            ready: false,
+            folded: false,
+            menu: None,
+            // As Files' menus' (a drop row tints its own picture).
+            menu_pictures: [pic!("bx-pin"), pic!("bx-pin-slash-alt"), pic!("bx-x")].map(|data| Pair::new(data, mp_ui::style::ICON, c.on_surface, c.on_surface)),
+            nap_checked: Instant::now(),
             cursor: engine::Cursor::Arrow,
-            field: blank.then(String::new),
             glass: search::glass(&c),
-            corner,
             pointer: Point::ORIGIN,
             inside: false,
             mods: 0,
@@ -177,19 +212,168 @@ impl Browser {
             gliding: false,
             wheel_at: Point::ORIGIN,
             bar: scroll::Bar::default(),
-            page_y: 0.0,
-            page_full: 0.0,
         };
         (state, open.map(Message::Opened))
     }
 
     fn title(&self, _: window::Id) -> String {
-        self.name().into()
+        self.tabs.shown().name().into()
     }
 
-    /// The page's name for the tab and the window; an empty page is a new tab.
-    fn name(&self) -> &str {
-        if self.title.is_empty() || self.address == "about:blank" { "New tab" } else { &self.title }
+    fn save(&self) {
+        let _ = mp_save::save(&self.file, self.tabs.text());
+    }
+
+    /// Tab `i` goes in the card.
+    fn pick(&mut self, i: usize) -> Task<Message> {
+        if i >= self.tabs.list.len() {
+            return Task::none();
+        }
+        if i != self.tabs.shown {
+            self.tabs.shown_mut().left = Instant::now();
+            self.tabs.shown = i;
+        }
+        self.save();
+        self.show()
+    }
+
+    /// The shown tab's page in the card, woken at its address if asleep; the address box
+    /// on an empty page.
+    fn show(&mut self) -> Task<Message> {
+        self.menu = None;
+        if !self.ready {
+            return Task::none();
+        }
+        let tab = self.tabs.shown_mut();
+        if tab.id.is_none() {
+            let url = if tab.blank() { "about:blank".to_string() } else { tab.address.clone() };
+            tab.id = engine::open(&url);
+        }
+        if let Some(id) = tab.id {
+            engine::show(id);
+        }
+        if self.tabs.shown().blank() {
+            self.field = Some(String::new());
+            engine::focus(false);
+            return operation::focus(address_id());
+        }
+        self.field = None;
+        engine::focus(true);
+        Task::none()
+    }
+
+    /// Tab `i` closes; the next one shows (`Tabs::close`).
+    fn close(&mut self, i: usize) -> Task<Message> {
+        if i >= self.tabs.list.len() {
+            return Task::none();
+        }
+        let was = self.tabs.shown;
+        if let Some(id) = self.tabs.close(i) {
+            engine::close(id);
+        }
+        self.save();
+        if i == was || self.tabs.shown().id.is_none() { self.show() } else { Task::none() }
+    }
+
+    /// The window's own tab keys (with Ctrl held); `None`: not one of them.
+    fn tab_key(&mut self, key: &Key, shift: bool) -> Option<Task<Message>> {
+        let n = self.tabs.list.len();
+        match key.as_ref() {
+            Key::Named(Named::Tab) => Some(self.pick((self.tabs.shown + if shift { n - 1 } else { 1 }) % n)),
+            Key::Character(c) => match c.to_lowercase().as_str() {
+                "t" if shift => Some(match self.tabs.reopen() {
+                    Some(i) => self.pick(i),
+                    None => Task::none(),
+                }),
+                "t" => {
+                    let i = self.tabs.insert(n, Tab::new(""));
+                    Some(self.pick(i))
+                }
+                "w" => Some(self.close(self.tabs.shown)),
+                "s" => {
+                    self.folded = !self.folded;
+                    Some(Task::none())
+                }
+                "9" => Some(self.pick(n - 1)),
+                d => d.parse::<usize>().ok().filter(|d| (1..=8).contains(d)).map(|d| self.pick(d - 1)),
+            },
+            _ => None,
+        }
+    }
+
+    /// Awake tabs unseen for `tabs::SLEEP` and quiet: their pages close, their places stay.
+    fn naps(&mut self) {
+        let now = Instant::now();
+        if now.duration_since(self.nap_checked) < NAP_CHECK {
+            return;
+        }
+        self.nap_checked = now;
+        for i in self.tabs.sleepy(now) {
+            let tab = &mut self.tabs.list[i];
+            if let Some(id) = tab.id.take() {
+                engine::close(id);
+                tab.sound.clear();
+            }
+        }
+    }
+
+    /// What a page told us.
+    fn heard(&mut self, event: engine::Event) -> Task<Message> {
+        use engine::Event as E;
+        let at = |tabs: &Tabs, id| tabs.at(id);
+        match event {
+            E::Ready => {
+                self.ready = true;
+                return self.show();
+            }
+            E::Title(id, t) => {
+                if let Some(i) = at(&self.tabs, id) {
+                    self.tabs.list[i].title = t;
+                    self.save();
+                }
+            }
+            E::Address(id, a) => {
+                if let Some(i) = at(&self.tabs, id) {
+                    self.tabs.list[i].address = a;
+                    self.save();
+                }
+            }
+            E::Opened { id, from, shown } => {
+                let place = at(&self.tabs, from).map_or(self.tabs.list.len(), |i| i + 1);
+                let mut tab = Tab::new("");
+                (tab.id, tab.from) = (Some(id), Some(from));
+                let i = self.tabs.insert(place, tab);
+                return if shown { self.pick(i) } else { Task::none() };
+            }
+            // A page that closed itself (a log-in window done): its tab goes.
+            E::Closed(id) => {
+                if let Some(i) = at(&self.tabs, id) {
+                    self.tabs.list[i].id = None;
+                    return self.close(i);
+                }
+            }
+            E::Logo { id, width, height, rgba } => {
+                if let Some(i) = at(&self.tabs, id) {
+                    self.tabs.list[i].logo = Some(iced::widget::image::Handle::from_rgba(width, height, rgba));
+                }
+            }
+            E::Sound { id, frame, on } => {
+                if let Some(i) = at(&self.tabs, id) {
+                    let sound = &mut self.tabs.list[i].sound;
+                    if on {
+                        sound.insert(frame);
+                    } else {
+                        sound.remove(&frame);
+                    }
+                }
+            }
+            E::Cursor(c) => self.cursor = c,
+            E::Scrolled { y, full } => {
+                let tab = self.tabs.shown_mut();
+                (tab.page_y, tab.page_full) = (y, full);
+            }
+        }
+        Task::none()
     }
 
     fn subscription(&self) -> Subscription<Message> {
@@ -218,8 +402,7 @@ impl Browser {
                         _ => false,
                     }
                 });
-                let focus = if self.field.is_some() { operation::focus(address_id()) } else { Task::none() };
-                return Task::batch([hold.map(Message::Ready), focus]);
+                return hold.map(Message::Ready);
             }
             Message::Ready(ok) => {
                 if !ok {
@@ -232,14 +415,25 @@ impl Browser {
                 }
             }
             Message::Work => {
-                for event in engine::work() {
-                    match event {
-                        engine::Event::Title(t) => self.title = t,
-                        engine::Event::Address(a) => self.address = a,
-                        engine::Event::Cursor(c) => self.cursor = c,
-                        engine::Event::Scrolled { y, full } => (self.page_y, self.page_full) = (y, full),
-                    }
+                let tasks: Vec<_> = engine::work().into_iter().map(|e| self.heard(e)).collect();
+                self.naps();
+                return Task::batch(tasks);
+            }
+            Message::Pick(i) => return self.pick(i),
+            Message::Close(i) => return self.close(i),
+            Message::Menu(on) => self.menu = on.map(|i| (i, self.pointer)),
+            Message::Pin(i, on) => {
+                if i < self.tabs.list.len() {
+                    self.tabs.pin(i, on);
+                    self.save();
                 }
+                self.menu = None;
+            }
+            Message::Lifted => {}
+            Message::Moved(from, to) => {
+                let pins = self.tabs.pins();
+                self.tabs.move_to(from + pins, to + pins);
+                self.save();
             }
             Message::Card(card) => {
                 self.card = Some(card);
@@ -249,7 +443,7 @@ impl Browser {
             Message::Frame(now) => self.hand_on(now),
             Message::PageTo(y) => {
                 // The handle follows the pointer at once; the page's own answer comes after.
-                self.page_y = y;
+                self.tabs.shown_mut().page_y = y;
                 engine::scroll_to(y);
             }
             Message::Field(t) => self.field = Some(t),
@@ -340,7 +534,7 @@ impl Browser {
             Event::Mouse(mouse::Event::ButtonPressed(Button::Back)) => engine::back(),
             Event::Mouse(mouse::Event::ButtonPressed(Button::Forward)) => engine::forward(),
             Event::Mouse(mouse::Event::ButtonPressed(b)) if !captured => {
-                if self.field.is_some() && self.address.is_empty() {
+                if self.field.is_some() && self.tabs.shown().blank() {
                     return Task::none(); // a new tab: the box stays till something is typed
                 }
                 if self.field.take().is_some() {
@@ -376,13 +570,17 @@ impl Browser {
             Event::Keyboard(keyboard::Event::ModifiersChanged(m)) => self.mods = self.mods(m) & !self.held,
             Event::Keyboard(keyboard::Event::KeyPressed { key, physical_key, modifiers, text, .. }) => {
                 let ctrl = modifiers.control();
+                if ctrl && let Some(task) = self.tab_key(&key, modifiers.shift()) {
+                    return task;
+                }
                 match key.as_ref() {
                     Key::Character("l") if ctrl => {
-                        self.field = Some(self.address.clone());
+                        let shown = self.tabs.shown();
+                        self.field = Some(if shown.blank() { String::new() } else { shown.address.clone() });
                         engine::focus(false);
                         return operation::focus(address_id()).chain(operation::select_all(address_id()));
                     }
-                    Key::Named(Named::Escape) if self.field.is_some() && !self.address.is_empty() => {
+                    Key::Named(Named::Escape) if self.field.is_some() && !self.tabs.shown().blank() => {
                         self.field = None;
                         engine::focus(true);
                         return Task::none();
@@ -421,14 +619,13 @@ impl Browser {
 
     fn view(&self, _: window::Id) -> Element<'_, Message> {
         let c = self.colours;
-        let hole = canvas(Hole { card: self.card, corner: self.corner, colour: c.surface }).width(Length::Fill).height(Length::Fill);
-        // The tabs: the side list's rows on the pill, its block `secondary_container` (on the frame).
-        let tab = |lit| column![pill::row(pill::name(self.name(), pill::ink(lit, &c)))];
-        let tabs = Highlight::new(tab(false), tab(true), Some(0), None, &c);
-        let side = container(tabs).width(SIDE).height(Length::Fill).padding([CARD_GAP, CARD_GAP]);
+        let hole = canvas(Hole { card: self.card, colour: c.surface }).width(Length::Fill).height(Length::Fill);
+        let shown = self.tabs.shown();
+        // The page's card: the hole the page shows through, in the card's own colour (`engine::start`).
         let page = mouse_area(space().width(Length::Fill).height(Length::Fill)).interaction(interaction(self.cursor));
-        let card = container(stack![measured(page, Message::Card), scroll::over(&self.bar, self.page_full, self.page_y, c, Message::PageTo)]).padding(iced::Padding { top: CARD_GAP, right: CARD_GAP, bottom: CARD_GAP, left: 0.0 });
-        let mut layers = stack![hole, row![side, card]];
+        let card = stack![measured(page, Message::Card), scroll::over(&self.bar, shown.page_full, shown.page_y, c, Message::PageTo)];
+        let body = if self.folded { row![card] } else { row![self.side(), card].spacing(SECTION_GAP) };
+        let mut layers = stack![hole, body.padding(drawer::PAD)];
         if let Some(words) = &self.field {
             // The shared search field (Settings', the calendar's), lit: it always has the keys.
             let field = search::field(address_id(), "Enter a web address or search", words, Message::Field, Some(Message::Go), true, Length::Fill, &self.glass, None, &c);
@@ -443,7 +640,60 @@ impl Browser {
                     .center_y(Length::Fixed(over.y + over.height)),
             );
         }
+        if let Some((i, at)) = self.menu {
+            let p = &self.menu_pictures;
+            let pinned = self.tabs.list.get(i).is_some_and(|t| t.pinned);
+            let entry = |icon: &Pair, label, pick| Item::Row(drop::Row { icon: icon.clone(), label, after: None, picked: false, pick });
+            let pin = if pinned { entry(&p[1], "Unpin", Message::Pin(i, false)) } else { entry(&p[0], "Pin", Message::Pin(i, true)) };
+            let over = self.card.unwrap_or_default();
+            let window = Size::new(over.x + over.width + drawer::PAD, over.y + over.height + drawer::PAD);
+            layers = layers.push(drop::layer(vec![pin, entry(&p[2], "Close", Message::Close(i))], None, c, at, window, Message::Menu(None)));
+        }
         layers.into()
+    }
+
+    /// The tabs' card: the pinned ones as logo buttons (Material's icon buttons, a bar a
+    /// row), then the rest as the side list's rows, held and dragged into order.
+    fn side(&self) -> Element<'_, Message> {
+        let c = self.colours;
+        let (pins, shown) = (self.tabs.pins(), self.tabs.shown);
+        let mut parts = column![].spacing(SECTION_GAP);
+        if pins > 0 {
+            let bars = self.tabs.list[..pins].chunks(PINS).enumerate().map(|(r, line)| {
+                let items = line
+                    .iter()
+                    .enumerate()
+                    .map(|(k, t)| {
+                        let i = r * PINS + k;
+                        let item = match &t.logo {
+                            Some(logo) => bar::logo(logo.clone(), Some(Message::Pick(i))),
+                            None => bar::words(t.letter().to_uppercase().to_string(), Some(Message::Pick(i))),
+                        };
+                        item.wrap(move |face| mouse_area(face).on_middle_press(Message::Close(i)).on_right_press(Message::Menu(Some(i))).into())
+                    })
+                    .collect();
+                Bar::new(items, shown.checked_sub(r * PINS).filter(|&k| k < line.len()), &c).across().into()
+            });
+            parts = parts.push(iced::widget::Column::with_children(bars).spacing(mp_ui::style::SPACE_25));
+        }
+        // A tab's row: its logo (its letter till one comes) and its name.
+        let draw = |lit: bool| -> Element<'_, Message> {
+            let rows = self.tabs.list[pins..].iter().enumerate().map(|(k, t)| {
+                let ink = pill::ink(lit, &c);
+                let picture: Element<'_, Message> = match &t.logo {
+                    Some(logo) => pill::logo(logo).into(),
+                    None => pill::letter(t.letter(), ink).into(),
+                };
+                let cell: Element<'_, Message> = pill::row(row![picture, pill::name(t.name(), ink)].spacing(SPACE_150).align_y(Alignment::Center)).into();
+                let i = pins + k;
+                if lit { cell } else { mouse_area(cell).on_release(Message::Pick(i)).on_middle_press(Message::Close(i)).on_right_press(Message::Menu(Some(i))).interaction(mouse::Interaction::Pointer).into() }
+            });
+            let list = Reorder::new(rows.collect());
+            if lit { list.into() } else { list.lift(c.primary, pill::ROW / 2.0, drag::ROW_LEVEL).on_drag(|_| Message::Lifted, Message::Moved).into() }
+        };
+        let rows = Highlight::new(draw(false), draw(true), shown.checked_sub(pins), None, &c);
+        parts = parts.push(scroll::list(rows, c).height(Length::Fill));
+        card::section(container(parts).padding(SPACE_150).width(SIDE).height(Length::Fill), &c).into()
     }
 }
 
@@ -481,11 +731,10 @@ fn interaction(c: engine::Cursor) -> mouse::Interaction {
     }
 }
 
-/// The window in the frame colour with the card's rounded hole, where the page shows
-/// through from its surface underneath (the page holder).
+/// The window in the frame colour with the card's rounded hole (a section card's corner),
+/// where the page shows through from its surface underneath (the page holder).
 struct Hole {
     card: Option<Rectangle>,
-    corner: f32,
     colour: Color,
 }
 
@@ -497,7 +746,7 @@ impl canvas::Program<Message> for Hole {
         let path = canvas::Path::new(|b| {
             b.rectangle(Point::ORIGIN, bounds.size());
             if let Some(card) = self.card {
-                b.rounded_rectangle(card.position(), card.size(), self.corner.into());
+                b.rounded_rectangle(card.position(), card.size(), SECTION_CORNER.into());
             }
         });
         frame.fill(&path, canvas::Fill { style: canvas::Style::Solid(self.colour), rule: canvas::fill::Rule::EvenOdd });

@@ -1,12 +1,12 @@
 // The one C file that knows Chromium (M&P Browser plan, step 1): the system's CEF
-// (Arch's `cef`, /usr/lib/cef) through its C API, one browser drawn off screen. It is
+// (Arch's `cef`, /usr/lib/cef) through its C API, one browser a tab drawn off screen. It is
 // half of the engine seam; `src/engine.rs` is the other half. Nothing else in the app
 // knows the engine, so Servo or Ladybird can replace these two files later.
 //
 // Proven first in ~/Code/browser-bakeoff/cef-socket/host2.c (2026-11-12..20). Traps
 // (memory `reference_cef_c_api_host_traps`): `cef_api_hash` first in every process;
 // Chromium overwrites argv + environ for its process title, so every string we keep
-// is our own copy; the browser is made in `on_context_initialized`.
+// is our own copy; pages are made once the engine is ready (`on_context_initialized`).
 //
 // Threads: every engine call and callback below runs on the program's main thread
 // (the external message pump: `engine_work` from the iced loop), except
@@ -26,15 +26,22 @@
 #include "include/capi/cef_render_handler_capi.h"
 #include "include/capi/cef_devtools_message_observer_capi.h"
 #include "include/capi/cef_registration_capi.h"
+#include "include/capi/cef_image_capi.h"
+#include "include/capi/cef_values_capi.h"
 
 // Answered by src/engine.rs.
+extern void mp_ready(void);
 extern void mp_scroll(double y, double full);
 extern void mp_pump(int64_t delay_ms);
 extern void mp_paint(int popup, const void *pixels, int width, int height, const cef_rect_t *rects, size_t count);
 extern void mp_popup(int show, int x, int y, int width, int height);
-extern void mp_text(int kind, const char *utf8);  // 0 title, 1 address
+extern void mp_text(int id, int kind, const char *utf8);  // 0 title, 1 address
 extern void mp_cursor(int shape);
 extern void mp_view(int *width, int *height, float *scale);
+extern void mp_opened(int id, int from, int shown);
+extern void mp_closed(int id);
+extern void mp_logo(int id, const void *rgba, int width, int height);
+extern void mp_sound(int id, const char *frame, int on);
 
 // Our objects live as long as the program: reference counts are not kept.
 static void CEF_CALLBACK add_ref(cef_base_ref_counted_t *self) { (void)self; }
@@ -52,17 +59,40 @@ static cef_client_t client;
 static cef_render_handler_t render;
 static cef_display_handler_t display;
 static cef_life_span_handler_t life;
-static cef_browser_t *browser;
-static cef_browser_host_t *host;
-static char *first_url, *addons;
+static cef_dev_tools_message_observer_t watcher;
+static char *addons;
 static int dark, rate;
 static uint32_t ground;
 
+// The tabs' pages (M&P Browser step 3): one browser each, an asleep tab none. `shown` is
+// the one in the card: input, the pointer's shape, the scroll's questions and the
+// pictures are its alone; the rest are hidden, so they draw nothing.
+#define PAGES 64
+typedef struct {
+    cef_download_image_callback_t logo;  // first: the logo's answer finds its page by it
+    cef_browser_t *browser;
+    cef_browser_host_t *host;
+    cef_registration_t *watching;
+    int id;
+    char *asked;  // the logo address asked for last
+} page_t;
+static page_t pages[PAGES], *shown;
+static int opening;                  // engine_open is making a browser: not a popup
+static int popup_from, popup_shown;  // the popup on its way (`before_popup`)
+static int id_of(cef_browser_t *b) { return b->get_identifier(b); }
+static page_t *page_of(int id) {
+    for (int i = 0; i < PAGES; i++)
+        if (pages[i].browser && pages[i].id == id) return &pages[i];
+    return NULL;
+}
+static int is_shown(cef_browser_t *b) { return shown && shown->id == id_of(b); }
+static cef_browser_host_t *front(void) { return shown ? shown->host : NULL; }
+
 // ---- what the page tells us ---------------------------------------------------------
-static void send_text(int kind, const cef_string_t *s) {
+static void send_text(int id, int kind, const cef_string_t *s) {
     cef_string_utf8_t t = {0};
     if (s) cef_string_utf16_to_utf8(s->str, s->length, &t);
-    mp_text(kind, t.str ? t.str : "");
+    mp_text(id, kind, t.str ? t.str : "");
     cef_string_utf8_clear(&t);
 }
 static void CEF_CALLBACK view_rect(cef_render_handler_t *self, cef_browser_t *b, cef_rect_t *r) {
@@ -78,33 +108,81 @@ static int CEF_CALLBACK screen_info(cef_render_handler_t *self, cef_browser_t *b
     return 1;
 }
 static void CEF_CALLBACK popup_show(cef_render_handler_t *self, cef_browser_t *b, int show) {
-    (void)self; (void)b;
-    if (!show) {
+    (void)self;
+    if (!show && is_shown(b)) {
         mp_popup(0, 0, 0, 0, 0);
-        host->invalidate(host, PET_VIEW);  // the page under the list draws again
+        shown->host->invalidate(shown->host, PET_VIEW);  // the page under the list draws again
     }
 }
 static void CEF_CALLBACK popup_size(cef_render_handler_t *self, cef_browser_t *b, const cef_rect_t *r) {
-    (void)self; (void)b;
-    mp_popup(1, r->x, r->y, r->width, r->height);
+    (void)self;
+    if (is_shown(b)) mp_popup(1, r->x, r->y, r->width, r->height);
 }
 static void CEF_CALLBACK paint(cef_render_handler_t *self, cef_browser_t *b, cef_paint_element_type_t type,
                                size_t count, cef_rect_t const *rects, const void *pixels, int width, int height) {
-    (void)self; (void)b;
-    mp_paint(type == PET_POPUP, pixels, width, height, rects, count);
+    (void)self;
+    if (is_shown(b)) mp_paint(type == PET_POPUP, pixels, width, height, rects, count);
 }
 static void CEF_CALLBACK title(cef_display_handler_t *self, cef_browser_t *b, const cef_string_t *t) {
-    (void)self; (void)b;
-    send_text(0, t);
+    (void)self;
+    send_text(id_of(b), 0, t);
 }
 static void CEF_CALLBACK address(cef_display_handler_t *self, cef_browser_t *b, cef_frame_t *f, const cef_string_t *url) {
-    (void)self; (void)b;
-    if (f->is_main(f)) send_text(1, url);
+    (void)self;
+    if (f->is_main(f)) send_text(id_of(b), 1, url);
+}
+// The page's logo for its tab: the first icon the page names, fetched by the engine (the
+// page's cookies and cache), at most 48 dots, handed on as RGBA.
+static void CEF_CALLBACK favicon(cef_display_handler_t *self, cef_browser_t *b, cef_string_list_t urls) {
+    (void)self;
+    page_t *p = page_of(id_of(b));
+    cef_string_t url = {0};
+    if (!p || !urls || !cef_string_list_size(urls) || !cef_string_list_value(urls, 0, &url)) return;
+    cef_string_utf8_t u = {0};
+    cef_string_utf16_to_utf8(url.str, url.length, &u);
+    free(p->asked);
+    p->asked = strdup(u.str ? u.str : "");
+    cef_string_utf8_clear(&u);
+    p->host->download_image(p->host, &url, 1, 48, 0, &p->logo);
+    cef_string_clear(&url);
+}
+static void CEF_CALLBACK logo(cef_download_image_callback_t *self, const cef_string_t *url, int status, cef_image_t *image) {
+    (void)status;
+    page_t *p = (page_t *)self;  // `logo` is the page's first member
+    if (!image || !p->browser || !p->asked) return;
+    cef_string_utf8_t u = {0};
+    if (url) cef_string_utf16_to_utf8(url->str, url->length, &u);
+    int same = u.str && !strcmp(u.str, p->asked);
+    cef_string_utf8_clear(&u);
+    if (!same) return;  // an older ask's answer
+    int w = 0, h = 0;
+    cef_binary_value_t *bits = image->get_as_bitmap(image, 1.0f, CEF_COLOR_TYPE_RGBA_8888, CEF_ALPHA_TYPE_POSTMULTIPLIED, &w, &h);
+    if (!bits) return;
+    size_t n = bits->get_size(bits);
+    void *rgba = malloc(n);
+    if (rgba && w > 0 && h > 0 && n == (size_t)w * h * 4 && bits->get_data(bits, rgba, n, 0) == n) mp_logo(p->id, rgba, w, h);
+    free(rgba);
+    bits->base.release(&bits->base);  // ours: a value the call made
+}
+// Our page add-on's word from each frame (`addon/sound.js`), "mp-sound <frame> <0|1>":
+// whether it plays sound, so a tab playing sound never sleeps. Kept out of the console.
+static int CEF_CALLBACK console(cef_display_handler_t *self, cef_browser_t *b, cef_log_severity_t level,
+                                const cef_string_t *message, const cef_string_t *source, int line) {
+    (void)self; (void)level; (void)source; (void)line;
+    cef_string_utf8_t m = {0};
+    if (message) cef_string_utf16_to_utf8(message->str, message->length, &m);
+    char frame[32];
+    int on = 0;
+    int ours = m.str && sscanf(m.str, "mp-sound %31s %d", frame, &on) == 2;
+    if (ours) mp_sound(id_of(b), frame, on);
+    cef_string_utf8_clear(&m);
+    return ours;
 }
 // The engine's pointer shapes, cut to the ones the app can show (src/engine.rs `Cursor`).
 static int CEF_CALLBACK cursor(cef_display_handler_t *self, cef_browser_t *b, cef_cursor_handle_t h,
                                cef_cursor_type_t type, const cef_cursor_info_t *custom) {
-    (void)self; (void)b; (void)h; (void)custom;
+    (void)self; (void)h; (void)custom;
+    if (!is_shown(b)) return 1;
     int shape = 0;
     switch (type) {
     case CT_HAND: shape = 1; break;
@@ -128,28 +206,26 @@ static int CEF_CALLBACK cursor(cef_display_handler_t *self, cef_browser_t *b, ce
 // Off-screen pages ignore the desktop's own setting and set_chrome_color_scheme
 // (both tried 2026-11-21).
 static int ask_id;  // every DevTools message's number, so an answer is told apart
-static void scheme(void) {
-    if (!host) return;
+static void scheme(cef_browser_host_t *h) {
     char m[192];
     int n = snprintf(m, sizeof m,
                      "{\"id\":%d,\"method\":\"Emulation.setEmulatedMedia\",\"params\":{\"features\":"
                      "[{\"name\":\"prefers-color-scheme\",\"value\":\"%s\"}]}}",
                      ++ask_id, dark ? "dark" : "light");
-    host->send_dev_tools_message(host, m, (size_t)n);
+    h->send_dev_tools_message(h, m, (size_t)n);
 }
 
 // The page's main scroll, for our bar over the card (`mp_ui::scroll::Bar`, his pick
 // 2026-12-07; Chromium's own is hidden by our page add-on): where it is and how long the
 // page is, asked of DevTools whenever the page scrolls, one question at a time.
-static cef_dev_tools_message_observer_t watcher;
-static cef_registration_t *watching;
-static int asking;  // the layout question waiting for its answer, 0: none
+static int asking;  // the shown page's layout question waiting for its answer, 0: none
 static void measure(void) {
-    if (!host || asking) return;
+    cef_browser_host_t *h = front();
+    if (!h || asking) return;
     char m[96];
     int n = snprintf(m, sizeof m, "{\"id\":%d,\"method\":\"Page.getLayoutMetrics\"}", ++ask_id);
     asking = ask_id;
-    if (!host->send_dev_tools_message(host, m, (size_t)n)) asking = 0;
+    if (!h->send_dev_tools_message(h, m, (size_t)n)) asking = 0;
 }
 // The number after `key` inside the object named `in`, 0 when missing.
 static double field(const char *json, const char *in, const char *key) {
@@ -159,48 +235,75 @@ static double field(const char *json, const char *in, const char *key) {
 }
 static void CEF_CALLBACK answered(cef_dev_tools_message_observer_t *self, cef_browser_t *b, int id, int ok,
                                   const void *result, size_t size) {
-    (void)self; (void)b;
+    (void)self;
     if (id != asking) return;
     asking = 0;
+    if (!is_shown(b)) return;
     char *json = ok ? strndup(result, size) : NULL;  // not NUL-ended as it comes
     if (!json) return;
     mp_scroll(field(json, "\"cssVisualViewport\"", "\"pageY\":"), field(json, "\"cssContentSize\"", "\"height\":"));
     free(json);
 }
 static void CEF_CALLBACK scrolled(cef_render_handler_t *self, cef_browser_t *b, double x, double y) {
-    (void)self; (void)b; (void)x; (void)y;
-    measure();
+    (void)self; (void)x; (void)y;
+    if (is_shown(b)) measure();
 }
 
+// Every new browser gets a page, hidden till shown: ours (`engine_open`) or a popup the
+// page asked for, which becomes a tab (`mp_opened`). None left: it is closed.
+static page_t *adopt(cef_browser_t *b) {
+    page_t *p = page_of(id_of(b));
+    if (p) return p;
+    for (int i = 0; i < PAGES && !p; i++)
+        if (!pages[i].browser) p = &pages[i];
+    if (!p) return NULL;
+    p->browser = b;
+    p->host = b->get_host(b);
+    p->id = id_of(b);
+    p->watching = p->host->add_dev_tools_message_observer(p->host, &watcher);
+    p->host->was_hidden(p->host, 1);
+    scheme(p->host);
+    return p;
+}
 static void CEF_CALLBACK made(cef_life_span_handler_t *self, cef_browser_t *b) {
     (void)self;
-    browser = b;
-    host = b->get_host(b);
-    host->set_focus(host, 1);
-    base(&watcher.base, sizeof watcher);
-    watcher.on_dev_tools_method_result = answered;
-    watching = host->add_dev_tools_message_observer(host, &watcher);
-    scheme();
+    int ours = opening || page_of(id_of(b));
+    page_t *p = adopt(b);
+    if (!p) {
+        cef_browser_host_t *h = b->get_host(b);
+        h->close_browser(h, 1);
+    } else if (!ours) {
+        mp_opened(p->id, popup_from, popup_shown);
+    }
 }
 static void CEF_CALLBACK closing(cef_life_span_handler_t *self, cef_browser_t *b) {
-    (void)self; (void)b;
-    browser = NULL;
-    host = NULL;
-    asking = 0;
+    (void)self;
+    page_t *p = page_of(id_of(b));
+    if (!p) return;
+    if (p == shown) {
+        shown = NULL;
+        asking = 0;
+    }
+    if (p->watching) p->watching->base.release(&p->watching->base);
+    free(p->asked);
+    int id = p->id;
+    *p = (page_t){ .logo = p->logo };
+    mp_closed(id);
 }
-// A link that asks for a new window opens in this page (one tab until the tabs step).
+// A link that asks for a new window becomes a tab (step 3): the engine makes the popup as
+// one more off-screen page (`made`), so a log-in window keeps its opener and can close
+// itself. A background link (middle click, Ctrl+click) opens unseen.
 static int CEF_CALLBACK before_popup(cef_life_span_handler_t *self, cef_browser_t *b, cef_frame_t *frame, int id,
                                      const cef_string_t *url, const cef_string_t *name, cef_window_open_disposition_t how,
                                      int gesture, const cef_popup_features_t *features, cef_window_info_t *info,
                                      cef_client_t **c, cef_browser_settings_t *settings, cef_dictionary_value_t **extra,
                                      int *no_js) {
-    (void)self; (void)frame; (void)id; (void)name; (void)how; (void)gesture; (void)features; (void)info; (void)c;
+    (void)self; (void)frame; (void)id; (void)url; (void)name; (void)gesture; (void)features; (void)c;
     (void)settings; (void)extra; (void)no_js;
-    if (url && url->length) {
-        cef_frame_t *main = b->get_main_frame(b);
-        main->load_url(main, url);
-    }
-    return 1;
+    info->windowless_rendering_enabled = 1;
+    popup_from = id_of(b);
+    popup_shown = how != CEF_WOD_NEW_BACKGROUND_TAB;
+    return 0;
 }
 static cef_render_handler_t *CEF_CALLBACK get_render(cef_client_t *self) { (void)self; return &render; }
 static cef_display_handler_t *CEF_CALLBACK get_display(cef_client_t *self) { (void)self; return &display; }
@@ -209,17 +312,7 @@ static cef_life_span_handler_t *CEF_CALLBACK get_life(cef_client_t *self) { (voi
 // ---- start ----------------------------------------------------------------------------
 static void CEF_CALLBACK ready(cef_browser_process_handler_t *self) {
     (void)self;
-    cef_window_info_t win = {0};
-    win.size = sizeof win;
-    win.windowless_rendering_enabled = 1;
-    cef_browser_settings_t bs = {0};
-    bs.size = sizeof bs;
-    bs.windowless_frame_rate = rate;
-    bs.background_color = ground;  // an empty page shows our card's colour
-    cef_string_t url = {0};
-    set(&url, first_url);
-    cef_browser_host_create_browser(&win, &client, &url, &bs, NULL, NULL);
-    cef_string_clear(&url);
+    mp_ready();  // the first page is the app's to open (`engine_open`)
 }
 static void CEF_CALLBACK schedule(cef_browser_process_handler_t *self, int64_t delay_ms) {
     (void)self;
@@ -285,11 +378,10 @@ __attribute__((no_stack_protector)) int engine_helper(int argc, char **argv) {
     return cef_execute_process(&args, &app, NULL);
 }
 
-// The browser process: `folder` holds the profile (cookies, so log-ins stay), `url` the
-// first page, `fps` the screen's real rate, `argb` the card's colour behind a page,
-// `load` the add-on folders, comma-separated (empty: none).
-int engine_start(int argc, char **argv, const char *folder, const char *url, int fps, int is_dark, uint32_t argb, const char *load) {
-    first_url = strdup(url);
+// The browser process: `folder` holds the profile (cookies, so log-ins stay), `fps` the
+// screen's real rate, `argb` the card's colour behind a page, `load` the add-on folders,
+// comma-separated (empty: none). Pages come once it is ready (`mp_ready`).
+int engine_start(int argc, char **argv, const char *folder, int fps, int is_dark, uint32_t argb, const char *load) {
     addons = strdup(load);
     ground = argb;
     rate = fps > 0 ? fps : 60;
@@ -312,6 +404,14 @@ int engine_start(int argc, char **argv, const char *folder, const char *url, int
     display.on_title_change = title;
     display.on_address_change = address;
     display.on_cursor_change = cursor;
+    display.on_favicon_urlchange = favicon;
+    display.on_console_message = console;
+    base(&watcher.base, sizeof watcher);
+    watcher.on_dev_tools_method_result = answered;
+    for (int i = 0; i < PAGES; i++) {
+        base(&pages[i].logo.base, sizeof pages[i].logo);
+        pages[i].logo.on_download_image_finished = logo;
+    }
     base(&life.base, sizeof life);
     life.on_after_created = made;
     life.on_before_popup = before_popup;
@@ -335,55 +435,120 @@ int engine_start(int argc, char **argv, const char *folder, const char *url, int
 }
 
 void engine_work(void) { cef_do_message_loop_work(); }
-// Closes the page and lets the engine finish (it writes the cookies, so log-ins stay),
+static int open_pages(void) {
+    int n = 0;
+    for (int i = 0; i < PAGES; i++) n += pages[i].browser != NULL;
+    return n;
+}
+// Closes every page and lets the engine finish (it writes the cookies, so log-ins stay),
 // at most 2 s, then stops it.
 void engine_stop(void) {
-    if (host) host->close_browser(host, 1);
+    for (int i = 0; i < PAGES; i++)
+        if (pages[i].browser) pages[i].host->close_browser(pages[i].host, 1);
     struct timespec nap = { 0, 10 * 1000 * 1000 };
-    for (int i = 0; browser && i < 200; i++) { cef_do_message_loop_work(); nanosleep(&nap, NULL); }
+    for (int i = 0; open_pages() && i < 200; i++) { cef_do_message_loop_work(); nanosleep(&nap, NULL); }
     cef_shutdown();
 }
-void engine_dark(int on) { dark = on; scheme(); }
+void engine_dark(int on) {
+    dark = on;
+    for (int i = 0; i < PAGES; i++)
+        if (pages[i].browser) scheme(pages[i].host);
+}
 void engine_measure(void) { measure(); }
 void engine_scroll_to(double y) {
-    if (!host) return;
+    cef_browser_host_t *h = front();
+    if (!h) return;
     char m[128];
     int n = snprintf(m, sizeof m, "{\"id\":%d,\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"scrollTo(0,%.0f)\"}}", ++ask_id, y);
-    host->send_dev_tools_message(host, m, (size_t)n);
+    h->send_dev_tools_message(h, m, (size_t)n);
 }
 
-// ---- what we tell the page (each does nothing until the page exists) -------------------
-void engine_resized(void) { if (host) { host->notify_screen_info_changed(host); host->was_resized(host); } }
+// ---- the tabs' pages ------------------------------------------------------------------
+// A new page at `url`, hidden till shown: its id, or -1 (not ready yet, or no room).
+int engine_open(const char *url) {
+    cef_window_info_t win = {0};
+    win.size = sizeof win;
+    win.windowless_rendering_enabled = 1;
+    cef_browser_settings_t bs = {0};
+    bs.size = sizeof bs;
+    bs.windowless_frame_rate = rate;
+    bs.background_color = ground;  // an empty page shows our card's colour
+    cef_string_t u = {0};
+    set(&u, url);
+    opening = 1;
+    cef_browser_t *b = cef_browser_host_create_browser_sync(&win, &client, &u, &bs, NULL, NULL);
+    opening = 0;
+    cef_string_clear(&u);
+    page_t *p = b ? adopt(b) : NULL;
+    if (b && !p) {
+        cef_browser_host_t *h = b->get_host(b);
+        h->close_browser(h, 1);
+    }
+    return p ? p->id : -1;
+}
+// Puts page `id` in the card: the one shown before is hidden (it draws nothing), this one
+// draws a whole first picture at the card's size and is asked where its scroll is.
+void engine_show(int id) {
+    page_t *p = page_of(id);
+    if (!p || p == shown) return;
+    if (shown) {
+        shown->host->set_focus(shown->host, 0);
+        shown->host->was_hidden(shown->host, 1);
+    }
+    mp_popup(0, 0, 0, 0, 0);  // the hidden page's open list goes with it
+    shown = p;
+    asking = 0;
+    p->host->was_hidden(p->host, 0);
+    p->host->notify_screen_info_changed(p->host);
+    p->host->was_resized(p->host);
+    p->host->invalidate(p->host, PET_VIEW);
+    measure();
+}
+// The page ends (`closing` tells the app, `mp_closed`).
+void engine_close(int id) {
+    page_t *p = page_of(id);
+    if (p) p->host->close_browser(p->host, 1);
+}
+
+// ---- what we tell the shown page (each does nothing while none is shown) ---------------
+void engine_resized(void) {
+    cef_browser_host_t *h = front();
+    if (h) { h->notify_screen_info_changed(h); h->was_resized(h); }
+}
 void engine_go(const char *url) {
-    if (!browser) return;
-    cef_frame_t *f = browser->get_main_frame(browser);
+    if (!shown) return;
+    cef_frame_t *f = shown->browser->get_main_frame(shown->browser);
     cef_string_t u = {0};
     set(&u, url);
     f->load_url(f, &u);
     cef_string_clear(&u);
 }
-void engine_back(void) { if (browser) browser->go_back(browser); }
-void engine_forward(void) { if (browser) browser->go_forward(browser); }
-void engine_reload(void) { if (browser) browser->reload(browser); }
-void engine_focus(int on) { if (host) host->set_focus(host, on); }
+void engine_back(void) { if (shown) shown->browser->go_back(shown->browser); }
+void engine_forward(void) { if (shown) shown->browser->go_forward(shown->browser); }
+void engine_reload(void) { if (shown) shown->browser->reload(shown->browser); }
+void engine_focus(int on) { cef_browser_host_t *h = front(); if (h) h->set_focus(h, on); }
 void engine_mouse_move(int x, int y, uint32_t mods, int leave) {
-    if (!host) return;
+    cef_browser_host_t *h = front();
+    if (!h) return;
     cef_mouse_event_t e = { x, y, mods };
-    host->send_mouse_move_event(host, &e, leave);
+    h->send_mouse_move_event(h, &e, leave);
 }
 void engine_mouse_click(int x, int y, uint32_t mods, int button, int up, int clicks) {
-    if (!host) return;
+    cef_browser_host_t *h = front();
+    if (!h) return;
     cef_mouse_event_t e = { x, y, mods };
-    host->send_mouse_click_event(host, &e, (cef_mouse_button_type_t)button, up, clicks);
+    h->send_mouse_click_event(h, &e, (cef_mouse_button_type_t)button, up, clicks);
 }
 void engine_wheel(int x, int y, uint32_t mods, int dx, int dy) {
-    if (!host) return;
+    cef_browser_host_t *h = front();
+    if (!h) return;
     cef_mouse_event_t e = { x, y, mods };
-    host->send_mouse_wheel_event(host, &e, dx, dy);
+    h->send_mouse_wheel_event(h, &e, dx, dy);
 }
 // kind: 0 key down, 1 key up, 2 a typed character.
 void engine_key(int kind, int windows_code, int native_code, uint16_t character, uint32_t mods) {
-    if (!host) return;
+    cef_browser_host_t *h = front();
+    if (!h) return;
     cef_key_event_t e = {0};
     e.size = sizeof e;
     e.type = kind == 0 ? KEYEVENT_RAWKEYDOWN : kind == 1 ? KEYEVENT_KEYUP : KEYEVENT_CHAR;
@@ -392,5 +557,5 @@ void engine_key(int kind, int windows_code, int native_code, uint16_t character,
     e.native_key_code = native_code;
     e.character = character;
     e.unmodified_character = character;
-    host->send_key_event(host, &e);
+    h->send_key_event(h, &e);
 }

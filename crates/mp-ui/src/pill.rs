@@ -52,6 +52,16 @@ pub fn picture(pair: &Pair, ink: Color) -> Image {
     image(pair.tinted(PICTURE, ink)).width(PICTURE as f32).height(PICTURE as f32)
 }
 
+/// A side row's picture that keeps its own colours: a site's logo (the browser's tabs).
+pub fn logo(handle: &image::Handle) -> Image {
+    image(handle.clone()).width(PICTURE as f32).height(PICTURE as f32)
+}
+
+/// A side row's letter in its picture's place, `ink` (a tab whose logo hasn't come).
+pub fn letter<'a, Message: 'a>(letter: char, ink: Color) -> Container<'a, Message> {
+    container(name(letter.to_uppercase().to_string(), ink)).center(PICTURE as f32)
+}
+
 /// A side row's picture size: `IconSize`.
 pub const PICTURE: u32 = 24;
 

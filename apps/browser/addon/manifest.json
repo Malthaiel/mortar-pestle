@@ -2,6 +2,27 @@
   "manifest_version": 3,
   "name": "mp-browser page",
   "version": "1",
-  "description": "Hides a page's main scroll bar: mp-browser draws its own over the page.",
-  "content_scripts": [{ "matches": ["<all_urls>"], "css": ["page.css"], "run_at": "document_start" }]
+  "description": "Hides a page's main scroll bar (mp-browser draws its own) and tells mp-browser when a frame plays sound.",
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "css": [
+        "page.css"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "sound.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_about_blank": true
+    }
+  ]
 }

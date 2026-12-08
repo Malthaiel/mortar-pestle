@@ -17,7 +17,10 @@ use crate::page;
 
 unsafe extern "C" {
     fn engine_helper(argc: c_int, argv: *mut *mut c_char) -> c_int;
-    fn engine_start(argc: c_int, argv: *mut *mut c_char, folder: *const c_char, url: *const c_char, fps: c_int, dark: c_int, argb: u32, addons: *const c_char) -> c_int;
+    fn engine_start(argc: c_int, argv: *mut *mut c_char, folder: *const c_char, fps: c_int, dark: c_int, argb: u32, addons: *const c_char) -> c_int;
+    fn engine_open(url: *const c_char) -> c_int;
+    safe fn engine_show(id: c_int);
+    safe fn engine_close(id: c_int);
     safe fn engine_work();
     safe fn engine_stop();
     safe fn engine_dark(on: c_int);
@@ -43,11 +46,38 @@ pub const LEFT_HELD: u32 = 1 << 4;
 pub const MIDDLE_HELD: u32 = 1 << 5;
 pub const RIGHT_HELD: u32 = 1 << 6;
 
-/// What the page told us since the last [`work`].
+/// A tab's page, as the engine numbers it.
+pub type Id = i32;
+
+/// What the pages told us since the last [`work`]. The pointer's shape and the scroll
+/// come from the shown page only.
 #[derive(Debug, Clone)]
 pub enum Event {
-    Title(String),
-    Address(String),
+    /// The engine can make pages now ([`open`]).
+    Ready,
+    Title(Id, String),
+    Address(Id, String),
+    /// A page asked for a new window: page `id`, opened from `from`, to show at once or not.
+    Opened {
+        id: Id,
+        from: Id,
+        shown: bool,
+    },
+    /// The page ended: closed by us, or it closed itself.
+    Closed(Id),
+    /// The page's logo, RGBA.
+    Logo {
+        id: Id,
+        width: u32,
+        height: u32,
+        rgba: Vec<u8>,
+    },
+    /// One of the page's frames started (`on`) or stopped playing sound.
+    Sound {
+        id: Id,
+        frame: String,
+        on: bool,
+    },
     Cursor(Cursor),
     /// The page's main scroll: how far down (`y`) and how long it is in all (`full`).
     Scrolled {
@@ -102,18 +132,18 @@ pub fn helper() -> Option<i32> {
     (code >= 0).then_some(code)
 }
 
-/// Starts the engine: `folder` keeps the profile (log-ins stay), `url` the first page,
-/// `fps` the screen's real rate, `ground` the colour behind a page. The ad blockers come
-/// first (the very first start waits for their download), and look for new versions
-/// after, off this thread.
-pub fn start(folder: &str, url: &str, fps: u32, dark: bool, ground: iced::Color) -> bool {
+/// Starts the engine: `folder` keeps the profile (log-ins stay), `fps` the screen's real
+/// rate, `ground` the colour behind a page; pages come after [`Event::Ready`]. The ad
+/// blockers come first (the very first start waits for their download), and look for
+/// new versions after, off this thread.
+pub fn start(folder: &str, fps: u32, dark: bool, ground: iced::Color) -> bool {
     let (argc, argv) = argv();
     let data = std::path::PathBuf::from(folder);
-    let (Ok(folder), Ok(url), Ok(addons)) = (CString::new(folder), CString::new(url), CString::new(addons::ready(&data))) else { return false };
+    let (Ok(folder), Ok(addons)) = (CString::new(folder), CString::new(addons::ready(&data))) else { return false };
     let [r, g, b, a] = ground.into_rgba8();
     let argb = u32::from_be_bytes([a, r, g, b]);
     // SAFETY: plain strings the C side copies; argv as in `helper`.
-    let started = unsafe { engine_start(argc, argv, folder.as_ptr(), url.as_ptr(), fps as c_int, dark as c_int, argb, addons.as_ptr()) != 0 };
+    let started = unsafe { engine_start(argc, argv, folder.as_ptr(), fps as c_int, dark as c_int, argb, addons.as_ptr()) != 0 };
     if started {
         // Nothing to hand back: what it fetches goes in at the next start.
         std::thread::spawn(move || addons::update(&data));
@@ -129,6 +159,25 @@ pub fn work() -> Vec<Event> {
 
 pub fn stop() {
     engine_stop();
+}
+
+/// A new page at `url`, hidden till [`show`]n; `None` before [`Event::Ready`] or with
+/// no room left.
+pub fn open(url: &str) -> Option<Id> {
+    let url = CString::new(url).ok()?;
+    // SAFETY: a plain string the C side copies.
+    let id = unsafe { engine_open(url.as_ptr()) };
+    (id >= 0).then_some(id)
+}
+
+/// Page `id` goes in the card; the one there before is hidden. The calls below go to it.
+pub fn show(id: Id) {
+    engine_show(id);
+}
+
+/// Ends page `id` ([`Event::Closed`] follows).
+pub fn close(id: Id) {
+    engine_close(id);
 }
 
 /// The page's size in the window (logical dots) and the screen's scale.
@@ -259,26 +308,65 @@ extern "C" fn mp_popup(show: c_int, x: c_int, y: c_int, width: c_int, height: c_
     page::popup(show != 0, x, y, width, height);
 }
 
+fn said(e: Event) {
+    EVENTS.with_borrow_mut(|events| events.push(e));
+}
+
+/// A NUL-ended string from the C side, which lives through the call.
+fn words(utf8: *const c_char) -> Option<String> {
+    // SAFETY: as above; checked for NULL first.
+    (!utf8.is_null()).then(|| unsafe { CStr::from_ptr(utf8) }.to_string_lossy().into_owned())
+}
+
 #[unsafe(no_mangle)]
-extern "C" fn mp_text(kind: c_int, utf8: *const c_char) {
-    if utf8.is_null() {
+extern "C" fn mp_ready() {
+    said(Event::Ready);
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mp_text(id: c_int, kind: c_int, utf8: *const c_char) {
+    if let Some(s) = words(utf8) {
+        said(if kind == 0 { Event::Title(id, s) } else { Event::Address(id, s) });
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mp_opened(id: c_int, from: c_int, shown: c_int) {
+    said(Event::Opened { id, from, shown: shown != 0 });
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mp_closed(id: c_int) {
+    said(Event::Closed(id));
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mp_logo(id: c_int, rgba: *const c_void, width: c_int, height: c_int) {
+    if rgba.is_null() || width <= 0 || height <= 0 {
         return;
     }
-    // SAFETY: the C side passes a NUL-ended string that lives through this call.
-    let s = unsafe { CStr::from_ptr(utf8) }.to_string_lossy().into_owned();
-    EVENTS.with_borrow_mut(|e| e.push(if kind == 0 { Event::Title(s) } else { Event::Address(s) }));
+    // SAFETY: the C side checked it holds width x height RGBA dots, alive through the call.
+    let bytes = unsafe { std::slice::from_raw_parts(rgba.cast::<u8>(), width as usize * height as usize * 4) }.to_vec();
+    said(Event::Logo { id, width: width as u32, height: height as u32, rgba: bytes });
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mp_sound(id: c_int, frame: *const c_char, on: c_int) {
+    if let Some(frame) = words(frame) {
+        said(Event::Sound { id, frame, on: on != 0 });
+    }
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn mp_scroll(y: f64, full: f64) {
-    EVENTS.with_borrow_mut(|e| e.push(Event::Scrolled { y: y as f32, full: full as f32 }));
+    said(Event::Scrolled { y: y as f32, full: full as f32 });
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn mp_cursor(shape: c_int) {
     use Cursor::*;
     let c = [Arrow, Hand, Text, Cross, Wait, Grab, Grabbing, NotAllowed, ResizeAcross, ResizeUpDown, Move, Hidden].get(shape as usize).copied().unwrap_or_default();
-    EVENTS.with_borrow_mut(|e| e.push(Event::Cursor(c)));
+    said(Event::Cursor(c));
 }
 
 #[unsafe(no_mangle)]

@@ -15,8 +15,9 @@ use std::time::{Duration, SystemTime};
 /// Folder, GitHub repo, the release file's ending.
 const FROM: [(&str, &str, &str); 2] = [("ubol", "uBlockOrigin/uBOL-home", ".chromium.zip"), ("purple", "arthurbolsoni/Purple-adblock", "-chromium.zip")];
 /// Our own add-on, built in: it hides a page's main scroll bar, as the window draws
-/// every list's bar over the page instead (his pick 2026-12-07).
-const PAGE: [(&str, &str); 2] = [("manifest.json", include_str!("../../addon/manifest.json")), ("page.css", include_str!("../../addon/page.css"))];
+/// every list's bar over the page instead (his pick 2026-12-07), and tells the browser
+/// when a frame plays sound (step 3: such a tab never sleeps).
+const PAGE: [(&str, &str); 3] = [("manifest.json", include_str!("../../addon/manifest.json")), ("page.css", include_str!("../../addon/page.css")), ("sound.js", include_str!("../../addon/sound.js"))];
 /// GitHub's release name of the copy a folder holds.
 const TAG: &str = ".tag";
 /// How often `update` asks GitHub (two asks; its limit without a log-in is 60 an hour).
