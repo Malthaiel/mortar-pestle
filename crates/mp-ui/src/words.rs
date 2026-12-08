@@ -56,7 +56,9 @@ pub fn shaped_in(s: &str, size: f32, font: Font, shaping: text::Shaping) -> f32 
 }
 
 /// The blank round one line of `s` as it is drawn at `size` in `font`, its line `line`
-/// tall: `[left, top, right, bottom]` from its laid-out box's edges to the first dot of
+/// pixels tall (never `style::LINE` / `LINE_TIGHT` themselves: those are multipliers of
+/// the size, and a 1.2 line read the capitals many times too tall: the watch face's words
+/// came out tiny, 2026-12-08): `[left, top, right, bottom]` from its laid-out box's edges to the first dot of
 /// ink (the letters' own side room, the line's room over and under them), as
 /// `icon::side_blank` reads a picture's: a patch even round words (the top bar's clock).
 /// Kept per line, so a part may ask it every draw.

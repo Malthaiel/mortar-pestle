@@ -32,6 +32,57 @@ pub fn svg(data: &[u8], size: u32, colour: Color) -> image::Handle {
     image::Handle::from_rgba(size, size, pixels)
 }
 
+/// A one-colour icon as a path in its own units (Boxicons: 24 across), the box round its
+/// ink and whether its holes are cut even-odd: for a part that draws it at any size or turn
+/// (the File Explorer's watch face, Side List Look), where a picture blurs when scaled or
+/// turned.
+pub struct Outline {
+    pub path: iced::widget::canvas::Path,
+    pub ink: iced::Rectangle,
+    pub even_odd: bool,
+}
+
+pub fn outline(data: &[u8]) -> Outline {
+    use iced::Point;
+    use tiny_skia::PathSegment;
+    fn walk(g: &usvg::Group, out: &mut Vec<(tiny_skia::Path, bool)>) {
+        for n in g.children() {
+            match n {
+                usvg::Node::Group(g) => walk(g, out),
+                usvg::Node::Path(p) => {
+                    let even_odd = p.fill().is_some_and(|f| f.rule() == usvg::FillRule::EvenOdd);
+                    if let Some(d) = p.data().clone().transform(p.abs_transform()) {
+                        out.push((d, even_odd));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let tree = usvg::Tree::from_data(data, &usvg::Options::default()).expect("bundled icon");
+    let mut parts = Vec::new();
+    walk(tree.root(), &mut parts);
+    let ink = parts.iter().filter_map(|(d, _)| d.compute_tight_bounds()).reduce(|a, b| {
+        let (l, t) = (a.left().min(b.left()), a.top().min(b.top()));
+        tiny_skia::Rect::from_ltrb(l, t, a.right().max(b.right()), a.bottom().max(b.bottom())).unwrap_or(a)
+    });
+    let ink = ink.map_or(iced::Rectangle::default(), |r| iced::Rectangle::new(Point::new(r.left(), r.top()), iced::Size::new(r.width(), r.height())));
+    let path = iced::widget::canvas::Path::new(|b| {
+        for (d, _) in &parts {
+            for s in d.segments() {
+                match s {
+                    PathSegment::MoveTo(p) => b.move_to(Point::new(p.x, p.y)),
+                    PathSegment::LineTo(p) => b.line_to(Point::new(p.x, p.y)),
+                    PathSegment::QuadTo(c, p) => b.quadratic_curve_to(Point::new(c.x, c.y), Point::new(p.x, p.y)),
+                    PathSegment::CubicTo(c1, c2, p) => b.bezier_curve_to(Point::new(c1.x, c1.y), Point::new(c2.x, c2.y), Point::new(p.x, p.y)),
+                    PathSegment::Close => b.close(),
+                }
+            }
+        }
+    });
+    Outline { path, ink, even_odd: parts.iter().any(|(_, e)| *e) }
+}
+
 /// A picture drawn from SVG in its own colours (Notes' `.svg` pictures, M&P Notes
 /// step 1 piece B), at its own size, never wider than `most` (the room it is shown in,
 /// so a huge drawing costs no more than it shows); none when it can't be read.
@@ -100,6 +151,11 @@ impl Pair {
     /// the app's own, never freed (`pic!`).
     pub fn tinted(&self, size: u32, colour: Color) -> image::Handle {
         kept(self.data, size, colour)
+    }
+
+    /// Its drawing (`pic!`), for a part that draws it its own way (`outline`).
+    pub fn data(&self) -> &'static [u8] {
+        self.data
     }
 }
 

@@ -8,71 +8,49 @@ use iced::widget::{column, container, image, mouse_area, progress_bar, row, spac
 use iced::{Alignment, Color, Element, Length, Point, border, mouse, window};
 use mp_ui::ask;
 use mp_ui::bar::{self, Bar};
-use mp_ui::drag::{self, Reorder};
 use mp_ui::drop::{self, Item};
 use mp_ui::icon::Pair;
-use mp_ui::style::{BODY, CORNER_MEDIUM, ICON, LINE_TIGHT, SMALL, SPACE_25, SPACE_50, SPACE_100, SPACE_150};
+use mp_ui::style::{BODY, CORNER_MEDIUM, ICON, LINE_TIGHT, SMALL, SPACE_50, SPACE_100, SPACE_150};
 
 use crate::acts::{key, name_note};
 use crate::ops::{Kind, Pick};
 use crate::recents::Act;
-use crate::{Ask, DATE_W, DRAG_PICTURE, Do, Drag, Files, Message, Page, ROWS, Spot, Target, Win, folder, kind, row_height, show_name};
+use crate::{Ask, DATE_W, DRAG_PICTURE, Do, Drag, Files, Message, Page, ROWS, Target, Win, face, folder, kind, row_height, show_name};
 
 const WHERE_W: f32 = 220.0;
 
 impl Files {
-    /// The left column: Recents, the places, the Bin and the pinned folders, the side
-    /// list's buttons (`bar::named`, his pick 2026-12-07) straight on the frame (his asks
-    /// 2026-12-07: no title, no card), the one shown picked; the one a drag would drop into
-    /// lit as it. A pin held a moment lifts and
-    /// drags into a new place among the pins (`drag::Reorder`, the Library playlist's
-    /// way: the held button lit, floating on its card).
+    /// The left column: Recents, the places, the Bin and the pinned folders on the watch
+    /// face (`face`, Side List Look plan, his pick 2026-12-08), straight on the frame; the
+    /// one shown at 3 o'clock, a folder inside one marking it (the longest match).
+    /// shortcut: plan step 1 draws it still with made-up edge numbers and pill; the pins'
+    /// right-click menu, their order (hold + wheel) and file drops come back at steps 2-4.
     pub(crate) fn side<'a>(&'a self, id: window::Id, w: &'a Win) -> Element<'a, Message> {
-        let c = self.colours;
         let pic = &self.pictures;
-        // Each row's spot: where a drag dropped on it lands (Recents takes none).
-        let mut rows: Vec<(String, &Pair, Message, Option<Message>, Option<Spot>)> = vec![("Recents".into(), &pic.history, Message::Page(id, Page::Recents), None, None)];
-        rows.extend(self.places.iter().map(|p| (p.name.to_string(), &pic.places[p.picture], Message::Go(id, p.path.clone()), None, Some(Spot::Folder(p.path.clone())))));
-        rows.push(("Bin".into(), &pic.trash, Message::Page(id, Page::Bin), None, Some(Spot::Bin)));
-        rows.extend(self.pins.iter().enumerate().map(|(i, p)| (show_name(p), &pic.pinned, Message::Go(id, p.clone()), Some(Message::PinMenu(id, i)), Some(Spot::Folder(p.clone())))));
-        let over = w.drag.as_ref().and_then(|d| d.over.as_ref());
+        let mut marks = vec![face::Mark::Picture(pic.history.data())];
+        let mut gos = vec![Message::Page(id, Page::Recents)];
+        for p in &self.places {
+            marks.push(face::Mark::Picture(pic.places[p.picture].data()));
+            gos.push(Message::Go(id, p.path.clone()));
+        }
+        marks.push(face::Mark::Picture(pic.trash.data()));
+        gos.push(Message::Page(id, Page::Bin));
+        for p in &self.pins {
+            marks.push(show_name(p).chars().next().map_or(face::Mark::Picture(pic.pinned.data()), |ch| face::Mark::Letter(ch.to_uppercase().next().unwrap_or(ch))));
+            gos.push(Message::Go(id, p.clone()));
+        }
         let here = match w.page {
             Page::Recents => Some(0),
             Page::Bin => Some(self.places.len() + 1),
-            Page::Folder => self.places.iter().position(|p| p.path == w.folder).map(|i| i + 1).or_else(|| self.pins.iter().position(|p| *p == w.folder).map(|i| i + self.places.len() + 2)),
+            Page::Folder => {
+                let fixed = self.places.iter().enumerate().map(|(i, p)| (i + 1, &p.path));
+                let pins = self.pins.iter().enumerate().map(|(i, p)| (i + self.places.len() + 2, p));
+                fixed.chain(pins).filter(|(_, p)| w.folder.starts_with(p)).max_by_key(|(_, p)| p.components().count()).map(|(i, _)| i)
+            }
         };
-        // Recents, the places and the Bin stay put; the pins after them move.
-        let fixed = self.places.len() + 2;
-        let items = rows
-            .into_iter()
-            .enumerate()
-            .map(|(i, (name, pair, go, right, spot))| {
-                // The held pin, and the place a drag would drop into, lit (the held one on
-                // the drag's lifted card, `Reorder::lift`, in its colour).
-                let lit = w.lifted == Some(i) || (spot.is_some() && spot.as_ref() == over);
-                let item = bar::named(pair, name, Some(go)).lit(lit);
-                if right.is_none() && spot.is_none() {
-                    return item;
-                }
-                item.wrap(move |face| {
-                    let mut m = mouse_area(face);
-                    if let Some(r) = right {
-                        m = m.on_right_press(r);
-                    }
-                    if let Some(s) = spot {
-                        m = m.on_enter(Message::Spot(id, s.clone(), true)).on_exit(Message::Spot(id, s, false));
-                    }
-                    m.into()
-                })
-            })
-            .collect();
-        // A button opens on its release, so a hold can lift a pin first.
-        let list = Reorder::new(Bar::new(items, here, &c).buttons())
-            .spacing(SPACE_25)
-            .pinned(fixed)
-            .lift(c.primary, bar::THICK / 2.0, drag::ROW_LEVEL)
-            .on_drag(move |i| Message::Lift(id, i), move |from, to| Message::MovePin(id, from.saturating_sub(fixed), to.saturating_sub(fixed)));
-        list.into()
+        let made_up = |share: f32, words: &str| face::Gauge { share: Some(share), words: words.into() };
+        let gauges = [made_up(0.64, "64%"), made_up(0.04, "4%"), made_up(0.3, "2.1G"), made_up(0.2, "208M")];
+        face::face(marks, here, gauges, face::age(0.7), self.colours, move |i| gos[i].clone()).into()
     }
 
     /// The dragged things under the pointer (GNOME Files' pile): up to four pictures,

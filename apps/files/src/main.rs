@@ -6,6 +6,7 @@
 
 mod acts;
 mod bus;
+mod face;
 mod folder;
 mod kind;
 mod ops;
@@ -41,7 +42,6 @@ const ROWS: [u32; 3] = [16, 32, 64];
 /// GNOME's window (`nautilus-window.blp`) and its sidebar: a fifth of the window,
 /// libadwaita's 180-280 (`AdwOverlaySplitView`).
 const WINDOW: Size = Size::new(890.0, 550.0);
-const SIDE_MIN: f32 = 180.0;
 const SIDE_MAX: f32 = 280.0;
 /// The rows' size and date columns.
 const SIZE_W: f32 = 110.0;
@@ -489,7 +489,7 @@ impl Files {
         // See-through (`transparent`): its grounds fade as windows do (`see::window`), its words stay whole.
         let settings = window::Settings { size: WINDOW, transparent: true, platform_specific: window::settings::PlatformSpecific { application_id: "mp-files".into(), ..Default::default() }, ..Default::default() };
         let (id, open) = window::open(settings);
-        let side = (WINDOW.width * 0.2).clamp(SIDE_MIN, SIDE_MAX);
+        let side = (WINDOW.width * 0.2).clamp(face::least_width(), SIDE_MAX);
         let win = Win {
             page: Page::Folder,
             folder: folder.clone(),
@@ -608,7 +608,7 @@ impl Files {
             Message::Resized(id, size) => {
                 if let Some(w) = self.windows.get_mut(&id) {
                     w.size = size;
-                    let max = (size.width * 0.5).max(SIDE_MIN);
+                    let max = (size.width * 0.5).max(face::least_width());
                     if w.seam.to() > max {
                         w.seam.go(max);
                     }
@@ -730,8 +730,8 @@ impl Files {
             }
             Message::Seam(id, m) => {
                 if let Some(w) = self.windows.get_mut(&id) {
-                    let max = (w.size.width * 0.5).max(SIDE_MIN);
-                    w.seam.update(m, SIDE_MIN, max);
+                    let max = (w.size.width * 0.5).max(face::least_width());
+                    w.seam.update(m, face::least_width(), max);
                 }
             }
             Message::Typed(id, t) => {
