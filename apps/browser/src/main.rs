@@ -345,6 +345,15 @@ impl Browser {
                 let i = self.tabs.insert(place, tab);
                 return if shown { self.pick(i) } else { Task::none() };
             }
+            // Loaded at once, also unseen (a background tab is ready when picked).
+            E::OpenUrl { from, url, shown } => {
+                let place = at(&self.tabs, from).map_or(self.tabs.list.len(), |i| i + 1);
+                let mut tab = Tab::new(&url);
+                (tab.id, tab.from) = (engine::open(&url), Some(from));
+                let i = self.tabs.insert(place, tab);
+                self.save();
+                return if shown { self.pick(i) } else { Task::none() };
+            }
             // A page that closed itself (a log-in window done): its tab goes.
             E::Closed(id) => {
                 if let Some(i) = at(&self.tabs, id) {

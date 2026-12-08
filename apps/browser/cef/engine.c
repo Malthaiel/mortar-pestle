@@ -27,6 +27,7 @@
 #include "include/capi/cef_devtools_message_observer_capi.h"
 #include "include/capi/cef_registration_capi.h"
 #include "include/capi/cef_image_capi.h"
+#include "include/capi/cef_request_handler_capi.h"
 #include "include/capi/cef_values_capi.h"
 
 // Answered by src/engine.rs.
@@ -40,6 +41,7 @@ extern void mp_cursor(int shape);
 extern void mp_view(int *width, int *height, float *scale);
 extern void mp_opened(int id, int from, int shown);
 extern void mp_closed(int id);
+extern void mp_open(int from, const char *url, int shown);
 extern void mp_logo(int id, const void *rgba, int width, int height);
 extern void mp_sound(int id, const char *frame, int on);
 
@@ -308,6 +310,21 @@ static int CEF_CALLBACK before_popup(cef_life_span_handler_t *self, cef_browser_
 static cef_render_handler_t *CEF_CALLBACK get_render(cef_client_t *self) { (void)self; return &render; }
 static cef_display_handler_t *CEF_CALLBACK get_display(cef_client_t *self) { (void)self; return &display; }
 static cef_life_span_handler_t *CEF_CALLBACK get_life(cef_client_t *self) { (void)self; return &life; }
+// A link opened its own special way (Ctrl+click, a middle click: a new tab; Shift+click: a
+// window) comes here, never to `before_popup` (cef_request_handler.h, checked by his
+// hand test 2026-12-08): the app opens it as a new tab after this one, unseen when asked.
+static cef_request_handler_t requests;
+static int CEF_CALLBACK open_from_tab(cef_request_handler_t *self, cef_browser_t *b, cef_frame_t *f,
+                                      const cef_string_t *url, cef_window_open_disposition_t how, int gesture) {
+    (void)self; (void)f; (void)gesture;
+    if (how != CEF_WOD_NEW_BACKGROUND_TAB && how != CEF_WOD_NEW_FOREGROUND_TAB && how != CEF_WOD_NEW_WINDOW && how != CEF_WOD_NEW_POPUP) return 0;
+    cef_string_utf8_t u = {0};
+    if (url) cef_string_utf16_to_utf8(url->str, url->length, &u);
+    if (u.str && *u.str) mp_open(id_of(b), u.str, how != CEF_WOD_NEW_BACKGROUND_TAB);
+    cef_string_utf8_clear(&u);
+    return 1;
+}
+static cef_request_handler_t *CEF_CALLBACK get_requests(cef_client_t *self) { (void)self; return &requests; }
 
 // ---- start ----------------------------------------------------------------------------
 static void CEF_CALLBACK ready(cef_browser_process_handler_t *self) {
@@ -393,6 +410,9 @@ int engine_start(int argc, char **argv, const char *folder, int fps, int is_dark
     client.get_render_handler = get_render;
     client.get_display_handler = get_display;
     client.get_life_span_handler = get_life;
+    client.get_request_handler = get_requests;
+    base(&requests.base, sizeof requests);
+    requests.on_open_urlfrom_tab = open_from_tab;
     base(&render.base, sizeof render);
     render.get_view_rect = view_rect;
     render.get_screen_info = screen_info;

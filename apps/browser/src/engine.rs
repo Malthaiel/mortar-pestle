@@ -63,6 +63,13 @@ pub enum Event {
         from: Id,
         shown: bool,
     },
+    /// A link opened its own special way from page `from` (Ctrl+click, a middle click):
+    /// a new tab at `url`, shown at once or not.
+    OpenUrl {
+        from: Id,
+        url: String,
+        shown: bool,
+    },
     /// The page ended: closed by us, or it closed itself.
     Closed(Id),
     /// The page's logo, RGBA.
@@ -333,6 +340,13 @@ extern "C" fn mp_text(id: c_int, kind: c_int, utf8: *const c_char) {
 #[unsafe(no_mangle)]
 extern "C" fn mp_opened(id: c_int, from: c_int, shown: c_int) {
     said(Event::Opened { id, from, shown: shown != 0 });
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mp_open(from: c_int, url: *const c_char, shown: c_int) {
+    if let Some(url) = words(url) {
+        said(Event::OpenUrl { from, url, shown: shown != 0 });
+    }
 }
 
 #[unsafe(no_mangle)]
