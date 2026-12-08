@@ -1,6 +1,6 @@
 //! The File Explorer (`mp-files`, File Explorer plan step 1): GNOME Files 51.1's
 //! window held to the Native UI rulebook. The left column of places, the top bar
-//! (back and forward, the path as pieces, the view button with its menu), and the
+//! (back and forward, the path as pieces), the watch face's tools, and the
 //! folder as a grid of big pictures or as rows, only what's on screen built
 //! (folders of 21,036 files). One program for every window; gone with the last.
 
@@ -23,7 +23,7 @@ use iced::{Alignment, Color, Element, Length, Point, Rectangle, Size, Subscripti
 use mp_ui::bar::{self, Bar};
 use mp_ui::bin;
 use mp_ui::colours::{self, Colours};
-use mp_ui::drop::{self, Item};
+use mp_ui::drop;
 use mp_ui::icon::Pair;
 use mp_ui::measured::measured;
 use mp_ui::paint::mix;
@@ -93,7 +93,6 @@ struct Pictures {
     forward: Pair,
     grid: Pair,
     rows: Pair,
-    down: Pair,
     bigger: Pair,
     smaller: Pair,
     sorts: [Pair; 6],
@@ -111,6 +110,8 @@ struct Pictures {
     paste: Pair,
     rename: Pair,
     folder_plus: Pair,
+    file_plus: Pair,
+    terminal: Pair,
     select_all: Pair,
     undo: Pair,
     stop: Pair,
@@ -129,7 +130,6 @@ impl Pictures {
             forward: p(pic!("bx-chevron-right")),
             grid: p(pic!("bx-grid")),
             rows: p(pic!("bx-list-ul")),
-            down: p(pic!("bx-chevron-down")),
             bigger: p(pic!("bx-plus-circle")),
             smaller: p(pic!("bx-minus-circle")),
             sorts: [p(pic!("bx-arrow-down-a-z")), p(pic!("bx-arrow-up-a-z")), p(pic!("bx-calendar")), p(pic!("bx-calendar-alt")), p(pic!("bx-layers")), p(pic!("bx-tag"))],
@@ -147,6 +147,8 @@ impl Pictures {
             paste: p(pic!("bx-paste")),
             rename: p(pic!("bx-rename")),
             folder_plus: p(pic!("bx-folder-plus")),
+            file_plus: p(pic!("bx-file-plus")),
+            terminal: p(pic!("bx-terminal")),
             select_all: p(pic!("bx-select-all")),
             undo: p(pic!("bx-undo")),
             stop: p(pic!("bx-stop")),
@@ -194,7 +196,9 @@ enum Ask {
         text: String,
         error: Option<String>,
     },
-    NewFolder {
+    /// A new folder, or a file (`file`).
+    New {
+        file: bool,
         text: String,
         error: Option<String>,
     },
@@ -268,12 +272,15 @@ enum Do {
     Paste,
     Rename,
     NewFolder,
+    NewFile,
     All,
     Bin,
     Delete,
     Restore,
     Empty,
     Pin,
+    /// Pin the folder shown, whatever is picked (the watch face's tool).
+    PinHere,
     Unpin(usize),
     Undo,
     Redo,
@@ -285,6 +292,8 @@ enum Target {
     Picks,
     Here,
     Pin(usize),
+    /// The watch face's sort tool.
+    Sort,
 }
 
 struct Win {
@@ -326,8 +335,6 @@ struct Win {
     area: Rectangle,
     size: Size,
     seam: Seam,
-    view_button: Rectangle,
-    menu: bool,
     /// Ctrl+L: the address being typed in place of the path's pieces; `bad` when
     /// Enter found nothing there (till the next letter).
     address: Option<String>,
@@ -385,11 +392,13 @@ enum Message {
     Hover(window::Id, Option<usize>),
     Scrolled(window::Id, f32),
     Area(window::Id, Rectangle),
-    ViewButton(window::Id, Rectangle),
     Key(window::Id, Key, Modifiers),
     Mouse(window::Id, mouse::Button),
     Toggle,
-    Menu(window::Id, bool),
+    /// The watch face's sort tool: the six sorts at the pointer.
+    SortMenu(window::Id),
+    /// The watch face's terminal tool: a terminal in the shown folder.
+    Terminal(window::Id),
     Zoom(i32),
     Sort(Sort),
     Hidden,
@@ -519,8 +528,6 @@ impl Files {
             area: Rectangle::default(),
             size: WINDOW,
             seam: Seam::new(side),
-            view_button: Rectangle::default(),
-            menu: false,
             address: None,
             bad: false,
             address_id: Id::unique(),
@@ -563,7 +570,7 @@ impl Files {
         }
         let new = to != w.folder;
         (w.page, w.folder) = (page, to);
-        (w.picked, w.anchor, w.lead, w.band, w.menu, w.context, w.address) = (HashSet::new(), None, None, None, false, None, None);
+        (w.picked, w.anchor, w.lead, w.band, w.context, w.address) = (HashSet::new(), None, None, None, None, None);
         // A drag goes on in the new folder; a press waiting to pick doesn't.
         w.press = None;
         if page == Page::Folder && new {
@@ -692,11 +699,6 @@ impl Files {
                 }
                 return self.reveal(id).unwrap_or_else(Task::none);
             }
-            Message::ViewButton(id, r) => {
-                if let Some(w) = self.windows.get_mut(&id) {
-                    w.view_button = r;
-                }
-            }
             Message::Key(id, key, keys) => return self.key(id, key, keys),
             Message::Mouse(id, mouse::Button::Back) => return self.update(Message::Back(id)),
             Message::Mouse(id, mouse::Button::Forward) => return self.update(Message::Forward(id)),
@@ -704,13 +706,17 @@ impl Files {
             Message::Toggle => {
                 self.grid = !self.grid;
                 self.pictures = Pictures::new(&self.colours, self.picture_size());
-                for w in self.windows.values_mut() {
-                    w.menu = false;
+            }
+            Message::SortMenu(id) => {
+                if let Some(w) = self.windows.get_mut(&id) {
+                    w.context = Some((drop::pointer(), Target::Sort));
                 }
             }
-            Message::Menu(id, open) => {
-                if let Some(w) = self.windows.get_mut(&id) {
-                    w.menu = open;
+            Message::Terminal(id) => {
+                if let Some(w) = self.windows.get_mut(&id)
+                    && let Err(e) = mp_ui::open::terminal(&w.folder)
+                {
+                    w.ask = Some(Ask::Note("Could Not Open a Terminal".into(), e));
                 }
             }
             Message::Zoom(by) => {
@@ -759,7 +765,7 @@ impl Files {
             Message::Right(id, at) => self.right(id, at),
             Message::PinMenu(id, i) => {
                 if let Some(w) = self.windows.get_mut(&id) {
-                    (w.menu, w.context) = (false, Some((drop::pointer(), Target::Pin(i))));
+                    w.context = Some((drop::pointer(), Target::Pin(i)));
                 }
             }
             Message::Context(id) => {
@@ -817,7 +823,7 @@ impl Files {
             }
             Message::Field(id, t) => {
                 if let Some(w) = self.windows.get_mut(&id)
-                    && let Some(Ask::Rename { text, error, .. } | Ask::NewFolder { text, error }) = &mut w.ask
+                    && let Some(Ask::Rename { text, error, .. } | Ask::New { text, error, .. }) = &mut w.ask
                 {
                     (*text, *error) = (t, None);
                 }
@@ -854,7 +860,7 @@ impl Files {
 
     /// GNOME Files' keys: arrows move the pick, Enter opens it, Backspace and Alt+Up
     /// go up, Alt+Left / Right back and forward, Ctrl+H hidden files, Ctrl+plus and
-    /// Ctrl+minus the picture size, Esc closes the menu.
+    /// Ctrl+minus the picture size, Esc closes a menu.
     fn key(&mut self, id: window::Id, key: Key, keys: Modifiers) -> Task<Message> {
         let up = |s: &Self| s.windows.get(&id).filter(|w| w.page == Page::Folder).and_then(|w| w.folder.parent().map(Path::to_path_buf));
         let Some(w) = self.windows.get(&id) else { return Task::none() };
@@ -903,7 +909,7 @@ impl Files {
                 if let Some(w) = self.windows.get_mut(&id) {
                     (w.address, w.context, w.band, w.press, w.drag, w.edge) = (None, None, None, None, None, 0.0);
                 }
-                self.update(Message::Menu(id, false))
+                Task::none()
             }
             Key::Character("l") if keys.control() => self.address(id, None),
             // GNOME: typing a path's start opens the box with it.
@@ -921,7 +927,7 @@ impl Files {
         let Some(w) = self.windows.get_mut(&id) else { return Task::none() };
         let select = start.is_none();
         w.address = Some(start.unwrap_or_else(|| w.folder.to_string_lossy().into_owned()));
-        (w.bad, w.menu) = (false, false);
+        w.bad = false;
         let target = w.address_id.clone();
         let place = if select { operation::select_all(target.clone()) } else { operation::move_cursor_to_end(target.clone()) };
         Task::batch([operation::focus(target), place])
@@ -1000,16 +1006,13 @@ impl Files {
         let side = container(self.side(id, w)).width(w.seam.width()).height(Length::Fill);
         let body = row![side, w.seam.edge().map(move |m| Message::Seam(id, m)), self.page(id, w)].padding(mp_ui::drawer::PAD);
         let mut layers: Vec<Element<'_, Message>> = vec![body.into()];
-        if w.menu {
-            let items = self.menu_items(id);
-            let at = iced::Point::new(w.view_button.x + w.view_button.width - drop::width(&items), w.view_button.y + w.view_button.height + SPACE_50);
-            layers.push(drop::layer(items, Some(&self.pictures.check), c, at, w.size, Message::Menu(id, false)));
-        }
         if let Some((at, target)) = w.context {
             let items = self.context_items(id, w, target);
             if !items.is_empty() {
                 let place = drop::at_pointer(&items, at, w.size);
-                layers.push(drop::layer(items, None, c, place, w.size, Message::Context(id)));
+                // The sort list ticks the sort in use.
+                let tick = (target == Target::Sort).then_some(&self.pictures.check);
+                layers.push(drop::layer(items, tick, c, place, w.size, Message::Context(id)));
             }
         }
         if let Some(b) = &w.band {
@@ -1067,15 +1070,12 @@ impl Files {
             Some(t) => self.address_box(id, w, t),
             None => container(Bar::new(items, None, &c).across()).width(Length::Fill).clip(true).into(),
         };
-        // GNOME's split button: the picture swaps the view, the arrow opens its menu.
-        let swap = if self.grid { &pic.rows } else { &pic.grid };
-        let view = Bar::new(vec![bar::picture(swap, Some(Message::Toggle)), bar::picture(&pic.down, Some(Message::Menu(id, !w.menu)))], w.menu.then_some(1), &c).across();
-        let view = measured(view, move |r| Message::ViewButton(id, r));
+        // The view, zoom, sort and hidden files are the watch face's tools (his ask 2026-12-08).
         let mut top = row![history, path].spacing(SPACE_100).align_y(Alignment::Center);
         if w.page == Page::Bin {
             top = top.push(self.word_button("Empty Bin", (!self.binned.is_empty()).then_some(Message::Do(id, Do::Empty))));
         }
-        top.push(view).into()
+        top.into()
     }
 
     /// The address box (Ctrl+L): the Library's search box, its face `surface_container`
@@ -1091,19 +1091,6 @@ impl Files {
             ..Default::default()
         });
         bar::track(field, &c).width(Length::Fill).into()
-    }
-
-    fn menu_items(&self, id: window::Id) -> Vec<Item<'_, Message>> {
-        let pic = &self.pictures;
-        let entry = |icon: &Pair, label: &'static str, picked: bool, pick: Message| Item::Row(drop::Row { icon: icon.clone(), label, after: None, picked, pick });
-        let mut items = vec![entry(&pic.bigger, "Zoom In", false, Message::Zoom(1)), entry(&pic.smaller, "Zoom Out", false, Message::Zoom(-1)), Item::Header("Sort")];
-        for (i, (sort, label)) in SORTS.iter().enumerate() {
-            items.push(entry(&pic.sorts[i], label, self.sort == *sort, Message::Sort(*sort)));
-        }
-        items.push(Item::Header("Show"));
-        items.push(entry(&pic.eye, "Hidden Files", self.hidden, Message::Hidden));
-        let _ = id;
-        items
     }
 
     /// The folder: its card (`card::section`) holding the top bar, then the grid or the rows, only what's on screen

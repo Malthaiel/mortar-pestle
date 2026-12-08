@@ -79,6 +79,11 @@ pub const LINE_TIGHT: f32 = 1.2;
 /// Noctalia's `spaceXs` / `Sm` / `Md` / `Lg` before.
 pub const SPACE_50: f32 = 4.0;
 pub const SPACE_100: f32 = 8.0;
+
+/// Material's touch target: every pressable part at least this square (Compose
+/// `minimumInteractiveComponentSize`, the sheet's Touch target row). Files' place buttons
+/// stand this tall (his ask 2026-12-08: "a bit larger to fill in the empty gaps").
+pub const TOUCH: f32 = 48.0;
 pub const SPACE_150: f32 = 12.0;
 pub const SPACE_200: f32 = 16.0;
 pub const SPACE_300: f32 = 24.0;

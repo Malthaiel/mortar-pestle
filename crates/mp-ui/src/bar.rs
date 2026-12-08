@@ -12,7 +12,9 @@
 //! pick); a word button label large, 16 each side (`ButtonSmallTokens`); a named button
 //! (`named`) both, as wide as its bar: every app's side list (his pick 2026-12-07). Across
 //! a row or down a column (the music box's, the side lists; Material's groups lie across
-//! only). Picks and actions
+//! only), or a grid (`grid`: Files' places, his ask 2026-12-08: "like the music panel far
+//! right icon buttons ... only the top right/left and bottom left/right have the more
+//! rounded edge corners"), its buttons filling their cells. Picks and actions
 //! alike (his pick 2026-12-01). Since step 9 the shape morphs on fast-spatial
 //! (`press::Press::morph`) and the colour changes at once, as Compose's toggle buttons.
 //!
@@ -50,6 +52,7 @@ pub const INNER_HELD: f32 = CORNER_EXTRA_SMALL;
 
 enum Face {
     Picture(Pair),
+    Letter(char),
     Words(String),
     Named(Pair, String),
     Logo(image::Handle),
@@ -88,6 +91,12 @@ pub fn logo<'a, Message>(picture: image::Handle, on: Option<Message>) -> Item<'a
     Item { face: Face::Logo(picture), on, lit: false, wrap: None }
 }
 
+/// A button showing one letter at a picture's size, in the face's ink (Files' pins: their
+/// folder's first letter).
+pub fn letter<'a, Message>(letter: char, on: Option<Message>) -> Item<'a, Message> {
+    Item { face: Face::Letter(letter), on, lit: false, wrap: None }
+}
+
 /// A word button (Settings' choices, Files' path pieces and Undo).
 pub fn words<'a, Message>(words: impl Into<String>, on: Option<Message>) -> Item<'a, Message> {
     Item { face: Face::Words(words.into()), on, lit: false, wrap: None }
@@ -117,12 +126,17 @@ pub struct Bar<'a, Message> {
     pick: Option<usize>,
     colours: Colours,
     across: bool,
+    /// Rows of this many (`grid`), and every button's height.
+    grid: Option<usize>,
+    tall: f32,
+    /// The face of a button not picked (`secondary_container` unless set).
+    face: Option<Color>,
 }
 
 impl<'a, Message: Clone + 'a> Bar<'a, Message> {
     /// `pick`: the button in `primary` (none: no pick).
     pub fn new(items: Vec<Item<'a, Message>>, pick: Option<usize>, c: &Colours) -> Self {
-        Self { items, pick, colours: *c, across: false, before: 0 }
+        Self { items, pick, colours: *c, across: false, before: 0, grid: None, tall: THICK, face: None }
     }
 
     /// The bar goes on a group whose first `n` members sit before it, `SPACE_25` away
@@ -137,6 +151,28 @@ impl<'a, Message: Clone + 'a> Bar<'a, Message> {
         self.across = true;
         self
     }
+
+    /// Rows of `n`, joined as one group: only its four outer corners round, each button
+    /// filling its cell. Laid out by `drag::Reorder` (`buttons()`, `.across(n)`,
+    /// `SPACE_25` apart). shortcut: no grid of its own as an `Element`; add one when a grid
+    /// needs no `Reorder`.
+    pub fn grid(mut self, n: usize) -> Self {
+        self.grid = Some(n.max(1));
+        self
+    }
+
+    /// Buttons not picked on `face` instead of `secondary_container` (Files' places on the
+    /// watch face's circles' `surface_container_highest`, his ask 2026-12-08).
+    pub fn face(mut self, face: Color) -> Self {
+        self.face = Some(face);
+        self
+    }
+
+    /// Every button this tall instead of `THICK` (Files' places: `style::TOUCH`, his ask).
+    pub fn height(mut self, tall: f32) -> Self {
+        self.tall = tall;
+        self
+    }
 }
 
 /// Button `i` of `n`'s corners, `press::Look`'s order: the bar's ends fully round, `inner`
@@ -145,6 +181,15 @@ fn corners(i: usize, n: usize, across: bool, inner: f32) -> [f32; 4] {
     let first = if i == 0 { CORNER_FULL } else { inner };
     let last = if i + 1 == n { CORNER_FULL } else { inner };
     if across { [first, last, last, first] } else { [first, first, last, last] }
+}
+
+/// Button `i` of `n` in rows of `across`'s corners, `press::Look`'s order: the group's four
+/// outer corners fully round (the first row's ends, the last row's first and the last
+/// button), `inner` everywhere else.
+fn grid_corners(i: usize, n: usize, across: usize, inner: f32) -> [f32; 4] {
+    let round = |outer: bool| if outer { CORNER_FULL } else { inner };
+    let last_row = (n.max(1) - 1) / across * across;
+    [round(i == 0), round(i + 1 == across.min(n)), round(i + 1 == n), round(i == last_row)]
 }
 
 impl<'a, Message: Clone + 'a> Bar<'a, Message> {
@@ -167,12 +212,15 @@ impl<'a, Message: Clone + 'a> Bar<'a, Message> {
                 let (face, ink) = match (item.on.is_some(), picked) {
                     (false, _) => c.greyed(),
                     (true, true) => (c.primary, c.on_primary),
-                    (true, false) => (c.secondary_container, c.on_secondary_container),
+                    (true, false) => (self.face.unwrap_or(c.secondary_container), c.on_secondary_container),
                 };
                 let picture = |pair: Pair| image(pair.tinted(PICTURE, ink)).width(PICTURE as f32).height(PICTURE as f32);
-                let width = if matches!(item.face, Face::Named(..)) { Width::Fill } else { Width::Shrink };
+                let width = if matches!(item.face, Face::Named(..)) || self.grid.is_some() { Width::Fill } else { Width::Shrink };
+                // A grid's button fills its cell, what it shows in the middle.
+                let cell: Length = if self.grid.is_some() { Length::Fill } else { THICK.into() };
                 let inside: Element<'a, Message> = match item.face {
-                    Face::Picture(pair) => container(picture(pair)).center(THICK).into(),
+                    Face::Picture(pair) => container(picture(pair)).center(cell).into(),
+                    Face::Letter(ch) => container(text(ch.to_string()).size(PICTURE as f32).line_height(1.0).color(ink)).center(cell).into(),
                     Face::Logo(handle) => container(image(handle).width(PICTURE as f32).height(PICTURE as f32)).center(THICK).into(),
                     Face::Words(words) => container(label(words, ink)).padding([0.0, SPACE_200]).height(THICK).align_y(Alignment::Center).into(),
                     Face::Named(pair, words) => container(row![picture(pair), label(words, ink)].spacing(SPACE_100).align_y(Alignment::Center))
@@ -187,12 +235,20 @@ impl<'a, Message: Clone + 'a> Bar<'a, Message> {
                     Some(wrap) => wrap(inside),
                     None => inside,
                 };
-                let rest = if picked { [CORNER_FULL; 4] } else { corners(i + k, n + k, across, INNER) };
+                let rest = match self.grid {
+                    _ if picked => [CORNER_FULL; 4],
+                    Some(a) => grid_corners(i, n, a, INNER),
+                    None => corners(i + k, n + k, across, INNER),
+                };
                 // Held, the press shape wins over the pick's (Compose's `shapeByInteraction`); one
                 // alone takes a lone button's (`ButtonSmallTokens.PressedContainerShape`).
-                let held = if n + k == 1 { [CORNER_SMALL; 4] } else { corners(i + k, n + k, across, INNER_HELD) };
+                let held = match self.grid {
+                    _ if n + k == 1 => [CORNER_SMALL; 4],
+                    Some(a) => grid_corners(i, n, a, INNER_HELD),
+                    None => corners(i + k, n + k, across, INNER_HELD),
+                };
                 // A toggle button: its shape morphs on fast-spatial (`ToggleButton.kt`).
-                let button = press::button(inside, Look { face, words: ink, rest, held: Some(held) }, item.on).width(width).height(THICK).morph(motion::SPATIAL_FAST);
+                let button = press::button(inside, Look { face, words: ink, rest, held: Some(held) }, item.on).width(width).height(self.tall).morph(motion::SPATIAL_FAST);
                 if shared { button.shared().into() } else { button.into() }
             })
             .collect()
@@ -235,5 +291,20 @@ mod tests {
         // Down: top end, bottom end.
         assert_eq!(corners(0, 2, false, INNER), [CORNER_FULL, CORNER_FULL, INNER, INNER]);
         assert_eq!(corners(1, 2, false, INNER), [INNER, INNER, CORNER_FULL, CORNER_FULL]);
+    }
+
+    #[test]
+    fn a_grid_rounds_only_its_four_outer_corners() {
+        const F: f32 = CORNER_FULL;
+        // Ten in rows of three: 0 top left, 2 top right, 9 alone on the last row.
+        assert_eq!(grid_corners(0, 10, 3, INNER), [F, INNER, INNER, INNER]);
+        assert_eq!(grid_corners(2, 10, 3, INNER), [INNER, F, INNER, INNER]);
+        assert_eq!(grid_corners(4, 10, 3, INNER), [INNER; 4]);
+        assert_eq!(grid_corners(8, 10, 3, INNER), [INNER; 4]);
+        assert_eq!(grid_corners(9, 10, 3, INNER), [INNER, INNER, F, F]);
+        // One row: its ends.
+        assert_eq!(grid_corners(0, 2, 3, INNER), [F, INNER, INNER, F]);
+        assert_eq!(grid_corners(1, 2, 3, INNER), [INNER, F, F, INNER]);
+        assert_eq!(grid_corners(0, 1, 3, INNER), [F; 4]);
     }
 }

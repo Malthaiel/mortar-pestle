@@ -22,6 +22,8 @@ pub enum Act {
     Rename(PathBuf, PathBuf),
     /// A new folder.
     Make(PathBuf),
+    /// A new empty file (the watch face's tool, his pick 2026-12-08).
+    MakeFile(PathBuf),
     Bin(Vec<Binned>),
     Restore(Vec<Binned>),
     Delete(Vec<PathBuf>),
@@ -86,6 +88,7 @@ impl Line {
             }
             Act::Rename(from, to) => format!("Renamed \u{201c}{}\u{201d} to \u{201c}{}\u{201d}", name(from), name(to)),
             Act::Make(p) => format!("New folder \u{201c}{}\u{201d}", name(p)),
+            Act::MakeFile(p) => format!("New file \u{201c}{}\u{201d}", name(p)),
             Act::Bin(b) => format!("Moved {} to the Bin", things(&b.iter().map(|b| name(&b.from)).collect::<Vec<_>>())),
             Act::Restore(b) => format!("Restored {}", things(&b.iter().map(|b| name(&b.from)).collect::<Vec<_>>())),
             Act::Delete(p) => format!("Deleted {} forever", things(&p.iter().map(|p| name(p)).collect::<Vec<_>>())),
@@ -118,13 +121,14 @@ impl Line {
                 Act::Put(Kind::Move, pairs) => none(pairs.is_empty()).or_else(|| pairs.iter().find_map(|(f, t)| gone(t).or_else(|| taken(f)))),
                 Act::Rename(f, t) => gone(t).or_else(|| taken(f)),
                 Act::Make(p) => (!p.is_dir()).then(|| format!("\u{201c}{}\u{201d} was moved or deleted", name(p))),
+                Act::MakeFile(p) => (!p.is_file()).then(|| format!("\u{201c}{}\u{201d} was moved or deleted", name(p))),
                 Act::Bin(b) => none(b.is_empty()).or_else(|| b.iter().find_map(|b| unbinned(b).or_else(|| taken(&b.from)))),
                 Act::Restore(b) => none(b.is_empty()).or_else(|| b.iter().find_map(|b| gone(&b.from))),
                 Act::Delete(_) => Some("deleted forever".into()),
             };
         }
         match &self.act {
-            Act::Put(Kind::Copy, _) | Act::Make(_) => none(self.parked.is_empty()).or_else(|| self.parked.iter().find_map(|b| unbinned(b).or_else(|| taken(&b.from)))),
+            Act::Put(Kind::Copy, _) | Act::Make(_) | Act::MakeFile(_) => none(self.parked.is_empty()).or_else(|| self.parked.iter().find_map(|b| unbinned(b).or_else(|| taken(&b.from)))),
             Act::Put(Kind::Move, pairs) => pairs.iter().find_map(|(f, t)| gone(f).or_else(|| taken(t))),
             Act::Rename(f, t) => gone(f).or_else(|| taken(t)),
             Act::Bin(b) => b.iter().find_map(|b| gone(&b.from)),
@@ -146,7 +150,7 @@ impl Line {
                 fs::rename(&*t, &*f).map_err(|e| crate::ops::plain(&e))?;
                 Then::Done
             }
-            Act::Make(p) => {
+            Act::Make(p) | Act::MakeFile(p) => {
                 self.parked = vec![bin::bin(p).map_err(|e| crate::ops::plain(&e))?];
                 Then::Done
             }
@@ -168,7 +172,7 @@ impl Line {
     /// Does it again (the caller checked `can_redo`).
     pub fn redo(&mut self) -> Result<Then, String> {
         let then = match &mut self.act {
-            Act::Put(Kind::Copy, _) | Act::Make(_) => {
+            Act::Put(Kind::Copy, _) | Act::Make(_) | Act::MakeFile(_) => {
                 self.parked.iter().try_for_each(bin::restore).map_err(|e| crate::ops::plain(&e))?;
                 self.parked.clear();
                 Then::Done
@@ -225,6 +229,7 @@ impl Line {
             Act::Put(Kind::Move, p) => ("move", json!({ "pairs": pairs_json(p) })),
             Act::Rename(f, t) => ("rename", json!({ "from": s(f), "to": s(t) })),
             Act::Make(p) => ("make", json!({ "path": s(p) })),
+            Act::MakeFile(p) => ("make_file", json!({ "path": s(p) })),
             Act::Bin(b) => ("bin", json!({ "items": binned_json(b) })),
             Act::Restore(b) => ("restore", json!({ "items": binned_json(b) })),
             Act::Delete(p) => ("delete", json!({ "paths": p.iter().map(|p| s(p)).collect::<Vec<_>>() })),
@@ -242,6 +247,7 @@ impl Line {
             "move" => Act::Put(Kind::Move, pairs_back(&v["pairs"])),
             "rename" => Act::Rename(path(&v["from"]), path(&v["to"])),
             "make" => Act::Make(path(&v["path"])),
+            "make_file" => Act::MakeFile(path(&v["path"])),
             "bin" => Act::Bin(binned_back(&v["items"])),
             "restore" => Act::Restore(binned_back(&v["items"])),
             "delete" => Act::Delete(v["paths"].as_array().into_iter().flatten().map(path).collect()),

@@ -137,7 +137,7 @@ impl Files {
         }
         let from = mp_ui::drop::pointer();
         if let Some(w) = self.windows.get_mut(&id).filter(|w| w.page == Page::Folder) {
-            (w.context, w.menu) = (None, false);
+            w.context = None;
             w.press = Some(Press { at, from, later });
         }
     }
@@ -268,7 +268,7 @@ impl Files {
         let (ctrl, shift) = (self.held.control(), self.held.shift());
         let Some(w) = self.windows.get_mut(&id) else { return };
         let Some(k) = keys.get(at).cloned() else { return };
-        (w.context, w.menu) = (None, false);
+        w.context = None;
         match w.anchor.as_ref().and_then(|a| keys.iter().position(|x| x == a)).filter(|_| shift) {
             Some(from) => {
                 if !ctrl {
@@ -334,7 +334,7 @@ impl Files {
         let ctrl = self.held.control();
         let p = mp_ui::drop::pointer();
         let Some(w) = self.windows.get_mut(&id) else { return };
-        (w.context, w.menu) = (None, false);
+        w.context = None;
         if w.page == Page::Recents {
             return;
         }
@@ -386,7 +386,6 @@ impl Files {
             }
             None => w.picked.clear(),
         }
-        w.menu = false;
         w.context = Some((mp_ui::drop::pointer(), if at.is_some() { Target::Picks } else { Target::Here }));
     }
 
@@ -401,7 +400,7 @@ impl Files {
 
     pub(crate) fn act(&mut self, id: window::Id, d: Do) -> Task<Message> {
         if let Some(w) = self.windows.get_mut(&id) {
-            (w.context, w.menu) = (None, false);
+            w.context = None;
         }
         let Some(w) = self.windows.get(&id) else { return Task::none() };
         match d {
@@ -440,9 +439,9 @@ impl Files {
                 w.ask = Some(Ask::Rename { text: old.clone(), old, error: None });
                 return Self::focus_field(w, Some(stem));
             }
-            Do::NewFolder if w.page == Page::Folder => {
+            Do::NewFolder | Do::NewFile if w.page == Page::Folder => {
                 let w = self.windows.get_mut(&id).unwrap();
-                w.ask = Some(Ask::NewFolder { text: String::new(), error: None });
+                w.ask = Some(Ask::New { file: d == Do::NewFile, text: String::new(), error: None });
                 return Self::focus_field(w, None);
             }
             Do::All => {
@@ -477,9 +476,10 @@ impl Files {
                 self.log(line);
             }
             Do::Empty if !self.binned.is_empty() => self.windows.get_mut(&id).unwrap().ask = Some(Ask::Empty),
-            Do::Pin => {
-                // The one folder picked, else the folder shown (Ctrl+D, GNOME's).
-                let picked = self.picked_paths(w);
+            Do::Pin | Do::PinHere => {
+                // The one folder picked, else the folder shown (Ctrl+D, GNOME's); the watch
+                // face's tool always the folder shown.
+                let picked = if d == Do::Pin { self.picked_paths(w) } else { Vec::new() };
                 let folder = match picked.as_slice() {
                     [one] if one.is_dir() => one.clone(),
                     _ if w.page == Page::Folder => w.folder.clone(),
@@ -562,20 +562,22 @@ impl Files {
                     Err(e) => w.ask = Some(Ask::Rename { old, text, error: Some(ops::plain(&e)) }),
                 }
             }
-            Ask::NewFolder { text, .. } => {
+            Ask::New { file, text, .. } => {
                 let text = text.trim().to_string();
                 if !name_note(&text, &w.folder, None).1 {
                     return Task::none();
                 }
                 let path = w.folder.join(&text);
-                match std::fs::create_dir(&path) {
+                // `create_new`: never over a file that turned up since the name was checked.
+                let made = if file { std::fs::File::create_new(&path).map(drop) } else { std::fs::create_dir(&path) };
+                match made {
                     Ok(()) => {
                         w.ask = None;
                         w.picked = HashSet::from([text.clone()]);
                         (w.anchor, w.lead) = (Some(text.clone()), Some(text));
-                        self.log(Line::new(Act::Make(path)));
+                        self.log(Line::new(if file { Act::MakeFile(path) } else { Act::Make(path) }));
                     }
-                    Err(e) => w.ask = Some(Ask::NewFolder { text, error: Some(ops::plain(&e)) }),
+                    Err(e) => w.ask = Some(Ask::New { file, text, error: Some(ops::plain(&e)) }),
                 }
             }
             // Gone for good, off the drawing thread (a big folder takes a while).

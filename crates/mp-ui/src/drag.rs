@@ -186,7 +186,12 @@ impl<Message> iced::advanced::Widget<Message, Theme, Renderer> for Reorder<'_, M
             s.order = (0..n).collect();
         }
         let width = limits.max().width;
-        let loose = layout::Limits::new(Size::ZERO, Size::new(width, f32::INFINITY));
+        // Rows of several: each item gets its cell's share of the width. Given the whole
+        // row, an item that fills its place (a `bar::Bar::grid` button) took all of it and pushed its
+        // neighbours past the edge (Files' place buttons, 2026-12-08); fixed-size tiles fit
+        // their cells as before.
+        let cell = if self.sideways || self.across == 1 { width } else { ((width - self.spacing * (self.across - 1) as f32) / self.across as f32).max(0.0) };
+        let loose = layout::Limits::new(Size::ZERO, Size::new(cell, f32::INFINITY));
         let mut nodes: Vec<layout::Node> = self.items.iter_mut().zip(&mut tree.children).map(|(item, t)| item.as_widget_mut().layout(t, renderer, &loose)).collect();
         // Each slot's item placed as a row of a column would: left to right, rows
         // as tall as their tallest; sideways, the same turned: top to bottom, columns

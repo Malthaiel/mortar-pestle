@@ -6,7 +6,6 @@
 use std::path::PathBuf;
 
 pub struct Place {
-    pub name: &'static str,
     pub path: PathBuf,
     /// Index into the place pictures (`main.rs` `Pictures::places`).
     pub picture: usize,
@@ -31,10 +30,11 @@ fn user_dir(key: &str) -> Option<PathBuf> {
 }
 
 pub fn load() -> Vec<Place> {
-    let mut out = vec![Place { name: "Home", path: mp_ui::desktop::home(), picture: 0 }];
-    for (i, (name, key)) in [("Documents", "XDG_DOCUMENTS_DIR"), ("Downloads", "XDG_DOWNLOAD_DIR"), ("Music", "XDG_MUSIC_DIR"), ("Pictures", "XDG_PICTURES_DIR"), ("Videos", "XDG_VIDEOS_DIR")].into_iter().enumerate() {
+    let mut out = vec![Place { path: mp_ui::desktop::home(), picture: 0 }];
+    // Documents, Downloads, Music, Pictures, Videos: the place pictures' order.
+    for (i, key) in ["XDG_DOCUMENTS_DIR", "XDG_DOWNLOAD_DIR", "XDG_MUSIC_DIR", "XDG_PICTURES_DIR", "XDG_VIDEOS_DIR"].into_iter().enumerate() {
         if let Some(path) = user_dir(key).filter(|p| p.is_dir() && *p != mp_ui::desktop::home()) {
-            out.push(Place { name, path, picture: i + 1 });
+            out.push(Place { path, picture: i + 1 });
         }
     }
     out

@@ -1,6 +1,7 @@
-//! The File Explorer's side list as a watch face (Side List Look plan, his pick 2026-12-08
-//! over the music panel's joined-button stack): the places on a ring, the one at 3 o'clock
-//! picked; round the edge four arcs with live numbers, a pill with the last change. Every
+//! The File Explorer's watch face (Side List Look plan, his pick 2026-12-08 over the music
+//! panel's joined-button stack): Files' less-common tools on a ring the wheel turns (his ask
+//! 2026-12-08, chat 6: the places moved to `bar::Bar::grid` buttons under it); round the edge
+//! four arcs with live numbers, a pill with the last change. Every
 //! number is measured off his screenshot of Google's Pixel Watch face video (1920 x 1080,
 //! his 1080p screen) in that picture's dots, the face's middle at 0,0, then his tweaks; the
 //! test page holding them all is the Citadel's `.trash/side-list-ideas-2026-12-07/watch.html`.
@@ -9,11 +10,9 @@
 //! Google's Wear OS roles (his ask 2026-12-08, androidx wear material3 tokens): tracks,
 //! circles and the pill Wear's `SurfaceContainer` (tone 20 on black: our nearest is
 //! `surface_container_highest`), filled parts `primary` (progress indicator), every icon
-//! `primary` (tonal icon button), words `on_surface`; the picked place `primary` with an
-//! `on_primary` icon, gliding with the ring (his call 2026-12-08, "after all": a plain
-//! circle and Wear's selected `primary_container` were both tried and dropped).
-//! Lives in Files until a second app wants it (his pick). Step 1: drawn still, a click
-//! picks; motion, the wheel and drops are plan steps 2-3.
+//! `primary` (tonal icon button), words `on_surface`; a tool switched on (hidden files, a
+//! pinned folder) `primary` with an `on_primary` icon, one out of reach `Colours::greyed`.
+//! Lives in Files until a second app wants it (his pick).
 
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -60,17 +59,10 @@ const LAB_GAP_ARC: f32 = 10.5 * OUTER * THICK;
 /// The edge arcs: [the icon's far edge, the arc's free end, reading way (1 clockwise)]: drive
 /// used, Files' memory share, this folder's size against free space, the Bin against 1 GB.
 const EDGES: [(f32, f32, f32); 4] = [(279.75, 350.03, 1.0), (81.16, 9.95, -1.0), (168.47, 101.54, -1.0), (190.05, 258.36, 1.0)];
-/// A place icon's ink against its circle's radius (the watch's big button).
+/// A tool icon's ink against its circle's radius (the watch's big button).
 const ICON_REST: f32 = 85.0 / 81.91;
-/// A pin's letter's cap height against its icon's ink (my pick, his "first letter").
-const LETTER: f32 = 0.7;
-/// The loading ring on the place being loaded (his picks 2026-12-08, the test page's): it
-/// fills in `LOAD` seconds (ease-out), holds `HOLD`, goes in `BACK`; the icon drops into its
-/// gap and the circle shrinks away over `DROP`. Files loads near at once: this is for looks.
-const LOAD: f32 = 1.0;
-const HOLD: f32 = 0.15;
-const BACK: f32 = 0.3;
-const DROP: f32 = 0.15;
+/// The tool at 3 o'clock as a window opens: the first five show (my pick).
+const START: f32 = 2.0;
 /// An edge arc under the pointer grows by `GROW` (his ask), but only once the pointer moves
 /// slower than `SLOW` pixels a millisecond over it or has rested `STILL` (a fast pass grows
 /// nothing; a set wait felt too long twice); once grown it stays while the pointer is on it.
@@ -85,10 +77,9 @@ pub fn least_width() -> f32 {
     (2.0 * E * SMALLEST).ceil()
 }
 
-/// A spot on the ring as the watch has it: [x, y, outer radius, ring middle, ring width, gap
-/// middle (degrees), gap half, the icon in the gap, its drop, the number's cap, its lift].
-type Raw = [f32; 11];
-const GA: Raw = [187.43, -32.56, 98.8, 86.46, 24.68, 91.4, 43.2, 51.0, 69.6, 31.0, -5.9];
+/// A spot on the ring as the watch has it: [x, y, outer radius].
+type Raw = [f32; 3];
+const GA: Raw = [187.43, -32.56, 98.8];
 
 /// The video caught the watch's ring mid-turn, so the picked spot sat above the pill (his
 /// find 2026-12-08). Every spot turns on by this many degrees round the face's middle, the
@@ -108,47 +99,28 @@ fn turned(raw: Raw) -> Raw {
     (s[0], s[1]) = (p.x, p.y);
     s
 }
-const GB: Raw = [91.87, 168.69, 87.5, 75.98, 23.05, 91.05, 37.15, 38.0, 66.3, 38.0, -3.7];
-const GC: Raw = [-102.78, 174.66, 71.33, 62.47, 17.72, 89.05, 43.58, 36.0, 51.8, 31.0, -0.2];
-
-/// The watch's round buttons carry gauge A's ring shrunk to their size.
-fn button(x: f32, y: f32, r: f32) -> Raw {
-    let k = r / GA[2];
-    [x, y, r, GA[3] * k, GA[4] * k, GA[5], GA[6], GA[7] * k, GA[8] * k, GA[9] * k, GA[10] * k]
-}
+const GB: Raw = [91.87, 168.69, 87.5];
+const GC: Raw = [-102.78, 174.66, 71.33];
+/// The watch's two round buttons.
+const SB: Raw = [-129.31, -156.56, 65.09];
+const BB: Raw = [38.07, -196.8, 81.91];
 
 fn small_button() -> Raw {
-    button(-129.31, -156.56, 65.09)
+    SB
 }
 
-/// A spot in polar form, its sizes `INNER` (spots stay where the watch has them).
+/// A spot in polar form, its size `INNER` (spots stay where the watch has them).
 const ANGLE: usize = 0;
 const DIST: usize = 1;
 const R: usize = 2;
-/// A spot's loading ring: its middle radius and width, its gap's middle and half (degrees),
-/// the icon's size in the gap and its drop, the number's cap height and its lift.
-const RING_MID: usize = 3;
-const RING_WIDE: usize = 4;
-const GAP: usize = 5;
-const GAP_HALF: usize = 6;
-const ICON_GAP: usize = 7;
-const ICON_DROP: usize = 8;
-const NUM_CAP: usize = 9;
-const NUM_LIFT: usize = 10;
 fn polar(raw: Raw, seen: f32) -> Raw {
-    let mut s = raw.map(|v| v * INNER);
-    s[ANGLE] = raw[1].atan2(raw[0]).to_degrees();
-    s[DIST] = raw[0].hypot(raw[1]);
-    s[R] *= seen;
-    (s[5], s[6]) = (raw[5], raw[6]);
-    s
+    [raw[1].atan2(raw[0]).to_degrees(), raw[0].hypot(raw[1]), raw[2] * INNER * seen]
 }
 
 /// The spot `c` along the orbit, clockwise: 0 grow in (top left), 1 small button, 2 big
 /// button, 3 picked (gauge A), 4 gauge B, 5 gauge C, 6 shrink out; between, in between.
 fn at(c: f32) -> Raw {
-    let (sb, bb) = (small_button(), button(38.07, -196.8, 81.91));
-    let (sb, bb, ga, gb, gc) = (turned(sb), turned(bb), turned(GA), turned(GB), turned(GC));
+    let (sb, bb, ga, gb, gc) = (turned(SB), turned(BB), turned(GA), turned(GB), turned(GC));
     let spots = [polar(sb, 0.0), polar(sb, 1.0), polar(bb, 1.0), polar(ga, 1.0), polar(gb, 1.0), polar(gc, 1.0), polar(gc, 0.0)];
     let c = c.clamp(0.0, 6.0);
     let k = (c.floor() as usize).min(5);
@@ -198,11 +170,12 @@ pub fn age(hours: f32) -> String {
     }
 }
 
-/// What sits on a place's circle.
-#[derive(Debug, Clone, Copy)]
-pub enum Mark {
-    Picture(&'static [u8]),
-    Letter(char),
+/// A tool on the ring: its picture, whether it is switched on (accent), what a press
+/// sends (none: out of reach, greyed).
+pub struct Tool<M> {
+    pub mark: &'static [u8],
+    pub lit: bool,
+    pub on: Option<M>,
 }
 
 /// An edge arc's reading: its share (none: unread, greyed) and words.
@@ -211,38 +184,34 @@ pub struct Gauge {
     pub words: String,
 }
 
-pub struct Face<'a, M> {
-    places: Vec<Mark>,
-    picked: Option<usize>,
+pub struct Face<M> {
+    tools: Vec<Tool<M>>,
     gauges: [Gauge; 4],
     pill: String,
     c: Colours,
-    on_pick: Box<dyn Fn(usize) -> M + 'a>,
 }
 
-/// The face over `places` (in ring order), `picked` at 3 o'clock (none: the ring stays where
-/// it was), the four edge `gauges`, the pill's words; `on_pick` on a place's
-/// release.
-pub fn face<'a, M>(places: Vec<Mark>, picked: Option<usize>, gauges: [Gauge; 4], pill: String, c: Colours, on_pick: impl Fn(usize) -> M + 'a) -> Face<'a, M> {
-    Face { places, picked, gauges, pill, c, on_pick: Box::new(on_pick) }
+/// The face with `tools` on its ring (in ring order), the four edge `gauges`, the pill's
+/// words. A tool sends its message on a release over it.
+pub fn face<M>(tools: Vec<Tool<M>>, gauges: [Gauge; 4], pill: String, c: Colours) -> Face<M> {
+    Face { tools, gauges, pill, c }
 }
 
 struct State {
     /// The last frame's time (a redraw's), what every spring is read at.
     now: Instant,
-    /// The place at 3 o'clock, counted on round the ring (never wrapped), on its spring; `aim`
-    /// where it goes, `origin` where it opened (the edge sits there as on the watch).
+    /// The tool at 3 o'clock, counted on round the ring (never wrapped), on its spring; `aim`
+    /// where it goes. The edge turns half a tool's step with it from `START`.
     ring: Tween,
     aim: f32,
-    origin: f32,
     /// The edge's own turn in degrees (the wheel over it), on its spring, and where it goes.
     turn: Tween,
     turn_aim: f32,
     /// The wheel's part notches (a touchpad's small moves).
     carry: f32,
-    /// The place pressed, opened if let go on it.
+    /// The tool pressed, run if let go on it.
     held: Option<usize>,
-    /// Each place's hover / press layer, eased.
+    /// Each tool's hover / press layer, eased.
     layers: Vec<Tween>,
     /// Each edge arc's grow, 0 at rest to 1.
     grow: [Tween; 4],
@@ -252,25 +221,6 @@ struct State {
     hot: Option<usize>,
     last: Option<(Point, Instant)>,
     slow: bool,
-    /// The place loading and when it started.
-    load: Option<(usize, Instant)>,
-}
-
-/// Where the loading ring is on place `i` at `now`: the drop (icon down, circle gone), the
-/// fill, and how much shows (fading at the end). None: not loading.
-fn loading(load: Option<(usize, Instant)>, i: usize, now: Instant) -> Option<(f32, f32, f32)> {
-    let (p, t0) = load?;
-    let e = now.saturating_duration_since(t0).as_secs_f32();
-    (p == i && e < LOAD + HOLD + BACK).then(|| {
-        let back = ((e - LOAD - HOLD) / BACK).clamp(0.0, 1.0);
-        let fill = 1.0 - (1.0 - (e / LOAD).clamp(0.0, 1.0)).powi(3);
-        ((e / DROP).clamp(0.0, 1.0) * (1.0 - back), fill, 1.0 - back)
-    })
-}
-
-/// `i` round a ring of `n`.
-fn wrap(i: f32, n: usize) -> usize {
-    (i.round() as i64).rem_euclid(n.max(1) as i64) as usize
 }
 
 /// The edge arc at `q` (face dots from the middle), the edge turned `rot`: from a ring's
@@ -375,11 +325,11 @@ fn arc(o: Point, r: f32, a0: f32, a1: f32) -> Path {
     Path::new(|b| b.arc(Curve { center: o, radius: r, start_angle: Radians(a0.min(a1).to_radians()), end_angle: Radians(a0.max(a1).to_radians()) }))
 }
 
-impl<M> Face<'_, M> {
-    /// Each shown place: its index, middle, outer radius, ring spot `c` (face dots).
+impl<M> Face<M> {
+    /// Each shown tool: its index, middle, outer radius, ring spot `c` (face dots).
     fn shown(&self, ring: f32) -> Vec<(usize, Point, f32, f32)> {
-        let n = self.places.len() as f32;
-        (0..self.places.len())
+        let n = self.tools.len() as f32;
+        (0..self.tools.len())
             .filter_map(|i| {
                 let mut u = (i as f32 - ring).rem_euclid(n);
                 if u > n / 2.0 {
@@ -394,7 +344,7 @@ impl<M> Face<'_, M> {
             .collect()
     }
 
-    /// The place under `p` (relative to the face's middle, in pixels) at `scale`.
+    /// The tool under `p` (relative to the face's middle, in pixels) at `scale`.
     fn under(&self, ring: f32, p: Vector, scale: f32) -> Option<usize> {
         let q = Point::new(p.x / scale, p.y / scale);
         self.shown(ring).into_iter().find(|(_, m, r, _)| m.distance(q) <= *r).map(|(i, ..)| i)
@@ -446,19 +396,17 @@ fn cap_ratio() -> f32 {
     cap().0
 }
 
-impl<M: Clone> Widget<M, Theme, Renderer> for Face<'_, M> {
+impl<M: Clone> Widget<M, Theme, Renderer> for Face<M> {
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<State>()
     }
 
     fn state(&self) -> tree::State {
-        let at = self.picked.unwrap_or(0) as f32;
         let (now, rest) = (Instant::now(), Tween::new(0.0, EFFECTS));
         tree::State::new(State {
             now,
-            ring: Tween::new(at, SPATIAL),
-            aim: at,
-            origin: at,
+            ring: Tween::new(START, SPATIAL),
+            aim: START,
             turn: Tween::new(0.0, SPATIAL),
             turn_aim: 0.0,
             carry: 0.0,
@@ -469,26 +417,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Face<'_, M> {
             hot: None,
             last: None,
             slow: false,
-            load: None,
         })
-    }
-
-    /// A new pick from outside the face (a click's own, Back, a pin, a folder in another
-    /// place): the ring turns the shortest way round to it and its loading ring starts. The
-    /// redraw that follows the view keeps it moving (`update`).
-    fn diff(&self, tree: &mut Tree) {
-        let s = tree.state.downcast_mut::<State>();
-        let n = self.places.len();
-        if let Some(p) = self.picked.filter(|p| n > 0 && *p != wrap(s.aim, n)) {
-            let mut d = (p as f32 - s.aim).rem_euclid(n as f32);
-            if d > n as f32 / 2.0 {
-                d -= n as f32;
-            }
-            let now = Instant::now();
-            s.aim += d;
-            s.ring.go(s.aim, now);
-            s.load = Some((p, now));
-        }
     }
 
     fn size(&self) -> Size<Length> {
@@ -513,18 +442,19 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Face<'_, M> {
         let from_middle = cursor.position_in(b).map(|p| Vector::new(p.x - b.width / 2.0, p.y - b.height / 2.0));
         let dots = from_middle.map(|v| v * (1.0 / scale));
         let ring = s.ring.value(now);
-        let rot = (ring - s.origin) * EDGE_STEP + s.turn.value(now);
-        let place = from_middle.and_then(|v| self.under(ring, v, scale));
-        let n = self.places.len();
+        let rot = (ring - START) * EDGE_STEP + s.turn.value(now);
+        // Only a tool in reach takes the pointer.
+        let place = from_middle.and_then(|v| self.under(ring, v, scale)).filter(|i| self.tools[*i].on.is_some());
+        let n = self.tools.len();
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) if place.is_some() => {
                 s.held = place;
                 shell.capture_event();
             }
-            // A place opens on its release, so a hold can lift a pin first (plan step 3).
+            // A tool runs on its release over it (Material's buttons).
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
-                if let Some(i) = s.held.take().filter(|i| place == Some(*i)) {
-                    shell.publish((self.on_pick)(i));
+                if let Some(on) = s.held.take().filter(|i| place == Some(*i)).and_then(|i| self.tools[i].on.clone()) {
+                    shell.publish(on);
                     shell.capture_event();
                 }
             }
@@ -535,8 +465,8 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Face<'_, M> {
             Event::Mouse(mouse::Event::CursorLeft) => {
                 (s.cand, s.last) = (None, None);
             }
-            // Over the edge band only the edge turns; elsewhere a place a notch (the edge
-            // turning along), the place at 3 o'clock opened at once.
+            // Over the edge band only the edge turns; elsewhere a tool a notch (the edge
+            // turning along), running none.
             Event::Mouse(mouse::Event::WheelScrolled { delta }) if dots.is_some() => {
                 let steps = scroll::steps(&mut s.carry, *delta) as f32;
                 if steps != 0.0 {
@@ -546,9 +476,6 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Face<'_, M> {
                     } else if n > 0 {
                         s.aim -= steps;
                         s.ring.go(s.aim, now);
-                        let p = wrap(s.aim, n);
-                        s.load = Some((p, now));
-                        shell.publish((self.on_pick)(p));
                     }
                 }
                 shell.capture_event();
@@ -579,12 +506,9 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Face<'_, M> {
                 now,
             );
         }
-        if s.load.is_some_and(|(p, _)| loading(s.load, p, now).is_none()) {
-            s.load = None;
-        }
-        // Nothing ticks at rest: a redraw only while a spring moves or the ring loads, or
-        // when a resting pointer's wait for a grow runs out.
-        if s.load.is_some() || s.ring.moving(now) || s.turn.moving(now) || s.grow.iter().chain(&s.layers).any(|t| t.moving(now)) {
+        // Nothing ticks at rest: a redraw only while a spring moves, or when a resting
+        // pointer's wait for a grow runs out.
+        if s.ring.moving(now) || s.turn.moving(now) || s.grow.iter().chain(&s.layers).any(|t| t.moving(now)) {
             shell.request_redraw();
         } else if let (Some(c), Some((_, t))) = (s.cand, s.last)
             && s.hot != Some(c)
@@ -603,8 +527,8 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Face<'_, M> {
         let px = |p: Point| Point::new(o.x + p.x * s, o.y + p.y * s);
         let c = &self.c;
         let mut f = Frame::new(renderer, b.size());
-        // The edge turns half a place's step with the ring, plus its own wheel turn.
-        let rot = (ring - st.origin) * EDGE_STEP + st.turn.value(now);
+        // The edge turns half a tool's step with the ring, plus its own wheel turn.
+        let rot = (ring - START) * EDGE_STEP + st.turn.value(now);
         for (n, g) in st.grow.iter().enumerate() {
             self.edge(&mut f, o, s, n, 1.0 + GROW * g.value(now), rot);
         }
@@ -623,45 +547,18 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Face<'_, M> {
         let (capr, top) = cap();
         let ink_x = x0 + iw + tall / 2.0;
         f.fill_text(words_at(&self.pill, px(Point::new(ink_x - m.ink_left * z / 100.0, p.y - (top + capr / 2.0) * z)), z * s, c.on_surface));
-        // The places: every spot wears its circle, the picked one's accent gliding with the
-        // ring, with Material's hover / press layer of its icon's colour. The one loading: its ring
-        // round it (the track, then `primary` filling from the gap's end), its circle
-        // shrinking away, its icon dropping into the gap, the share in its middle.
-        let (capr, top) = cap();
-        for (i, m, r, at_c) in self.shown(ring) {
-            let spot = at(at_c);
-            let (drop, fill, show) = loading(st.load, i, now).unwrap_or_default();
-            let line = Stroke::default().with_width(spot[RING_WIDE] * s).with_line_cap(LineCap::Round);
-            let (g0, span) = (spot[GAP] + spot[GAP_HALF], 360.0 - 2.0 * spot[GAP_HALF]);
-            if show > 0.0 {
-                f.stroke(&arc(px(m), spot[RING_MID] * s, g0, g0 + span), line.with_color(c.surface_container_highest.scale_alpha(show)));
-                if fill > 0.005 {
-                    f.stroke(&arc(px(m), spot[RING_MID] * s, g0, g0 + span * fill), line.with_color(c.primary.scale_alpha(show)));
-                }
-            }
-            let accent = if self.picked.is_some() { (1.0 - (at_c - 3.0).abs()).max(0.0) } else { 0.0 };
-            let ink = mix(c.primary, c.on_primary, accent);
+        // The tools: every spot wears its circle, a tool switched on the accent, one out of
+        // reach greyed, with Material's hover / press layer of its icon's colour.
+        for (i, m, r, _) in self.shown(ring) {
+            let t = &self.tools[i];
+            let (face, ink) = match (t.on.is_some(), t.lit) {
+                (false, _) => c.greyed(),
+                (true, true) => (c.primary, c.on_primary),
+                (true, false) => (c.surface_container_highest, c.primary),
+            };
             let layer = st.layers.get(i).map_or(0.0, |l| l.value(now));
-            f.fill(&Path::circle(px(m), r * (1.0 - drop) * s), mix(mix(c.surface_container_highest, c.primary, accent), ink, layer));
-            let size = ICON_REST * r + (spot[ICON_GAP] - ICON_REST * r) * drop;
-            let at_icon = px(Point::new(m.x, m.y + spot[ICON_DROP] * drop));
-            match self.places[i] {
-                Mark::Picture(data) => icon(&mut f, &kept_outline(data), at_icon, 0.0, size * s, ink),
-                Mark::Letter(ch) => {
-                    let z = size * LETTER / cap_ratio();
-                    let lm = measure(&ch.to_string());
-                    let adv = lm.letters.first().map_or(0.0, |l| l.2) * z / 100.0;
-                    letter(&mut f, &ch.to_string(), at_icon, 0.0, z * s, adv * s, ink);
-                }
-            }
-            if show > 0.0 {
-                // Centred by advance, not ink: a hundred values a second, each ink a picture.
-                let words = format!("{}%", (fill * 100.0).round());
-                let z = spot[NUM_CAP] / cap_ratio();
-                let wide = words::width_in(&words, z, FONT);
-                let at = px(Point::new(m.x - wide / 2.0, m.y + spot[NUM_LIFT] - (top + capr / 2.0) * z));
-                f.fill_text(words_at(&words, at, z * s, c.on_surface.scale_alpha(show.min(drop * 1.5))));
-            }
+            f.fill(&Path::circle(px(m), r * s), mix(face, ink, layer));
+            icon(&mut f, &kept_outline(t.mark), px(m), 0.0, ICON_REST * r * s, ink);
         }
         renderer.with_translation(Vector::new(b.x, b.y), |r| r.draw_geometry(f.into_geometry()));
     }
@@ -671,7 +568,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Face<'_, M> {
         let st = tree.state.downcast_ref::<State>();
         let ring = st.ring.value(st.now);
         match cursor.position_in(b) {
-            Some(p) if self.under(ring, Vector::new(p.x - b.width / 2.0, p.y - b.height / 2.0), b.width / (2.0 * E)).is_some() => mouse::Interaction::Pointer,
+            Some(p) if self.under(ring, Vector::new(p.x - b.width / 2.0, p.y - b.height / 2.0), b.width / (2.0 * E)).is_some_and(|i| self.tools[i].on.is_some()) => mouse::Interaction::Pointer,
             _ => mouse::Interaction::default(),
         }
     }
@@ -688,8 +585,8 @@ fn widest_age() -> f32 {
     })
 }
 
-impl<'a, M: Clone + 'a> From<Face<'a, M>> for Element<'a, M> {
-    fn from(f: Face<'a, M>) -> Self {
+impl<'a, M: Clone + 'a> From<Face<M>> for Element<'a, M> {
+    fn from(f: Face<M>) -> Self {
         Element::new(f)
     }
 }
@@ -738,23 +635,6 @@ mod tests {
         assert_eq!(edge_at(q(345.0), 30.0), Some(0));
         assert_eq!(edge_at(q(315.0), 90.0), Some(3));
         assert_eq!(edge_at(Vector::new(0.0, 0.0), 0.0), None);
-    }
-
-    #[test]
-    fn the_load_drops_fills_holds_and_goes() {
-        let t0 = Instant::now();
-        let at = |s: f32| loading(Some((2, t0)), 2, t0 + std::time::Duration::from_secs_f32(s));
-        assert_eq!(at(0.0), Some((0.0, 0.0, 1.0)));
-        let (drop, fill, show) = at(LOAD + HOLD / 2.0).expect("loading");
-        assert!(drop == 1.0 && fill == 1.0 && show == 1.0);
-        assert!(at(LOAD + HOLD + BACK).is_none());
-        assert!(loading(Some((2, t0)), 3, t0).is_none());
-    }
-
-    #[test]
-    fn the_ring_wraps_both_ways() {
-        assert_eq!(wrap(-1.0, 5), 4);
-        assert_eq!(wrap(7.0, 5), 2);
     }
 
     #[test]
