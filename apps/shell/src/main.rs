@@ -203,6 +203,9 @@ struct Shell {
     calendar_file: calendar::Store,
     /// Where the calendar's reminders have got to.
     reminded: calendar::Reminded,
+    /// The left panel's timer (Calendar Timer plan): kept here so it runs with the panel
+    /// shut, saved on each change.
+    timer: calendar::Timer,
     /// The calendar switched on in Settings (`mp_ui::parts::CALENDAR`, Calendar Panel
     /// step 6): off = no left edge strips, Super+C and the clock menu's days do nothing,
     /// no reminders, its file left as it is. Read at start and on each tap
@@ -476,6 +479,8 @@ struct Button {
 #[derive(Debug, Clone)]
 enum Message {
     Tick,
+    /// The timer's next end came (`calendar::Timer::wait`).
+    TimerEnd,
     /// The weather's ask back: a reading, or none when it failed.
     Weather(Option<weather::Reading>),
     ScreenAdded(ExWlOutputInfo),
@@ -650,6 +655,7 @@ impl Shell {
             right_to: None,
             calendar_file: calendar::load(),
             reminded: calendar::Reminded::new(),
+            timer: calendar::Timer::load(),
             calendar_on: mp_ui::parts::on(mp_ui::parts::CALENDAR),
             music: None,
             panel,
@@ -717,6 +723,7 @@ impl Shell {
         });
         Subscription::batch([
             clock::minutes().map(|()| Message::Tick),
+            self.timer.wait().map(|()| Message::TimerEnd),
             niri::events().map(|()| Message::Niri),
             sound::events().map(|()| Message::Sound),
             net::events().map(|()| Message::Net),
@@ -833,6 +840,7 @@ impl Shell {
     fn handle(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::PopShut(id) => self.esc(id),
+            Message::TimerEnd => self.timer_end(),
             Message::Tick => {
                 self.now = clock::now();
                 // The calendar's reminders (Calendar Panel step 5); its file read again
@@ -844,6 +852,8 @@ impl Shell {
                     }
                     calendar::remind(&self.calendar_file, &mut self.reminded);
                 }
+                // The timer too: its own wait's clock stops while the PC sleeps.
+                self.timer_end();
                 return self.ask_weather();
             }
             Message::Weather(reading) => {
@@ -1615,11 +1625,18 @@ impl Shell {
         Task::batch([iced::window::close(id), moved])
     }
 
+    /// The timer's ends passed: each told as a notice (an end found late passes quietly).
+    fn timer_end(&mut self) {
+        for (title, words) in self.timer.step(calendar::timer::now()) {
+            notices::post("Calendar", &title, &words);
+        }
+    }
+
     /// The left panel's insides (Calendar Panel step 3): a day, a task, your typing.
     fn calendar_act(&mut self, act: calendar::Act) -> Task<Message> {
         let Some(p) = &mut self.calendar else { return Task::none() };
         let full = p.full;
-        let task = p.act(act, &mut self.calendar_file).map(Message::Cal);
+        let task = p.act(act, &mut self.calendar_file, &mut self.timer).map(Message::Cal);
         // Its corner button grew or shrank it.
         if p.full != full {
             return Task::batch([task, self.left_size()]);
@@ -1995,7 +2012,7 @@ impl Shell {
         }
         if let Some(p) = self.calendar.as_ref().filter(|p| p.id == id) {
             let screen = self.screens.values().find(|s| s.output() == p.output).map_or(Size::ZERO, Screen::size);
-            return calendar::view(p, &self.calendar_file, (self.now.date(), self.now.minute()), self.colours, &self.pictures.arrows, &self.pictures.calendar, screen, Message::Left, Message::Cal);
+            return calendar::view(p, &self.calendar_file, &self.timer, (self.now.date(), self.now.minute()), self.colours, &self.pictures.arrows, &self.pictures.calendar, screen, Message::Left, Message::Cal);
         }
         if self.screens.values().any(|s| s.side_zone == id || s.corner_zone == id || s.calendar_zone == id) {
             return mouse_area(Space::new().width(Fill).height(Fill)).on_enter(Message::Zone(id, true)).on_exit(Message::Zone(id, false)).into();
@@ -2031,7 +2048,7 @@ impl Shell {
                 .iter()
                 .map(|(pop, b)| {
                     let body: Box<dyn menu::Page> = match pop {
-                        Pop::Clock => Box::new(calendar::Calendar { today: self.now.date(), picked: None, month: None, width: None, marks: None, days: self.calendar_on, colours: *c, prev: prev.clone(), next: next.clone() }),
+                        Pop::Clock => Box::new(calendar::Calendar { today: self.now.date(), picked: None, month: None, width: None, marks: None, small: false, days: self.calendar_on, colours: *c, prev: prev.clone(), next: next.clone() }),
                         Pop::Bluetooth => Box::new(bluetooth_menu::Menu { bt: bt.clone(), colours: *c, pictures: &self.pictures.bt_menu }),
                         Pop::Sound => Box::new(audio::Audio { sound: sound.clone(), colours: *c }),
                         Pop::Power => Box::new(menu::Buttons { pictures: self.pictures.power_buttons.clone(), colours: *c }),

@@ -10,7 +10,7 @@
 //! first as m3shapes pairs them, and the points at paired lengths blended, where m3shapes
 //! cuts and blends the cubics themselves. Used by the music box's cookie and its loading
 //! shape (`music/loading.rs`; the recorder's moving button that first used it went with
-//! the camera, 2026-11-27).
+//! the camera, 2026-11-27), and the left panel's timer clock (`calendar/face.rs`, `MELT`).
 
 use std::f32::consts::PI;
 use std::sync::LazyLock;
@@ -346,6 +346,16 @@ fn custom(points: &[(f32, f32, f32)], reps: usize, mirror: bool) -> Shape {
 fn cookie9() -> Shape {
     ring(18, &[1.0, 0.8], 0.5).turned(-90.0)
 }
+
+/// The left panel's timer clock (Calendar Timer plan, picks 5 and 9): Material's
+/// `cookie12Sided` (`star(12, 1, 0.8, rounding 0.5)` turned -90 degrees, a bump at the
+/// top; m3shapes `materialshapes.cpp`) melting into `Shapes::circle(8)` for a Pomodoro's
+/// break, both fitted to the unit square.
+pub static MELT: LazyLock<Morph> = LazyLock::new(|| {
+    let cookie = ring(24, &[1.0, 0.8], 0.5).turned(-90.0).normalized();
+    let circle = ring(8, &[1.0 / (PI / 8.0).cos()], 1.0).normalized();
+    Morph::new(&cookie, &circle)
+});
 
 /// Caelestia's `LoadingIndicator` shapes with no icon inside (`containsIcon` false, so the
 /// pentagon too; Compose's `IndeterminateIndicatorPolygons`, the same seven in the same

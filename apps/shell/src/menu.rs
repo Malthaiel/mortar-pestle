@@ -205,6 +205,8 @@ impl<B: Body, Message> Widget<Message, Theme, Renderer> for Embed<'_, B, Message
         }
         if self.body.moving(&s.body, s.now) {
             shell.request_redraw();
+        } else if let Some(at) = self.body.wake(&s.body, s.now) {
+            shell.request_redraw_at(at);
         }
     }
 

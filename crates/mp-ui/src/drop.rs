@@ -31,7 +31,10 @@
 //! row's picture can be a letter of a picture font (`Letter`: Notes' Boxicons, Notes
 //! Icons plan step 2); a menu longer than `MOST` rows, or than its window, scrolls (the
 //! shared list's bar and glide), and `show` opens it at its picked row. `header` is a
-//! section's name, for another list of choices too (Notes' picture picker).
+//! section's name, for another list of choices too (Notes' picture picker). A section may
+//! start unnamed (`Section`), and a row out of reach is greyed (`Greyed`: Material's
+//! disabled item, `Colours::greyed`, no hover, no pick): the left panel's timer menus,
+//! Calendar Timer plan, 2026-12-08.
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -154,7 +157,11 @@ pub struct Letter<'a, M> {
 #[allow(clippy::large_enum_variant)] // a handful, made per frame only while open
 pub enum Item<'a, M> {
     Header(&'static str),
+    /// The rows after it start a section with no name (Compose's group with no label).
+    Section,
     Row(Row<'a, M>),
+    /// A row out of reach: its picture and name greyed, its pick never sent.
+    Greyed(Row<'a, M>),
     Plain(Plain<'a, M>),
     Letter(Letter<'a, M>),
 }
@@ -171,7 +178,8 @@ struct Line<'a, M> {
     label: &'a str,
     after: Option<Pair>,
     picked: bool,
-    pick: M,
+    /// None: greyed.
+    pick: Option<M>,
 }
 
 /// The most rows a menu shows at once; a longer one scrolls.
@@ -193,10 +201,11 @@ pub fn width<M>(items: &[Item<'_, M>]) -> f32 {
     let widest = items
         .iter()
         .map(|item| match item {
-            Item::Row(r) => 2.0 * ROW_IN + pictures(true, r.after.is_some()) + name_width(r.label),
+            Item::Row(r) | Item::Greyed(r) => 2.0 * ROW_IN + pictures(true, r.after.is_some()) + name_width(r.label),
             Item::Letter(r) => 2.0 * ROW_IN + pictures(true, false) + name_width(r.label),
             Item::Plain(p) => 2.0 * ROW_IN + pictures(p.picked, false) + name_width(p.label),
             Item::Header(h) => SPACE_150 + words::width_in(h, LABEL_LARGE.size, LABEL_LARGE.font()) + SPACE_50 - 2.0 * SIDE,
+            Item::Section => 0.0,
         })
         .fold(0.0, f32::max);
     (2.0 * SIDE + widest.clamp(NARROWEST, WIDEST)).ceil()
@@ -211,8 +220,9 @@ pub fn height<M>(items: &[Item<'_, M>]) -> f32 {
 /// The menu's height with every row shown.
 fn full<M>(items: &[Item<'_, M>]) -> f32 {
     let headers = items.iter().filter(|i| matches!(i, Item::Header(_))).count();
-    let sections = 1 + items.iter().skip(1).filter(|i| matches!(i, Item::Header(_))).count();
-    let rows = items.len() - headers;
+    let unnamed = items.iter().filter(|i| matches!(i, Item::Section)).count();
+    let sections = 1 + items.iter().skip(1).filter(|i| matches!(i, Item::Header(_) | Item::Section)).count();
+    let rows = items.len() - headers - unnamed;
     sections as f32 * 2.0 * SIDE + (sections - 1) as f32 * GAP + headers as f32 * HEADER + rows as f32 * ROW
 }
 
@@ -244,9 +254,16 @@ fn sections<'a, M: Clone + 'a>(items: Vec<Item<'a, M>>, check: Option<&Pair>, c:
                 }
                 continue;
             }
-            Item::Row(r) => Line { icon: Some(Picture::Drawn(r.icon)), label: r.label, after: r.after, picked: r.picked, pick: r.pick },
-            Item::Plain(p) => Line { icon: None, label: p.label, after: None, picked: p.picked, pick: p.pick },
-            Item::Letter(l) => Line { icon: Some(Picture::Letter(l.letter, l.font)), label: l.label, after: None, picked: false, pick: l.pick },
+            Item::Section => {
+                if !groups.last().is_some_and(|g| g.0.is_none() && g.1.is_empty()) {
+                    groups.push((None, Vec::new()));
+                }
+                continue;
+            }
+            Item::Row(r) => Line { icon: Some(Picture::Drawn(r.icon)), label: r.label, after: r.after, picked: r.picked, pick: Some(r.pick) },
+            Item::Greyed(r) => Line { icon: Some(Picture::Drawn(r.icon)), label: r.label, after: r.after, picked: false, pick: None },
+            Item::Plain(p) => Line { icon: None, label: p.label, after: None, picked: p.picked, pick: Some(p.pick) },
+            Item::Letter(l) => Line { icon: Some(Picture::Letter(l.letter, l.font)), label: l.label, after: None, picked: false, pick: Some(l.pick) },
         };
         groups.last_mut().expect("a section").1.push(line);
     }
@@ -276,7 +293,11 @@ fn sections<'a, M: Clone + 'a>(items: Vec<Item<'a, M>>, check: Option<&Pair>, c:
 
 /// Row `i` of its section's `n`.
 fn row<'a, M: Clone + 'a>(line: Line<'a, M>, i: usize, n: usize, check: Option<&Pair>, c: &Colours) -> Element<'a, M> {
-    let (words, ink) = if line.picked { (c.on_primary, c.on_primary) } else { (c.on_surface, c.on_surface_variant) };
+    let (words, ink) = match (line.picked, &line.pick) {
+        (true, _) => (c.on_primary, c.on_primary),
+        (false, None) => (c.greyed().1, c.greyed().1),
+        (false, Some(_)) => (c.on_surface, c.on_surface_variant),
+    };
     // A picked row with no picture takes the check as one (`selectedLeadingIcon`).
     let icon = match (line.icon, line.picked, check) {
         (None, true, Some(check)) => Some(Picture::Drawn(check.clone())),
@@ -301,7 +322,7 @@ fn row<'a, M: Clone + 'a>(line: Line<'a, M>, i: usize, n: usize, check: Option<&
     };
     // At rest the face is the picked colour see-through, so it fades in only by its alpha.
     let face = if line.picked { c.primary } else { Color { a: 0.0, ..c.primary } };
-    press::button(across, Look { face, words, rest, held: None }, Some(line.pick)).padding([0.0, ROW_IN]).height(ROW).into()
+    press::button(across, Look { face, words, rest, held: None }, line.pick).padding([0.0, ROW_IN]).height(ROW).into()
 }
 
 /// A `header`'s height (Compose's `DropdownMenuGroupDefaultMinHeight`).
@@ -327,6 +348,8 @@ mod tests {
         // A first header names the first section; each later one starts a section.
         assert_eq!(height(&[Item::Header("a"), plain("x")]), edge + HEADER + ROW);
         assert_eq!(height(&[plain("x"), Item::Header("b"), plain("y"), Item::Header("c"), plain("z")]), 3.0 * edge + 2.0 * GAP + 2.0 * HEADER + 3.0 * ROW);
+        // An unnamed section: a gap and its card's ends, no header.
+        assert_eq!(height(&[plain("x"), Item::Section, plain("y")]), 2.0 * edge + GAP + 2.0 * ROW);
         let long: Vec<Item<'_, ()>> = (0..40).map(|_| plain("x")).collect();
         assert_eq!(height(&long), edge + MOST as f32 * ROW, "a long one shows MOST rows");
     }

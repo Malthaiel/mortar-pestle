@@ -33,6 +33,7 @@
 
 use std::sync::OnceLock;
 
+use iced::advanced::image::{self, Renderer as _};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::text::{self, Renderer as _};
 use iced::advanced::widget::{Operation, Tree, Widget, tree};
@@ -45,6 +46,7 @@ use super::Act;
 use super::ics::{self, Day, When};
 use super::store::Item;
 use super::tasks::clock;
+use super::timer::Timed;
 use crate::colours::Colours;
 use iced::time::Instant;
 use mp_ui::press::{self, Corners};
@@ -283,6 +285,8 @@ struct Hours {
     /// An hour's height: `HOUR`, or the room's share (`view`).
     hour: f32,
     colours: Colours,
+    /// The item the timer times and its picture, worn on its block (Calendar Timer pick 18).
+    timed: Option<(Timed, image::Handle)>,
 }
 
 impl Hours {
@@ -625,6 +629,12 @@ impl Widget<Act, Theme, Renderer> for Hours {
                 _ => border::radius(BLOCK),
             };
             self.block(renderer, r, Some((&k.name, start, end)), radius, line);
+            // The timed one: the timer's picture `SPACE_100` in from its top right, cut to it.
+            if let Some((_, picture)) = self.timed.as_ref().filter(|(t, _)| self.days.get(k.col).is_some_and(|d| t.is(k.at, *d, &k.name))) {
+                let side = mp_ui::style::ICON as f32;
+                let spot = Rectangle { x: (r.x + r.width - SPACE_100 - side).round(), y: (r.y + SPACE_100).round(), width: side, height: side };
+                renderer.draw_image(image::Image::new(picture.clone()), spot, r);
+            }
         }
     }
 
@@ -703,7 +713,7 @@ fn header<'a>(days: &[Day], picked: Day, today: Day, c: Colours) -> Vec<Element<
 /// width, for what sits over them; `first`: scrolled to their first hour on their first
 /// picture (not when the panel put them back).
 #[allow(clippy::too_many_arguments)]
-pub fn view<'a>(days: Vec<(Day, Vec<Item>)>, picked: Day, now: (Day, u32), new: Option<(Day, u32, u32)>, name: &'a str, c: Colours, width: f32, first: bool) -> Element<'a, Act> {
+pub fn view<'a>(days: Vec<(Day, Vec<Item>)>, picked: Day, now: (Day, u32), new: Option<(Day, u32, u32)>, name: &'a str, c: Colours, width: f32, first: bool, timed: Option<(Timed, image::Handle)>) -> Element<'a, Act> {
     let gutter = gutter();
     let n = days.len();
     let shown: Vec<Day> = days.iter().map(|(d, _)| *d).collect();
@@ -762,7 +772,7 @@ pub fn view<'a>(days: Vec<(Day, Vec<Item>)>, picked: Day, now: (Day, u32), new: 
             }
             None => space().into(),
         };
-        let hours = Element::new(Hours { blocks: blocks.clone(), days: shown.clone(), now, top: top_minute, new, gutter, hour, colours: c });
+        let hours = Element::new(Hours { blocks: blocks.clone(), days: shown.clone(), now, top: top_minute, new, gutter, hour, colours: c, timed: timed.clone() });
         mp_ui::scroll::list(container(stack![hours, field]).padding(pad), c).id(scroll_id()).height(Length::Fill).card(week).into()
     });
     column![over, top, list].into()
@@ -806,7 +816,7 @@ mod tests {
     }
 
     fn hours(items: &[Item]) -> Hours {
-        Hours { blocks: blocks(items, MON), days: vec![MON], now: None, top: None, new: None, gutter: 0.0, hour: HOUR, colours: mp_ui::colours::load() }
+        Hours { blocks: blocks(items, MON), days: vec![MON], now: None, top: None, new: None, gutter: 0.0, hour: HOUR, colours: mp_ui::colours::load(), timed: None }
     }
 
     #[test]
@@ -900,7 +910,7 @@ mod tests {
         let late = Item { start: Some(When { day: wed, min: Some(570) }), end: Some(When { day: wed, min: Some(630) }), ..event(1, 0, None) };
         let mut shown = blocks(&[event(0, 540, till(600))], MON);
         shown.extend(blocks(&[late], wed).into_iter().map(|k| Block { col: 2, ..k }));
-        let h = Hours { blocks: shown, days: days.clone(), now: None, top: None, new: None, gutter: 0.0, hour: HOUR, colours: mp_ui::colours::load() };
+        let h = Hours { blocks: shown, days: days.clone(), now: None, top: None, new: None, gutter: 0.0, hour: HOUR, colours: mp_ui::colours::load(), timed: None };
         // Seven days 100 wide, `COLUMNS_GAP` apart.
         let b = Rectangle::new(Point::ORIGIN, Size::new(700.0 + 6.0 * COLUMNS_GAP, y(DAY)));
         assert_eq!(h.laid(None, b).iter().map(|(r, ..)| (r.x, r.width)).collect::<Vec<_>>(), [(0.0, 99.0), (204.0, 99.0)]);

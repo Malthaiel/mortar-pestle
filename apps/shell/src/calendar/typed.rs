@@ -206,7 +206,7 @@ pub fn view<'a>(t: &'a Typed, start: u32, c: Colours) -> Element<'a, Act> {
 pub fn date(day: Day, shown: (i32, u32), today: Day, c: Colours, [prev, next]: &[image::Handle; 2]) -> Element<'static, Act> {
     let words = text("Select Date").size(LABEL_MEDIUM.size).font(LABEL_MEDIUM.font()).line_height(Pixels(LABEL_MEDIUM.line)).color(c.on_surface_variant);
     let headline = text(named(day)).size(HEADLINE_LARGE.size).font(MEDIUM).line_height(Pixels(HEADLINE_LARGE.line)).color(c.on_surface);
-    let grid = Calendar { today, picked: Some(day), month: Some(shown), width: None, marks: None, days: true, colours: c, prev: prev.clone(), next: next.clone() };
+    let grid = Calendar { today, picked: Some(day), month: Some(shown), width: None, marks: None, small: false, days: true, colours: c, prev: prev.clone(), next: next.clone() };
     let grid = crate::menu::embed(grid, |i| match month::pick(i) {
         Pick::Day(d) => Act::DateDay(d),
         Pick::Page(m) => Act::DatePage(m),

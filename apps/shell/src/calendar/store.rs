@@ -329,7 +329,11 @@ impl Store {
     pub fn marks(&self) -> Marks {
         let changed = self.changed();
         let mut m = Marks::default();
-        for p in self.cal.parts.iter().filter(|p| p.kind == "VTODO" || p.kind == "VEVENT") {
+        let items = || self.cal.parts.iter().filter(|p| p.kind == "VTODO" || p.kind == "VEVENT");
+        // One repeating every day marks no day, nor do its one-day changes: on every day it
+        // says nothing (his ask 2026-12-08, the badges: "right now every day has a badge").
+        let daily: Vec<&str> = items().filter(|p| run(p).is_some_and(|r| matches!(r.freq, ics::Freq::Daily))).filter_map(|p| p.get("UID")).collect();
+        for p in items().filter(|p| p.get("UID").is_none_or(|u| !daily.contains(&u))) {
             let Some(first) = start(p) else { continue };
             match run(p) {
                 Some(rule) => {
@@ -604,16 +608,16 @@ mod tests {
     }
 
     #[test]
-    fn the_month_marks_busy_days() {
+    fn the_month_marks_busy_days_but_not_every_day_ones() {
         let mut s = walk("marks");
         s.add(true, &lines(&[("SUMMARY", "Post"), ("DUE;VALUE=DATE", "20261119")]));
-        s.delete(at(&s, nov(25)), nov(25), Scope::One);
-        // Friday's walk moved by hand to the Saturday before the run: marked there, not on Friday.
+        // Friday's every-day walk moved by hand to Saturday: still the walk, so unmarked.
         s.change(at(&s, nov(27)), nov(27), Scope::One, &lines(&[("DTSTART", "20261121T100000")]));
+        s.add(false, &lines(&[("SUMMARY", "Swim"), ("DTSTART", "20261124T080000"), ("RRULE", "FREQ=WEEKLY")]));
         let m = s.marks();
-        assert_eq!([19, 20, 21, 22, 23, 25, 26, 27].map(|d| m.has(nov(d))), [true, false, true, false, true, false, true, false]);
-        // The same as asking each day.
-        assert!((1..=30).map(nov).chain((1..=31).map(|d| (2026, 11, d))).all(|d| m.has(d) == !s.on(d).is_empty()));
+        assert_eq!([19, 20, 21, 24, 27, 30].map(|d| m.has(nov(d))), [true, false, false, true, false, false]);
+        // The same as asking each day for what it holds, the walk left out.
+        assert!((1..=30).map(nov).chain((1..=31).map(|d| (2026, 11, d))).all(|d| m.has(d) == s.on(d).iter().any(|i| i.name != "Walk")));
     }
 
     #[test]

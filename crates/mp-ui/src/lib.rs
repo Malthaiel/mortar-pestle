@@ -11,6 +11,7 @@
 #![allow(clippy::disallowed_methods, clippy::disallowed_types, reason = "mp-ui is where the raw pieces are wrapped")]
 
 pub mod ask;
+pub mod badge;
 pub mod bar;
 pub mod bin;
 pub mod blob;

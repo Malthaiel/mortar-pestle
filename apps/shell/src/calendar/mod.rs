@@ -26,6 +26,14 @@
 //! a repeating item (the page, a drag on the hours, the right-click Delete) asks Google's
 //! three choices in a menu at the pointer (his pick 2026-11-22); a click off it changes
 //! nothing. Reminders become notices on the shell's own minute tick (`remind`).
+//!
+//! Calendar Timer plan (steps 1-2, his picks 2026-12-08): the month's box holds the
+//! timer's clock on its left (`face.rs`) and the month, compact, on its right, the tasks
+//! and hours taking the room it gave up. The timer itself lives in the shell (`timer.rs`,
+//! `main.rs`), so it runs with the panel shut. A click on the clock starts or pauses it, a
+//! right-click opens its menu (the kinds, the countdowns, Stop); an event's or a task's
+//! right-click menu has Start Timer (greyed on past and all-day events), and the timed
+//! item's row wears the timer's picture (pick 18).
 
 use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -44,10 +52,12 @@ use mp_ui::{drawer, drop, pic};
 
 mod day;
 mod details;
+mod face;
 mod ics;
 mod month;
 mod store;
 mod tasks;
+pub mod timer;
 mod typed;
 
 use details::{Details, Field};
@@ -55,6 +65,8 @@ pub use ics::{Day, day_of, plus};
 pub use month::Calendar;
 pub use store::Store;
 use store::{Item, Marks, Scope};
+pub use timer::Timer;
+use timer::{Kind, Timed};
 
 /// The calendar file, read when the shell starts.
 pub fn load() -> Store {
@@ -122,6 +134,12 @@ pub enum Act {
     Trash,
     /// Google's three choices, picked.
     Scope(Scope),
+    /// Picked off the timer's clock (`face::CLICK`, `face::MENU`); its menu's rows; an
+    /// item's Start Timer.
+    Clock(usize),
+    Run(Kind),
+    Stop,
+    StartTimer,
     /// A repeating item's waiting change saved for this day, this and after, or all.
     SaveAs(Scope),
     /// The date box (`typed::date`): a day picked, a month paged to, OK.
@@ -147,6 +165,8 @@ enum Menu {
     List(Field),
     Time(typed::Typed),
     Date(Day, (i32, u32)),
+    /// The timer clock's.
+    Clock,
 }
 
 impl Act {
@@ -179,6 +199,12 @@ pub struct Pictures {
     size: [Pair; 2],
     /// The details page's three ways to save a repeating item's change (`details::view`).
     ways: [Pair; 3],
+    /// The compact month's arrows (its `ROW` buttons hold them at 16).
+    arrows: [image::Handle; 2],
+    /// The timer's: its menus' rows, and the timed item's row picture.
+    timer: Pair,
+    stopwatch: Pair,
+    stop: Pair,
 }
 
 impl Pictures {
@@ -193,6 +219,10 @@ impl Pictures {
             back: mp_ui::icon::svg(pic!("bx-chevron-left"), mp_ui::bar::PICTURE, c.on_surface_variant),
             size: [pic!("ms-pip"), pic!("ms-pip-exit")].map(|svg| Pair::new(svg, mp_ui::card::NOTCH_ICON, c.on_surface_variant, c.primary)),
             ways: [pic!("bx-calendar-event"), pic!("bx-calendar-week"), pic!("bx-calendar-alt")].map(pair),
+            arrows: [pic!("bx-chevron-left"), pic!("bx-chevron-right")].map(|svg| mp_ui::icon::svg(svg, style::ICON, c.on_surface_variant)),
+            timer: pair(pic!("bx-timer")),
+            stopwatch: pair(pic!("bx-stopwatch")),
+            stop: pair(pic!("bx-stop")),
         }
     }
 }
@@ -514,7 +544,7 @@ impl Panel {
 
     /// What the insides asked for; the saved file changed through `store`; where it
     /// took you, a step of the trail (`walk`).
-    pub fn act(&mut self, mut act: Act, store: &mut Store) -> Task<Act> {
+    pub fn act(&mut self, mut act: Act, store: &mut Store, timer: &mut Timer) -> Task<Act> {
         // A preview's blocks are named in the file by their `UID`: its places differ
         // where a repeat turned off drops the run's one-day changes.
         if let (Some(shown), Some((at, day))) = (&self.preview, act.block()) {
@@ -524,13 +554,13 @@ impl Panel {
             }
         }
         let before = self.spot(store);
-        let task = self.handle(act, store);
+        let task = self.handle(act, store, timer);
         self.refresh(store);
         self.stepped(before, store);
         task
     }
 
-    fn handle(&mut self, act: Act, store: &mut Store) -> Task<Act> {
+    fn handle(&mut self, act: Act, store: &mut Store, timer: &mut Timer) -> Task<Act> {
         // Every act the hours send on a release (`day.rs` `let_go`) ends the press held on
         // them, in this one place: Open once didn't, so the panel stayed open after a
         // block's details page, the pointer long gone (his find 2026-11-22).
@@ -712,6 +742,30 @@ impl Panel {
                 }
             }
             Act::CloseMenu => self.close_menu(),
+            Act::Clock(face::CLICK) => timer.click(timer::now()),
+            Act::Clock(_) => self.menu = Some((Menu::Clock, drop::pointer())),
+            Act::Run(kind) => {
+                self.menu = None;
+                timer.start(kind, None, timer::now());
+            }
+            Act::Stop => {
+                self.menu = None;
+                timer.stop();
+            }
+            // A task: the last kind, under its name; an event: to its end.
+            Act::StartTimer => {
+                if let Some((Menu::Item(at, day), _)) = self.menu.take()
+                    && let Some(i) = store.get(at, day)
+                {
+                    let now = timer::now();
+                    let timed = Timed { at, day, name: i.name.clone() };
+                    match end(&i, now) {
+                        _ if i.task => timer.start(timer.last, Some(timed), now),
+                        Some(end) if end > now => timer.start_event(timed, end),
+                        _ => {}
+                    }
+                }
+            }
             // `field::focused` answers for a box not shown (the name box, most of the time).
             Act::Pressed => return mp_ui::field::focused(tasks::field_id()).then(|task| mp_ui::field::focused(day::name_id()).map(move |name| Act::Focused(task, name))),
             Act::Focused(task, name) => {
@@ -862,6 +916,12 @@ impl Panel {
     }
 }
 
+/// An event's end in the world's time (none all day, or with no end).
+fn end(i: &Item, now: i64) -> Option<i64> {
+    let e = i.end?;
+    Some(timer::world(e.day, e.min?, now))
+}
+
 /// Where the panel rests on a screen: against its left edge, `side::WIDTH` wide, from
 /// under the bar's boxes to its bottom (`drawer::left_column`, the right panel's mirror).
 pub fn column(frame: &Frame) -> Rectangle {
@@ -886,6 +946,7 @@ pub fn rest(p: &Panel, frame: &Frame) -> Rectangle {
 pub fn view<'a, M: 'a>(
     p: &'a Panel,
     store: &Store,
+    timer: &Timer,
     (today, minute): (Day, u32),
     colours: Colours,
     arrows: &[image::Handle; 2],
@@ -894,22 +955,31 @@ pub fn view<'a, M: 'a>(
     on_event: impl Fn(drawer::Event) -> M + 'a,
     on: fn(Act) -> M,
 ) -> Element<'a, M> {
-    let [prev, next] = arrows;
     let width = side::inside() - 2.0 * style::PANEL_PAD;
-    let month = Calendar { today, picked: Some(p.picked), month: Some(p.month), width: Some(width), marks: Some(p.marks.clone()), days: true, colours, prev: prev.clone(), next: next.clone() };
+    // The timer's clock as tall as the compact month beside it, the month the rest of the
+    // width (picture 3's layout, no line between).
+    let face_side = month::small_height();
+    let [prev, next] = &pictures.arrows;
+    let month = Calendar { today, picked: Some(p.picked), month: Some(p.month), width: Some(width - face_side - style::PANEL_PAD), marks: Some(p.marks.clone()), small: true, days: true, colours, prev: prev.clone(), next: next.clone() };
     let month = menu::embed(month, |i| match month::pick(i) {
         month::Pick::Day(day) => Act::Day(day),
         month::Pick::Page(m) => Act::Month(m),
     });
+    let face = menu::embed(face::Face { run: timer.run.clone(), last: timer.last, side: face_side, colours }, Act::Clock);
+    let month: Element<'a, Act> = Row::with_children([face.into(), month.into()]).spacing(style::PANEL_PAD).into();
+    let file = store;
     let store = p.preview.as_ref().unwrap_or(store);
-    let list = tasks::view(tasks::rows(store, p.picked, today), &p.draft, p.writing, &pictures.plus, &pictures.check, colours, width);
+    // The item the timer times wears its picture (pick 18): on a task's row, on an event's block.
+    let timed = timer.run.as_ref().and_then(|r| r.timed.as_ref());
+    let mark = |ink| pictures.timer.tinted(style::ICON, ink);
+    let list = tasks::view(tasks::rows(store, p.picked, today), &p.draft, p.writing, &pictures.plus, &pictures.check, colours, width, timed.map(|t| (t, mark(colours.on_surface_variant))));
     let frame = Frame::read(screen);
     let rest = rest(p, &frame);
     // At full size the hours take what the left column leaves.
     let wide = if p.full { rest.width - 2.0 * drawer::PAD - side::inside() - mp_ui::style::SECTION_GAP - 2.0 * style::PANEL_PAD } else { width };
     // At full size the picked day's week, Monday first (the month's rows).
     let shown: Vec<Day> = if p.full { (0..7).map(|i| ics::day_of(ics::serial(p.picked) - ics::weekday(p.picked) as i64 + i)).collect() } else { vec![p.picked] };
-    let hours = day::view(shown.into_iter().map(|d| (d, store.on(d))).collect(), p.picked, (today, minute), p.naming, &p.name, colours, wide, !p.reopened);
+    let hours = day::view(shown.into_iter().map(|d| (d, store.on(d))).collect(), p.picked, (today, minute), p.naming, &p.name, colours, wide, !p.reopened, timed.map(|t| (t.clone(), mark(colours.on_primary))));
     let card = |inside: Element<'a, Act>| mp_ui::card::section(container(inside).padding(style::PANEL_PAD).center_x(side::inside()), &colours);
     // The tasks give `tasks::ROOM` of the sides to their rows' hover patches.
     let tasks_card = |inside: Element<'a, Act>| mp_ui::card::section(container(inside).padding([style::PANEL_PAD, style::PANEL_PAD - tasks::ROOM]).center_x(side::inside()), &colours);
@@ -946,9 +1016,31 @@ pub fn view<'a, M: 'a>(
         Some((Menu::Time(t), _)) => boxed(typed::view(t, p.details.as_ref().map_or(0, |d| d.minutes(Field::Start)), colours)),
         Some((Menu::Date(day, shown), _)) => boxed(typed::date(*day, *shown, today, colours, arrows)),
         Some((menu, at)) => {
-            let row = |icon: &Pair, label, pick| drop::Item::Row(drop::Row { icon: icon.clone(), label, after: None, picked: false, pick });
+            let line = |icon: &Pair, label, picked, pick| drop::Row { icon: icon.clone(), label, after: None, picked, pick };
+            let row = |icon: &Pair, label, pick| drop::Item::Row(line(icon, label, false, pick));
+            // Out of reach: greyed (Material's disabled menu item).
+            let maybe = |live: bool, r| if live { drop::Item::Row(r) } else { drop::Item::Greyed(r) };
             let items = match menu {
-                Menu::Item(..) => vec![row(&pictures.trash, "Delete", Act::Delete), row(&pictures.copy, "Duplicate", Act::Duplicate)],
+                // Start Timer greyed on a past or all-day event.
+                Menu::Item(at, day) => {
+                    let now = timer::now();
+                    let live = file.get(*at, *day).is_some_and(|i| i.task || end(&i, now).is_some_and(|e| e > now));
+                    vec![row(&pictures.trash, "Delete", Act::Delete), row(&pictures.copy, "Duplicate", Act::Duplicate), maybe(live, line(&pictures.timer, "Start Timer", false, Act::StartTimer))]
+                }
+                // The kinds, the countdowns under their name, Stop; the kind running (or
+                // last run) picked.
+                Menu::Clock => {
+                    let kind = timer.run.as_ref().map_or(timer.last, |r| r.kind);
+                    let mut items = vec![
+                        drop::Item::Row(line(&pictures.timer, "Pomodoro", kind == Kind::Pomodoro, Act::Run(Kind::Pomodoro))),
+                        drop::Item::Row(line(&pictures.stopwatch, "Count Up", kind == Kind::Up, Act::Run(Kind::Up))),
+                        drop::Item::Header("Countdown"),
+                    ];
+                    items.extend(timer::LENGTHS.iter().map(|&(m, label)| drop::Item::Plain(drop::Plain { label, picked: kind == Kind::Countdown(m), pick: Act::Run(Kind::Countdown(m)) })));
+                    items.push(drop::Item::Section);
+                    items.push(maybe(timer.run.is_some(), line(&pictures.stop, "Stop", false, Act::Stop)));
+                    items
+                }
                 Menu::Scope(_, one, task) => details::scopes(*one, *task),
                 Menu::List(field) => p.details.as_ref().map(|d| d.list(*field).0).unwrap_or_default(),
                 Menu::Time(_) | Menu::Date(..) => Vec::new(),
@@ -1029,6 +1121,11 @@ fn when_words(i: &Item, today: Day) -> String {
 mod tests {
     use super::*;
 
+    /// A timer saved only in the test's own folder.
+    fn scratch_timer() -> Timer {
+        Timer::read(std::env::temp_dir().join(format!("mp-calendar-timer-{}", std::process::id())))
+    }
+
     #[test]
     fn reminders_once_through_clock_changes_and_none_after_sleep() {
         let path = std::env::temp_dir().join(format!("mp-calendar-remind-{}.ics", std::process::id()));
@@ -1061,7 +1158,7 @@ mod tests {
         let today = (2026, 10, 23);
         let mut p = Panel::new(window::Id::unique(), "DP-1".into(), false, Kept::default(), today, &s);
         for act in [Act::Draft("milk".into()), Act::New(today, 540, 600), Act::Name("lunch".into())] {
-            let _ = p.act(act, &mut s);
+            let _ = p.act(act, &mut s, &mut scratch_timer());
         }
         let p = Panel::new(window::Id::unique(), "DP-1".into(), false, p.kept(), today, &s);
         assert_eq!((p.draft.as_str(), p.naming, p.name.as_str()), ("milk", Some((today, 540, 600)), "lunch"));
@@ -1081,7 +1178,7 @@ mod tests {
         let mut s = Store::load(path.clone());
         let (mon, tue, wed) = ((2026, 10, 23), (2026, 10, 24), (2026, 10, 25));
         let names = |s: &Store, day| s.on(day).into_iter().map(|i| i.name).collect::<Vec<_>>();
-        let act = |p: &mut Panel, s: &mut Store, a: Act| drop(p.act(a, s));
+        let act = |p: &mut Panel, s: &mut Store, a: Act| drop(p.act(a, s, &mut scratch_timer()));
         let tea = s.add(false, &[("SUMMARY", Some("Tea".into())), ("DTSTART", Some("20261123T090000".into())), ("DTEND", Some("20261123T093000".into()))]);
         let mut p = Panel::new(window::Id::unique(), "DP-1".into(), false, Kept::default(), mon, &s);
         // A one-time item: saved at once; made daily here, its next change waits on the
@@ -1090,7 +1187,8 @@ mod tests {
         act(&mut p, &mut s, Act::Day(wed));
         assert_eq!((p.picked, p.details.as_ref().unwrap().now.day), (wed, Some(mon)));
         act(&mut p, &mut s, Act::Repeat(1));
-        assert!(p.menu.is_none() && p.preview.is_none() && names(&s, tue) == ["Tea"] && p.marks.has(tue));
+        // Every day now, so it marks no day (his ask 2026-12-08), its own Monday neither.
+        assert!(p.menu.is_none() && p.preview.is_none() && names(&s, tue) == ["Tea"] && !p.marks.has(mon));
         act(&mut p, &mut s, Act::Title("Green tea".into()));
         assert!(p.menu.is_none() && p.details.as_ref().unwrap().waiting() && names(&s, tue) == ["Tea"]);
         act(&mut p, &mut s, Act::SaveAs(Scope::All));

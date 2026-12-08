@@ -16,6 +16,7 @@ use iced::{Alignment, Color, Element, Length};
 use super::Act;
 use super::ics::Day;
 use super::store::{Item, Store};
+use super::timer::Timed;
 use crate::colours::Colours;
 use mp_ui::MEDIUM;
 use mp_ui::icon::Pair;
@@ -80,11 +81,15 @@ pub fn rows(store: &Store, picked: Day, today: Day) -> Vec<Row> {
 }
 
 /// The box's insides, `width` across: the field, then the rows (past three they scroll,
-/// gliding on the wheel: the box is held to `tallest`).
-pub fn view<'a>(rows: Vec<Row>, draft: &'a str, typing: bool, plus: &Pair, check: &Pair, c: Colours, width: f32) -> Element<'a, Act> {
+/// gliding on the wheel: the box is held to `tallest`). The task the timer times wears
+/// its picture at its row's end, `SPACE_100` in (Calendar Timer pick 18).
+#[allow(clippy::too_many_arguments)]
+pub fn view<'a>(rows: Vec<Row>, draft: &'a str, typing: bool, plus: &Pair, check: &Pair, c: Colours, width: f32, timed: Option<(&Timed, iced::widget::image::Handle)>) -> Element<'a, Act> {
     let field = mp_ui::search::field(field_id(), "Add a task", draft, Act::Draft, Some(Act::Submit), typing, Length::Fill, plus, None, &c);
     let list = rows.into_iter().map(|r| {
-        let taken = mp_ui::switch::TICK + SPACE_100 + r.when.as_deref().map_or(0.0, |w| SPACE_100 + mp_ui::words::width(w, SMALL));
+        let mark = timed.as_ref().filter(|(t, _)| t.is(r.at, r.day, &r.name)).map(|(_, p)| container(iced::widget::image(p.clone())).padding(iced::Padding { right: SPACE_100 - ROOM, ..iced::Padding::ZERO }));
+        let marked = mark.as_ref().map_or(0.0, |_| SPACE_100 + mp_ui::style::ICON as f32 + SPACE_100 - ROOM);
+        let taken = mp_ui::switch::TICK + SPACE_100 + r.when.as_deref().map_or(0.0, |w| SPACE_100 + mp_ui::words::width(w, SMALL)) + marked;
         let when = r.when.map(|w| text(w).size(SMALL).font(MEDIUM).color(c.on_surface_variant));
         let name = mp_ui::words::cut(&r.name, BODY, width - taken);
         let name: Element<'a, Act> = if r.done {
@@ -94,7 +99,7 @@ pub fn view<'a>(rows: Vec<Row>, draft: &'a str, typing: bool, plus: &Pair, check
             text(name).size(BODY).font(MEDIUM).color(c.on_surface).into()
         };
         let ticker = mp_ui::switch::tick(r.done, check, Some(Act::Tick(r.at, r.day, !r.done)), &c);
-        let line = row![ticker, name, space::horizontal()].push(when).spacing(SPACE_100).align_y(Alignment::Center);
+        let line = row![ticker, name, space::horizontal()].push(when).push(mark).spacing(SPACE_100).align_y(Alignment::Center);
         // Material's hover and press layers on the whole row (his pick 2026-12-04: today's
         // look plus the patches), reaching `ROOM` past its words; opens on a release.
         let look = press::Look { face: Color::TRANSPARENT, words: c.on_surface, rest: [CORNER_MEDIUM; 4], held: None };
