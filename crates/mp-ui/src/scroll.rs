@@ -639,6 +639,96 @@ impl Bar {
     }
 }
 
+/// `bar` laid over its place, for a list drawn by someone else: the browser's page,
+/// drawn by Chromium under the window (M&P Browser step 2, his pick 2026-12-07: "the
+/// exact scrollbar we use everywhere else"). Held and dragged as every list's bar (a
+/// press off the handle brings its middle there), lit the same; `on_drag` gets how far
+/// the list should be scrolled, and the list scrolls itself.
+pub fn over<'a, Message: 'a>(bar: &'a Bar, full: f32, scrolled: f32, c: Colours, on_drag: impl Fn(f32) -> Message + 'a) -> Element<'a, Message> {
+    Element::new(Over { bar, full, scrolled, c, on_drag: Box::new(on_drag) })
+}
+
+struct Over<'a, Message> {
+    bar: &'a Bar,
+    full: f32,
+    scrolled: f32,
+    c: Colours,
+    on_drag: Box<dyn Fn(f32) -> Message + 'a>,
+}
+
+/// The pointer's hold on an `over` bar: where on the handle it took it, and whether it
+/// is on the handle.
+#[derive(Default)]
+struct Hold {
+    grab: Option<f32>,
+    on_handle: bool,
+}
+
+impl<Message> Widget<Message, Theme, Renderer> for Over<'_, Message> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<Hold>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(Hold::default())
+    }
+
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fill, Length::Fill)
+    }
+
+    fn layout(&mut self, _: &mut Tree, _: &Renderer, limits: &layout::Limits) -> layout::Node {
+        layout::Node::new(limits.max())
+    }
+
+    fn update(&mut self, tree: &mut Tree, event: &Event, layout: Layout<'_>, cursor: mouse::Cursor, _: &Renderer, _: &mut dyn Clipboard, shell: &mut Shell<'_, Message>, _: &Rectangle) {
+        let b = layout.bounds();
+        let hold = tree.state.downcast_mut::<Hold>();
+        let seen = Seen { bounds: b, full: self.full, at: self.scrolled };
+        let handle = rails(b, self.full, self.scrolled, false, [false; 2]).map(|(_, h)| h);
+        match event {
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                let (Some(p), Some(h)) = (cursor.position().filter(|p| room(b, false).contains(*p)), handle) else { return };
+                // Off the handle: its middle goes to the press, then follows it.
+                let at = p.y - h.y;
+                let grab = if (0.0..=h.height).contains(&at) { at - h.height / 2.0 } else { 0.0 };
+                hold.grab = Some(grab);
+                shell.publish((self.on_drag)(scrolled_to(seen, p.y - grab, false, [false; 2])));
+                shell.capture_event();
+            }
+            Event::Mouse(mouse::Event::CursorMoved { position }) => {
+                let on = handle.is_some_and(|h| h.contains(*position));
+                if on != hold.on_handle {
+                    hold.on_handle = on;
+                    shell.request_redraw();
+                }
+                if let Some(grab) = hold.grab {
+                    shell.publish((self.on_drag)(scrolled_to(seen, position.y - grab, false, [false; 2])));
+                    shell.capture_event();
+                }
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) if hold.grab.is_some() => {
+                hold.grab = None;
+                shell.request_redraw();
+                shell.capture_event();
+            }
+            _ => {}
+        }
+    }
+
+    fn draw(&self, tree: &Tree, renderer: &mut Renderer, _: &Theme, _: &renderer::Style, layout: Layout<'_>, _: mouse::Cursor, _: &Rectangle) {
+        let hold = tree.state.downcast_ref::<Hold>();
+        let level = if hold.grab.is_some() {
+            SCROLL_HELD
+        } else if hold.on_handle {
+            SCROLL_HOVER
+        } else {
+            SCROLL_REST
+        };
+        self.bar.paint(renderer, layout.bounds(), self.full, self.scrolled, false, [false; 2], level, &self.c, Instant::now());
+    }
+}
+
 /// A wheel notch's move on Windows' engine: 3 lines (`SPI_GETWHEELSCROLLLINES`' default)
 /// of 100 / 3 (`kScrollbarPixelsPerLine`), Chromium's
 /// `ui/events/blink/web_input_event_builders_win.cc`. iced's own is 60, at once.

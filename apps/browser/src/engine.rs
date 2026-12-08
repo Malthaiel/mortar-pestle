@@ -1,7 +1,10 @@
 //! The engine seam's Rust half (M&P Browser plan, step 1): the only Rust that knows the
 //! engine is Chromium. With `cef/engine.c` it is the whole seam: the rest of the app
 //! sees pictures (handed straight to `page`), page events ([`Event`]) and the calls
-//! below. A future engine (Servo, Ladybird) rewrites these two files and nothing else.
+//! below. A future engine (Servo, Ladybird) rewrites these two files and nothing else,
+//! plus `addons` (Chromium's ad-blocking add-ons, step 2).
+mod addons;
+
 use std::cell::{Cell, RefCell};
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -14,10 +17,12 @@ use crate::page;
 
 unsafe extern "C" {
     fn engine_helper(argc: c_int, argv: *mut *mut c_char) -> c_int;
-    fn engine_start(argc: c_int, argv: *mut *mut c_char, folder: *const c_char, url: *const c_char, fps: c_int, dark: c_int, argb: u32) -> c_int;
+    fn engine_start(argc: c_int, argv: *mut *mut c_char, folder: *const c_char, url: *const c_char, fps: c_int, dark: c_int, argb: u32, addons: *const c_char) -> c_int;
     safe fn engine_work();
     safe fn engine_stop();
     safe fn engine_dark(on: c_int);
+    safe fn engine_measure();
+    safe fn engine_scroll_to(y: f64);
     safe fn engine_resized();
     fn engine_go(url: *const c_char);
     safe fn engine_back();
@@ -44,6 +49,11 @@ pub enum Event {
     Title(String),
     Address(String),
     Cursor(Cursor),
+    /// The page's main scroll: how far down (`y`) and how long it is in all (`full`).
+    Scrolled {
+        y: f32,
+        full: f32,
+    },
 }
 
 /// The pointer shapes a page asks for, cut to what the window can show.
@@ -93,14 +103,22 @@ pub fn helper() -> Option<i32> {
 }
 
 /// Starts the engine: `folder` keeps the profile (log-ins stay), `url` the first page,
-/// `fps` the screen's real rate, `ground` the colour behind a page.
+/// `fps` the screen's real rate, `ground` the colour behind a page. The ad blockers come
+/// first (the very first start waits for their download), and look for new versions
+/// after, off this thread.
 pub fn start(folder: &str, url: &str, fps: u32, dark: bool, ground: iced::Color) -> bool {
     let (argc, argv) = argv();
-    let (Ok(folder), Ok(url)) = (CString::new(folder), CString::new(url)) else { return false };
+    let data = std::path::PathBuf::from(folder);
+    let (Ok(folder), Ok(url), Ok(addons)) = (CString::new(folder), CString::new(url), CString::new(addons::ready(&data))) else { return false };
     let [r, g, b, a] = ground.into_rgba8();
     let argb = u32::from_be_bytes([a, r, g, b]);
     // SAFETY: plain strings the C side copies; argv as in `helper`.
-    unsafe { engine_start(argc, argv, folder.as_ptr(), url.as_ptr(), fps as c_int, dark as c_int, argb) != 0 }
+    let started = unsafe { engine_start(argc, argv, folder.as_ptr(), url.as_ptr(), fps as c_int, dark as c_int, argb, addons.as_ptr()) != 0 };
+    if started {
+        // Nothing to hand back: what it fetches goes in at the next start.
+        std::thread::spawn(move || addons::update(&data));
+    }
+    started
 }
 
 /// One turn of the engine's own loop (its pump asked for it); then what the page said.
@@ -121,6 +139,17 @@ pub fn view(width: f32, height: f32, scale: f32) {
 
 pub fn dark(on: bool) {
     engine_dark(on as c_int);
+}
+
+/// Asks the page where its main scroll is and how long it is (answered as
+/// [`Event::Scrolled`]): the bar is about to show.
+pub fn measure() {
+    engine_measure();
+}
+
+/// Scrolls the page's main scroll to `y` from its top (our bar dragged).
+pub fn scroll_to(y: f32) {
+    engine_scroll_to(y as f64);
 }
 
 pub fn go(url: &str) {
@@ -238,6 +267,11 @@ extern "C" fn mp_text(kind: c_int, utf8: *const c_char) {
     // SAFETY: the C side passes a NUL-ended string that lives through this call.
     let s = unsafe { CStr::from_ptr(utf8) }.to_string_lossy().into_owned();
     EVENTS.with_borrow_mut(|e| e.push(if kind == 0 { Event::Title(s) } else { Event::Address(s) }));
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mp_scroll(y: f64, full: f64) {
+    EVENTS.with_borrow_mut(|e| e.push(Event::Scrolled { y: y as f32, full: full as f32 }));
 }
 
 #[unsafe(no_mangle)]

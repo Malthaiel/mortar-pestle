@@ -1771,6 +1771,7 @@ dependencies = [
  "cc",
  "iced",
  "libc",
+ "mp-save",
  "mp-ui",
 ]
 

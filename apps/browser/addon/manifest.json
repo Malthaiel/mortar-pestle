@@ -1,0 +1,7 @@
+{
+  "manifest_version": 3,
+  "name": "mp-browser page",
+  "version": "1",
+  "description": "Hides a page's main scroll bar: mp-browser draws its own over the page.",
+  "content_scripts": [{ "matches": ["<all_urls>"], "css": ["page.css"], "run_at": "document_start" }]
+}

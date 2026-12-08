@@ -24,8 +24,11 @@
 #include "include/capi/cef_display_handler_capi.h"
 #include "include/capi/cef_life_span_handler_capi.h"
 #include "include/capi/cef_render_handler_capi.h"
+#include "include/capi/cef_devtools_message_observer_capi.h"
+#include "include/capi/cef_registration_capi.h"
 
 // Answered by src/engine.rs.
+extern void mp_scroll(double y, double full);
 extern void mp_pump(int64_t delay_ms);
 extern void mp_paint(int popup, const void *pixels, int width, int height, const cef_rect_t *rects, size_t count);
 extern void mp_popup(int show, int x, int y, int width, int height);
@@ -51,7 +54,7 @@ static cef_display_handler_t display;
 static cef_life_span_handler_t life;
 static cef_browser_t *browser;
 static cef_browser_host_t *host;
-static char *first_url;
+static char *first_url, *addons;
 static int dark, rate;
 static uint32_t ground;
 
@@ -124,27 +127,66 @@ static int CEF_CALLBACK cursor(cef_display_handler_t *self, cef_browser_t *b, ce
 // emulation tells the page which colours it prefers, held across its navigations.
 // Off-screen pages ignore the desktop's own setting and set_chrome_color_scheme
 // (both tried 2026-11-21).
+static int ask_id;  // every DevTools message's number, so an answer is told apart
 static void scheme(void) {
-    static int id;
     if (!host) return;
     char m[192];
     int n = snprintf(m, sizeof m,
                      "{\"id\":%d,\"method\":\"Emulation.setEmulatedMedia\",\"params\":{\"features\":"
                      "[{\"name\":\"prefers-color-scheme\",\"value\":\"%s\"}]}}",
-                     ++id, dark ? "dark" : "light");
+                     ++ask_id, dark ? "dark" : "light");
     host->send_dev_tools_message(host, m, (size_t)n);
 }
+
+// The page's main scroll, for our bar over the card (`mp_ui::scroll::Bar`, his pick
+// 2026-12-07; Chromium's own is hidden by our page add-on): where it is and how long the
+// page is, asked of DevTools whenever the page scrolls, one question at a time.
+static cef_dev_tools_message_observer_t watcher;
+static cef_registration_t *watching;
+static int asking;  // the layout question waiting for its answer, 0: none
+static void measure(void) {
+    if (!host || asking) return;
+    char m[96];
+    int n = snprintf(m, sizeof m, "{\"id\":%d,\"method\":\"Page.getLayoutMetrics\"}", ++ask_id);
+    asking = ask_id;
+    if (!host->send_dev_tools_message(host, m, (size_t)n)) asking = 0;
+}
+// The number after `key` inside the object named `in`, 0 when missing.
+static double field(const char *json, const char *in, const char *key) {
+    const char *at = strstr(json, in);
+    at = at ? strstr(at, key) : NULL;
+    return at ? strtod(at + strlen(key), NULL) : 0;
+}
+static void CEF_CALLBACK answered(cef_dev_tools_message_observer_t *self, cef_browser_t *b, int id, int ok,
+                                  const void *result, size_t size) {
+    (void)self; (void)b;
+    if (id != asking) return;
+    asking = 0;
+    char *json = ok ? strndup(result, size) : NULL;  // not NUL-ended as it comes
+    if (!json) return;
+    mp_scroll(field(json, "\"cssVisualViewport\"", "\"pageY\":"), field(json, "\"cssContentSize\"", "\"height\":"));
+    free(json);
+}
+static void CEF_CALLBACK scrolled(cef_render_handler_t *self, cef_browser_t *b, double x, double y) {
+    (void)self; (void)b; (void)x; (void)y;
+    measure();
+}
+
 static void CEF_CALLBACK made(cef_life_span_handler_t *self, cef_browser_t *b) {
     (void)self;
     browser = b;
     host = b->get_host(b);
     host->set_focus(host, 1);
+    base(&watcher.base, sizeof watcher);
+    watcher.on_dev_tools_method_result = answered;
+    watching = host->add_dev_tools_message_observer(host, &watcher);
     scheme();
 }
 static void CEF_CALLBACK closing(cef_life_span_handler_t *self, cef_browser_t *b) {
     (void)self; (void)b;
     browser = NULL;
     host = NULL;
+    asking = 0;
 }
 // A link that asks for a new window opens in this page (one tab until the tabs step).
 static int CEF_CALLBACK before_popup(cef_life_span_handler_t *self, cef_browser_t *b, cef_frame_t *frame, int id,
@@ -219,6 +261,13 @@ static void CEF_CALLBACK switches(cef_app_t *self, const cef_string_t *type, cef
     set(&name, "password-store");
     set(&value, "basic");
     line->append_switch_with_value(line, &name, &value);
+    // The ad blockers, the makers' own add-ons as they are (`src/engine/addons.rs`): an
+    // off-screen page runs them (measured on 156, 2026-12-07: network rules and scripts).
+    if (addons && *addons) {
+        set(&name, "load-extension");
+        set(&value, addons);
+        line->append_switch_with_value(line, &name, &value);
+    }
     cef_string_clear(&name);
     cef_string_clear(&value);
 }
@@ -237,9 +286,11 @@ __attribute__((no_stack_protector)) int engine_helper(int argc, char **argv) {
 }
 
 // The browser process: `folder` holds the profile (cookies, so log-ins stay), `url` the
-// first page, `fps` the screen's real rate, `argb` the card's colour behind a page.
-int engine_start(int argc, char **argv, const char *folder, const char *url, int fps, int is_dark, uint32_t argb) {
+// first page, `fps` the screen's real rate, `argb` the card's colour behind a page,
+// `load` the add-on folders, comma-separated (empty: none).
+int engine_start(int argc, char **argv, const char *folder, const char *url, int fps, int is_dark, uint32_t argb, const char *load) {
     first_url = strdup(url);
+    addons = strdup(load);
     ground = argb;
     rate = fps > 0 ? fps : 60;
     dark = is_dark;
@@ -256,6 +307,7 @@ int engine_start(int argc, char **argv, const char *folder, const char *url, int
     render.on_popup_show = popup_show;
     render.on_popup_size = popup_size;
     render.on_paint = paint;
+    render.on_scroll_offset_changed = scrolled;
     base(&display.base, sizeof display);
     display.on_title_change = title;
     display.on_address_change = address;
@@ -292,6 +344,13 @@ void engine_stop(void) {
     cef_shutdown();
 }
 void engine_dark(int on) { dark = on; scheme(); }
+void engine_measure(void) { measure(); }
+void engine_scroll_to(double y) {
+    if (!host) return;
+    char m[128];
+    int n = snprintf(m, sizeof m, "{\"id\":%d,\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"scrollTo(0,%.0f)\"}}", ++ask_id, y);
+    host->send_dev_tools_message(host, m, (size_t)n);
+}
 
 // ---- what we tell the page (each does nothing until the page exists) -------------------
 void engine_resized(void) { if (host) { host->notify_screen_info_changed(host); host->was_resized(host); } }

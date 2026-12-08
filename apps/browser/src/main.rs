@@ -130,6 +130,11 @@ struct Browser {
     sent: Vector,
     gliding: bool,
     wheel_at: Point,
+    /// The page's main scroll shown with every list's bar (his pick 2026-12-07), Chromium's
+    /// own hidden: how far down the page is (`page_y`) and how long in all (`page_full`).
+    bar: scroll::Bar,
+    page_y: f32,
+    page_full: f32,
 }
 
 #[derive(Debug, Clone)]
@@ -138,6 +143,8 @@ enum Message {
     Ready(bool),
     Work,
     Card(Rectangle),
+    /// Our bar dragged: the page scrolled there.
+    PageTo(f32),
     Frame(Instant),
     Input(Event, bool),
     Field(String),
@@ -169,6 +176,9 @@ impl Browser {
             sent: Vector::ZERO,
             gliding: false,
             wheel_at: Point::ORIGIN,
+            bar: scroll::Bar::default(),
+            page_y: 0.0,
+            page_full: 0.0,
         };
         (state, open.map(Message::Opened))
     }
@@ -183,7 +193,7 @@ impl Browser {
     }
 
     fn subscription(&self) -> Subscription<Message> {
-        let frames = if self.gliding { window::frames().map(Message::Frame) } else { Subscription::none() };
+        let frames = if self.gliding || self.bar.moving(Instant::now()) { window::frames().map(Message::Frame) } else { Subscription::none() };
         Subscription::batch([
             frames,
             Subscription::run(engine::pump).map(|()| Message::Work),
@@ -227,6 +237,7 @@ impl Browser {
                         engine::Event::Title(t) => self.title = t,
                         engine::Event::Address(a) => self.address = a,
                         engine::Event::Cursor(c) => self.cursor = c,
+                        engine::Event::Scrolled { y, full } => (self.page_y, self.page_full) = (y, full),
                     }
                 }
             }
@@ -236,6 +247,11 @@ impl Browser {
                 engine::view(card.width, card.height, 1.0);
             }
             Message::Frame(now) => self.hand_on(now),
+            Message::PageTo(y) => {
+                // The handle follows the pointer at once; the page's own answer comes after.
+                self.page_y = y;
+                engine::scroll_to(y);
+            }
             Message::Field(t) => self.field = Some(t),
             Message::Go => {
                 if let Some(t) = self.field.take().filter(|t| !t.trim().is_empty()) {
@@ -299,6 +315,13 @@ impl Browser {
             Event::Mouse(mouse::Event::CursorMoved { position }) => {
                 self.pointer = position;
                 let inside = card.contains(position);
+                if inside != self.inside {
+                    // The bar fades in over the page, as over every list; ask where it is first.
+                    self.bar.hover(inside, Instant::now());
+                    if inside {
+                        engine::measure();
+                    }
+                }
                 if self.field.is_none() && (inside || self.held != 0) {
                     let (x, y) = at(position);
                     engine::mouse_move(x, y, self.mods | self.held, false);
@@ -312,6 +335,7 @@ impl Browser {
                 let (x, y) = at(self.pointer);
                 engine::mouse_move(x, y, self.mods, true);
                 self.inside = false;
+                self.bar.hover(false, Instant::now());
             }
             Event::Mouse(mouse::Event::ButtonPressed(Button::Back)) => engine::back(),
             Event::Mouse(mouse::Event::ButtonPressed(Button::Forward)) => engine::forward(),
@@ -403,7 +427,7 @@ impl Browser {
         let tabs = Highlight::new(tab(false), tab(true), Some(0), None, &c);
         let side = container(tabs).width(SIDE).height(Length::Fill).padding([CARD_GAP, CARD_GAP]);
         let page = mouse_area(space().width(Length::Fill).height(Length::Fill)).interaction(interaction(self.cursor));
-        let card = container(measured(page, Message::Card)).padding(iced::Padding { top: CARD_GAP, right: CARD_GAP, bottom: CARD_GAP, left: 0.0 });
+        let card = container(stack![measured(page, Message::Card), scroll::over(&self.bar, self.page_full, self.page_y, c, Message::PageTo)]).padding(iced::Padding { top: CARD_GAP, right: CARD_GAP, bottom: CARD_GAP, left: 0.0 });
         let mut layers = stack![hole, row![side, card]];
         if let Some(words) = &self.field {
             // The shared search field (Settings', the calendar's), lit: it always has the keys.

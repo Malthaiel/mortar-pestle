@@ -8,6 +8,7 @@ publish = false
 
 [dependencies]
 mp-ui = { path = "../../crates/mp-ui" }
+mp-save = { path = "../../crates/mp-save" }
 iced = { workspace = true, features = ["tiny-skia", "wayland", "thread-pool", "crisp", "advanced", "image-without-codecs", "canvas"] }
 libc.workspace = true
 
