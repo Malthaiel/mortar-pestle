@@ -88,6 +88,8 @@ impl<'a, Message> Item<'a, Message> {
 
 pub struct Bar<'a, Message> {
     items: Vec<Item<'a, Message>>,
+    /// Buttons of the same group before it (`after`).
+    before: usize,
     pick: Option<usize>,
     colours: Colours,
     across: bool,
@@ -96,7 +98,15 @@ pub struct Bar<'a, Message> {
 impl<'a, Message: Clone + 'a> Bar<'a, Message> {
     /// `pick`: the button in `primary` (none: no pick).
     pub fn new(items: Vec<Item<'a, Message>>, pick: Option<usize>, c: &Colours) -> Self {
-        Self { items, pick, colours: *c, across: false }
+        Self { items, pick, colours: *c, across: false, before: 0 }
+    }
+
+    /// The bar goes on a group whose first `n` members sit before it, `SPACE_25` away
+    /// (the search bar holding the Start menu's cog: `search::field`'s `end`): its first
+    /// button's corners there are `INNER`, not round.
+    pub fn after(mut self, n: usize) -> Self {
+        self.before = n;
+        self
     }
 
     pub fn across(mut self) -> Self {
@@ -115,7 +125,7 @@ fn corners(i: usize, n: usize, across: bool, inner: f32) -> [f32; 4] {
 
 impl<'a, Message: Clone + 'a> From<Bar<'a, Message>> for Element<'a, Message> {
     fn from(b: Bar<'a, Message>) -> Self {
-        let (c, n, across) = (b.colours, b.items.len(), b.across);
+        let (c, n, across, k) = (b.colours, b.items.len(), b.across, b.before);
         let buttons = b.items.into_iter().enumerate().map(|(i, item)| {
             let picked = b.pick == Some(i) || item.lit;
             let (face, ink) = match (item.on.is_some(), picked) {
@@ -135,10 +145,10 @@ impl<'a, Message: Clone + 'a> From<Bar<'a, Message>> for Element<'a, Message> {
                 Some(wrap) => wrap(inside),
                 None => inside,
             };
-            let rest = if picked { [CORNER_FULL; 4] } else { corners(i, n, across, INNER) };
+            let rest = if picked { [CORNER_FULL; 4] } else { corners(i + k, n + k, across, INNER) };
             // Held, the press shape wins over the pick's (Compose's `shapeByInteraction`); one
             // alone takes a lone button's (`ButtonSmallTokens.PressedContainerShape`).
-            let held = if n == 1 { [CORNER_SMALL; 4] } else { corners(i, n, across, INNER_HELD) };
+            let held = if n + k == 1 { [CORNER_SMALL; 4] } else { corners(i + k, n + k, across, INNER_HELD) };
             // A toggle button: its shape morphs on fast-spatial (`ToggleButton.kt`).
             press::button(inside, Look { face, words: ink, rest, held: Some(held) }, item.on).width(Width::Shrink).height(THICK).morph(motion::SPATIAL_FAST).into()
         });

@@ -1,23 +1,9 @@
-//! The shell's pop-up box, holding a `Body` (the Start menu; the bar's menu, the side
-//! panel and the notices draw theirs in `popout.rs` since Caelestia Menus): a card that
-//! floats `BAR_GAP` (niri's `gaps`) from the bar and the frame round the screen (niri's
-//! struts, mp-wallpaper's frame: the shell places the surfaces at its inner line), so it
-//! lines up with the windows (his asks 2026-11-19: at Noctalia's `floating_offset`, `SPACE_100`, a
-//! row of the window under it showed, "fix for the entirety", then the right side too,
-//! "fix everywhere as well"), and slides in whole from behind its edge, nothing of it shown past that edge, and back
-//! out, both on the rulebook's move (Caelestia's since 2026-11-21) (his asks 2026-11-09, Noctalia Look step 7:
-//! "an animation where it slides into position. not a grow out", his picks "All of
-//! them" and "From behind the bar"; "i also want the right side panel and start menu to
-//! not be connected to the edges - but rather disconnected with gaps between"). The card
-//! is `ground` with the popup shadow, its corners `CORNER_EXTRA_LARGE` (the Corner row), nothing
-//! round it: the window wall and title strip it wore
-//! since 2026-11-12 (Pop-up Title Strips) went in Search Look step 3 (his ask
-//! 2026-11-20). It closes on a click off it, Esc, or its button. (The bar's own menu is
-//! Caelestia's since Caelestia Menus step 1: `popout.rs`.)
-//!
-//! The Start menu
-//! (`Edge::Bottom`): bottom middle, up from behind the screen's bottom edge. (The notices
-//! slid in from behind the right edge here, `Edge::Corner`, till Caelestia Menus step 4.)
+//! The shell's menu bodies: what a hand-drawn box holds (`Body`), drawn by the bar's
+//! menu, the side panel and the notices (`popout.rs`, on Caelestia's melting sheet since
+//! Caelestia Menus) or set among widgets (`Embed`: the left panel's month, and since
+//! Caelestia Menus step 5 the Start menu inside `mp_ui::drawer`'s box out of the frame's
+//! bottom). The floating card that slid in from behind the screen's bottom edge (the
+//! Start menu's till 2026-12-07) is gone with its last user.
 
 use std::any::Any;
 
@@ -31,21 +17,9 @@ use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Them
 use crate::colours::Colours;
 use crate::motion::{self, Tween};
 use crate::style;
-use mp_ui::elevation;
 
 const PAD: f32 = style::MENU_PAD;
-/// A floating panel is raised to Material's menu level; the surface holds the card and
-/// its shadows' reach (`Level::reach`), as Noctalia's (`panel_surface::bleed`).
-const LEVEL: elevation::Level = elevation::MENU;
-
-/// The Start menu's surface for its tallest card: the card, its shadow's reach at the
-/// sides and above, and `BAR_GAP` under it to the screen's bottom edge (the windows').
-pub fn bottom_room(card: Size) -> Size {
-    let reach = LEVEL.reach();
-    Size::new(card.width + reach.left + reach.right, card.height + reach.top + style::BAR_GAP)
-}
-
-/// A box's card round content `inside` big (the Start menu's): its padding.
+/// A card round content `inside` big (the Start menu's, on its grow-out box): its padding.
 pub fn card(inside: Size) -> Size {
     Size::new(inside.width + 2.0 * PAD, inside.height + 2.0 * PAD)
 }
@@ -157,246 +131,26 @@ pub enum MenuEvent {
     Closed,
 }
 
-/// Where a menu's card rests and the edge it slides in from behind.
-#[derive(Clone, Copy, PartialEq)]
-enum Edge {
-    /// `BAR_GAP` over the screen's bottom edge in the surface's middle (the surface made
-    /// for the tallest card, `bottom_room`), its height gliding with its bottom held. Up
-    /// from behind the screen's bottom edge.
-    Bottom,
-}
-
-pub struct Menu<'a, Message> {
-    edge: Edge,
-    /// What it holds: a place across the screen (unused here, 0; the bar's menu, `popout`,
-    /// shares `Page`), and the body.
-    pages: Vec<(f32, Box<dyn Page + 'a>)>,
-    /// The menu showing, or the last one while the box closes.
-    shown: usize,
-    open: bool,
-    r: f32,
-    /// The card's colour (`ground`).
-    ground: Color,
-    on_event: Box<dyn Fn(MenuEvent) -> Message + 'a>,
-}
-
-impl<'a, Message> Menu<'a, Message> {
-    pub fn new(pages: Vec<(f32, Box<dyn Page + 'a>)>, shown: usize, open: bool, r: f32, ground: Color, on_event: impl Fn(MenuEvent) -> Message + 'a) -> Self {
-        // A whole-pixel corner keeps every edge on the pixel grid (see `draw`).
-        Self { edge: Edge::Bottom, pages, shown, open, r: r.round(), ground, on_event: Box::new(on_event) }
-    }
-
-    /// Up from behind the screen's bottom edge instead (the Start menu).
-    pub fn at_bottom(self) -> Self {
-        Self { edge: Edge::Bottom, ..self }
-    }
-
-    /// Menu `i`'s card at rest in a surface `room` big: `BAR_GAP` from the bar and its edges.
-    fn boxed(&self, s: &State, i: usize, room: Size) -> Rectangle {
-        let size = s.sizes[i];
-        let at = match self.edge {
-            Edge::Bottom => Point::new(((room.width - size.width) / 2.0).round(), room.height - style::BAR_GAP - size.height),
-        };
-        Rectangle::new(at, size)
-    }
-
-    /// Where the body's content starts in the surface: inside the card's padding.
-    fn content_at(&self, card: Rectangle) -> Point {
-        Point::new(card.x + PAD, card.y + PAD)
-    }
-}
-
-struct State {
-    now: Instant,
-    pages: Vec<Box<dyn Any>>,
-    /// Each menu's whole card, padding included.
-    sizes: Vec<Size>,
-    /// The menu drawn.
-    shown: usize,
-    /// The card's height, gliding as its content changes.
-    h: Tween,
-    /// 0 behind its edge .. 1 at rest.
-    reveal: Tween,
-    open: bool,
-    over: bool,
-    /// The card's place last told (`MenuEvent::Hit`).
-    sent: Option<Rectangle>,
-    closed: bool,
-}
-
-impl<Message> Widget<Message, Theme, Renderer> for Menu<'_, Message> {
-    fn tag(&self) -> tree::Tag {
-        tree::Tag::of::<State>()
-    }
-
-    fn state(&self) -> tree::State {
-        let tween = |m| Tween::new(0.0, m);
-        tree::State::new(State {
-            now: Instant::now(),
-            pages: self.pages.iter().map(|(_, page)| page.new_state()).collect(),
-            sizes: Vec::new(),
-            shown: self.shown,
-            h: tween(motion::SPATIAL),
-            reveal: tween(motion::SPATIAL),
-            open: false,
-            over: false,
-            sent: None,
-            closed: false,
-        })
-    }
-
-    fn size(&self) -> Size<Length> {
-        Size::new(Length::Fill, Length::Fill)
-    }
-
-    fn layout(&mut self, tree: &mut Tree, _renderer: &Renderer, limits: &layout::Limits) -> layout::Node {
-        let s = tree.state.downcast_mut::<State>();
-        let pad = PAD;
-        // Whole pixels (see `draw`).
-        s.sizes = self
-            .pages
-            .iter()
-            .zip(&mut s.pages)
-            .map(|((_, page), state)| {
-                let inner = page.size(&mut **state);
-                Size::new((inner.width + 2.0 * pad).ceil(), (inner.height + 2.0 * pad).ceil())
-            })
-            .collect();
-        layout::Node::new(limits.max())
-    }
-
-    fn update(&mut self, tree: &mut Tree, event: &Event, layout: Layout<'_>, cursor: mouse::Cursor, _renderer: &Renderer, _clipboard: &mut dyn Clipboard, shell: &mut Shell<'_, Message>, _viewport: &Rectangle) {
-        let s = tree.state.downcast_mut::<State>();
-        let now = match event {
-            Event::Window(window::Event::RedrawRequested(now)) => *now,
-            _ => Instant::now(),
-        };
-        s.now = now;
-        s.shown = self.shown;
-        let room = layout.bounds().size();
-        let target = self.boxed(s, self.shown, room);
-        let from = self.content_at(target);
-        if s.sent != Some(target) {
-            s.sent = Some(target);
-            shell.publish((self.on_event)(MenuEvent::Hit(vec![target])));
-        }
-
-        let open = self.open;
-        if open && !s.open {
-            // Opening: the card comes in at its full height.
-            s.h.set(target.height);
-        } else if open {
-            s.h.go(target.height, now);
-        }
-        if open != s.open {
-            // The slide, in and out on the rulebook's move.
-            s.reveal.go(if open { 1.0 } else { 0.0 }, now);
-        }
-        s.open = open;
-        s.closed &= !open;
-
-        let o = layout.position();
-        let on = |r: Rectangle| cursor.is_over(r + Vector::new(o.x, o.y));
-        let busy = self.pages[s.shown].1.busy(&*s.pages[s.shown]);
-        let over = busy || on(target);
-        if over != s.over {
-            s.over = over;
-            shell.publish((self.on_event)(MenuEvent::Hover(over)));
-        }
-        // The body hears it on the card (or held, wherever it is).
-        let inside = busy || on(target);
-        let at = cursor.position().filter(|_| inside).map(|p| Point::new(p.x - o.x - from.x, p.y - o.y - from.y));
-        match self.pages[s.shown].1.update(&mut *s.pages[s.shown], event, at, now) {
-            Reply::None => {}
-            Reply::Redraw => shell.request_redraw(),
-            // A click it handled may change its size (a notice opened), and changes what
-            // shows: drawn now, not at the next pointer move (iced redraws only on asking;
-            // `invalidate_layout` just marks the layout stale).
-            Reply::Used => {
-                shell.capture_event();
-                shell.invalidate_layout();
-                shell.request_redraw();
-            }
-            Reply::Pick(i) => {
-                shell.publish((self.on_event)(MenuEvent::Pick(i)));
-                shell.capture_event();
-            }
-            Reply::Close => {
-                shell.publish((self.on_event)(MenuEvent::Dismiss));
-                shell.capture_event();
-            }
-        }
-
-        if !open && !s.reveal.moving(now) && !s.closed {
-            s.closed = true;
-            shell.publish((self.on_event)(MenuEvent::Closed));
-        }
-        let pages = self.pages.iter().zip(&s.pages).any(|((_, page), state)| page.moving(&**state, now));
-        if pages || s.reveal.moving(now) || s.h.moving(now) {
-            shell.request_redraw();
-        } else if let Some(at) = self.pages[s.shown].1.wake(&*s.pages[s.shown], now).filter(|_| open) {
-            shell.request_redraw_at(at);
-        }
-    }
-
-    fn draw(&self, tree: &Tree, renderer: &mut Renderer, _theme: &Theme, _style: &renderer::Style, layout: Layout<'_>, _cursor: mouse::Cursor, _viewport: &Rectangle) {
-        let s = tree.state.downcast_ref::<State>();
-        let now = s.now;
-        let reveal = s.reveal.value(now);
-        if reveal <= 0.0 {
-            return;
-        }
-        let o = Vector::new(layout.position().x, layout.position().y);
-        let room = layout.bounds().size();
-        // Whole pixels only: the CPU renderer redraws a drawn shape's exact bounds, so a
-        // part-covered edge pixel would be left behind as a line. The card's height
-        // glides as its insides change, a bottom one's bottom held.
-        let full = self.boxed(s, s.shown, room);
-        let h = s.h.value(now).round();
-        let rest = Rectangle { y: if self.edge == Edge::Bottom { full.y + full.height - h } else { full.y }, height: h, ..full };
-        // Out of sight behind its edge by its own size and the gap.
-        let away = 1.0 - reveal;
-        let slide = match self.edge {
-            Edge::Bottom => Vector::new(0.0, (away * (h + style::BAR_GAP)).round()),
-        };
-        let card = rest + slide;
-        // The surfaces end at their edge.
-        let shown = Rectangle { x: 0.0, y: 0.0, width: room.width, height: room.height } + o;
-        renderer.with_layer(shown, |renderer| {
-            elevation::draw(renderer, card + o, self.r, self.ground, LEVEL);
-        });
-        // The content at its full card's place, moving with the slide (a bottom card's
-        // sits on its bottom edge as the card's top glides: Windows' `bottom: 0`), cut to
-        // the card and to what shows: a layer of its own (an inner layer replaces the
-        // outer clip rather than cutting it).
-        let at = self.content_at(full + slide);
-        let content = Rectangle { x: at.x, y: at.y, width: full.width - 2.0 * PAD, height: full.height - 2.0 * PAD } + o;
-        let Some(clip) = shown.intersection(&(card + o)) else { return };
-        renderer.with_layer(clip, |renderer| self.pages[s.shown].1.draw_in(&*s.pages[s.shown], renderer, content, clip, 1.0, now));
-    }
-
-    fn mouse_interaction(&self, tree: &Tree, _layout: Layout<'_>, _cursor: mouse::Cursor, _viewport: &Rectangle, _renderer: &Renderer) -> mouse::Interaction {
-        let s = tree.state.downcast_ref::<State>();
-        if self.pages[s.shown].1.clickable(&*s.pages[s.shown]) { mouse::Interaction::Pointer } else { mouse::Interaction::default() }
-    }
-}
-
-impl<'a, Message: 'a> From<Menu<'a, Message>> for Element<'a, Message> {
-    fn from(m: Menu<'a, Message>) -> Self {
-        Element::new(m)
-    }
-}
-
 /// A body as a widget of its own, for a box that holds widgets (the left panel's month,
 /// `mp_ui::drawer`): as big as the body, on whole dots; the pointer from its top left
-/// while over it; a pick sent as `on_pick` makes it.
+/// while over it; a pick sent as `on_pick` makes it, and its asking to close (Esc) as
+/// `.closes`'s message.
 pub struct Embed<'a, B, Message> {
     body: B,
     on_pick: Box<dyn Fn(usize) -> Message + 'a>,
+    on_close: Option<Box<dyn Fn() -> Message + 'a>>,
 }
 
 pub fn embed<'a, B: Body, Message>(body: B, on_pick: impl Fn(usize) -> Message + 'a) -> Embed<'a, B, Message> {
-    Embed { body, on_pick: Box::new(on_pick) }
+    Embed { body, on_pick: Box::new(on_pick), on_close: None }
+}
+
+impl<'a, B, Message> Embed<'a, B, Message> {
+    /// The body's `Reply::Close` (Esc, the keyboard gone elsewhere) sent as this.
+    pub fn closes(mut self, message: impl Fn() -> Message + 'a) -> Self {
+        self.on_close = Some(Box::new(message));
+        self
+    }
 }
 
 /// The body's state and the time of the last picture.
@@ -441,7 +195,13 @@ impl<B: Body, Message> Widget<Message, Theme, Renderer> for Embed<'_, B, Message
                 shell.capture_event();
             }
             Reply::Redraw => shell.request_redraw(),
-            Reply::None | Reply::Close => {}
+            Reply::Close => {
+                if let Some(close) = &self.on_close {
+                    shell.publish(close());
+                    shell.capture_event();
+                }
+            }
+            Reply::None => {}
         }
         if self.body.moving(&s.body, s.now) {
             shell.request_redraw();

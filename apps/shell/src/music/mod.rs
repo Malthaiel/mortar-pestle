@@ -2676,7 +2676,7 @@ impl Library {
         // then, holds the keys).
         if s == Surface::Window {
             let shown = self.typing_in(Field::Wall, s) || !self.query.is_empty();
-            let keys = bar::track(self.field(Field::Wall, s), &c).width(if shown { Length::Fill } else { Length::Fixed(0.0) }).clip(true);
+            let keys = container(self.field(Field::Wall, s)).width(if shown { Length::Fill } else { Length::Fixed(0.0) }).clip(true);
             return stack![bar.across(), keys].into();
         }
         let bar = measured(bar, Message::WallBar);
@@ -2761,7 +2761,7 @@ impl Library {
         // Measured as a text box draws: kerning made "Search" wider than plain shaping
         // measured it, and cut its last letter.
         let width = if f == Field::Web || s == Surface::Window { Length::Fill } else { search_width().into() };
-        mp_ui::search::field(field_id(f, s), placeholder, value, move |q| Message::Query(f, q), None, typing, width, &self.pictures.search, &c)
+        mp_ui::search::field(field_id(f, s), placeholder, value, move |q| Message::Query(f, q), None, typing, width, &self.pictures.search, None, &c)
     }
 
     /// The cover wall: the tiles shown, `grid`'s count a row, the gap between them all

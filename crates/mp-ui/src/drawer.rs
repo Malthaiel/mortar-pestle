@@ -66,6 +66,16 @@
 //! slide does). `Event::Sized` once it has got there, so the program can narrow its
 //! surface again after a shrink.
 //!
+//! `.bottom()`: up out of the frame's bottom side instead, Caelestia's launcher
+//! (`modules/launcher/Wrapper.qml`, `drawers/ContentWindow.qml` `launcherBg`, Caelestia
+//! Menus step 5, 2026-12-07): the Start menu. The music box mirrored: centred, its bottom
+//! on the screen's bottom edge over the frame's bottom side (the same grey, so the
+//! content sits `PAD` from what shows, the left panel's rule), slid `(h + 5) x (1 - out)`
+//! down behind it on default spatial both ways, the jelly 0.1 (the launcher's
+//! `deformAmount`), no fade (as the music box, his pick 2026-11-26). Its height glides
+//! (`motion::SPATIAL`, bottom held) when the content changes size (fewer matches), as
+//! Caelestia's list does. Its surface (`bottom_room`) sits on the screen's bottom edge.
+//!
 //! `.over(layer)`: a layer from the content's top left to the surface's far corner,
 //! drawn over the content and never cut to the box, for menus taller than the box
 //! (the music box's main page is about 300 tall; a song's menu with your playlists
@@ -112,6 +122,8 @@ enum Edge {
     Top,
     /// Out of the frame's left side (the left panel).
     Left,
+    /// Up out of the frame's bottom side (the Start menu).
+    Bottom,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -162,6 +174,12 @@ impl<'a, Message: 'a> Drawer<'a, Message> {
         self
     }
 
+    /// Up out of the frame's bottom side, centred (see the top).
+    pub fn bottom(mut self) -> Self {
+        self.edge = Edge::Bottom;
+        self
+    }
+
     /// `.left()`'s box at full size (`left_full`), or back in its column (see the top).
     pub fn full(mut self, full: bool) -> Self {
         self.full = full;
@@ -189,6 +207,24 @@ pub fn room(content: Size, colours: &Colours) -> Size {
     let panel = Panel { bounds: Rectangle::new(Point::new(0.0, style::BAR_HANG), boxed(content)), radius: style::CORNER_EXTRA_LARGE, jelly: blob::REST };
     let reach = panel.reach_any(&Shadow::of(colours));
     Size::new((reach.width / 2.0).ceil() * 2.0, (reach.y + reach.height - style::BAR).ceil())
+}
+
+/// Where `.bottom()`'s box round `content` rests on a screen `screen` big: its bottom on
+/// the screen's bottom edge (the part over the frame's bottom side melts into it),
+/// centred as the compositor centres a surface (whole halves).
+fn bottom_rest(screen: Size, content: Size) -> Rectangle {
+    let size = boxed(content);
+    Rectangle::new(Point::new((screen.width / 2.0).floor() - (size.width / 2.0).floor(), screen.height - size.height), size)
+}
+
+/// The least surface `.bottom()`'s box round `content` needs, up from the screen's
+/// bottom edge: its body at rest with room for any jelly, the melt and the shadow
+/// (`Panel::reach_any`), even across so the compositor centres it on whole dots.
+pub fn bottom_room(content: Size, colours: &Colours) -> Size {
+    let size = boxed(content);
+    let panel = Panel { bounds: Rectangle::new(Point::ORIGIN, size), radius: style::CORNER_EXTRA_LARGE, jelly: blob::REST };
+    let reach = panel.reach_any(&Shadow::of(colours));
+    Size::new((reach.width / 2.0).ceil() * 2.0, (size.height - reach.y).ceil())
 }
 
 /// Where `.left()`'s box `width` wide rests: against the screen's left edge and down to
@@ -278,10 +314,13 @@ struct State {
     now: Instant,
     frame: Frame,
     /// The box at rest on the screen (its top under the bar's boxes; out of the left side, the
-    /// column), and where the surface starts on it.
+    /// column; out of the bottom, on the screen's bottom edge), and where the surface
+    /// starts on it, across and down.
     rest: Rectangle,
     left: f32,
-    /// `.full`'s glide: from where the box was to `rest` (0 .. 1), and the size laid out
+    top: f32,
+    /// `.full`'s glide (and `.bottom()`'s new height): from where the box was to `rest`
+    /// (0 .. 1), and the size laid out
     /// last; whether `Event::Sized` has gone for it.
     from: Rectangle,
     grow: Tween,
@@ -320,6 +359,11 @@ impl<Message> Drawer<'_, Message> {
         if self.screen.width > 0.0 { self.screen.width } else { room.width }
     }
 
+    /// The screen's height, or the surface's while it isn't known.
+    fn down(&self, room: Size) -> f32 {
+        if self.screen.height > 0.0 { self.screen.height } else { room.height }
+    }
+
     /// One picture: the slide, the jelly fed, the body painted, the pointer's part sent.
     fn step(&self, s: &mut State, room: Size, now: Instant, shell: &mut Shell<'_, Message>) {
         s.wait = s.wait.saturating_sub(1);
@@ -334,7 +378,7 @@ impl<Message> Drawer<'_, Message> {
             s.grow.go(1.0, now);
         }
         let out = s.out.value(now);
-        let surface = Rectangle { x: s.left, y: style::BAR, width: room.width, height: room.height };
+        let surface = Rectangle { x: s.left, y: s.top, width: room.width, height: room.height };
         let (body, slide, matrix, cut) = match self.edge {
             Edge::Top => {
                 let dy = (-s.rest.height - TUCK) * (1.0 - out);
@@ -355,6 +399,14 @@ impl<Message> Drawer<'_, Message> {
                 let cut = Rectangle { x: rest.x, y: rest.y, width: (surface.x + surface.width - rest.x).max(0.0), height: rest.height };
                 // The content, laid out where the box is going, rides its top.
                 (body, Vector::new(dx, rest.y - s.rest.y), matrix, cut)
+            }
+            Edge::Bottom => {
+                // A new height glides with the bottom held; the content sits where it is going.
+                let rest = s.resting(now);
+                let dy = (rest.height + TUCK) * (1.0 - out);
+                let body = rest + Vector::new(0.0, dy);
+                s.jelly.step(body.center(), now, JELLY);
+                (body, Vector::new(0.0, dy), s.jelly.matrix(), surface)
             }
         };
         let whole_slide = Vector::new(slide.x.round(), slide.y.round());
@@ -377,7 +429,7 @@ impl<Message> Drawer<'_, Message> {
         s.picture = area.map(|_| Picture::keep(s.picture.take(), &s.frame, &[panel], &areas, colour, &shadow));
 
         // The part that takes the pointer: what shows, while open (Caelestia's mask).
-        let zone = pointer.filter(|_| self.open).map_or(Rectangle::default(), |r| whole(r) + Vector::new(-s.left, -style::BAR));
+        let zone = pointer.filter(|_| self.open).map_or(Rectangle::default(), |r| whole(r) + Vector::new(-s.left, -s.top));
         if s.hit != Some(zone) {
             s.hit = Some(zone);
             shell.publish((self.on_event)(Event::Hit(zone)));
@@ -409,6 +461,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Drawer<'_, Message> {
             frame: Frame::read(self.screen),
             rest: Rectangle::default(),
             left: 0.0,
+            top: style::BAR,
             from: Rectangle::default(),
             grow: Tween::new(1.0, motion::SPATIAL),
             full: self.full,
@@ -444,7 +497,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Drawer<'_, Message> {
         let column = left_column(&frame, 0.0);
         let full = left_full(&frame);
         let inner = match self.edge {
-            Edge::Top => Size::new(room.width - 2.0 * PAD, room.height - 2.0 * PAD),
+            Edge::Top | Edge::Bottom => Size::new(room.width - 2.0 * PAD, room.height - 2.0 * PAD),
             Edge::Left if self.full => Size::new(full.width - 2.0 * PAD, full.height - 2.0 * PAD),
             Edge::Left => Size::new(room.width - column.x - 2.0 * PAD, column.height - 2.0 * PAD),
         };
@@ -454,10 +507,27 @@ impl<Message> Widget<Message, Theme, Renderer> for Drawer<'_, Message> {
         match self.edge {
             Edge::Top => {
                 s.left = (self.across(room) / 2.0).floor() - (room.width / 2.0).floor();
+                s.top = style::BAR;
                 s.rest = rest(self.across(room), content.size());
+            }
+            Edge::Bottom => {
+                let screen = Size::new(self.across(room), self.down(room));
+                s.left = (screen.width / 2.0).floor() - (room.width / 2.0).floor();
+                s.top = screen.height - room.height;
+                let rest = bottom_rest(screen, content.size());
+                // A new size (fewer matches) glides there; the first layout has nowhere
+                // to come from.
+                if rest != s.rest && s.rest != Rectangle::default() {
+                    s.from = s.resting(Instant::now());
+                    s.grow = Tween::new(0.0, motion::SPATIAL);
+                    s.wait = 2;
+                    s.sized = false;
+                }
+                s.rest = rest;
             }
             Edge::Left => {
                 s.left = 0.0;
+                s.top = style::BAR;
                 let rest = if self.full { full } else { Rectangle { width: (content.size().width + 2.0 * PAD).ceil(), ..column } };
                 // A change of size glides there from wherever the box is now; the first
                 // layout has nowhere to come from.
@@ -471,7 +541,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Drawer<'_, Message> {
             }
         }
         let corner = match self.edge {
-            Edge::Top => Point::new(s.rest.x - s.left + PAD, s.rest.y - style::BAR + PAD),
+            Edge::Top | Edge::Bottom => Point::new(s.rest.x - s.left + PAD, s.rest.y - s.top + PAD),
             Edge::Left => Point::ORIGIN + left_corner(s.rest),
         };
         let rest = Size::new((room.width - corner.x).max(0.0), (room.height - corner.y).max(0.0));
@@ -488,7 +558,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Drawer<'_, Message> {
             }
             _ => Instant::now(),
         };
-        let o = Vector::new(layout.position().x - s.left, layout.position().y - style::BAR);
+        let o = Vector::new(layout.position().x - s.left, layout.position().y - s.top);
         let over = self.open && s.look.and_then(|l| l.pointer).is_some_and(|r| cursor.is_over(r + o));
         if over != s.over {
             s.over = over;
@@ -515,7 +585,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Drawer<'_, Message> {
         let s = tree.state.downcast_ref::<State>();
         let Some(look) = s.look else { return };
         let all = layout.bounds();
-        let o = Vector::new(all.x - s.left, all.y - style::BAR);
+        let o = Vector::new(all.x - s.left, all.y - s.top);
         for (area, dots) in s.picture.iter().flat_map(Picture::parts) {
             renderer.draw_pixels(*area + o, area.width as u32, dots.clone());
         }

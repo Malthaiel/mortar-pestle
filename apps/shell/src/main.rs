@@ -67,7 +67,7 @@ use iced_wayland_subscriber::{ExWlOutputInfo, OutputId};
 
 // The rulebook, colours, motion, icons, the pill and the font, shared with every app.
 use colours::Colours;
-use menu::{Menu, MenuEvent};
+use menu::MenuEvent;
 use mp_ui::measured::measured;
 use mp_ui::paint::mix;
 use mp_ui::pic;
@@ -354,12 +354,18 @@ impl Pictures {
     }
 }
 
-/// The open Start menu: its surface, the programs it lists, its own pictures.
+/// The open Start menu: its surface and screen, the programs it lists, its own pictures.
 struct Start {
     id: Id,
+    /// niri's name for the screen it grows out of (the active one at the open).
+    output: String,
     apps: Vec<apps::App>,
     /// `start::widest`, read on open.
     width: f32,
+    /// What is typed in its search bar.
+    query: String,
+    /// Not yet placed: its first `Hit` gives the search bar the keys.
+    fresh: bool,
     pictures: start::Pictures,
     /// False while it closes.
     open: bool,
@@ -504,6 +510,10 @@ enum Message {
     RightShut(Vec<(iced::widget::Id, iced::Vector)>),
     /// The left panel's own (its sheet, `mp_ui::drawer`), a day picked in it, Super+C.
     Left(mp_ui::drawer::Event),
+    /// The Start menu's box's own word (`mp_ui::drawer`): where it takes the pointer, shut.
+    StartBox(mp_ui::drawer::Event),
+    /// Words typed in the Start menu's search bar.
+    StartQuery(String),
     Cal(calendar::Act),
     /// What the left panel keeps, read off it as it shut: its lists' scroll spots. Then
     /// it goes.
@@ -939,6 +949,12 @@ impl Shell {
             }
             Message::MusicHover(id, on) => return self.music_hover(id, on),
             Message::Menu(id, event) if self.start.as_ref().is_some_and(|s| s.id == id) => return self.start_event(event),
+            Message::StartBox(event) => return self.start_box(event),
+            Message::StartQuery(query) => {
+                if let Some(start) = &mut self.start {
+                    start.query = query;
+                }
+            }
             Message::Tools(event) => return self.tools_event(event),
             Message::RightPanel(event) => return self.right_event(event),
             // Scribe's recording: the shell's to run, beside the camera's.
@@ -1266,27 +1282,31 @@ impl Shell {
     /// The Start menu, made anew on each open: the programs read, their pictures
     /// drawn, one surface the size of its tallest box at the bottom middle of
     /// niri's active screen (the mouse's, by focus-follows-mouse; niri also hands
-    /// the keyboard only to a layer on its active screen). It holds the keyboard
-    /// while it shows (fuzzel's way), so niri keeps the keyboard on it whatever
+    /// the keyboard only to a layer on its active screen). Since Caelestia Menus step 5
+    /// (2026-12-07) its box grows up out of the frame's bottom side (`mp_ui::drawer`
+    /// `.bottom()`, Caelestia's launcher), so the surface sits on the screen's bottom
+    /// edge over the frame, in the overlay layer as the left panel's. It holds the
+    /// keyboard while it shows (fuzzel's way), so niri keeps the keyboard on it whatever
     /// window is clicked and tells no one: a click on a window can't close it
     /// (niri 26.04 `update_keyboard_focus`, read 2026-10-30).
     fn open_start(&mut self) -> Task<Message> {
-        let apps = apps::load(style::ICON_LG);
+        let focused = niri::focused_output();
+        let Some(output) = self.screens.values().find(|s| focused.as_deref() == Some(s.output())).or_else(|| self.screens.values().next()).map(|s| s.output().to_string()) else { return Task::none() };
+        let apps = apps::load(start::PICTURE);
         let width = start::widest(&apps);
-        let room = menu::bottom_room(menu::card(Size::new(width, start::tallest(apps.len()))));
-        let size = LayerSize::px(room.width.ceil() as u32, room.height.ceil() as u32);
+        let tall = start::tallest(apps.len()) + style::SPACE_150 + mp_ui::search::TALL;
+        let room = mp_ui::drawer::bottom_room(menu::card(Size::new(width, tall)), &self.colours);
+        let size = LayerSize::px(room.width as u32, room.height as u32);
         let id = Id::unique();
-        self.start = Some(Start { id, apps, width, pictures: start::Pictures::new(&self.colours), open: true });
+        self.start = Some(Start { id, output: output.clone(), apps, width, query: String::new(), fresh: true, pictures: start::Pictures::new(&self.colours), open: true });
         let settings = NewLayerShellSettings {
             anchor: Anchor::Bottom,
-            layer: Layer::Top,
-            // Kept clear of the strip's reserved edge, so centred on the rest.
-            exclusive_zone: Some(0),
+            layer: Layer::Overlay,
+            // On the screen's bottom edge whatever is reserved, over the frame it melts into.
+            exclusive_zone: Some(-1),
             size,
-            // On the frame's inner line: up from behind it, `BAR_GAP` over it as the windows.
-            margin: Some(Margin { bottom: self.struts.bottom as i32, ..Default::default() }),
             keyboard_interactivity: KeyboardInteractivity::Exclusive,
-            output_option: OutputOption::Active,
+            output_option: OutputOption::OutputName(output),
             namespace: Some("mp-shell-start".into()),
             ..Default::default()
         };
@@ -1306,9 +1326,22 @@ impl Shell {
                 apps::count(&start.apps[i].id);
             }
             MenuEvent::Dismiss => start.open = false,
-            MenuEvent::Hit(hit) => return input_region(start.id, hit),
-            // Shut: the surface goes, and the list and pictures with it.
-            MenuEvent::Closed if !start.open => {
+            _ => {}
+        }
+        Task::none()
+    }
+
+    /// The Start menu's box: the pointer taken only on its shown part; shut, the surface
+    /// goes, and the list and pictures with it.
+    fn start_box(&mut self, event: mp_ui::drawer::Event) -> Task<Message> {
+        let Some(start) = &mut self.start else { return Task::none() };
+        match event {
+            mp_ui::drawer::Event::Hit(hit) => {
+                let region = input_region(start.id, vec![hit]);
+                // Placed: the search bar takes the keys (the surface holds them all).
+                return if std::mem::take(&mut start.fresh) { Task::batch([region, iced::widget::operation::focus(start::field_id())]) } else { region };
+            }
+            mp_ui::drawer::Event::Closed if !start.open => {
                 let id = start.id;
                 self.start = None;
                 return iced::window::close(id);
@@ -1968,9 +2001,19 @@ impl Shell {
             return mouse_area(Space::new().width(Fill).height(Fill)).on_enter(Message::Zone(id, true)).on_exit(Message::Zone(id, false)).into();
         }
         if let Some(start) = self.start.as_ref().filter(|s| s.id == id) {
-            let body = start::Start { apps: &start.apps, width: start.width, colours: self.colours, pictures: &start.pictures };
-            let menu = Menu::new(vec![(0.0, Box::new(body))], 0, start.open, style::CORNER_EXTRA_LARGE, self.colours.surface_container, move |e| Message::Menu(id, e));
-            return menu.at_bottom().into();
+            let body = start::Start { apps: &start.apps, width: start.width, query: &start.query, colours: self.colours, pictures: &start.pictures };
+            let list = menu::embed(body, move |i| Message::Menu(id, MenuEvent::Pick(i))).closes(move || Message::Menu(id, MenuEvent::Dismiss));
+            // Google's search bar under the list, the cog a button joined to its end
+            // (Material Look app step 6, his asks). The list comes first, so it hears Esc, Enter and the arrows before
+            // the bar (which takes the letters, and would drop the keys on Esc).
+            let cog = mp_ui::bar::picture(&start.pictures.cog, Some(Message::Menu(id, MenuEvent::Pick(start::SETTINGS))));
+            let bar = mp_ui::search::field(start::field_id(), "Search", &start.query, Message::StartQuery, None, true, Length::Fill, &start.pictures.glass, Some(cog), &self.colours);
+            // As wide as the list: a column holding a Fill child turns Fill itself.
+            let insides = iced::widget::column![list, bar].spacing(style::SPACE_150).width(start.width);
+            // Its insides on one card, as every bar menu's (Caelestia Menus pick 7).
+            let card = mp_ui::card::section(container(insides).padding(style::MENU_PAD), &self.colours);
+            let screen = self.screens.values().find(|s| s.output() == start.output).map_or(Size::ZERO, Screen::size);
+            return mp_ui::drawer::drawer(card, start.open, screen, self.colours, Message::StartBox).bottom().into();
         }
         let Some(s) = self.screens.values().find(|s| s.strip == id || s.menu == Some(id)) else {
             return Space::new().into();
@@ -2337,7 +2380,7 @@ fn sheet(s: &mut Screen, keys: bool) -> Task<Message> {
 /// next layout reads freed memory (CLAUDE.md Gotchas, the Discord-news crash).
 fn redraws(message: &Message) -> Scope {
     match message {
-        Message::Menu(_, MenuEvent::Hit(_)) | Message::Left(mp_ui::drawer::Event::Hit(_)) | Message::SetInputRegion { .. } => Scope::None,
+        Message::Menu(_, MenuEvent::Hit(_)) | Message::Left(mp_ui::drawer::Event::Hit(_)) | Message::StartBox(mp_ui::drawer::Event::Hit(_)) | Message::SetInputRegion { .. } => Scope::None,
         Message::Music(m) if m.hit() => Scope::None,
         // A bar menu's sheet size, every picture while it glides: only its own surface
         // reads `sheet_width`, and a `LayoutChange` changes nothing the app keeps.

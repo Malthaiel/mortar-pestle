@@ -927,7 +927,7 @@ impl Notes {
         }
         let list =
             scroll::list(Column::with_children(parts), c).id(picker_list()).on_scroll(|v| Message::PickerScrolled(v.absolute_offset().y, v.absolute_offset().y + 2.0 * v.bounds().height >= v.content_bounds().height)).height(Length::Shrink);
-        let field = search::field(picker_field(), "Search Icons", &p.query, Message::PickerType, Some(Message::PickerPick(None)), true, Length::Fill, &self.pictures.glass, &c);
+        let field = search::field(picker_field(), "Search Icons", &p.query, Message::PickerType, Some(Message::PickerPick(None)), true, Length::Fill, &self.pictures.glass, None, &c);
         // Nothing found: the dino in the card's whole room under the field (out of the
         // scrolling list, which shrinks to its rows and would leave it none).
         let list: Element<'a, Message> = if p.shown.is_empty() { empty::view(empty::Kind::Nothing, "No results", &c) } else { measured(list, Message::PickerList).into() };

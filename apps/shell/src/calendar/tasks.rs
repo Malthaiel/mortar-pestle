@@ -82,7 +82,7 @@ pub fn rows(store: &Store, picked: Day, today: Day) -> Vec<Row> {
 /// The box's insides, `width` across: the field, then the rows (past three they scroll,
 /// gliding on the wheel: the box is held to `tallest`).
 pub fn view<'a>(rows: Vec<Row>, draft: &'a str, typing: bool, plus: &Pair, check: &Pair, c: Colours, width: f32) -> Element<'a, Act> {
-    let field = mp_ui::search::field(field_id(), "Add a task", draft, Act::Draft, Some(Act::Submit), typing, Length::Fill, plus, &c);
+    let field = mp_ui::search::field(field_id(), "Add a task", draft, Act::Draft, Some(Act::Submit), typing, Length::Fill, plus, None, &c);
     let list = rows.into_iter().map(|r| {
         let taken = mp_ui::switch::TICK + SPACE_100 + r.when.as_deref().map_or(0.0, |w| SPACE_100 + mp_ui::words::width(w, SMALL));
         let when = r.when.map(|w| text(w).size(SMALL).font(MEDIUM).color(c.on_surface_variant));

@@ -185,7 +185,7 @@ impl Pictures {
     pub fn new(c: &Colours) -> Self {
         let pair = |svg: &'static [u8]| Pair::new(svg, style::ICON, c.on_surface, c.on_surface);
         Self {
-            plus: pair(pic!("bx-plus-big")),
+            plus: Pair::new(pic!("bx-plus-big"), mp_ui::search::PICTURE, c.on_surface, c.on_surface),
             check: Pair::new(pic!("bx-check"), style::ICON, c.on_primary, c.on_primary),
             trash: pair(pic!("bx-trash")),
             copy: pair(pic!("bx-copy")),
