@@ -8,6 +8,7 @@
 //! One window; a second start hands its file over (`bus`).
 
 mod bus;
+mod state;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -30,6 +31,7 @@ use links::{Dest, Index};
 use mp_ui::page::vault as tree;
 use page::reading::Reading;
 use page::{Act, Page, Spot};
+use state::State;
 use tree::{Entry, Kind};
 
 /// The window's name to niri.
@@ -80,6 +82,8 @@ fn main() -> iced::Result {
     iced::application(move || Notes::new(start.clone()), Notes::update, Notes::view)
         .title(|_: &Notes| "Notes".to_string())
         .subscription(Notes::subscription)
+        // Where he was is saved before the window goes (`Message::Closing`).
+        .exit_on_close_request(false)
         .style(|s: &Notes, _| iced::theme::Style { background_color: s.colours.surface, text_color: s.colours.on_surface })
         .settings(iced::Settings { fonts: std::iter::once(FONT_TTF).chain(page::FONTS).map(Into::into).collect(), default_font: MEDIUM, default_text_size: BODY.into(), ..Default::default() })
         // See-through (`transparent`): its grounds fade as windows do (`see::window`), its words stay whole.
@@ -150,8 +154,14 @@ struct Notes {
     open: HashSet<PathBuf>,
     page: Option<PathBuf>,
     shown: Shown,
-    back: Vec<PathBuf>,
-    forward: Vec<PathBuf>,
+    /// The pages Back and Forward go to, each with how far down it was left (Obsidian's
+    /// history keeps each page's scroll; only while Notes runs, as Obsidian's).
+    back: Vec<(PathBuf, f32)>,
+    forward: Vec<(PathBuf, f32)>,
+    /// How far down the page is scrolled now.
+    scroll: f32,
+    /// Each vault's last page and how far down it was (`state`).
+    kept: HashMap<PathBuf, (PathBuf, f32)>,
     seam: Seam,
     size: Size,
     switch: Rectangle,
@@ -208,6 +218,8 @@ impl Picker {
 #[derive(Debug, Clone, PartialEq)]
 enum Jump {
     Top,
+    /// How far down, once the page is laid out (Back / Forward, a page reopened).
+    At(f32),
     /// A heading's words (`doc::key`).
     Heading(String),
     Note(usize),
@@ -251,12 +263,17 @@ enum Message {
     Frame(iced::time::Instant),
     /// A new page in this folder (none: the vault's own, Obsidian's default).
     NewPage(Option<PathBuf>),
+    /// How far down the page is scrolled.
+    Scrolled(f32),
+    /// The window asked to close: where he was saved first.
+    Closing,
 }
 
 impl Notes {
     fn new(start: Option<PathBuf>) -> (Self, Task<Message>) {
         let c = see::window(colours::load());
         let vaults = tree::vaults();
+        let was = State::load();
         let mut notes = Self {
             colours: c,
             pictures: Pictures::new(&c),
@@ -264,12 +281,15 @@ impl Notes {
             vaults,
             root: None,
             tree: Vec::new(),
-            open: HashSet::new(),
+            open: was.open,
             page: None,
             shown: Shown::Nothing,
             back: Vec::new(),
             forward: Vec::new(),
-            seam: Seam::new(SIDE),
+            scroll: 0.0,
+            kept: was.pages,
+            // The window's first size keeps it under four fifths of it (`Message::Size`).
+            seam: Seam::new(was.side.map_or(SIDE, |w| w.max(SIDE_MIN))),
             size: Size::ZERO,
             switch: Rectangle::default(),
             menu: false,
@@ -282,11 +302,12 @@ impl Notes {
             context: None,
             picker: None,
         };
+        // A page named at the start opens at its top; else the vault he was in, at its page.
         match start {
             Some(p) => notes.go(p, true),
             None => {
-                if let Some(v) = notes.vaults.first().cloned() {
-                    notes.set_root(v);
+                if let Some(v) = was.vault.filter(|v| notes.vaults.contains(v)).or_else(|| notes.vaults.first().cloned()) {
+                    notes.open_vault(v);
                 }
             }
         }
@@ -294,18 +315,17 @@ impl Notes {
         (notes, task)
     }
 
-    /// The side list read again, its open folders kept.
+    /// The side list read again.
     fn reread_tree(&mut self) {
         if let Some(root) = self.root.clone() {
-            let open = std::mem::take(&mut self.open);
             self.set_root(root);
-            self.open = open;
         }
     }
 
+    /// `open` keeps every vault's open folders (Obsidian's, per vault): only the shown
+    /// one's are walked (`rows`).
     fn set_root(&mut self, root: PathBuf) {
         self.tree = tree::read(&root);
-        self.open.clear();
         self.index = Index::new(&root, self.tree.iter().filter(|e| e.kind != Kind::Folder).map(|e| e.path.clone()));
         self.root = Some(root);
     }
@@ -337,6 +357,45 @@ impl Notes {
         self.spots.clear();
         self.reading = Reading::default();
         self.jump = Some(Jump::Top);
+        self.scroll = 0.0;
+    }
+
+    /// The vault `v` in the side list, its last page open where it was left (Obsidian
+    /// reopens each vault as it was).
+    fn open_vault(&mut self, v: PathBuf) {
+        self.set_root(v.clone());
+        if let Some((page, y)) = self.kept.get(&v).cloned()
+            && page.is_file()
+        {
+            self.go(page, false);
+            self.jump = Some(Jump::At(y));
+        }
+    }
+
+    /// The page shown kept as its vault's last, with how far down it is.
+    fn note_page(&mut self) {
+        if let (Some(root), Some(page)) = (&self.root, &self.page)
+            && self.vaults.contains(root)
+        {
+            self.kept.insert(root.clone(), (page.clone(), self.scroll));
+        }
+    }
+
+    /// Where he is, saved (Obsidian saves its layout on each change): on a page, vault or
+    /// folder change, the side edge let go, the window closing.
+    // shortcut: a scroll alone is saved at the next of those, so a power cut loses it; save it a moment after the wheel stops if that matters.
+    fn keep(&mut self) {
+        self.note_page();
+        let state = State {
+            // A page from outside every vault: the vault before it stays the one to reopen.
+            vault: self.root.clone().filter(|r| self.vaults.contains(r)).or_else(|| State::load().vault),
+            side: Some(self.seam.to()),
+            pages: self.kept.clone(),
+            open: self.open.iter().filter(|f| f.is_dir()).cloned().collect(),
+        };
+        if let Err(e) = state.save() {
+            eprintln!("mp-notes: where you were: {e}");
+        }
     }
 
     /// A page drawn, a picture, or why it couldn't be read.
@@ -363,11 +422,14 @@ impl Notes {
         let mut tasks = Vec::new();
         let to = match (&self.jump, &self.shown) {
             (Some(Jump::Top), _) => Some(0.0),
+            // After the window's first layout (an operation before it is lost); iced keeps a
+            // spot past a page not yet laid out (`State::scroll_to` doesn't clamp).
+            (Some(Jump::At(y)), _) => (self.size != Size::ZERO).then_some(*y),
             (Some(j), Shown::Page(p)) => {
                 let spot = match j {
                     Jump::Heading(k) => p.doc.headings.iter().position(|h| h == k).map(Spot::Heading),
                     Jump::Note(n) => Some(Spot::Note(*n)),
-                    Jump::Top => None,
+                    Jump::Top | Jump::At(_) => None,
                 };
                 match spot {
                     // Not on the page: stay at its top.
@@ -379,7 +441,8 @@ impl Notes {
         };
         if let Some(y) = to {
             self.jump = None;
-            tasks.push(operation::scroll_to(page_id(), scrollable::AbsoluteOffset { x: None, y: Some(y.max(0.0)) }));
+            self.scroll = y.max(0.0);
+            tasks.push(operation::scroll_to(page_id(), scrollable::AbsoluteOffset { x: None, y: Some(self.scroll) }));
         }
         Task::batch(tasks)
     }
@@ -412,7 +475,7 @@ impl Notes {
     /// The page shown goes onto Back's list, Forward's list emptied.
     fn leave(&mut self) {
         if let Some(now) = self.page.take() {
-            self.back.push(now);
+            self.back.push((now, self.scroll));
             self.forward.clear();
         }
         self.shown = Shown::Nothing;
@@ -423,8 +486,14 @@ impl Notes {
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
+        let was = (self.root.clone(), self.page.clone(), self.open.len());
         let task = self.step(message);
-        Task::batch([task, self.after()])
+        let task = Task::batch([task, self.after()]);
+        // A page, vault or folder changed, however it came: saved.
+        if (&self.root, &self.page, self.open.len()) != (&was.0, &was.1, was.2) {
+            self.keep();
+        }
+        task
     }
 
     fn step(&mut self, message: Message) -> Task<Message> {
@@ -452,15 +521,17 @@ impl Notes {
                 }
             },
             Message::Back => {
-                if let Some(to) = self.back.pop() {
-                    self.forward.extend(self.page.take());
+                if let Some((to, y)) = self.back.pop() {
+                    self.forward.extend(self.page.take().map(|p| (p, self.scroll)));
                     self.go(to, false);
+                    self.jump = Some(Jump::At(y));
                 }
             }
             Message::Forward => {
-                if let Some(to) = self.forward.pop() {
-                    self.back.extend(self.page.take());
+                if let Some((to, y)) = self.forward.pop() {
+                    self.back.extend(self.page.take().map(|p| (p, self.scroll)));
                     self.go(to, false);
+                    self.jump = Some(Jump::At(y));
                 }
             }
             Message::Changed => {
@@ -514,11 +585,14 @@ impl Notes {
                 self.colours = see::window(colours::load());
                 self.pictures = Pictures::new(&self.colours);
             }
-            Message::Seam(m) => {
-                if let Some(seam::Outcome::Reset) = self.seam.update(m, SIDE_MIN, self.side_max()) {
+            Message::Seam(m) => match self.seam.update(m, SIDE_MIN, self.side_max()) {
+                Some(seam::Outcome::Reset) => {
                     self.seam.go(SIDE);
+                    self.keep();
                 }
-            }
+                Some(seam::Outcome::Let(_)) => self.keep(),
+                _ => {}
+            },
             Message::Size(r) => {
                 self.size = r.size();
                 if self.seam.to() > self.side_max() {
@@ -532,8 +606,9 @@ impl Notes {
                 if let Some(v) = self.vaults.get(i).cloned()
                     && self.root.as_ref() != Some(&v)
                 {
+                    self.note_page();
                     self.leave();
-                    self.set_root(v);
+                    self.open_vault(v);
                 }
             }
             Message::AddVault => {
@@ -636,6 +711,11 @@ impl Notes {
                 }
             }
             Message::PickerClose => self.picker = None,
+            Message::Scrolled(y) => self.scroll = y,
+            Message::Closing => {
+                self.keep();
+                return iced::exit();
+            }
             Message::NewPage(folder) => {
                 self.context = None;
                 let Some(folder) = folder.or_else(|| self.root.clone()) else { return Task::none() };
@@ -708,7 +788,7 @@ impl Notes {
             self.note = Some(("Could Not Rename".into(), why));
             return false;
         }
-        for p in self.back.iter_mut().chain(self.forward.iter_mut()).filter(|p| **p == old) {
+        for (p, _) in self.back.iter_mut().chain(self.forward.iter_mut()).filter(|(p, _)| *p == old) {
             p.clone_from(&new);
         }
         self.reading.naming(None);
@@ -730,7 +810,7 @@ impl Notes {
     }
 
     fn subscription(&self) -> Subscription<Message> {
-        let mut all = vec![bus::calls().map(Message::Bus), colours::changes().map(|()| Message::Colours), self.seam.subscription().map(Message::Seam), iced::event::listen_with(events)];
+        let mut all = vec![bus::calls().map(Message::Bus), colours::changes().map(|()| Message::Colours), self.seam.subscription().map(Message::Seam), iced::event::listen_with(events), window::close_requests().map(|_| Message::Closing)];
         if let Some(root) = &self.root {
             all.push(mp_ui::watch::changes((), tree::folders(root, &self.tree)).map(|()| Message::Changed));
         }
@@ -967,7 +1047,7 @@ impl Notes {
             Shown::Page(p) => {
                 let look = self.reading.look(c, &self.pictures.tick, &self.pictures.copy, &self.pictures.copied);
                 let drawn = container(p.view(&look).map(Message::Page)).padding([PANEL_PAD, SPACE_200]).width(Length::Fill).align_x(Alignment::Center);
-                scroll::list(drawn, c).id(page_id()).height(Length::Fill).card(true).into()
+                scroll::list(drawn, c).id(page_id()).on_scroll(|v| Message::Scrolled(v.absolute_offset().y)).height(Length::Fill).card(true).into()
             }
             Shown::Picture(h) => container(image(h.clone()).content_fit(ContentFit::ScaleDown)).center(Length::Fill).into(),
             Shown::Unread(why) => container(text(why.as_str()).size(BODY).color(c.on_surface_variant)).center(Length::Fill).into(),
