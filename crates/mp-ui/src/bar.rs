@@ -9,8 +9,10 @@
 //! pick over its own `surface_container`, our cards' colour, where the faces vanish); a
 //! button with no message is Material's disabled one (`on_surface` at 0.1 / 0.38), still.
 //! A picture button `THICK` square, its picture `PICTURE` (`IconButtonSmallTokens`, his
-//! pick); a word button label large, 16 each side (`ButtonSmallTokens`). Across a row or
-//! down a column (the music box's; Material's groups lie across only). Picks and actions
+//! pick); a word button label large, 16 each side (`ButtonSmallTokens`); a named button
+//! (`named`) both, as wide as its bar: every app's side list (his pick 2026-12-07). Across
+//! a row or down a column (the music box's, the side lists; Material's groups lie across
+//! only). Picks and actions
 //! alike (his pick 2026-12-01). Since step 9 the shape morphs on fast-spatial
 //! (`press::Press::morph`) and the colour changes at once, as Compose's toggle buttons.
 //!
@@ -18,15 +20,16 @@
 //! Bar::new(vec![bar::picture(&back, Some(Message::Back)), bar::words("Undo", None)], None, &colours).across()
 //! ```
 
+use iced::widget::text::Text;
 use iced::widget::{column, row};
 use iced::widget::{container, image, text};
-use iced::{Alignment, Element, Pixels, border};
+use iced::{Alignment, Color, Element, Length, Padding, Pixels, border};
 
 use crate::colours::Colours;
 use crate::icon::Pair;
 use crate::motion;
 use crate::press::{self, Look, Width};
-use crate::style::{CORNER_EXTRA_SMALL, CORNER_FULL, CORNER_SMALL, ICON, LABEL_LARGE, SPACE_25, SPACE_50, SPACE_200, STRIP_PILL};
+use crate::style::{CORNER_EXTRA_SMALL, CORNER_FULL, CORNER_SMALL, ICON, LABEL_LARGE, SPACE_25, SPACE_50, SPACE_100, SPACE_200, STRIP_PILL};
 
 /// A bar's thickness, every button's: `ContainerHeight`.
 pub const THICK: f32 = STRIP_PILL;
@@ -48,6 +51,20 @@ pub const INNER_HELD: f32 = CORNER_EXTRA_SMALL;
 enum Face {
     Picture(Pair),
     Words(String),
+    Named(Pair, String),
+}
+
+/// A side list's button (his pick 2026-12-07, off a compare page: the music box's button
+/// column, a name right of each picture): the picture where a picture button has it,
+/// centred in `THICK` from the start, its name 8 after it, 16 kept free at the end, cut
+/// there; as wide as the bar. Files' places, Settings' pages.
+pub fn named<'a, Message>(pair: &Pair, words: impl Into<String>, on: Option<Message>) -> Item<'a, Message> {
+    Item { face: Face::Named(pair.clone(), words.into()), on, lit: false, wrap: None }
+}
+
+/// A button's words: label large in `ink`, on one line.
+fn label<'a>(words: String, ink: Color) -> Text<'a> {
+    text(words).size(LABEL_LARGE.size).font(LABEL_LARGE.font()).line_height(Pixels(LABEL_LARGE.line)).color(ink).wrapping(text::Wrapping::None)
 }
 
 /// One button: what it shows, its message (none: greyed out), lit on its own and what
@@ -123,35 +140,61 @@ fn corners(i: usize, n: usize, across: bool, inner: f32) -> [f32; 4] {
     if across { [first, last, last, first] } else { [first, first, last, last] }
 }
 
+impl<'a, Message: Clone + 'a> Bar<'a, Message> {
+    /// Its buttons one by one for a `drag::Reorder` (Files' pins, dragged into order), to lay
+    /// out `SPACE_25` apart as the bar would. Their presses are `shared`: a button that took
+    /// its press alone would leave `Reorder` no hold to lift, and `Reorder` would take its
+    /// release as no click, so it did nothing (Files' side list, 2026-12-07).
+    pub fn buttons(self) -> Vec<Element<'a, Message>> {
+        self.faces(true)
+    }
+
+    /// The buttons, `shared` (`buttons`) or not (a bar of its own).
+    fn faces(self, shared: bool) -> Vec<Element<'a, Message>> {
+        let (c, n, across, k) = (self.colours, self.items.len(), self.across, self.before);
+        self.items
+            .into_iter()
+            .enumerate()
+            .map(|(i, item)| {
+                let picked = self.pick == Some(i) || item.lit;
+                let (face, ink) = match (item.on.is_some(), picked) {
+                    (false, _) => c.greyed(),
+                    (true, true) => (c.primary, c.on_primary),
+                    (true, false) => (c.secondary_container, c.on_secondary_container),
+                };
+                let picture = |pair: Pair| image(pair.tinted(PICTURE, ink)).width(PICTURE as f32).height(PICTURE as f32);
+                let width = if matches!(item.face, Face::Named(..)) { Width::Fill } else { Width::Shrink };
+                let inside: Element<'a, Message> = match item.face {
+                    Face::Picture(pair) => container(picture(pair)).center(THICK).into(),
+                    Face::Words(words) => container(label(words, ink)).padding([0.0, SPACE_200]).height(THICK).align_y(Alignment::Center).into(),
+                    Face::Named(pair, words) => container(row![picture(pair), label(words, ink)].spacing(SPACE_100).align_y(Alignment::Center))
+                        .padding(Padding { left: (THICK - PICTURE as f32) / 2.0, right: SPACE_200, ..Padding::ZERO })
+                        .width(Length::Fill)
+                        .height(THICK)
+                        .align_y(Alignment::Center)
+                        .clip(true)
+                        .into(),
+                };
+                let inside = match item.wrap {
+                    Some(wrap) => wrap(inside),
+                    None => inside,
+                };
+                let rest = if picked { [CORNER_FULL; 4] } else { corners(i + k, n + k, across, INNER) };
+                // Held, the press shape wins over the pick's (Compose's `shapeByInteraction`); one
+                // alone takes a lone button's (`ButtonSmallTokens.PressedContainerShape`).
+                let held = if n + k == 1 { [CORNER_SMALL; 4] } else { corners(i + k, n + k, across, INNER_HELD) };
+                // A toggle button: its shape morphs on fast-spatial (`ToggleButton.kt`).
+                let button = press::button(inside, Look { face, words: ink, rest, held: Some(held) }, item.on).width(width).height(THICK).morph(motion::SPATIAL_FAST);
+                if shared { button.shared().into() } else { button.into() }
+            })
+            .collect()
+    }
+}
+
 impl<'a, Message: Clone + 'a> From<Bar<'a, Message>> for Element<'a, Message> {
     fn from(b: Bar<'a, Message>) -> Self {
-        let (c, n, across, k) = (b.colours, b.items.len(), b.across, b.before);
-        let buttons = b.items.into_iter().enumerate().map(|(i, item)| {
-            let picked = b.pick == Some(i) || item.lit;
-            let (face, ink) = match (item.on.is_some(), picked) {
-                (false, _) => c.greyed(),
-                (true, true) => (c.primary, c.on_primary),
-                (true, false) => (c.secondary_container, c.on_secondary_container),
-            };
-            let inside: Element<'a, Message> = match item.face {
-                Face::Picture(pair) => container(image(pair.tinted(PICTURE, ink)).width(PICTURE as f32).height(PICTURE as f32)).center(THICK).into(),
-                Face::Words(words) => container(text(words).size(LABEL_LARGE.size).font(LABEL_LARGE.font()).line_height(Pixels(LABEL_LARGE.line)).color(ink).wrapping(text::Wrapping::None))
-                    .padding([0.0, SPACE_200])
-                    .height(THICK)
-                    .align_y(Alignment::Center)
-                    .into(),
-            };
-            let inside = match item.wrap {
-                Some(wrap) => wrap(inside),
-                None => inside,
-            };
-            let rest = if picked { [CORNER_FULL; 4] } else { corners(i + k, n + k, across, INNER) };
-            // Held, the press shape wins over the pick's (Compose's `shapeByInteraction`); one
-            // alone takes a lone button's (`ButtonSmallTokens.PressedContainerShape`).
-            let held = if n + k == 1 { [CORNER_SMALL; 4] } else { corners(i + k, n + k, across, INNER_HELD) };
-            // A toggle button: its shape morphs on fast-spatial (`ToggleButton.kt`).
-            press::button(inside, Look { face, words: ink, rest, held: Some(held) }, item.on).width(Width::Shrink).height(THICK).morph(motion::SPATIAL_FAST).into()
-        });
+        let across = b.across;
+        let buttons = b.faces(false);
         if across { row(buttons).spacing(SPACE_25).into() } else { column(buttons).spacing(SPACE_25).into() }
     }
 }

@@ -23,7 +23,7 @@ use iced::widget::{mouse_area, space};
 use iced::{Element, Length, Point, Subscription, event, mouse, window};
 
 use crate::drop;
-use crate::style::SPACE_100;
+use crate::style::SECTION_GAP;
 
 /// How far behind the hand the width runs: the spring's smooth time, in seconds (a
 /// hand at 1000 px a second leads by 120 px; it catches up about 0.4 s after
@@ -137,9 +137,11 @@ impl Seam {
         None
     }
 
-    /// The edge: put it between the column and the page, the gap between them.
+    /// The edge: put it between the column and the page, the gap between them: the gap
+    /// between two cards (`SECTION_GAP`, his ask 2026-12-07: every app's content in its own
+    /// boxes, as the strip's menus).
     pub fn edge<'a>(&self) -> Element<'a, Message> {
-        mouse_area(space().width(SPACE_100).height(Length::Fill)).on_press(Message::Grab).on_double_click(Message::Reset).interaction(mouse::Interaction::ResizingColumn).into()
+        mouse_area(space().width(SECTION_GAP).height(Length::Fill)).on_press(Message::Grab).on_double_click(Message::Reset).interaction(mouse::Interaction::ResizingColumn).into()
     }
 
     /// While held, a layer over the whole window (on top of a `stack`): the pointer

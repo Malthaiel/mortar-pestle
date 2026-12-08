@@ -364,7 +364,9 @@ impl Library {
         let left = column![self.wall_bar(s), tiles].spacing(mp_ui::style::SECTION_GAP).width(column_w);
         let right = column![self.record(&shown, s), row![self.big_box(&shown, s), self.button_column(s)].spacing(mp_ui::style::SECTION_GAP).height(Length::Fill)].spacing(mp_ui::style::SECTION_GAP);
         let body = column![row![left, right].spacing(mp_ui::style::SECTION_GAP).height(Length::Fill), self.playing_bar()].spacing(mp_ui::style::SECTION_GAP);
-        let panel = c.surface_container;
+        // The frame round the cards, as the strip's menus (his ask 2026-12-07): on
+        // `surface_container` the cards, the same grey, did not show.
+        let panel = c.surface;
         let content = container(body).padding(mp_ui::drawer::PAD).width(Length::Fill).height(Length::Fill).style(move |_| container::background(panel));
         let content = measured(content, |at| Message::Window(Surface::Window, at));
         let over = measured(self.over(s), |at| Message::Room(Surface::Window, at));

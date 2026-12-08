@@ -5,27 +5,28 @@
 //! the Bin, a name clash), all `mp_ui::ask`.
 
 use iced::widget::{column, container, image, mouse_area, progress_bar, row, space, stack, text};
-use iced::{Alignment, Color, Element, Length, Pixels, Point, border, mouse, window};
+use iced::{Alignment, Color, Element, Length, Point, border, mouse, window};
 use mp_ui::ask;
 use mp_ui::bar::{self, Bar};
 use mp_ui::drag::{self, Reorder};
 use mp_ui::drop::{self, Item};
 use mp_ui::icon::Pair;
-use mp_ui::pill::{self, Highlight};
-use mp_ui::style::{BODY, CORNER_MEDIUM, ICON, LINE_TIGHT, SMALL, SPACE_50, SPACE_100, SPACE_150, SPACE_200, TITLE_SMALL};
+use mp_ui::style::{BODY, CORNER_MEDIUM, ICON, LINE_TIGHT, SMALL, SPACE_25, SPACE_50, SPACE_100, SPACE_150};
 
 use crate::acts::{key, name_note};
 use crate::ops::{Kind, Pick};
 use crate::recents::Act;
-use crate::{Ask, DATE_W, DRAG_PICTURE, Do, Drag, Files, Message, Page, ROWS, Spot, Target, Win, folder, kind, landing, row_height, show_name};
+use crate::{Ask, DATE_W, DRAG_PICTURE, Do, Drag, Files, Message, Page, ROWS, Spot, Target, Win, folder, kind, row_height, show_name};
 
 const WHERE_W: f32 = 220.0;
 
 impl Files {
-    /// The left column: the title, then Recents, the places, the Bin and the pinned
-    /// folders on the accent pill, resting on what's shown. A pin held a moment
-    /// lifts and drags into a new place among the pins (`drag::Reorder`, the
-    /// Library playlist's way: the pill stands down, the held row floats on its card).
+    /// The left column: Recents, the places, the Bin and the pinned folders, the side
+    /// list's buttons (`bar::named`, his pick 2026-12-07) straight on the frame (his asks
+    /// 2026-12-07: no title, no card), the one shown picked; the one a drag would drop into
+    /// lit as it. A pin held a moment lifts and
+    /// drags into a new place among the pins (`drag::Reorder`, the Library playlist's
+    /// way: the held button lit, floating on its card).
     pub(crate) fn side<'a>(&'a self, id: window::Id, w: &'a Win) -> Element<'a, Message> {
         let c = self.colours;
         let pic = &self.pictures;
@@ -42,37 +43,36 @@ impl Files {
         };
         // Recents, the places and the Bin stay put; the pins after them move.
         let fixed = self.places.len() + 2;
-        let draw = |lit: bool| -> Vec<Element<'a, Message>> {
-            rows.iter()
-                .enumerate()
-                .map(|(i, (name, pair, go, right, spot))| {
-                    let held = !lit && w.lifted == Some(i);
-                    // The held row on the drag's lifted card (`Reorder::lift` draws it).
-                    let ink = if held { c.on_primary } else { pill::ink(lit, &c) };
-                    let line = row![pill::picture(pair, ink), pill::name(name.clone(), ink)].spacing(SPACE_150).align_y(Alignment::Center);
-                    let target = spot.is_some() && spot.as_ref() == over;
-                    let cell = pill::row(line).style(move |_| container::Style { border: landing(target, c), ..Default::default() });
-                    if lit || held {
-                        return cell.into();
-                    }
-                    // A pin opens on the release, so a hold can lift it first.
-                    let m = mouse_area(cell);
-                    let mut m = if i >= fixed { m.on_release(go.clone()) } else { m.on_press(go.clone()) }.interaction(mouse::Interaction::Pointer);
+        let items = rows
+            .into_iter()
+            .enumerate()
+            .map(|(i, (name, pair, go, right, spot))| {
+                // The held pin, and the place a drag would drop into, lit (the held one on
+                // the drag's lifted card, `Reorder::lift`, in its colour).
+                let lit = w.lifted == Some(i) || (spot.is_some() && spot.as_ref() == over);
+                let item = bar::named(pair, name, Some(go)).lit(lit);
+                if right.is_none() && spot.is_none() {
+                    return item;
+                }
+                item.wrap(move |face| {
+                    let mut m = mouse_area(face);
                     if let Some(r) = right {
-                        m = m.on_right_press(r.clone());
+                        m = m.on_right_press(r);
                     }
                     if let Some(s) = spot {
-                        m = m.on_enter(Message::Spot(id, s.clone(), true)).on_exit(Message::Spot(id, s.clone(), false));
+                        m = m.on_enter(Message::Spot(id, s.clone(), true)).on_exit(Message::Spot(id, s, false));
                     }
                     m.into()
                 })
-                .collect()
-        };
-        let plain =
-            Reorder::new(draw(false)).pinned(fixed).lift(c.primary, drag::ROW_CORNER, drag::ROW_LEVEL).on_drag(move |i| Message::Lift(id, i), move |from, to| Message::MovePin(id, from.saturating_sub(fixed), to.saturating_sub(fixed)));
-        // Material's drawer headline: title small, `on_surface_variant`, in line with the rows' pictures.
-        let title = container(text("File Explorer").size(TITLE_SMALL.size).font(TITLE_SMALL.font()).line_height(Pixels(TITLE_SMALL.line)).color(c.on_surface_variant)).height(bar::THICK).padding([0.0, SPACE_200]).align_y(Alignment::Center);
-        column![title, Highlight::new(plain, Reorder::new(draw(true)), here, None, &c).off(w.lifted.is_some())].spacing(SPACE_100).into()
+            })
+            .collect();
+        // A button opens on its release, so a hold can lift a pin first.
+        let list = Reorder::new(Bar::new(items, here, &c).buttons())
+            .spacing(SPACE_25)
+            .pinned(fixed)
+            .lift(c.primary, bar::THICK / 2.0, drag::ROW_LEVEL)
+            .on_drag(move |i| Message::Lift(id, i), move |from, to| Message::MovePin(id, from.saturating_sub(fixed), to.saturating_sub(fixed)));
+        list.into()
     }
 
     /// The dragged things under the pointer (GNOME Files' pile): up to four pictures,

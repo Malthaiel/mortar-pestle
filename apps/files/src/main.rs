@@ -28,8 +28,8 @@ use mp_ui::measured::measured;
 use mp_ui::paint::mix;
 use mp_ui::pic;
 use mp_ui::seam::{self, Seam};
-use mp_ui::style::{BODY, CONTROL, CORNER_LARGE, FADED, HOVER, ICON, LINE_TIGHT, SMALL, SPACE_50, SPACE_100, SPACE_150};
-use mp_ui::{FONT_TTF, MEDIUM, see};
+use mp_ui::style::{BODY, CONTROL, CORNER_LARGE, FADED, HOVER, ICON, LINE_TIGHT, MENU_PAD, SECTION_CORNER, SMALL, SPACE_50, SPACE_100, SPACE_150};
+use mp_ui::{FONT_TTF, MEDIUM, card, see};
 
 use folder::{Entry, Sort};
 use kind::{KINDS, Kind};
@@ -81,7 +81,7 @@ fn main() -> iced::Result {
     iced::daemon(move || Files::new(start.clone()), Files::update, Files::view)
         .title(Files::title)
         .subscription(Files::subscription)
-        .style(|s: &Files, _| iced::theme::Style { background_color: s.colours.surface_container, text_color: s.colours.on_surface })
+        .style(|s: &Files, _| iced::theme::Style { background_color: s.colours.surface, text_color: s.colours.on_surface })
         .settings(iced::Settings { fonts: vec![FONT_TTF.into()], default_font: MEDIUM, default_text_size: BODY.into(), ..Default::default() })
         .run()
 }
@@ -994,8 +994,11 @@ impl Files {
     fn view(&self, id: window::Id) -> Element<'_, Message> {
         let Some(w) = self.windows.get(&id) else { return space().into() };
         let c = self.colours;
-        let body = row![container(self.side(id, w)).width(w.seam.width()).height(Length::Fill), w.seam.edge().map(move |m| Message::Seam(id, m)), column![self.top(id, w), self.page(id, w)].spacing(SPACE_100).width(Length::Fill),]
-            .padding(SPACE_100);
+        // The page on its own card on the frame, the top bar inside it at its top, as the
+        // strip's menus (his asks 2026-12-07); the side list's buttons straight on the frame
+        // (his ask 2026-12-07: no card behind them), as the music box's button column.
+        let side = container(self.side(id, w)).width(w.seam.width()).height(Length::Fill);
+        let body = row![side, w.seam.edge().map(move |m| Message::Seam(id, m)), self.page(id, w)].padding(mp_ui::drawer::PAD);
         let mut layers: Vec<Element<'_, Message>> = vec![body.into()];
         if w.menu {
             let items = self.menu_items(id);
@@ -1103,7 +1106,7 @@ impl Files {
         items
     }
 
-    /// The folder: a Panel box holding the grid or the rows, only what's on screen
+    /// The folder: its card (`card::section`) holding the top bar, then the grid or the rows, only what's on screen
     /// built; a word when it's empty or can't be read.
     fn page<'a>(&'a self, id: window::Id, w: &'a Win) -> Element<'a, Message> {
         let c = self.colours;
@@ -1125,9 +1128,12 @@ impl Files {
         };
         // A press on the empty part starts a box; a right click there, its menu.
         let inside = mouse_area(inside).on_press(Message::BandStart(id)).on_right_press(Message::Right(id, None));
+        // The top bar inside the card at its top (his ask 2026-12-07), `MENU_PAD` in.
+        let inside = column![container(self.top(id, w)).padding(iced::Padding { bottom: 0.0, ..iced::Padding::new(MENU_PAD) }), inside];
         // A drag would land in the shown folder itself: the whole box is outlined.
         let whole = w.drag.as_ref().is_some_and(|d| d.over.as_ref() == Some(&Spot::Folder(w.folder.clone())));
-        container(inside).width(Length::Fill).height(Length::Fill).style(move |_| container::Style { background: Some(c.surface_container.into()), border: landing(whole, c), ..Default::default() }).into()
+        let outline = container(inside).width(Length::Fill).height(Length::Fill).style(move |_| container::Style { border: iced::Border { radius: SECTION_CORNER.into(), ..landing(whole, c) }, ..Default::default() });
+        card::section(container(outline), &c).width(Length::Fill).height(Length::Fill).into()
     }
 
     /// The folder in this window's list a drag would land on, by name.

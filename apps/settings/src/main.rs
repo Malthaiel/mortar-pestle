@@ -30,9 +30,9 @@ use mp_ui::colours::{self, Colours};
 use mp_ui::icon::Pair;
 use mp_ui::keys::{self, Bind, Combo, Key, Mods};
 use mp_ui::press::{self, Look};
-use mp_ui::style::{BODY, CORNER_EXTRA_LARGE_INCREASED, CORNER_EXTRA_SMALL, CORNER_FULL, CORNER_MEDIUM, HEADER, ICON, ICON_LG, LINE_TIGHT, PANEL_PAD, SMALL, SPACE_25, SPACE_50, SPACE_100, SPACE_150, SPACE_200};
+use mp_ui::style::{BODY, CORNER_EXTRA_LARGE_INCREASED, CORNER_EXTRA_SMALL, CORNER_FULL, CORNER_MEDIUM, HEADER, ICON, ICON_LG, LINE_TIGHT, SECTION_GAP, SMALL, SPACE_25, SPACE_50, SPACE_100, SPACE_150, SPACE_200};
 use mp_ui::time::region;
-use mp_ui::{FONT_TTF, MEDIUM, ask, empty, keycap, parts, pic, scroll, search, see, slider, switch};
+use mp_ui::{FONT_TTF, MEDIUM, ask, card, empty, keycap, parts, pic, scroll, search, see, slider, switch};
 
 /// The window's name to niri (its window rules match it).
 const APP_ID: &str = "mp-settings";
@@ -78,7 +78,7 @@ fn main() -> iced::Result {
     iced::daemon(move || Settings::new(start), Settings::update, Settings::view)
         .title(|_: &Settings, _| "Settings".to_string())
         .subscription(Settings::subscription)
-        .style(|s: &Settings, _| iced::theme::Style { background_color: s.colours.surface_container, text_color: s.colours.on_surface })
+        .style(|s: &Settings, _| iced::theme::Style { background_color: s.colours.surface, text_color: s.colours.on_surface })
         .settings(iced::Settings { fonts: vec![FONT_TTF.into()], default_font: MEDIUM, default_text_size: BODY.into(), ..Default::default() })
         .run()
 }
@@ -747,8 +747,11 @@ impl Settings {
             Tab::Voice => self.voice(),
             Tab::Region => self.region(),
         };
-        let both = row![self.side(), container(page).width(Length::FillPortion(2)).height(Length::Fill)].spacing(PANEL_PAD);
-        let both: Element<'_, Message> = container(both).padding(PANEL_PAD).width(Length::Fill).height(Length::Fill).into();
+        // On the frame, as the strip's menus (his asks 2026-12-07): the side list's buttons
+        // straight on it, the page on one card, its title, search and sections inside.
+        let page = card::section(container(page).padding(SPACE_200).width(Length::FillPortion(2)).height(Length::Fill), &self.colours);
+        let both = row![self.side(), page].spacing(SECTION_GAP);
+        let both: Element<'_, Message> = container(both).padding(mp_ui::drawer::PAD).width(Length::Fill).height(Length::Fill).into();
         match self.asking_card() {
             Some(card) => stack![both, ask::over(card, Message::CancelAsk, &self.colours)].into(),
             None => both,
