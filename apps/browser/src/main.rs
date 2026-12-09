@@ -55,23 +55,15 @@ const PIN_LOGO: u32 = 16;
 const PIN_FILL: f32 = 0.03;
 /// How often the tabs are checked for sleep (the engine wakes us at least once a second).
 const NAP_CHECK: Duration = Duration::from_secs(30);
-/// Search's address panel (`Omnibox.swift`, his pick 2026-12-09): `FIELD` wide (its
-/// `Metrics.fieldWidth`, "in both the places it shows up"), the line `FIELD_LINE` tall in
-/// Apple's Title 3 (Search's 15.5, Apple's nearest style), `FIELD_ROOM` round it (14 over
-/// and under, 22 each side), no glass; on the page card (`card::page`: Search's panel is
-/// that card's faint edge and soft shadow), its middle half `FIELD_LIFT` over the page's
-/// (Search's: "dead centre reads as low").
-const FIELD: f32 = 560.0;
-const FIELD_LINE: f32 = 22.0;
-const FIELD_ROOM: [f32; 2] = [14.0, 22.0];
-const FIELD_LIFT: f32 = 60.0;
 /// A tab row's close cross while the pointer is on it (Search's `Side.swift`, his ask
 /// 2026-12-09): a `CROSS` circle of the words at `CROSS_FILL`, the x `CROSS_PICTURE` in
 /// the secondary grey, as the row's end piece; a playing tab's speaker moves `CROSS_GAP`
 /// before it.
 const CROSS: f32 = 15.0;
 const CROSS_FILL: f32 = 0.07;
-const CROSS_PICTURE: u32 = 12;
+/// Odd, as `CROSS` is: the room either side whole (1), never a half dot that would draw
+/// the x a dot to the left (his find 2026-12-09 at 12).
+const CROSS_PICTURE: u32 = 13;
 const CROSS_GAP: f32 = 8.0;
 
 fn main() -> iced::Result {
@@ -766,18 +758,13 @@ impl Browser {
         let body: Element<'_, Message> = if self.folded { container(card).padding(rail::CARD_GAP).into() } else { rail::beside(self.side(), None, card).into() };
         let mut layers = stack![hole, body];
         if let Some(words) = &self.field {
-            let words = field::apple("Enter a web address or search", words, &c)
-                .id(address_id())
-                .on_input(Message::Field)
-                .on_submit(Message::Go)
-                .size(apple::TITLE_3.size)
-                .line_height(text::LineHeight::Absolute(FIELD_LINE.into()))
-                .font(apple::TITLE_3.font());
-            let boxed = card::page(container(words).padding(FIELD_ROOM).width(FIELD), &c);
+            // Search's address panel (`Omnibox.swift`, his pick 2026-12-09), its middle half
+            // `PANEL_LIFT` over the page's (Search's: "dead centre reads as low").
+            let boxed = field::panel(address_id(), "Enter a web address or search", words, Message::Field, Message::Go, false, &c);
             let over = self.card.unwrap_or_default();
             layers = layers.push(
                 container(boxed)
-                    .padding(iced::Padding { left: over.x, top: over.y, right: 0.0, bottom: FIELD_LIFT })
+                    .padding(iced::Padding { left: over.x, top: over.y, right: 0.0, bottom: field::PANEL_LIFT })
                     .width(Length::Fixed(over.x + over.width))
                     .height(Length::Fixed(over.y + over.height))
                     .center_x(Length::Fixed(over.x + over.width))
@@ -871,7 +858,11 @@ impl Browser {
             // Under the pointer the cross takes the row's end, the speaker one place in (Search's).
             let end = if self.pointed == Some(i) {
                 let x = image(self.pictures.close.tinted(CROSS_PICTURE, c.secondary_label())).width(CROSS_PICTURE as f32).height(CROSS_PICTURE as f32);
-                let cross = mp_ui::press::button(container(x).center(CROSS), rail::look(c.grey(CROSS_FILL), CROSS / 2.0, &c), Some(Message::Close(i)));
+                let cross = mp_ui::press::button(container(x).center(CROSS), rail::look(c.grey(CROSS_FILL), CROSS / 2.0, &c), Some(Message::Close(i))).width(mp_ui::press::Width::Fixed(CROSS));
+                // An even slot, so the odd circle sits on whole dots in the row (centred in
+                // `ITEM` 28 it would start half a dot down, and the x, a picture, snaps to
+                // whole dots: half a dot high in its circle, his find 2026-12-09).
+                let cross = container(cross).height(CROSS + 1.0);
                 Some(iced::widget::Row::with_children(sound.into_iter().chain([cross.into()])).spacing(CROSS_GAP).align_y(iced::Alignment::Center).into())
             } else {
                 sound
