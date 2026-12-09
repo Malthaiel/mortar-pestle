@@ -242,9 +242,11 @@ struct State {
     /// The play from its start, and the gun's fade (0 gone, 1 shown).
     play: Option<Instant>,
     fade: Tween,
-    /// The gun's dot picture where it goes on the window, and its key.
+    /// The gun's dot picture where it goes on the window, and its key; the gun alone, kept
+    /// painted while its place and size hold, and its key. Both let go when the play ends.
     gun: Option<(Rectangle, Arc<[u32]>)>,
     gun_drawn: u64,
+    body: Option<(u64, Pixmap)>,
 }
 
 /// The edge arc at `q` (face dots from the middle), the edge turned `rot`, the cylinder
@@ -438,23 +440,33 @@ impl<M> Face<M> {
         let w = b.width.round().max(1.0);
         let (fx, fy) = (b.x.round(), b.y.round());
         let s = w / (2.0 * E);
-        // A mm of the gun: the face's cylinder across is the real one's.
-        let k = s * (RING + GROWN) * CR / (revolver::CYLINDER_WIDE / 2.0);
+        // A mm of the gun: the wheel's bumps reach the model's cylinder's round.
+        let k = s * (RING + GROWN) * CR / revolver::radius();
         let middle = (fx + w / 2.0, fy + w / 2.0);
-        let [_, t, _, bottom] = revolver::room(&Pose::new(solid::STILL, k, middle));
+        let [_, t, _, bottom] = revolver::room(&Pose::new(revolver::sights(), k, middle));
         let (l, r) = (fx, fx + w);
         let t = t.min(fy).max(area.y).floor();
         let bottom = bottom.max(fy + w).min(area.y + area.height).ceil();
         let at = Rectangle::new(Point::new(l, t), Size::new(r - l, (bottom - t).max(1.0)));
         let fade = st.fade.value(st.now);
-        let key = solid::hash((st.drawn, fade.to_bits(), [at.x, at.y, at.width, at.height].map(f32::to_bits)));
+        let c = &self.c;
+        let o = (middle.0 - l, middle.1 - t);
+        let pose = Pose::new(revolver::sights(), k, o);
+        // The gun alone, painted only when its place, size or colours change (a paint takes
+        // ~17 ms at the browser's column, too long for every picture of the fade).
+        let tones = [c.on_primary_container, c.primary, c.inverse_primary, c.primary_container, c.on_primary, c.on_primary_fixed].map(|c| c.into_rgba8());
+        let body = solid::hash((tones, [at.width, at.height, k, o.0, o.1].map(f32::to_bits)));
+        if st.body.as_ref().is_none_or(|(key, _)| *key != body) {
+            st.body = revolver::paint(&pose, (at.width as u32, at.height as u32), c).map(|px| (body, px));
+        }
+        let key = solid::hash((st.drawn, body, fade.to_bits(), [at.x, at.y].map(f32::to_bits)));
         if key != st.gun_drawn || st.gun.is_none() {
             let mut px = Pixmap::new(at.width as u32, at.height as u32)?;
-            let o = (middle.0 - l, middle.1 - t);
             let ring = st.ring.value(st.now);
-            let colours = (self.c.primary, self.c.on_primary);
-            let plate = PLATE * revolver::CYLINDER_WIDE / 2.0 / (RING + GROWN);
-            revolver::draw(&mut px, &Pose::new(solid::STILL, k, o), fade, colours, plate, |px| self.paint(px, st, ring, Transform::from_row(s, 0.0, 0.0, s, o.0, o.1), s));
+            let plate = PLATE * revolver::radius() / (RING + GROWN);
+            let (_, gun) = st.body.take()?;
+            revolver::draw(&mut px, &gun, &pose, fade, c, plate, |px| self.paint(px, st, ring, Transform::from_row(s, 0.0, 0.0, s, o.0, o.1), s));
+            st.body = Some((body, gun));
             st.gun_drawn = key;
             st.gun = Some((at, solid::pixels(&px)));
         }
@@ -563,6 +575,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Face<M> {
             fade: Tween::new(0.0, EFFECTS_SLOW),
             gun: None,
             gun_drawn: 0,
+            body: None,
         })
     }
 
@@ -675,7 +688,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Face<M> {
         {
             s.fade.go(0.0, now);
             if !s.fade.moving(now) {
-                s.play = None;
+                (s.play, s.gun, s.body) = (None, None, None);
             }
         }
         // The cylinder's picture, painted again only when something on it changed.
@@ -883,11 +896,24 @@ mod tests {
         // The model alone, turned: its left side, and three-quarters from behind.
         for (name, m) in [("side", solid::about([0.0, 1.0, 0.0], -std::f32::consts::FRAC_PI_2)), ("turned", solid::mul(solid::about([1.0, 0.0, 0.0], 0.35), solid::about([0.0, 1.0, 0.0], -0.9)))] {
             let (w, h) = (900, 700);
-            let mut px = Pixmap::new(w, h).expect("a picture");
-            let pose = Pose::new(m, 2.4, (w as f32 / 2.0, h as f32 / 2.0 - 60.0));
-            revolver::draw(&mut px, &pose, 1.0, (face.c.primary, face.c.on_primary), 6.0, |_| {});
+            let pose = Pose::new(m, 1.8, (w as f32 / 2.0 - 120.0, h as f32 / 2.0 - 60.0));
+            let px = revolver::paint(&pose, (w, h), &face.c).expect("a picture");
             save(name, &solid::pixels(&px), w, h);
         }
+        // The time a paint of the gun takes at the column's size, and a picture of its fade.
+        let area = Rectangle::new(Point::ORIGIN, Size::new(236.0, 900.0));
+        let timed = |f: &mut dyn FnMut(usize)| {
+            let started = std::time::Instant::now();
+            (0..20).for_each(&mut *f);
+            started.elapsed().as_secs_f64() * 1000.0 / 20.0
+        };
+        let pose = Pose::new(revolver::sights(), 3.6, (118.0, 126.0));
+        let paint = timed(&mut |_| drop(revolver::paint(&pose, (at.width as u32, at.height as u32), &face.c)));
+        let fade = timed(&mut |n| {
+            st.fade.set(1.0 - n as f32 / 100.0);
+            face.gun(st, b, area);
+        });
+        eprintln!("the gun at {} x {}: {paint:.2} ms a paint, {fade:.2} ms a picture of the fade", at.width, at.height);
     }
 
     #[test]
