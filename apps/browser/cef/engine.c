@@ -15,7 +15,6 @@
 #include <stdlib.h>
 #include <time.h>
 #include <string.h>
-#include <sys/prctl.h>
 #include "include/cef_api_hash.h"
 #include "include/capi/cef_app_capi.h"
 #include "include/capi/cef_browser_capi.h"
@@ -30,9 +29,6 @@
 #include "include/capi/cef_image_capi.h"
 #include "include/capi/cef_request_handler_capi.h"
 #include "include/capi/cef_values_capi.h"
-#include "include/capi/cef_render_process_handler_capi.h"
-#include "include/capi/cef_process_message_capi.h"
-#include "include/capi/cef_v8_capi.h"
 
 // Answered by src/engine.rs.
 extern void mp_ready(void);
@@ -48,7 +44,6 @@ extern void mp_closed(int id);
 extern void mp_open(int from, const char *url, int shown);
 extern void mp_logo(int id, const void *rgba, int width, int height);
 extern void mp_sound(int id, const char *frame, int on);
-extern void mp_renderer(int id, int client);
 extern void mp_loading(int id, double share);
 
 // Our objects live as long as the program: reference counts are not kept.
@@ -436,73 +431,6 @@ static void CEF_CALLBACK switches(cef_app_t *self, const cef_string_t *type, cef
     cef_string_clear(&value);
 }
 
-// ---- which processes draw a tab (its numbers in the tab card, `src/meter.rs`) ----------
-// Chromium's sandbox gives a page's process process numbers of its own, so each page process
-// tells the browser the browser's number for it, its `--renderer-client-id`, and takes the
-// name `page <number>`, which the app reads from outside (`/proc/<pid>/comm`). Its command
-// line can't tell: a page process is a copy of the zygote and keeps the zygote's (measured
-// 2026-12-08: `--type=zygote`, no number, every one named `mp-browser`). Said as each frame's
-// script starts (a frame from another site runs in a process of its own), on the process's
-// main thread, whose name is the process's; the sandbox lets `PR_SET_NAME` through (Chromium
-// names its own threads with it). CEF's C API: a callback owns a reference to
-// each object it is handed (release it), and an object handed to a call goes with our
-// reference (CEF's `cpptoc_ref_counted.h` Wrap / Unwrap, read 2026-12-08).
-static const char *RENDERER = "mp-renderer";
-static cef_render_process_handler_t renderer;
-static void CEF_CALLBACK context_made(cef_render_process_handler_t *self, cef_browser_t *b, cef_frame_t *f,
-                                      cef_v8_context_t *ctx) {
-    (void)self;
-    cef_command_line_t *line = cef_command_line_get_global();
-    cef_string_t name = {0};
-    set(&name, "renderer-client-id");
-    cef_string_userfree_t v = line ? line->get_switch_value(line, &name) : NULL;
-    int client = 0;
-    if (v) {
-        cef_string_utf8_t t = {0};
-        cef_string_utf16_to_utf8(v->str, v->length, &t);
-        client = t.str ? atoi(t.str) : 0;
-        cef_string_utf8_clear(&t);
-        cef_string_userfree_free(v);
-    }
-    if (line) line->base.release(&line->base);
-    if (client > 0) {
-        char me[16];
-        snprintf(me, sizeof me, "page %d", client);  // 15 letters at most, the kernel's limit
-        prctl(PR_SET_NAME, me);
-        set(&name, RENDERER);
-        cef_process_message_t *m = cef_process_message_create(&name);
-        cef_list_value_t *args = m->get_argument_list(m);
-        args->set_int(args, 0, client);
-        args->base.release(&args->base);
-        f->send_process_message(f, PID_BROWSER, m);  // m goes with the call
-    }
-    cef_string_clear(&name);
-    let_go(ctx);
-    let_go(f);
-    let_go(b);
-}
-static cef_render_process_handler_t *CEF_CALLBACK get_renderer(cef_app_t *self) { (void)self; return &renderer; }
-// The browser process hears it.
-static int CEF_CALLBACK heard(cef_client_t *self, cef_browser_t *b, cef_frame_t *f, cef_process_id_t from,
-                              cef_process_message_t *m) {
-    (void)self; (void)from;
-    cef_string_userfree_t n = m->get_name(m);
-    cef_string_utf8_t t = {0};
-    if (n) cef_string_utf16_to_utf8(n->str, n->length, &t);
-    int ours = t.str && strcmp(t.str, RENDERER) == 0;
-    if (ours) {
-        cef_list_value_t *args = m->get_argument_list(m);
-        mp_renderer(id_of(b), args->get_int(args, 0));
-        args->base.release(&args->base);
-    }
-    cef_string_utf8_clear(&t);
-    if (n) cef_string_userfree_free(n);
-    let_go(m);
-    let_go(f);
-    let_go(b);
-    return ours;
-}
-
 // A helper process (the page's, the card's...) runs here and ends; -1 = we are the browser.
 // No stack guard (CEF marks its own CefExecuteProcess the same, cef_app.h): the helpers
 // split off with a new guard value (`--change-stack-guard-on-fork`) and end by returning
@@ -512,9 +440,6 @@ __attribute__((no_stack_protector)) int engine_helper(int argc, char **argv) {
     base(&app.base, sizeof app);
     app.get_browser_process_handler = get_process;
     app.on_before_command_line_processing = switches;
-    base(&renderer.base, sizeof renderer);
-    renderer.on_context_created = context_made;
-    app.get_render_process_handler = get_renderer;
     cef_main_args_t args = { argc, argv };
     return cef_execute_process(&args, &app, NULL);
 }
@@ -535,7 +460,6 @@ int engine_start(int argc, char **argv, const char *folder, int fps, int is_dark
     client.get_display_handler = get_display;
     client.get_life_span_handler = get_life;
     client.get_request_handler = get_requests;
-    client.on_process_message_received = heard;
     base(&requests.base, sizeof requests);
     requests.on_open_urlfrom_tab = open_from_tab;
     base(&render.base, sizeof render);

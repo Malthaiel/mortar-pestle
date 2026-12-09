@@ -1,5 +1,4 @@
 Icons: Boxicons v3 Filled (free set), copied from the File Explorer's and mp-ui's assets.
-The tab menu (M&P Browser step 3): pin / pin-slash-alt (Pin, Unpin), x (Close).
-The tab card's numbers (his ask 2026-12-08): chip (memory), tachometer (processor), moon (minutes to sleep), volume-full (playing sound), from the earlier Windows app's `web/src/assets/icons/filled/`.
-The tab card's watch face (his picks 2026-12-08): pin (pin this tab), moon (sleep the other tabs), volume-mute (mute), plus-circle / minus-circle (zoom, the File Explorer's), link (copy the address); round its edge chip (memory), tachometer (processor), loader-lines (page loading), bolt (tabs awake); tabs (tabs open, the pill).
+The tab's right-click menu (M&P Browser step 3; Apple Look step 3, his picks 2026-12-09, the watch face's tools moved in): pin / pin-slash-alt (Pin Tab, Unpin Tab), volume-mute / volume-full (Mute Tab, Unmute Tab; volume-full is also a playing tab's speaker, from the earlier Windows app's `web/src/assets/icons/filled/`), link (Copy Address), plus-circle / minus-circle (Zoom In, Zoom Out, the File Explorer's), moon (Sleep Other Tabs), x (Close Tab).
+The column's New tab row: plus (Boxicons v3 Filled `bx-plus`, the same drawing as @boxicons/core 3.0.0's `svg/filled/bx-plus.svg`).
 Site logos (his asks 2026-12-08) are not here: `brands/fetch.sh` fetches Boxicons' brands (@boxicons/core 3.0.0, MIT) and Simple Icons (16.40.0, CC0; the logos stay their owners' trademarks) into `brands/out/`, built in by `build.rs`.

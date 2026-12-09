@@ -9,18 +9,17 @@
 //! The window leaves the card see-through (`Hole`) and the page is a surface under it
 //! (`page`), so the address box draws over the page. Every engine detail lives in
 //! `engine` (the seam). Step 3: many tabs (`tabs`), one page each while awake; pinned
-//! ones as logo buttons over the rest; Ctrl+T / W / Shift+T / Tab / 1-9 / S, a middle
-//! click closes, a right click pins or closes. Over them the watch face (`mp_ui::face`,
-//! Side List Look plan, his picks 2026-12-08): the shown tab's less-common tools on its
-//! ring, what the browser costs round its edge.
+//! ones as grey squares over the rest; Ctrl+T / W / Shift+T / Tab / 1-9 / S, a middle
+//! click closes, a right click opens the tab's menu. The column is Apple's side list
+//! (Apple Look step 3, his picks 2026-12-09): the tabs as `rail::item` rows, the pick on
+//! a quiet grey patch, a faint New tab row; the tab's tools (pin, mute, zoom, copy its
+//! address, sleep the others, close) in its right-click menu.
 mod brands;
 mod engine;
 mod keys;
-mod meter;
 mod page;
 mod tabs;
 
-use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -28,24 +27,32 @@ use iced::keyboard::{self, Key, key::Named};
 use iced::mouse::{self, Button};
 use iced::widget::{Id, canvas, column, container, image, mouse_area, operation, row, space, stack, text};
 use iced::window::raw_window_handle::{RawDisplayHandle, RawWindowHandle};
-use iced::{Alignment, Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Subscription, Task, Theme, Vector, window};
-use mp_ui::bar::{self, Bar};
+use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Subscription, Task, Theme, Vector, window};
 use mp_ui::colours::{self, Colours};
 use mp_ui::drag::{self, Reorder};
 use mp_ui::drop::{self, Item};
 use mp_ui::icon::Pair;
 use mp_ui::measured::measured;
 use mp_ui::pic;
-use mp_ui::style::{BODY, CORNER_MEDIUM, ICON_LG, ICON_SM, SECTION_CORNER, SECTION_GAP, SMALL, SPACE_50, SPACE_100};
+use mp_ui::style::{BODY, ICON, SECTION_CORNER, SECTION_GAP, apple};
 use mp_ui::{FONT_TTF, REGULAR};
-use mp_ui::{ask, drawer, face, rail, scroll, search, see, words};
+use mp_ui::{ask, drawer, rail, scroll, search, see};
 use tabs::{Tab, Tabs};
 
-/// Search's column of tabs (`Metrics.side`, `driceroland/Search` `Design.swift`) at its
-/// narrowest; wider when a tab's numbers need it (`side_width`, his pick 2026-12-08).
-const SIDE: f32 = 232.0;
-/// Pinned tabs a row: 40 buttons and more, 2 apart, filling the card's inside.
-const PINS: usize = 5;
+/// The tabs' column: Apple's side list row's width (the sheet's `Item with Icon` content,
+/// 180 of its 200 side list; Apple wins over Search's 232, his rule).
+const SIDE: f32 = 180.0;
+/// Pinned tabs (Search's `PinSquare` / `pinCells`, `Side.swift`: Apple's kit has none): at
+/// most `PINS` a row, `PIN_GAP` apart (rows too, and under them), `PIN_TALL` tall at most
+/// (no taller than wide), corners `PIN_CORNER` and the logo `PIN_LOGO` at that height.
+const PINS: usize = 4;
+const PIN_GAP: f32 = 4.0;
+const PIN_TALL: f32 = 34.0;
+const PIN_CORNER: f32 = 9.0;
+const PIN_LOGO: u32 = 16;
+/// A resting pinned square's grey: Apple's Fills Quaternary (the shown one takes the
+/// rows' patch, Fills Primary).
+const PIN_FILL: f32 = 0.03;
 /// How often the tabs are checked for sleep (the engine wakes us at least once a second).
 const NAP_CHECK: Duration = Duration::from_secs(30);
 /// Search's address field, "in both the places it shows up" (`Metrics.fieldWidth`).
@@ -135,7 +142,7 @@ struct Browser {
     folded: bool,
     /// A tab's right-click menu: the tab and where it opened.
     menu: Option<(usize, Point)>,
-    menu_pictures: [Pair; 3],
+    pictures: Pictures,
     /// When the tabs were last checked for sleep.
     nap_checked: Instant,
     cursor: engine::Cursor,
@@ -158,39 +165,38 @@ struct Browser {
     /// The page's main scroll shown with every list's bar (his pick 2026-12-07), Chromium's
     /// own hidden; how far down and how long live on the shown tab.
     bar: scroll::Bar,
-    /// What the tabs cost (`meter`): the processes drawing each page (the engine's numbers
-    /// for them), and each awake page's memory and share of the processor at the last reading.
-    meter: meter::Meter,
-    renderers: HashMap<engine::Id, HashSet<i32>>,
-    stats: HashMap<engine::Id, (u64, f32)>,
-    /// A tab's numbers' pictures (memory, processor, minutes to sleep) and the speaker.
-    stat_pictures: [Pair; 4],
 }
 
-/// A tab's numbers' pictures, in its second line's ink (`rail::ink`; a bare row's words never light).
-fn stat_pictures(c: &Colours) -> [Pair; 4] {
-    [pic!("bx-chip"), pic!("bx-tachometer"), pic!("bx-moon"), pic!("bx-volume-full")].map(|d| Pair::new(d, ICON_SM, rail::ink(false, c).1, rail::ink(false, c).1))
+/// The column's and the tab menu's pictures; each part tints its own (`Pair::tinted`).
+struct Pictures {
+    pin: Pair,
+    unpin: Pair,
+    mute: Pair,
+    unmute: Pair,
+    copy: Pair,
+    bigger: Pair,
+    smaller: Pair,
+    sleep: Pair,
+    close: Pair,
+    plus: Pair,
 }
 
-/// Each number's slot: as wide as the widest its format writes (so the numbers never shift),
-/// memory, processor, minutes to sleep.
-fn slots() -> [f32; 3] {
-    static SLOTS: std::sync::OnceLock<[f32; 3]> = std::sync::OnceLock::new();
-    *SLOTS.get_or_init(|| {
-        let sizes = (0..1000).map(|m| format!("{m}M")).chain((10..100).map(|g| format!("{}.{}G", g / 10, g % 10))).chain((10..1000).map(|g| format!("{g}G")));
-        let all: [Box<dyn Iterator<Item = String>>; 3] = [Box::new(sizes), Box::new((0..=100).map(|p| format!("{p}%"))), Box::new((0..=10).map(|m| format!("{m}m")))];
-        all.map(|set| words::width(&face::widest(set), SMALL).ceil())
-    })
-}
-
-/// A tab's numbers' line at its widest: each picture, 4, its slot; 8 between.
-fn stats_width() -> f32 {
-    slots().iter().map(|w| ICON_SM as f32 + SPACE_50 + w).sum::<f32>() + 2.0 * SPACE_100
-}
-
-/// The tabs' column: Search's width, or wider to fit a row with its numbers.
-fn side_width() -> f32 {
-    SIDE.max(rail::width_for(stats_width())).ceil()
+impl Pictures {
+    fn new() -> Self {
+        let p = |data| Pair::kept(data, ICON, Color::BLACK, Color::BLACK);
+        Pictures {
+            pin: p(pic!("bx-pin")),
+            unpin: p(pic!("bx-pin-slash-alt")),
+            mute: p(pic!("bx-volume-mute")),
+            unmute: p(pic!("bx-volume-full")),
+            copy: p(pic!("bx-link")),
+            bigger: p(pic!("bx-plus-circle")),
+            smaller: p(pic!("bx-minus-circle")),
+            sleep: p(pic!("bx-moon")),
+            close: p(pic!("bx-x")),
+            plus: p(pic!("bx-plus")),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -209,19 +215,21 @@ enum Message {
     Closed,
     /// A tab pressed: it shows.
     Pick(usize),
-    /// A tab middle-clicked, or Close in its menu.
+    /// A tab middle-clicked, or Close Tab in its menu.
     Close(usize),
     Menu(Option<usize>),
     Pin(usize, bool),
+    /// The New tab row pressed.
+    NewTab,
     /// A tab held to drag (the lifted copy draws it), then dropped at a new place.
     Lifted,
     Moved(usize, usize),
-    /// The watch face's tools: every other tab to sleep, the shown tab's sound off or on,
-    /// its zoom a step bigger (`true`) or smaller, its address copied.
-    SleepOthers,
-    Mute,
-    Zoom(bool),
-    Copy,
+    /// A tab's menu: every other tab to sleep, its sound off or on, its zoom a step bigger
+    /// (`true`) or smaller, its address copied.
+    SleepOthers(usize),
+    Mute(usize),
+    Zoom(usize, bool),
+    Copy(usize),
 }
 
 impl Browser {
@@ -241,8 +249,7 @@ impl Browser {
             ready: false,
             folded: false,
             menu: None,
-            // As Files' menus' (a drop row tints its own picture).
-            menu_pictures: [pic!("bx-pin"), pic!("bx-pin-slash-alt"), pic!("bx-x")].map(|data| Pair::new(data, mp_ui::style::ICON, c.on_surface, c.on_surface)),
+            pictures: Pictures::new(),
             nap_checked: Instant::now(),
             cursor: engine::Cursor::Arrow,
             glass: search::glass(&c),
@@ -256,10 +263,6 @@ impl Browser {
             gliding: false,
             wheel_at: Point::ORIGIN,
             bar: scroll::Bar::default(),
-            meter: meter::Meter::default(),
-            renderers: HashMap::new(),
-            stats: HashMap::new(),
-            stat_pictures: stat_pictures(&c),
         };
         (state, open.map(Message::Opened))
     }
@@ -336,10 +339,7 @@ impl Browser {
                     Some(i) => self.pick(i),
                     None => Task::none(),
                 }),
-                "t" => {
-                    let i = self.tabs.insert(n, Tab::new(""));
-                    Some(self.pick(i))
-                }
+                "t" => Some(self.update(Message::NewTab)),
                 "w" => Some(self.close(self.tabs.shown)),
                 "s" => {
                     self.folded = !self.folded;
@@ -362,6 +362,12 @@ impl Browser {
         self.sleep(self.tabs.sleepy(now, tabs::SLEEP));
     }
 
+    /// The tabs "Sleep Other Tabs" on tab `i`'s menu puts to sleep: every awake quiet one
+    /// but it (and the shown one, which never sleeps).
+    fn others(&self, i: usize) -> Vec<usize> {
+        self.tabs.sleepy(Instant::now(), Duration::ZERO).into_iter().filter(|&k| k != i).collect()
+    }
+
     /// Tabs `which` sleep: their pages close, their places stay.
     fn sleep(&mut self, which: Vec<usize>) {
         for i in which {
@@ -371,18 +377,6 @@ impl Browser {
                 tab.sound.clear();
             }
         }
-    }
-
-    /// Reads what the awake tabs cost, every `meter::EVERY`, while the card shows.
-    fn measure(&mut self) {
-        let now = Instant::now();
-        if self.folded || !self.meter.due(now) {
-            return;
-        }
-        self.meter.read(now);
-        let awake: HashSet<engine::Id> = self.tabs.list.iter().filter_map(|t| t.id).collect();
-        self.renderers.retain(|id, _| awake.contains(id));
-        self.stats = self.renderers.iter().filter_map(|(id, clients)| Some((*id, self.meter.of(clients)?))).collect();
     }
 
     /// What a page told us.
@@ -449,9 +443,6 @@ impl Browser {
                     self.tabs.list[i].loading = share;
                 }
             }
-            E::Renderer { id, client } => {
-                self.renderers.entry(id).or_default().insert(client);
-            }
             E::Cursor(c) => self.cursor = c,
             E::Scrolled { y, full } => {
                 let tab = self.tabs.shown_mut();
@@ -502,33 +493,51 @@ impl Browser {
             Message::Work => {
                 let tasks: Vec<_> = engine::work().into_iter().map(|e| self.heard(e)).collect();
                 self.naps();
-                self.measure();
                 return Task::batch(tasks);
             }
             Message::Pick(i) => return self.pick(i),
-            Message::Close(i) => return self.close(i),
+            Message::Close(i) => {
+                self.menu = None;
+                return self.close(i);
+            }
             Message::Menu(on) => self.menu = on.map(|i| (i, self.pointer)),
+            Message::NewTab => {
+                let i = self.tabs.insert(self.tabs.list.len(), Tab::new(""));
+                return self.pick(i);
+            }
+            // The menu's tools act on the tab it opened on (gone by now: nothing), then it shuts.
             Message::Pin(i, on) => {
+                self.menu = None;
                 if i < self.tabs.list.len() {
                     self.tabs.pin(i, on);
                     self.save();
                 }
-                self.menu = None;
             }
-            Message::SleepOthers => self.sleep(self.tabs.sleepy(Instant::now(), Duration::ZERO)),
-            Message::Mute => {
-                let tab = self.tabs.shown_mut();
-                tab.muted = !tab.muted;
-                if let Some(id) = tab.id {
-                    engine::mute(id, tab.muted);
+            Message::SleepOthers(i) => {
+                self.menu = None;
+                self.sleep(self.others(i));
+            }
+            Message::Mute(i) => {
+                self.menu = None;
+                if let Some(tab) = self.tabs.list.get_mut(i) {
+                    tab.muted = !tab.muted;
+                    if let Some(id) = tab.id {
+                        engine::mute(id, tab.muted);
+                    }
                 }
             }
-            Message::Zoom(bigger) => {
-                if let Some(id) = self.tabs.shown().id {
+            Message::Zoom(i, bigger) => {
+                self.menu = None;
+                if let Some(id) = self.tabs.list.get(i).and_then(|t| t.id) {
                     engine::zoom(id, bigger);
                 }
             }
-            Message::Copy => return iced::clipboard::write(self.tabs.shown().address.clone()),
+            Message::Copy(i) => {
+                self.menu = None;
+                if let Some(tab) = self.tabs.list.get(i) {
+                    return iced::clipboard::write(tab.address.clone());
+                }
+            }
             Message::Lifted => {}
             Message::Moved(from, to) => {
                 let pins = self.tabs.pins();
@@ -556,7 +565,6 @@ impl Browser {
             Message::Colours => {
                 self.colours = see::window(colours::load());
                 self.glass = search::glass(&self.colours);
-                self.stat_pictures = stat_pictures(&self.colours);
                 engine::dark(self.colours.dark);
             }
             Message::Input(event, captured) => return self.input(event, captured),
@@ -741,131 +749,104 @@ impl Browser {
                     .center_y(Length::Fixed(over.y + over.height)),
             );
         }
-        if let Some((i, at)) = self.menu {
-            let p = &self.menu_pictures;
-            let pinned = self.tabs.list.get(i).is_some_and(|t| t.pinned);
-            let entry = |icon: &Pair, label, pick| Item::Row(drop::Row { icon: icon.clone(), label, after: None, picked: false, pick });
-            let pin = if pinned { entry(&p[1], "Unpin", Message::Pin(i, false)) } else { entry(&p[0], "Pin", Message::Pin(i, true)) };
+        if let Some((i, at)) = self.menu.filter(|(i, _)| *i < self.tabs.list.len()) {
             let over = self.card.unwrap_or_default();
             let window = Size::new(over.x + over.width + drawer::PAD, over.y + over.height + drawer::PAD);
-            layers = layers.push(drop::layer(vec![pin, entry(&p[2], "Close", Message::Close(i))], None, c, at, window, Message::Menu(None)));
+            layers = layers.push(drop::layer(self.menu_items(i), None, c, at, window, Message::Menu(None)));
         }
         layers.into()
     }
 
-    /// A tab's site logo in one colour (`brands`), in its circle's ink (the pick's `primary`
-    /// one too); a pinned square tints it its own way. Drawn once and kept (`Pair::kept`).
+    /// Tab `i`'s right-click menu (his picks 2026-12-09: the watch face's tools moved here).
+    /// One that can't act now is left out, Apple's rule for right-click menus (the HIG's
+    /// Context menus): zoom on an asleep tab or at Chromium's end, Copy Address on a new tab,
+    /// Sleep Other Tabs with none to sleep.
+    fn menu_items(&self, i: usize) -> Vec<Item<'_, Message>> {
+        let (p, t) = (&self.pictures, &self.tabs.list[i]);
+        let entry = |icon: &Pair, label, pick| Item::Row(drop::Row { icon: icon.clone(), label, after: None, picked: false, pick });
+        let mut items = vec![
+            if t.pinned { entry(&p.unpin, "Unpin Tab", Message::Pin(i, false)) } else { entry(&p.pin, "Pin Tab", Message::Pin(i, true)) },
+            if t.muted { entry(&p.unmute, "Unmute Tab", Message::Mute(i)) } else { entry(&p.mute, "Mute Tab", Message::Mute(i)) },
+        ];
+        if !t.blank() {
+            items.push(entry(&p.copy, "Copy Address", Message::Copy(i)));
+        }
+        for (bigger, icon, label) in [(true, &p.bigger, "Zoom In"), (false, &p.smaller, "Zoom Out")] {
+            if t.id.is_some_and(|id| engine::can_zoom(id, bigger)) {
+                items.push(entry(icon, label, Message::Zoom(i, bigger)));
+            }
+        }
+        items.push(Item::Section);
+        if !self.others(i).is_empty() {
+            items.push(entry(&p.sleep, "Sleep Other Tabs", Message::SleepOthers(i)));
+        }
+        items.push(entry(&p.close, "Close Tab", Message::Close(i)));
+        items
+    }
+
+    /// A tab's site logo in one colour (`brands`), `size`, in the words' ink; drawn once and
+    /// kept (`Pair::kept`).
     /// shortcut: the kept store empties past 256 pictures (about 60 different sites open);
     /// give the browser its own store if that many show.
-    fn brand(&self, t: &Tab) -> Option<Pair> {
-        let c = &self.colours;
-        brands::find(&t.address).map(|data| Pair::kept(data, ICON_LG, rail::picture_ink(false, c), rail::picture_ink(true, c)))
+    fn brand(&self, t: &Tab, size: u32) -> Option<image::Handle> {
+        brands::find(&t.address).map(|data| Pair::kept(data, size, self.colours.on_surface, self.colours.on_surface).get(false))
     }
 
-    /// The shown tab's tools on the watch face's ring (his picks 2026-12-08): pin it (lit
-    /// while pinned), sleep the other tabs (greyed when none can), its sound off (lit while
-    /// off), zoom in and out (greyed at Chromium's ends), copy its address (greyed on a new tab).
-    fn tools(&self) -> Vec<face::Tool<Message>> {
-        let (i, shown) = (self.tabs.shown, self.tabs.shown());
-        let zoom = |bigger| shown.id.filter(|id| engine::can_zoom(*id, bigger)).map(|_| Message::Zoom(bigger));
-        let tool = |mark, lit, on| face::Tool { mark, lit, on };
-        vec![
-            tool(pic!("bx-pin"), shown.pinned, Some(Message::Pin(i, !shown.pinned))),
-            tool(pic!("bx-moon"), false, (!self.tabs.sleepy(Instant::now(), Duration::ZERO).is_empty()).then_some(Message::SleepOthers)),
-            tool(pic!("bx-volume-mute"), shown.muted, Some(Message::Mute)),
-            tool(pic!("bx-plus-circle"), false, zoom(true)),
-            tool(pic!("bx-minus-circle"), false, zoom(false)),
-            tool(pic!("bx-link"), false, (!shown.blank()).then_some(Message::Copy)),
-        ]
+    /// A tab's picture at `size`: its site's logo in one colour, else its own logo, else its
+    /// letter (till one comes).
+    fn picture(&self, t: &Tab, size: u32) -> Element<'_, Message> {
+        match self.brand(t, size).or_else(|| t.logo.clone()) {
+            Some(logo) => image(logo).width(size as f32).height(size as f32).into(),
+            None => text(t.letter().to_uppercase().to_string()).size(apple::BODY.size).font(apple::BODY.font()).color(self.colours.on_surface).into(),
+        }
     }
 
-    /// The watch face's edge (his picks 2026-12-08): the browser's memory (its share of what
-    /// every program uses), its processor, the shown page's loading, the tabs awake of all;
-    /// one not read yet greyed.
-    fn dial(&self) -> face::Face<Message> {
-        let gauge = |mark, read: Option<(f32, String)>| {
-            let (share, words) = read.map_or((None, "-".to_string()), |(s, w)| (Some(s), w));
-            face::Gauge { mark, share, words }
-        };
-        let all = self.meter.all();
-        let (n, loading) = (self.tabs.list.len(), self.tabs.shown().loading);
-        let awake = self.tabs.list.iter().filter(|t| t.id.is_some()).count();
-        let gauges = [
-            gauge(pic!("bx-chip"), all.map(|(m, of, _)| (of, meter::size(m)))),
-            gauge(pic!("bx-tachometer"), all.map(|(.., cpu)| (cpu, meter::percent(cpu)))),
-            gauge(pic!("bx-loader-lines"), Some((loading, meter::percent(loading)))),
-            gauge(pic!("bx-bolt"), Some((awake as f32 / n as f32, format!("{awake}/{n}")))),
-        ];
-        face::face(self.tools(), gauges, self.colours)
-    }
-
-    /// The tabs' card: the watch face on top, then the pinned tabs as logo buttons
-    /// (Material's icon buttons, a bar a row), then the rest as Settings' side list rows,
-    /// held and dragged into order.
+    /// The tabs' column (Apple Look step 3, his picks 2026-12-09): the pinned tabs as grey
+    /// squares, then every other tab as Apple's side row (`rail::item`), held and dragged
+    /// into order, the pick on the quiet patch, a playing tab's speaker at its end; under
+    /// the last, the faint New tab row.
     fn side(&self) -> Element<'_, Message> {
         let c = self.colours;
         let (pins, shown) = (self.tabs.pins(), self.tabs.shown);
-        let mut parts = column![].spacing(SECTION_GAP);
+        let mut parts = column![].spacing(PIN_GAP);
         if pins > 0 {
-            let bars = self.tabs.list[..pins].chunks(PINS).enumerate().map(|(r, line)| {
-                let items = line
-                    .iter()
-                    .enumerate()
-                    .map(|(k, t)| {
-                        let i = r * PINS + k;
-                        let item = match (self.brand(t), &t.logo) {
-                            (Some(pair), _) => bar::picture(&pair, Some(Message::Pick(i))),
-                            (None, Some(logo)) => bar::logo(logo.clone(), Some(Message::Pick(i))),
-                            (None, None) => bar::words(t.letter().to_uppercase().to_string(), Some(Message::Pick(i))),
-                        };
-                        item.wrap(move |face| mouse_area(face).on_middle_press(Message::Close(i)).on_right_press(Message::Menu(Some(i))).into())
-                    })
-                    .collect();
-                Bar::new(items, shown.checked_sub(r * PINS).filter(|&k| k < line.len()), &c).across().into()
+            // A lone row keeps 3 places (Search's `pinCells`), so one or two squares stay small.
+            let places = if pins <= PINS { pins.max(3.min(PINS)) } else { PINS };
+            let wide = (SIDE - (places - 1) as f32 * PIN_GAP) / places as f32;
+            let tall = PIN_TALL.min(wide);
+            let corner = PIN_CORNER * tall / PIN_TALL;
+            let logo = (PIN_LOGO as f32 * tall / PIN_TALL).round() as u32;
+            let tile = mp_ui::paint::mix(c.surface, c.on_surface, PIN_FILL);
+            let lines = self.tabs.list[..pins].chunks(places).enumerate().map(|(r, line)| {
+                let squares = line.iter().enumerate().map(|(k, t)| {
+                    let i = r * places + k;
+                    let face = if i == shown { rail::patch(&c) } else { tile };
+                    let square = mp_ui::press::button(container(self.picture(t, logo)).center(tall), rail::look(face, corner, &c), Some(Message::Pick(i)));
+                    on_tab(container(square).width(wide).into(), i)
+                });
+                iced::widget::Row::with_children(squares).spacing(PIN_GAP).into()
             });
-            parts = parts.push(iced::widget::Column::with_children(bars).spacing(mp_ui::style::SPACE_25));
+            parts = parts.push(iced::widget::Column::with_children(lines).spacing(PIN_GAP));
         }
-        // A tab's row (Settings' side list rows, `rail`, his ask 2026-12-08): its logo (its letter
-        // till one comes) in the circle, its name, the speaker while it plays; an awake tab's
-        // numbers under it (memory, processor, minutes till it sleeps), an asleep one on one line.
-        let now = Instant::now();
+        let speaker = self.pictures.unmute.tinted(rail::PICTURE, c.on_surface_variant);
         let rows = self.tabs.list[pins..].iter().enumerate().map(|(k, t)| {
             let i = pins + k;
-            let lit = i == shown;
-            let picture: Element<'_, Message> = match (self.brand(t), &t.logo) {
-                (Some(pair), _) => image(pair.get(lit)).width(ICON_LG as f32).height(ICON_LG as f32).into(),
-                (None, Some(logo)) => image(logo.clone()).width(ICON_LG as f32).height(ICON_LG as f32).into(),
-                (None, None) => text(t.letter().to_uppercase().to_string()).size(BODY).color(rail::picture_ink(lit, &c)).into(),
-            };
-            let p = &self.stat_pictures;
-            let mark = |pair: &Pair| image(pair.get(false)).width(ICON_SM as f32).height(ICON_SM as f32);
-            let mut top = row![rail::name(t.name(), false, &c)].spacing(SPACE_50).align_y(Alignment::Center);
-            if !t.sound.is_empty() {
-                top = top.push(mark(&p[3]));
-            }
-            let second = t.id.map(|id| {
-                let stat = self.stats.get(&id);
-                let [w_mem, w_cpu, w_min] = slots();
-                let slot = |pair: &Pair, words: String, w: f32| row![mark(pair), container(rail::note(words, false, &c)).width(w)].spacing(SPACE_50).align_y(Alignment::Center);
-                let dash = || "-".to_string();
-                let mut line = row![slot(&p[0], stat.map_or_else(dash, |s| meter::size(s.0)), w_mem), slot(&p[1], stat.map_or_else(dash, |s| meter::percent(s.1)), w_cpu),].spacing(SPACE_100).align_y(Alignment::Center);
-                // Minutes till it sleeps: never for the shown one or one playing sound.
-                if !lit && t.sound.is_empty() {
-                    let left = tabs::SLEEP.saturating_sub(now.duration_since(t.left));
-                    line = line.push(slot(&p[2], format!("{}m", left.as_secs().div_ceil(60)), w_min));
-                }
-                Element::from(line)
-            });
-            // Bare on the frame, no face; the pick's circle accent (his tries 2026-12-08).
-            let face = rail::bare(picture, top, second, lit, Some(Message::Pick(i)), &c).shared();
-            mouse_area(face).on_middle_press(Message::Close(i)).on_right_press(Message::Menu(Some(i))).into()
+            let end = (!t.sound.is_empty()).then(|| image(speaker.clone()).width(rail::PICTURE as f32).height(rail::PICTURE as f32).into());
+            let row = rail::item(self.picture(t, rail::PICTURE), rail::label(t.name(), c.on_surface), end, i == shown, Some(Message::Pick(i)), &c).shared();
+            on_tab(row.into(), i)
         });
-        let list = Reorder::new(rows.collect()).spacing(rail::BETWEEN).lift(c.primary, CORNER_MEDIUM, drag::ROW_LEVEL).on_drag(|_| Message::Lifted, Message::Moved);
-        parts = parts.push(scroll::list(list, c).height(Length::Fill));
-        // Straight on the window's frame, no card (his ask 2026-12-08, every app's side list);
-        // the face fills the column's width, the window edge's gap under it (as in Files).
-        container(column![self.dial(), parts].spacing(drawer::PAD)).width(side_width()).height(Length::Fill).into()
+        let list = Reorder::new(rows.collect()).lift(rail::patch(&c), rail::CORNER, drag::ROW_LEVEL).on_drag(|_| Message::Lifted, Message::Moved);
+        let plus = image(self.pictures.plus.tinted(rail::PICTURE, rail::faint(&c))).width(rail::PICTURE as f32).height(rail::PICTURE as f32);
+        let new_tab = rail::item(plus, rail::label("New tab", rail::faint(&c)), None, false, Some(Message::NewTab), &c);
+        parts = parts.push(scroll::list(column![list, new_tab], c).height(Length::Fill));
+        // Straight on the window's frame, no card (his ask 2026-12-08, every app's side list).
+        container(parts).width(SIDE).height(Length::Fill).into()
     }
+}
+
+/// Tab `i`'s face: a middle click closes it, a right click opens its menu.
+fn on_tab(face: Element<'_, Message>, i: usize) -> Element<'_, Message> {
+    mouse_area(face).on_middle_press(Message::Close(i)).on_right_press(Message::Menu(Some(i))).into()
 }
 
 fn reload() -> Task<Message> {
