@@ -13,7 +13,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use iced::{Subscription, Task};
 
-use crate::{Message, Pop, Shell, calendar, right};
+use crate::{Message, Pop, Shell, calendar, right, sheet};
 
 /// Room for the slowest motion (`motion::SLOW` 492 ms, a full-size grow) to settle.
 const PACE: Duration = Duration::from_millis(1200);
@@ -112,27 +112,21 @@ impl Shell {
         let step = STEPS[n % STEPS.len()];
         eprintln!("mpdrive {:.1} {output} {step:?}", wall());
         self.drive = Some(n + 1);
-        let hover = |pop, on| Message::ButtonHover(strip, pop, on);
-        let swap = |from, to| vec![hover(from, false), hover(to, true)];
         let tab = self.right.as_ref().map(|p| Message::Right(right::Msg::Tab((p.tab + 1) % 3)));
         // The item nearest the left panel's day (60 days either way), to slide over to its
         // details page and back (Back saves only what changed: nothing; the month goes back
         // to the day it was opened from).
         let page = self.calendar.as_ref().and_then(|p| (0..60).flat_map(|n| [n, -n]).map(|n| calendar::plus(p.picked, n)).find_map(|day| self.calendar_file.on(day).first().map(|i| Message::Cal(calendar::Act::Open(i.at, day)))));
         let messages = match step {
-            Clock => vec![hover(Pop::Clock, true)],
-            Power => swap(Pop::Clock, Pop::Power),
-            Bluetooth => swap(Pop::Power, Pop::Bluetooth),
-            Sound => swap(Pop::Bluetooth, Pop::Sound),
-            Bell => swap(Pop::Sound, Pop::Bell),
-            ClockAgain => swap(Pop::Bell, Pop::Clock),
-            MenuShut => vec![hover(Pop::Clock, false)],
-            Music => vec![Message::MusicHover(strip, true)],
-            MusicShut => vec![Message::MusicHover(strip, false)],
+            Clock | ClockAgain => return self.drive_menu(strip, Some(Pop::Clock)),
+            Power => return self.drive_menu(strip, Some(Pop::Power)),
+            Bluetooth => return self.drive_menu(strip, Some(Pop::Bluetooth)),
+            Sound | SoundOverRight => return self.drive_menu(strip, Some(Pop::Sound)),
+            Bell => return self.drive_menu(strip, Some(Pop::Bell)),
+            MenuShut | SoundOverRightOff => return self.drive_menu(strip, None),
+            Music | MusicShut => vec![Message::MusicPress(strip)],
             Right => vec![Message::Zone(side, true)],
             RightTab | RightTabBack => tab.into_iter().collect(),
-            SoundOverRight => vec![hover(Pop::Sound, true)],
-            SoundOverRightOff => vec![hover(Pop::Sound, false)],
             RightShut => vec![Message::Zone(side, false)],
             Camera => vec![Message::Zone(corner, true)],
             CameraShut => vec![Message::Zone(corner, false)],
@@ -148,5 +142,17 @@ impl Shell {
         };
         let tasks: Vec<_> = messages.into_iter().map(|m| self.update(m)).collect();
         Task::batch(tasks)
+    }
+
+    /// Bar menu `pop` shown on the bar `strip`'s screen as a click shows it (`press`), from
+    /// another straight away, or shut (`None`), but with no click catcher: a made-up press
+    /// carries no press number niri grants a menu grab on, so the catcher would close at
+    /// once and shut the menu (`grab`, Apple Look step 11: a click opens the menus now).
+    fn drive_menu(&mut self, strip: iced::window::Id, pop: Option<Pop>) -> Task<Message> {
+        let Some(s) = self.screen(strip) else { return Task::none() };
+        s.opened = pop.is_some();
+        let Some(pop) = pop else { return Task::none() };
+        s.shown = pop;
+        sheet(s, true)
     }
 }

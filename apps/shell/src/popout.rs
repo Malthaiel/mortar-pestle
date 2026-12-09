@@ -40,9 +40,9 @@ use crate::colours::Colours;
 use crate::menu::{MenuEvent, Page, Reply};
 use crate::motion::{self, Tween};
 use crate::{side, style};
-use mp_ui::blob::{Frame, REST};
 use mp_ui::drawer::{PAD, placed};
 use mp_ui::drop::{card_room, paint_card};
+use mp_ui::shape::Frame;
 
 /// A page's content sits this far in from the menu card: the box's gap, then its padding.
 pub(crate) const INSET: f32 = PAD + style::PANEL_PAD;
@@ -652,7 +652,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
             let card = side_card(&s.frame) + o;
             let rest = card_room(side_card(&s.frame)) + o;
             let cursor = self.side_cursor(s, layout);
-            renderer.with_sheet(SIDE, rest, placed(rest, shown + o, Vector::new(l.slide, 0.0), rest.center(), REST), |r| {
+            renderer.with_sheet(SIDE, rest, placed(rest, shown + o, Vector::new(l.slide, 0.0)), |r| {
                 paint_card(r, card, &self.colours);
                 self.side_view.as_widget().draw(&tree.children[2], r, theme, style, child, cursor, &rest);
             });
@@ -665,7 +665,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
             let rest = notices_room(&s.frame) + o;
             let content = Rectangle { x: at.x, y: at.y, width: side::inside(), height: n.cards } + o;
             if let Some(shown) = rest.intersection(&all) {
-                renderer.with_sheet(NOTICES, rest, placed(rest, shown, Vector::ZERO, rest.center(), REST), |r| part.page.draw_in(&*n.page, r, content, rest, 1.0, now));
+                renderer.with_sheet(NOTICES, rest, placed(rest, shown, Vector::ZERO), |r| part.page.draw_in(&*n.page, r, content, rest, 1.0, now));
             }
         }
         // The tools' insides at rest, slid down by their slide.
@@ -675,14 +675,14 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
         {
             let child = layout.children().nth(1).expect("tools");
             let rest = child.bounds();
-            renderer.with_sheet(TOOLS, rest, placed(rest, l.shown + o, Vector::new(0.0, l.slide), rest.center(), REST), |r| self.tools_view.as_widget().draw(&tree.children[1], r, theme, style, child, cursor, &rest));
+            renderer.with_sheet(TOOLS, rest, placed(rest, l.shown + o, Vector::new(0.0, l.slide)), |r| self.tools_view.as_widget().draw(&tree.children[1], r, theme, style, child, cursor, &rest));
         }
         // The menu: its card, its box, its page, at rest.
         if let Some((card, page)) = s.card {
             let rest = card_room(card) + o;
             if let Some(shown) = rest.intersection(&all) {
                 let card = card + o;
-                renderer.with_sheet(MENU, rest, placed(rest, shown, Vector::ZERO, rest.center(), REST), |r| {
+                renderer.with_sheet(MENU, rest, placed(rest, shown, Vector::ZERO), |r| {
                     paint_card(r, card, &self.colours);
                     let (quad, face) = mp_ui::card::quad(card.shrink(PAD), 1.0, &self.colours);
                     r.fill_quad(quad, face);
@@ -693,7 +693,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
         // The layer over everything, never cut to a part, only while it holds a menu.
         if self.menu {
             let over_at = layout.children().next().expect("over");
-            renderer.with_sheet(OVER, all, placed(all, all, Vector::ZERO, all.center(), REST), |r| self.over.as_widget().draw(&tree.children[0], r, theme, style, over_at, cursor, &all));
+            renderer.with_sheet(OVER, all, placed(all, all, Vector::ZERO), |r| self.over.as_widget().draw(&tree.children[0], r, theme, style, over_at, cursor, &all));
         }
     }
 
@@ -743,7 +743,7 @@ mod tests {
 
     fn frame() -> Frame {
         let screen = Size::new(2560.0, 1440.0);
-        Frame { room: Rectangle { x: 8.0, y: style::BAR, width: screen.width - 16.0, height: screen.height - style::BAR - 8.0 }, radius: 25.0, screen }
+        Frame { room: Rectangle { x: 8.0, y: style::BAR, width: screen.width - 16.0, height: screen.height - style::BAR - 8.0 }, screen }
     }
 
     #[test]

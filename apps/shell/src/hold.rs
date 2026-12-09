@@ -1,8 +1,9 @@
-//! Why a panel grown out of the frame shows and holds the keys: ONE rule for the left
-//! panel (`calendar::Panel`), the right panel (`main.rs` `Panel`) and the music box
-//! (`music::Top`). They kept a copy each until 2026-11-24, and a fix to one never reached
-//! the others (his ask: "they are just mirrored panels after all"). A change to when a
-//! panel shows, shuts or takes the keys goes here, for all three.
+//! Why a side panel shows and holds the keys: ONE rule for the left panel
+//! (`calendar::Panel`) and the right panel (`main.rs` `Panel`). They kept a copy each
+//! until 2026-11-24, and a fix to one never reached the other (his ask: "they are just
+//! mirrored panels after all"). A change to when a panel shows, shuts or takes the keys
+//! goes here, for both. The music box left it at Apple Look step 11 (2026-12-09): it opens
+//! on a click and shows till shut, as a Mac's menu (`music::Top::shut`).
 
 /// Made with the panel on each open, dropped with it.
 #[derive(Debug)]

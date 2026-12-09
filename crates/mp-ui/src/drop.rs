@@ -365,6 +365,63 @@ pub fn card_room(bounds: iced::Rectangle) -> iced::Rectangle {
     iced::Rectangle { x, y, width: (bounds.x + bounds.width + r.right).ceil() - x, height: (bounds.y + bounds.height + r.bottom).ceil() - y }
 }
 
+/// The sheets `card_sheets` asks for, from its `first`.
+pub const CARD_PIECES: u32 = 9;
+
+/// How far from each of its corners the card's look changes along its edge: the corner and
+/// the widest shadow's spread, soft edge and drop. Past it a straight edge is the same at
+/// every dot along it, so one dot of it stretches true.
+fn corner_reach() -> f32 {
+    // A shadow's reach below the card is its soft edge, spread and drop together.
+    let r = elevation::MENU.reach();
+    (CORNER + r.bottom.max(r.top).max(r.left)).ceil()
+}
+
+/// The card painted at `painted` cut into nine pieces, each placed for one at `shown`
+/// (both on whole dots): its four corners as painted, its four edges one dot of the
+/// painted edge stretched along, its middle one dot of its face. Each is (from, to).
+pub fn card_pieces(painted: iced::Rectangle, shown: iced::Rectangle) -> [(iced::Rectangle, iced::Rectangle); 9] {
+    // One way across: the room's start, the corner pieces' ends, the room's end, for the
+    // card painted and the one shown (`card_room`'s reach, each side); the middle piece
+    // takes one dot of the painted card. Corners as big in both.
+    let axis = |p: [f32; 4], s: [f32; 4]| {
+        let k = corner_reach().min(((p[2] - p[1]).min(s[2] - s[1]) / 2.0).floor());
+        let cuts = |[room0, card0, card1, room1]: [f32; 4]| [room0, card0 + k, card1 - k, room1];
+        let (from, to) = (cuts(p), cuts(s));
+        let mid = ((from[1] + from[2]) / 2.0).floor();
+        [(from[0], from[1], to[0], to[1]), (mid, mid + 1.0, to[1], to[2]), (from[2], from[3], to[2], to[3])]
+    };
+    let (pr, sr) = (card_room(painted), card_room(shown));
+    let across = axis([pr.x, painted.x, painted.x + painted.width, pr.x + pr.width], [sr.x, shown.x, shown.x + shown.width, sr.x + sr.width]);
+    let down = axis([pr.y, painted.y, painted.y + painted.height, pr.y + pr.height], [sr.y, shown.y, shown.y + shown.height, sr.y + sr.height]);
+    let rect = |x0: f32, x1: f32, y0: f32, y1: f32| iced::Rectangle { x: x0, y: y0, width: (x1 - x0).max(0.0), height: (y1 - y0).max(0.0) };
+    std::array::from_fn(|i| {
+        let ((fx0, fx1, tx0, tx1), (fy0, fy1, ty0, ty1)) = (across[i % 3], down[i / 3]);
+        (rect(fx0, fx1, fy0, fy1), rect(tx0, tx1, ty0, ty1))
+    })
+}
+
+/// The menu's card while its size glides (the left panel growing to full size, the Start
+/// menu's new height): painted once at `painted`, the size it is going to, and shown at
+/// `shown` as nine sheets niri places and stretches (`card_pieces`; ids `first` on,
+/// `CARD_PIECES` of them), cut to `cut`. A growing card is painted again nowhere (Fast
+/// Panel Motion's rule; a whole card repainted each picture was the 36-a-second slide).
+pub fn card_sheets(renderer: &mut iced::Renderer, first: u32, painted: iced::Rectangle, shown: iced::Rectangle, cut: iced::Rectangle, c: &Colours) {
+    for (i, (from, to)) in card_pieces(painted, shown).into_iter().enumerate() {
+        let Some(seen) = to.intersection(&cut).filter(|r| r.width > 0.0 && r.height > 0.0) else { continue };
+        let id = first + i as u32;
+        if i == 4 {
+            renderer.fill_sheet(id, seen, c.surface_container);
+            continue;
+        }
+        // Cut with what shows the way a piece is not stretched; a stretched way keeps its dot.
+        let keep = |f0: f32, fl: f32, t0: f32, tl: f32, s0: f32, sl: f32| if fl == tl { (f0 + s0 - t0, sl) } else { (f0, fl) };
+        let (x, width) = keep(from.x, from.width, to.x, to.width, seen.x, seen.width);
+        let (y, height) = keep(from.y, from.height, to.y, to.height, seen.y, seen.height);
+        renderer.with_sheet(id, from, Some((iced::Rectangle { x, y, width, height }, seen)), |r| paint_card(r, painted, c));
+    }
+}
+
 /// A section's line.
 fn rule<'a, M: 'a>(c: &Colours) -> Element<'a, M> {
     let ink = c.grey(RULE_STRENGTH);
@@ -436,6 +493,25 @@ pub fn header<'a, M: 'a>(words: &'a str, c: &Colours) -> Element<'a, M> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nine_pieces_cover_the_card_and_its_shadow() {
+        let painted = iced::Rectangle::new(iced::Point::new(15.0, 55.0), iced::Size::new(1890.0, 1010.0));
+        for shown in [painted, iced::Rectangle { width: 430.0, ..painted }, iced::Rectangle { height: 60.0, ..painted }] {
+            let pieces = card_pieces(painted, shown);
+            // The shown pieces tile the card's room (a grid of cuts in order: no overlap).
+            let room = card_room(shown);
+            assert_eq!(pieces.iter().map(|(_, to)| to.width * to.height).sum::<f32>(), room.width * room.height, "{shown:?}");
+            // Corners as painted; edges a dot of the painted edge, past the corner's reach.
+            for i in [0, 2, 6, 8] {
+                assert_eq!(pieces[i].0.size(), pieces[i].1.size(), "corner {i}");
+            }
+            assert_eq!((pieces[1].0.width, pieces[3].0.height), (1.0, 1.0));
+        }
+        // Each corner piece holds the corner and every shadow's soft edge round it.
+        let r = elevation::MENU.reach();
+        assert!(corner_reach() >= CORNER + r.bottom && corner_reach() >= CORNER + r.left);
+    }
 
     #[test]
     fn height_counts_rows_lines_and_names() {

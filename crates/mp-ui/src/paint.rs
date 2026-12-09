@@ -25,7 +25,7 @@ pub fn mix(a: Color, b: Color, t: f32) -> Color {
 pub fn on(p: Point, bounds: Rectangle, radius: [f32; 4]) -> bool {
     let [tl, tr, br, bl] = radius;
     let c = bounds.center();
-    crate::blob::sd_rounded_box4(p.x - c.x, p.y - c.y, bounds.width / 2.0, bounds.height / 2.0, [tr, br, bl, tl]) < 0.0
+    crate::shape::sd_rounded_box4(p.x - c.x, p.y - c.y, bounds.width / 2.0, bounds.height / 2.0, [tr, br, bl, tl]) < 0.0
 }
 
 #[cfg(test)]

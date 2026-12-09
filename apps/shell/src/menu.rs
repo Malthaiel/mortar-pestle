@@ -1,6 +1,6 @@
 //! The shell's menu bodies: what a hand-drawn box holds (`Body`), drawn by the bar's
-//! menu, the side panel and the notices (`popout.rs`, on Caelestia's melting sheet since
-//! Caelestia Menus) or set among widgets (`Embed`: the left panel's month, and since
+//! menu, the side panel and the notices (`popout.rs`, each on the menu's card since
+//! Apple Look step 11) or set among widgets (`Embed`: the left panel's month, and since
 //! Caelestia Menus step 5 the Start menu inside `mp_ui::drawer`'s box out of the frame's
 //! bottom). The floating card that slid in from behind the screen's bottom edge (the
 //! Start menu's till 2026-12-07) is gone with its last user.

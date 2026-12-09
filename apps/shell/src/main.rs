@@ -370,8 +370,9 @@ struct Start {
     /// Not yet placed: its first `Hit` gives the search bar the keys.
     fresh: bool,
     pictures: start::Pictures,
-    /// False while it closes.
+    /// False while it closes; whether its surface holds the keys.
     open: bool,
+    keys: bool,
 }
 
 /// A bar button that opens a floating panel: the clock, power, Bluetooth, the speaker,
@@ -417,11 +418,10 @@ struct Screen {
     /// The bar button with no panel under the pointer.
     spot_over: Option<Spot>,
     /// Where the bar's three groups were laid out (`Group`), so the empty bar between them
-    /// under the music box is its zone, and the pointer on that zone (Caelestia Menus
-    /// step 2 with Music's button, the empty bar since 2026-11-22: resting there opens the
-    /// music box, as the menu buttons' columns do their menus).
+    /// under the music box is its zone (a click there opens the box, Apple Look step 11),
+    /// and whether the box was opened so here: it holds the click catcher (`grab`).
     groups: [Rectangle; 3],
-    music_over: bool,
+    music: bool,
     /// The sheet the bar's menu and the side panel are drawn on, while either shows or
     /// closes (`popout.rs`), its width as last asked, and the pointer on the menu.
     menu: Option<Id>,
@@ -496,10 +496,11 @@ enum Message {
     /// A surface closed: a bar menu's click catcher, niri's word of a click off every part
     /// of ours (`grab`), shuts its menu.
     GrabGone(Id),
-    /// A group of the bar laid out (`Group`); the pointer onto or off the music zone (the
-    /// box opens).
+    /// A group of the bar laid out (`Group`); a click on the music zone (the box opens or
+    /// shuts); a click on the bar off every button (an open menu shuts).
     GroupAt(Id, Group, Rectangle),
-    MusicHover(Id, bool),
+    MusicPress(Id),
+    BarPress,
     /// Esc on a surface: on a sheet, the bar's menu and the side panel there shut.
     PopShut(Id),
     /// The bar's clock box laid out.
@@ -788,10 +789,24 @@ impl Shell {
     fn update(&mut self, message: Message) -> Task<Message> {
         let before = self.opened();
         let task = self.handle(message);
-        // A bar menu shut: its click catcher goes.
+        // A bar menu shut, or the music box opened by a click: its click catcher goes.
+        let music = self.music.as_ref().and_then(|m| m.showing_on()).map(str::to_string);
         let mut gone = std::mem::take(&mut self.ungrab);
-        gone.extend(self.screens.values_mut().filter(|s| !s.opened).filter_map(|s| s.grab.take()));
+        for s in self.screens.values_mut() {
+            s.music &= music.as_deref() == Some(s.output());
+        }
+        gone.extend(self.screens.values_mut().filter(|s| !s.opened && !s.music).filter_map(|s| s.grab.take()));
         let task = Task::batch(std::iter::once(task).chain(gone.into_iter().map(iced::window::close)));
+        // The Start menu lets the keys go as it starts to slide away (~0.5 s), and takes
+        // them back if it comes back on the way.
+        let task = match self.start.as_mut().filter(|s| s.keys != s.open) {
+            Some(s) => {
+                s.keys = s.open;
+                let keyboard_interactivity = if s.open { KeyboardInteractivity::Exclusive } else { KeyboardInteractivity::None };
+                Task::batch([task, Task::done(Message::KeyboardInteractivityChange { id: s.id, keyboard_interactivity })])
+            }
+            None => task,
+        };
         let after = self.opened();
         let Some(music) = &after.0 else { return task };
         let mut shut = Task::none();
@@ -841,7 +856,7 @@ impl Shell {
     fn crowded(&self, output: &str, left: bool) -> bool {
         let Some(s) = self.screens.values().find(|s| s.output() == output) else { return false };
         let screen = s.size();
-        let frame = mp_ui::blob::Frame::read(screen);
+        let frame = mp_ui::shape::Frame::read(screen);
         let left_rest = || self.calendar.as_ref().filter(|p| p.output == output).map_or_else(|| calendar::column(&frame), |p| calendar::rest(p, &frame));
         let (b, c) = (mp_ui::drawer::rest(screen.width, music::size()), if left { left_rest() } else { popout::side_card(&frame) });
         b.x < c.x + c.width && c.x < b.x + b.width
@@ -894,7 +909,7 @@ impl Shell {
                     pinned: false,
                     spot_over: None,
                     groups: [Rectangle::default(); 3],
-                    music_over: false,
+                    music: false,
                     menu: None,
                     sheet_width: 0.0,
                     menu_over: false,
@@ -941,8 +956,14 @@ impl Shell {
                     }
                 }
             }
-            Message::Keys => niri::act(json!({ "ShowHotkeyOverlay": {} })),
-            Message::Settings => open_settings(),
+            Message::Keys => {
+                niri::act(json!({ "ShowHotkeyOverlay": {} }));
+                return self.shut_all();
+            }
+            Message::Settings => {
+                open_settings();
+                return self.shut_all();
+            }
             Message::StripAt(id, at) => {
                 if let Some(s) = self.screen(id) {
                     s.strip_at = at;
@@ -959,8 +980,11 @@ impl Shell {
                     b.over = on;
                 }
                 // A menu opened by a click shows: the pointer onto another button swaps to
-                // its menu at once (his picks 2, 9: a Mac's menu bar).
+                // its menu at once (his picks 2, 9: a Mac's menu bar), from the music box too.
                 if on && s.grab.is_some() {
+                    if s.music {
+                        return self.press(id, pop);
+                    }
                     s.shown = pop;
                 }
             }
@@ -969,15 +993,18 @@ impl Shell {
                 let Some(s) = self.screens.values_mut().find(|s| s.grab == Some(id)) else { return Task::none() };
                 s.grab = None;
                 (s.opened, s.shown) = (s.pinned, if s.pinned { Pop::Bell } else { s.shown });
+                let music = std::mem::take(&mut s.music);
                 let output = s.output().to_string();
-                return self.sheet_keys(&output);
+                let shut = if music { self.music.as_mut().map_or_else(Task::none, |m| m.update(music::Msg::shut())) } else { Task::none() };
+                return Task::batch([shut, self.sheet_keys(&output)]);
             }
             Message::GroupAt(id, group, at) => {
                 if let Some(s) = self.screen(id) {
                     s.groups[group as usize] = at;
                 }
             }
-            Message::MusicHover(id, on) => return self.music_hover(id, on),
+            Message::MusicPress(id) => return self.music_press(id),
+            Message::BarPress => return self.shut_all(),
             Message::Menu(id, event) if self.start.as_ref().is_some_and(|s| s.id == id) => return self.start_event(event),
             Message::StartBox(event) => return self.start_box(event),
             Message::StartQuery(query) => {
@@ -1088,7 +1115,10 @@ impl Shell {
             }
             Message::Volume(by) if by != 0.0 => sound::step(by),
             Message::Mute => sound::mute(!sound::sound().muted),
-            Message::Workspace(ws) => niri::act(json!({ "FocusWorkspace": { "reference": { "Id": ws } } })),
+            Message::Workspace(ws) => {
+                niri::act(json!({ "FocusWorkspace": { "reference": { "Id": ws } } }));
+                return self.shut_all();
+            }
             Message::Niri => self.programs(),
             _ => {}
         }
@@ -1133,22 +1163,41 @@ impl Shell {
         Task::batch([picked, made, m.update(music::Msg::call(call))])
     }
 
-    /// The pointer onto or off the music zone, the empty bar under the music box (Caelestia
-    /// Menus step 2, his pick 1, on Music's button then; the empty bar since 2026-11-22, his
-    /// ask, hover only: a click there does nothing): resting there opens the music box
-    /// under it on Music, as a menu button opens its menu (the bar's menu shuts as its own
-    /// column is left); the box shuts once the pointer is on neither it nor the zone.
-    fn music_hover(&mut self, id: Id, on: bool) -> Task<Message> {
-        if let Some(s) = self.screen(id) {
-            s.music_over = on;
+    /// A click on the music zone, the empty bar under the music box, on the screen of `id`
+    /// (Apple Look step 11, his pick 12; resting there opened it before): the box opens
+    /// there on Music, as a menu under its button, with the menus' click catcher (`grab`),
+    /// so a click off every part of ours shuts it; a click there again shuts it. The bar's
+    /// menus shut (one at a time; a pinned bell list stays).
+    fn music_press(&mut self, id: Id) -> Task<Message> {
+        let Some(output) = self.screen(id).map(|s| s.output().to_string()) else { return Task::none() };
+        if self.music.as_ref().is_some_and(|m| m.showing_on() == Some(output.as_str())) {
+            return self.shut_all();
         }
-        let screen = self.screens.values().find(|s| s.music_over).map(|s| s.output().to_string());
-        let (picked, made) = match screen {
-            Some(_) => (if self.panel == MUSIC_PANEL { Task::none() } else { self.pick(MUSIC_PANEL) }, self.made()),
-            None => (Task::none(), Task::none()),
+        self.pop_shut();
+        let s = self.screen(id).expect("found above");
+        s.music = true;
+        let caught = match s.grab {
+            Some(_) => Task::none(),
+            None => {
+                let g = Id::unique();
+                s.grab = Some(g);
+                grab(s.strip, g, Rectangle::default())
+            }
         };
-        let told = self.music.as_mut().map_or_else(Task::none, |m| m.update(music::Msg::button(screen)));
-        Task::batch([picked, made, told])
+        let picked = if self.panel == MUSIC_PANEL { Task::none() } else { self.pick(MUSIC_PANEL) };
+        let made = self.made();
+        let told = self.music.as_mut().map_or_else(Task::none, |m| m.update(music::Msg::click(output)));
+        Task::batch([caught, picked, made, told])
+    }
+
+    /// A click on the bar off its menus' buttons (the empty bar, a workspace, the shortcuts,
+    /// the cog): an open menu shuts, as a Mac's does, the music box too.
+    fn shut_all(&mut self) -> Task<Message> {
+        self.pop_shut();
+        match self.music.as_mut().filter(|m| m.open()) {
+            Some(m) => m.update(music::Msg::shut()),
+            None => Task::none(),
+        }
     }
 
     /// A press on a bar button on the screen of `id` (Apple Look step 11, his pick 9: a
@@ -1299,9 +1348,10 @@ impl Shell {
     /// drawn, one surface the size of its tallest box at the bottom middle of
     /// niri's active screen (the mouse's, by focus-follows-mouse; niri also hands
     /// the keyboard only to a layer on its active screen). Since Caelestia Menus step 5
-    /// (2026-12-07) its box grows up out of the frame's bottom side (`mp_ui::drawer`
-    /// `.bottom()`, Caelestia's launcher), so the surface sits on the screen's bottom
-    /// edge over the frame, in the overlay layer as the left panel's. It holds the
+    /// (2026-12-07) its box sits on a card over the frame's bottom side (`mp_ui::drawer`
+    /// `.bottom()`; Apple Look step 11: a Mac card `BAR_GAP` over the room's bottom,
+    /// sliding up from it, his pick after his hand test), the surface on the screen's bottom edge, in the overlay layer as
+    /// the left panel's. It holds the
     /// keyboard while it shows (fuzzel's way), so niri keeps the keyboard on it whatever
     /// window is clicked and tells no one: a click on a window can't close it
     /// (niri 26.04 `update_keyboard_focus`, read 2026-10-30).
@@ -1311,14 +1361,15 @@ impl Shell {
         let apps = apps::load(start::PICTURE);
         let width = start::widest(&apps);
         let tall = start::tallest(apps.len()) + style::SPACE_150 + mp_ui::search::TALL;
-        let room = mp_ui::drawer::bottom_room(menu::card(Size::new(width, tall)), &self.colours);
+        let screen = self.screens.values().find(|s| s.output() == output).map_or(Size::ZERO, Screen::size);
+        let room = mp_ui::drawer::bottom_room(menu::card(Size::new(width, tall)), screen);
         let size = LayerSize::px(room.width as u32, room.height as u32);
         let id = Id::unique();
-        self.start = Some(Start { id, output: output.clone(), apps, width, query: String::new(), fresh: true, pictures: start::Pictures::new(&self.colours), open: true });
+        self.start = Some(Start { id, output: output.clone(), apps, width, query: String::new(), fresh: true, pictures: start::Pictures::new(&self.colours), open: true, keys: true });
         let settings = NewLayerShellSettings {
             anchor: Anchor::Bottom,
             layer: Layer::Overlay,
-            // On the screen's bottom edge whatever is reserved, over the frame it melts into.
+            // On the screen's bottom edge whatever is reserved, over the frame.
             exclusive_zone: Some(-1),
             size,
             keyboard_interactivity: KeyboardInteractivity::Exclusive,
@@ -1486,13 +1537,13 @@ impl Shell {
 
     /// The left panel on screen `output`, where it was when it shut (`key`: by Super+C or
     /// a clock day, held; `full`: by Super+Alt+C or Super+Shift+A, at full size), its own
-    /// sheet: from the screen's left edge under the bar, as wide as the panel's melt,
-    /// shadow and any jelly need (`left_layout`), over the frame and a full-screen
+    /// sheet: from the screen's left edge under the bar, as wide as the panel's card
+    /// and shadow need (`left_layout`), over the frame and a full-screen
     /// window as the right panel's (`Overlay`).
     fn open_left(&mut self, output: String, key: bool, full: bool) -> Task<Message> {
         let Some(s) = self.screens.values().find(|s| s.output() == output) else { return Task::none() };
         let id = Id::unique();
-        let (anchor, size) = left_layout(full, s.size(), &self.colours);
+        let (anchor, size) = left_layout(full, s.size());
         let settings = NewLayerShellSettings {
             anchor,
             layer: Layer::Overlay,
@@ -1580,7 +1631,7 @@ impl Shell {
         let Some(p) = &mut self.calendar else { return Task::none() };
         let Some(s) = self.screens.values().find(|s| s.output() == p.output) else { return Task::none() };
         p.wide = wide;
-        let (anchor, size) = left_layout(wide, s.size(), &self.colours);
+        let (anchor, size) = left_layout(wide, s.size());
         Task::done(Message::LayoutChange { id: p.id, anchor, size })
     }
 
@@ -2231,27 +2282,27 @@ impl Shell {
         let zones = s.groups.iter().all(|g| g.width > 0.0).then_some(zones).into_iter().flatten();
         // The four menu buttons' columns and the music zone, the bar's whole height
         // (Caelestia's `checkPopout` asks what is under the pointer along the bar alone),
-        // laid over it: the pointer anywhere up or down one shows its menu (the zone the
-        // music box), and goes from it into the menu without crossing bare bar.
+        // laid over it: a click anywhere up or down one opens its menu (the zone the
+        // music box), and the pointer goes from it into the menu without crossing bare bar.
         let mut spots: Vec<(Option<Pop>, Rectangle)> = s.buttons.iter().map(|(p, b)| (Some(*p), b.at)).chain(zones.map(|z| (None, z))).filter(|(_, at)| at.width > 0.0).collect();
         spots.sort_by(|a, b| a.1.x.total_cmp(&b.1.x));
         let mut columns: Vec<Element<'_, Message>> = Vec::new();
         let mut x = 0.0;
         for (pop, at) in spots {
-            let (enter, exit) = match pop {
-                Some(pop) => (Message::ButtonHover(id, pop, true), Message::ButtonHover(id, pop, false)),
-                None => (Message::MusicHover(id, true), Message::MusicHover(id, false)),
-            };
             columns.push(Space::new().width(at.x - x).into());
-            let column = mouse_area(Space::new().width(at.width).height(Fill)).on_enter(enter).on_exit(exit);
-            // A click opens its menu (a Mac's menu bar, his pick 9).
+            let column = mouse_area(Space::new().width(at.width).height(Fill));
+            // A click opens its menu (a Mac's menu bar, his pick 9), on the music zone the
+            // music box (pick 12: a click only, no hover).
             columns.push(match pop {
-                Some(pop) => column.on_press(Message::ButtonPress(id, pop)).into(),
-                None => column.into(),
+                Some(pop) => column.on_enter(Message::ButtonHover(id, pop, true)).on_exit(Message::ButtonHover(id, pop, false)).on_press(Message::ButtonPress(id, pop)).into(),
+                None => column.on_press(Message::MusicPress(id)).into(),
             });
             x = at.x + at.width;
         }
-        measured(stack![bar, row(columns)], move |at| Message::StripAt(id, at)).into()
+        // A click on the bar no button took shuts an open menu (iced's `mouse_area` hears
+        // only a press no part under it took).
+        let strip = mouse_area(stack![bar, row(columns)]).on_press(Message::BarPress);
+        measured(strip, move |at| Message::StripAt(id, at)).into()
     }
 }
 
@@ -2300,13 +2351,12 @@ fn zone(s: &Screen, anchor: Anchor, size: LayerSize, margin: Margin, namespace: 
 }
 
 /// The left panel's surface: across the whole screen under the bar at full size, else
-/// from the left edge as wide as its column's melt, shadow and any jelly need
-/// (`drawer::left_room`).
-fn left_layout(full: bool, screen: Size, colours: &Colours) -> (Anchor, LayerSize) {
+/// from the left edge as wide as its card and shadow need (`drawer::left_room`).
+fn left_layout(full: bool, screen: Size) -> (Anchor, LayerSize) {
     if full {
         return (Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right, LayerSize::FILL);
     }
-    let width = mp_ui::drawer::left_room(side::WIDTH, screen, colours);
+    let width = mp_ui::drawer::left_room(side::WIDTH, screen);
     (Anchor::Top | Anchor::Bottom | Anchor::Left, LayerSize::fill_height(width as u32))
 }
 

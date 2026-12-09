@@ -46,8 +46,8 @@ use iced::{Element, Length, Point, Rectangle, Size, Task, Vector, window};
 use crate::colours::Colours;
 use crate::hold::Hold;
 use crate::{clock, menu, notices, side, style};
-use mp_ui::blob::Frame;
 use mp_ui::icon::Pair;
+use mp_ui::shape::Frame;
 use mp_ui::{drawer, drop, pic};
 
 mod day;
@@ -922,14 +922,14 @@ fn end(i: &Item, now: i64) -> Option<i64> {
     Some(timer::world(e.day, e.min?, now))
 }
 
-/// Where the panel rests on a screen: against its left edge, `side::WIDTH` wide, from
-/// under the bar's boxes to its bottom (`drawer::left_column`, the right panel's mirror).
+/// Where the panel's card rests on a screen: lined up with the windows on its left,
+/// `side::WIDTH` wide (`drawer::left_column`, the right panel's mirror).
 pub fn column(frame: &Frame) -> Rectangle {
     drawer::left_column(frame, side::WIDTH)
 }
 
 /// Where the panel rests on a screen as it is: its column, or at full size across to the
-/// frame's right side (`drawer::left_full`).
+/// room's right side (`drawer::left_full`).
 pub fn rest(p: &Panel, frame: &Frame) -> Rectangle {
     if p.full { drawer::left_full(frame) } else { column(frame) }
 }

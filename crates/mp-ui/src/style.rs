@@ -237,11 +237,6 @@ pub const CORNER_EXTRA_LARGE: f32 = 28.0;
 /// (`modules/nexus/navpane/NavLocations.qml`, his OK 2026-11-22).
 pub const CORNER_EXTRA_LARGE_INCREASED: f32 = 32.0;
 pub const CORNER_FULL: f32 = f32::MAX;
-/// How far a menu melts into the frame it grows out of: the radius of the round fillet
-/// joining them (`blob`), Caelestia's `border.smoothing` (caelestia-dots/shell
-/// `plugin/src/Caelestia/Config/borderconfig.hpp` at 0e6da61; Caelestia Menus, his
-/// picks 2026-11-21).
-pub const MELT: f32 = 20.0;
 /// Buttons, rows, text boxes: Noctalia's `controlHeight`; its small and large too.
 pub const CONTROL_SM: f32 = 32.0;
 pub const CONTROL: f32 = 38.0;
@@ -280,11 +275,6 @@ pub const BAR_BOX: f32 = 32.0;
 /// The bar's pictures 20: Material's smallest icon button's, 32 tall as the bar's boxes
 /// (`IconButtonXSmallTokens`; Material Look app step 1, his pick 2026-12-03; 18 before).
 pub const BAR_ICON: u32 = 20;
-/// Where what grows out of the bar (its menus, the music box, the side panel) starts at
-/// rest: under the bar's boxes, so the bar's grey below them is its own padding and its
-/// cards sit `drawer::PAD` from what shows (his ask 2026-11-22: they read 8 more at the
-/// top, as the frame's 8 did at the right and bottom).
-pub const BAR_HANG: f32 = BAR - (BAR - BAR_BOX) / 2.0;
 /// Inside a shared box: the pictures apart (`spacing.medium / 2`). Its ends: as far
 /// past the pictures as over and under them (`BAR_INSET`; Material Look app steps 1-2,
 /// his picks 2026-12-03; `BAR_END`, Caelestia's `padding.medium` 12, before).

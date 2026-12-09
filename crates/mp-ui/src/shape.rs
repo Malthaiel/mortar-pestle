@@ -1,9 +1,45 @@
 //! What niri's config says about the screen's shape, which the shell's boxes share:
 //! the frame round the screen (niri's `struts`, which mp-wallpaper draws the frame in;
-//! Search Look step 2) and its inside corner (`corner`, back for the melting menus,
-//! `blob`). The box grown out of a frame edge and the inward curves joining it there
-//! (Caelestia's, @b51fdb3) went 2026-11-19, when the music box took the side panel's
-//! slide.
+//! Search Look step 2), the room inside it the windows and the strip's cards line up
+//! with (`Frame`), and its inside corner (`corner`). The melting menus that grew out of
+//! the frame (`blob`) went at Apple Look step 11 (2026-12-09); their two distance
+//! helpers stay here for `paint` and `scroll`.
+
+use iced::{Rectangle, Size};
+
+/// The frame round the screen and the room inside it, where the windows sit.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Frame {
+    pub room: Rectangle,
+    /// The screen it lies round: its outer edge.
+    pub screen: Size,
+}
+
+impl Frame {
+    /// The frame as mp-wallpaper and the bar draw it on a screen this big, read live:
+    /// niri's struts left, right and bottom, the top bar (`style::BAR`) on top.
+    pub fn read(screen: Size) -> Self {
+        let s = struts();
+        let room = Rectangle { x: s.left, y: crate::style::BAR, width: screen.width - s.left - s.right, height: screen.height - crate::style::BAR - s.bottom };
+        Self { room, screen }
+    }
+}
+
+/// How far a point lies out of a box with round corners, given from the box's centre
+/// (`hw`, `hh` its half sizes): below 0 inside. Radii top right, bottom right, bottom
+/// left, top left (down the screen is +y). `paint::on`'s hit test, `scroll`'s corner.
+pub(crate) fn sd_rounded_box4(x: f32, y: f32, hw: f32, hh: f32, radii: [f32; 4]) -> f32 {
+    let (top, bottom) = if x > 0.0 { (radii[0], radii[1]) } else { (radii[3], radii[2]) };
+    let r = if y > 0.0 { bottom } else { top };
+    let (qx, qy) = (x.abs() - hw + r, y.abs() - hh + r);
+    qx.max(qy).min(0.0) + qx.max(0.0).hypot(qy.max(0.0)) - r
+}
+
+/// The circular smooth min: the fillet is a true circle `k` round, touching both
+/// shapes; it differs from the plain min only where both are nearer than `k`.
+pub(crate) fn smin(a: f32, b: f32, k: f32) -> f32 {
+    k.max(a.min(b)) - (k - a).max(0.0).hypot((k - b).max(0.0))
+}
 
 fn niri_config() -> String {
     std::fs::read_to_string(crate::colours::config_dir().join("niri/config.kdl")).unwrap_or_default()
@@ -59,4 +95,17 @@ pub fn struts() -> Struts {
         }
     }
     s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn smin_is_a_round_fillet() {
+        // At a == b it sinks (sqrt 2 - 1) k below both.
+        assert!((smin(0.0, 0.0, 20.0) + 20.0 * (std::f32::consts::SQRT_2 - 1.0)).abs() < 1e-4);
+        // k or more from either: the plain min.
+        assert_eq!(smin(25.0, 3.0, 20.0), 3.0);
+    }
 }

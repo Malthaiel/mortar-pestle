@@ -47,7 +47,6 @@ use mp_ui::pic;
 use mp_ui::style::{BODY, CONTROL, CORNER_FULL, FOCUS, ICON, ICON_LG, ICON_SM, LINE_TIGHT, SPACE_50, SPACE_100, SPACE_150};
 use mp_ui::{REGULAR, cover, turned};
 
-use crate::hold::Hold;
 use library::{Album, Playlist};
 use mp_ui::drop::{self, Item, Pair};
 use now::Now;
@@ -87,12 +86,6 @@ pub(crate) const WINDOW_ACROSS: usize = 2;
 /// A cover on the wall: Windows' smallest tile (`TILE_MIN` 93 -> 100, his call
 /// 2026-10-31).
 const SIDE: f32 = 100.0;
-
-/// Whether the pointer is on the top bar `bar` of the box's screen `output` (none: niri's
-/// active one, the pointer's, so any bar).
-fn on_bar(bar: &Option<String>, output: &Option<String>) -> bool {
-    bar.as_ref().is_some_and(|b| output.as_ref().is_none_or(|o| o == b))
-}
 
 /// The wall's rows and their covers' side, whole pixels: of the most rows that fit the
 /// page's height at `SIDE` and one more, the count whose side is nearer it, as many
@@ -186,12 +179,18 @@ impl Music {
 
     /// The drawer is up and staying (not closing).
     pub(crate) fn open(&self) -> bool {
-        self.0.top.as_ref().is_some_and(|t| t.open(self.0.hold()))
+        self.0.top.as_ref().is_some_and(Top::open)
     }
 
     /// The screen the box shows on (none: niri's active one).
     pub(crate) fn screen(&self) -> Option<&str> {
         self.0.top.as_ref().and_then(|t| t.output.as_deref())
+    }
+
+    /// The screen the box shows on, or is moving to (a click on another screen's music
+    /// zone): the click catcher stays there.
+    pub(crate) fn showing_on(&self) -> Option<&str> {
+        self.0.to.as_deref().or_else(|| self.0.top.as_ref().filter(|t| t.open()).and_then(|t| t.output.as_deref()))
     }
 
     /// The drawer on a screen `screen` big: `pages` lays the panels out round this box's
@@ -200,7 +199,7 @@ impl Music {
         let l = &self.0;
         let Some(top) = l.top.as_ref().filter(|t| t.id == id) else { return space().into() };
         let over = Element::from(measured(l.over(Surface::Drawer), |at| Message::Room(Surface::Drawer, at))).map(lift);
-        drawer::drawer(pages(l.page().map(lift)), top.open(l.hold()), screen, l.colours, |e| lift(Message::Drawer(e))).over(over).into()
+        drawer::drawer(pages(l.page().map(lift)), top.open(), screen, l.colours, |e| lift(Message::Drawer(e))).over(over).into()
     }
 
     /// The big window's surface, while it shows.
@@ -242,10 +241,10 @@ impl Msg {
         Self(Message::Colours)
     }
 
-    /// The screen whose music zone (the empty bar over the box, Music's button till
-    /// 2026-11-22) the pointer is on now, if any.
-    pub(crate) fn button(screen: Option<String>) -> Self {
-        Self(Message::Button(screen))
+    /// A click on screen `output`'s music zone (the empty bar over the box; Apple Look
+    /// step 11, his pick 12): the box opens there.
+    pub(crate) fn click(output: String) -> Self {
+        Self(Message::Click(output))
     }
 
     /// The drawer's word on where it takes the pointer, sent every picture while it
@@ -311,14 +310,11 @@ const BODY_HEIGHT: f32 = 720.0;
 /// `useHoverIntent`), and the surface's state as last sent.
 struct Top {
     id: window::Id,
-    /// Why it shows, the rule both side panels share (`crate::hold`): its edge strip is
-    /// the pointer on its screen's music zone (open, holding the keys: Caelestia Menus
-    /// step 2, his pick 1, as the bar's menus open; until then the whole bar held it, his
-    /// asks 2026-11-12); opened by the shortcut it stays until the shortcut or Esc, or
-    /// until the pointer, once it came in, leaves (Windows' shortcut-to-hover handover);
-    /// shut by the shortcut, Esc or another bar button's menu, till the pointer next
-    /// comes onto the music zone.
-    hold: Hold,
+    /// Shut (Esc, the music key, a click off it or on its zone again, another bar menu,
+    /// the big window, an import's Open window): it shows till then, wherever the pointer
+    /// goes (Apple Look step 11, his picks 2026-12-09: a Mac's menu; opened by the key too).
+    /// The left and right panels keep `crate::hold`'s hover rule.
+    shut: bool,
     /// Its screen (none: niri's active one, the pointer's).
     output: Option<String>,
     /// The keyboard held; the surface spanning the screen (while you type, so a click
@@ -332,10 +328,8 @@ struct Top {
 }
 
 impl Top {
-    /// Open as every panel is (`Hold::open`; at once shut otherwise: Caelestia's, no
-    /// grace since step 2). `hold`: a menu shows, or the desktop's Open window is up.
-    fn open(&self, hold: bool) -> bool {
-        self.hold.open(hold)
+    fn open(&self) -> bool {
+        !self.shut
     }
 }
 
@@ -623,8 +617,6 @@ struct Library {
     /// The box on its way to another screen's music zone: that screen, once what it
     /// keeps has been read off it and it has gone (`Message::Kept`).
     to: Option<String>,
-    /// The screen whose music zone the pointer is on (`Message::Button`).
-    button: Option<String>,
     /// The wall's search words, and the internet's; the wall's as drawn in its bar,
     /// turned (`wall_words`).
     query: String,
@@ -795,7 +787,7 @@ enum Message {
     Away,
     /// The screen whose music zone the pointer is on, if any: the box opens there and
     /// holds the keys while it is (Caelestia Menus step 2, his pick 1).
-    Button(Option<String>),
+    Click(String),
     /// Another bar button's menu grows: the box shuts, as by Esc.
     Shut,
     /// The box: the pointer on it, its part of the surface, shut.
@@ -1046,7 +1038,6 @@ impl Library {
             side: wall().1,
             top: None,
             to: None,
-            button: None,
             query: String::new(),
             web_query: String::new(),
             typing: None,
@@ -1077,7 +1068,7 @@ impl Library {
     fn update(&mut self, message: Message) -> Task<Message> {
         // Any move to another page or tab is a step, but the box's opening and the
         // walk itself; a step to a record since gone (renamed, deleted) is none.
-        let walk = !matches!(message, Message::Bus(_) | Message::Button(_) | Message::Back | Message::Forward);
+        let walk = !matches!(message, Message::Bus(_) | Message::Click(_) | Message::Back | Message::Forward);
         // A menu opens on the surface the click that opened it was on.
         if matches!(message, Message::Bar(_) | Message::CoverMenu(_) | Message::SongMenu(_) | Message::SaveMenu(..) | Message::Name) {
             self.at = here();
@@ -1103,35 +1094,23 @@ impl Library {
             Message::Bus(call) => return self.call(call),
             // As Esc short of shutting the box: nothing of Music's holds the drawer, nor
             // sits over the panel it slid to.
-            Message::Button(screen) => {
-                self.button = screen.clone();
-                let Some(output) = screen else {
-                    if let Some(t) = &mut self.top {
-                        t.hold.edge(false);
-                    }
-                    // Off the zone again before it moved there: it only goes.
-                    self.to = None;
-                    return Task::none();
-                };
-                match &mut self.top {
-                    // Resting on the music zone opens the box under it, on Music.
-                    None => return Task::batch([self.open_top(Some(output), false), self.open_on()]),
-                    // Another screen's: the box goes from the one it was on and opens
-                    // here, what it keeps read off it first (`Message::Kept`; dropped at
-                    // once before 2026-11-24, its lists came back where they were the time
-                    // before and your typing was lost). The side panels move so too.
-                    Some(t) if t.output.as_ref().is_some_and(|o| *o != output) => {
-                        t.hold.shut = true;
-                        self.to = Some(output);
-                        return self.read_kept();
-                    }
-                    // Shut by Esc or another menu: open again once the pointer comes back.
-                    Some(t) => t.hold.edge(true),
+            Message::Click(output) => match &mut self.top {
+                None => return Task::batch([self.open_top(Some(output)), self.open_on()]),
+                // Another screen's: the box goes from the one it was on and opens here,
+                // what it keeps read off it first (`Message::Kept`).
+                Some(t) if t.output.as_ref().is_some_and(|o| *o != output) => {
+                    t.shut = true;
+                    self.to = Some(output);
+                    return self.read_kept();
                 }
-            }
+                // Its own zone again: open while it goes, shut while it shows.
+                Some(t) => t.shut = !t.shut,
+            },
+            // A click off it lands in the desktop's Open window while you pick: it stays.
+            Message::Shut if self.picking => {}
             Message::Shut => {
                 if let Some(t) = &mut self.top {
-                    t.hold.shut = true;
+                    t.shut = true;
                 }
             }
             Message::Away if self.at == Surface::Window => {}
@@ -1157,7 +1136,7 @@ impl Library {
             // The box's button: the box slides away (his pick) as the window comes.
             Message::BigWindow => {
                 if let Some(t) = &mut self.top {
-                    t.hold.shut = true;
+                    t.shut = true;
                 }
                 return self.big_window();
             }
@@ -1409,7 +1388,7 @@ impl Library {
                 self.open = None;
                 if !self.picking && !std::mem::replace(&mut self.importing, true) {
                     if let Some(t) = &mut self.top {
-                        t.hold.shut = true;
+                        t.shut = true;
                     }
                     let pick = || mp_ui::portal::open("Import a playlist", Some(("Playlists", &["text/csv", "text/plain"])), false).pop();
                     return mp_ui::off(pick, |path| Message::Imported(path.flatten()));
@@ -1504,7 +1483,7 @@ impl Library {
                     && s == Surface::Drawer
                     && let Some(t) = &mut self.top
                 {
-                    t.hold.shut = true;
+                    t.shut = true;
                     shut_keys(t, box_width);
                 }
                 return self.ask_focus();
@@ -1615,13 +1594,12 @@ impl Library {
             Message::Forward => return self.walk(false),
             // Unless the pointer came back on it meanwhile.
             Message::Kept(spots, typed) => {
-                let hold = self.hold();
-                if self.top.as_ref().is_some_and(|t| !t.open(hold)) {
+                if self.top.as_ref().is_some_and(|t| !t.open()) {
                     (self.spots, self.typed) = (spots, typed);
                     let gone = self.drop_top();
                     // On its way to another screen (`Message::Button`): it opens there.
                     let Some(output) = self.to.take() else { return gone };
-                    return gone.chain(Task::batch([self.open_top(Some(output), false), self.open_on()]));
+                    return gone.chain(Task::batch([self.open_top(Some(output)), self.open_on()]));
                 }
                 // Open again meanwhile: a move to another screen is off too.
                 self.to = None;
@@ -1666,16 +1644,16 @@ impl Library {
 
     /// The shortcut and the top bar's page buttons. One drawer at a time.
     fn call(&mut self, call: bus::Call) -> Task<Message> {
-        let (hold, box_width) = (self.hold(), self.surface_size().width);
+        let box_width = self.surface_size().width;
         match call {
-            // Shut when it shows; closing: opened again, as by the key (`Hold::press`).
+            // Shut when it shows; going: opened again.
             bus::Call::Key => match &mut self.top {
-                Some(t) => {
-                    if t.hold.press(hold) {
-                        shut_keys(t, box_width);
-                    }
+                Some(t) if t.open() => {
+                    t.shut = true;
+                    shut_keys(t, box_width);
                 }
-                None => return Task::batch([self.open_top(crate::niri::focused_output(), true), self.open_on()]),
+                Some(t) => t.shut = false,
+                None => return Task::batch([self.open_top(crate::niri::focused_output()), self.open_on()]),
             },
             bus::Call::Window => return self.big_window(),
         }
@@ -1687,34 +1665,32 @@ impl Library {
     /// Music: nothing picked another page meanwhile, or the box would be open).
     fn come_back(&mut self) -> Task<Message> {
         match &mut self.top {
-            Some(t) if t.open(false) => Task::none(),
+            Some(t) if t.open() => Task::none(),
             Some(t) => {
-                t.hold.again();
+                t.shut = false;
                 Task::none()
             }
-            None => Task::batch([self.open_top(crate::niri::focused_output(), true), self.open_on()]),
+            None => Task::batch([self.open_top(crate::niri::focused_output()), self.open_on()]),
         }
     }
 
     /// The box, made on each open: one surface the box's size and its two curves, hung
     /// under the frame's top band in the middle of the screen (`output`, else niri's
-    /// active one: the mouse's). It takes the keyboard only once the pointer is on it
-    /// (`settle`), however it opened.
-    fn open_top(&mut self, output: Option<String>, key: bool) -> Task<Message> {
+    /// active one: the mouse's). It holds the keyboard while it shows (`settle`), as a
+    /// Mac's menu does.
+    fn open_top(&mut self, output: Option<String>) -> Task<Message> {
         let id = window::Id::unique();
         *OPEN.lock().unwrap() = Some(id);
         let output_option = output.clone().map_or(OutputOption::Active, OutputOption::OutputName);
-        // Opened from the music zone, the pointer still on it: the keys at once.
-        let bar = on_bar(&self.button, &output);
-        self.top = Some(Top { id, hold: Hold::new(key, bar), output, exclusive: bar, whole: false, hit: None, fresh: true });
+        self.top = Some(Top { id, shut: false, output, exclusive: true, whole: false, hit: None, fresh: true });
         let settings = NewLayerShellSettings {
             anchor: Anchor::Top,
             layer: Layer::Top,
-            // Kept clear of the strip's reserved edge: its top on the bar's edge, where
-            // the box grows out of the bar (`mp_ui::drawer`).
+            // Kept clear of the strip's reserved edge: its top on the bar's edge, its card
+            // `BAR_GAP` under it (`mp_ui::drawer`).
             exclusive_zone: Some(0),
             size: self.surface(),
-            keyboard_interactivity: if bar { KeyboardInteractivity::Exclusive } else { KeyboardInteractivity::None },
+            keyboard_interactivity: KeyboardInteractivity::Exclusive,
             output_option,
             namespace: Some("mp-shell-music".into()),
             ..Default::default()
@@ -1722,8 +1698,8 @@ impl Library {
         Task::done(Message::NewLayerShell { settings, id })
     }
 
-    /// The box's surface: room for the box's melt, shadow and any jelly (`drawer::room`,
-    /// Caelestia Menus step 2), and for its content and padding with the menus under it.
+    /// The box's surface: room for its card and shadow (`drawer::room`), and for its
+    /// content and padding with the menus under it.
     /// The compositor cuts it to the screen.
     fn surface(&self) -> LayerSize {
         let s = self.surface_size();
@@ -1731,17 +1707,14 @@ impl Library {
     }
 
     fn surface_size(&self) -> iced::Size {
-        let (c, need) = (content(), drawer::room(size(), &self.colours));
+        let (c, need) = (content(), drawer::room(size()));
         iced::Size::new(need.width.max(c.width + 2.0 * drawer::PAD).ceil(), need.height.max(c.height + 2.0 * drawer::PAD).ceil())
     }
 
     fn drawer_event(&mut self, event: drawer::Event) -> Task<Message> {
-        let hold = self.hold();
         let Some(t) = &mut self.top else { return Task::none() };
         match event {
-            drawer::Event::Hover(on) => {
-                t.hold.hover(on);
-            }
+            drawer::Event::Hover(_) => {}
             drawer::Event::Hit(hit) => {
                 t.hit = Some(hit);
                 let region = if t.whole { Task::none() } else { input_region(t.id, hit) };
@@ -1755,7 +1728,7 @@ impl Library {
                 };
                 return Task::batch([region, mp_ui::scroll::back(&self.spots), typed]);
             }
-            drawer::Event::Closed if !t.open(hold) => return self.read_kept(),
+            drawer::Event::Closed if !t.open() => return self.read_kept(),
             drawer::Event::Closed | drawer::Event::Sized(_) => {}
         }
         Task::none()
@@ -1881,14 +1854,6 @@ impl Library {
         Task::none()
     }
 
-    /// What keeps the box open whatever the pointer does: the desktop's Open window,
-    /// which sits over the screen while you pick, a menu. Not your typing any more (his
-    /// ask 2026-11-23: the box goes when the pointer leaves, search box or not; the
-    /// screen-wide see-through sheet that caught a click off went with it).
-    fn hold(&self) -> bool {
-        self.at == Surface::Drawer && (self.picking || self.open.is_some())
-    }
-
     /// Asks which text box has the keys (after a click or Esc).
     fn ask_focus(&self) -> Task<Message> {
         let both = [Surface::Drawer, Surface::Window];
@@ -1913,8 +1878,10 @@ impl Library {
         let keys = self.at == Surface::Drawer && self.open.is_some();
         let picking = self.picking;
         let Some(t) = &mut self.top else { return Task::none() };
+        // Shut and sliding away (~0.5 s), it lets the keys and the pointer go at once.
+        let keys = keys && t.open();
         let mut tasks = Vec::new();
-        let exclusive = keys || (t.hold.keys() && !picking);
+        let exclusive = (keys || !picking) && t.open();
         if exclusive != t.exclusive {
             t.exclusive = exclusive;
             let keyboard_interactivity = if exclusive { KeyboardInteractivity::Exclusive } else { KeyboardInteractivity::None };

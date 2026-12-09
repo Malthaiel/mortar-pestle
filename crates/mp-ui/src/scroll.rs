@@ -31,10 +31,10 @@ use iced::{Color, Element, Event, Length, Padding, Point, Rectangle, Renderer, S
 use std::any::Any;
 use std::sync::Arc;
 
-use crate::blob::{sd_rounded_box4, smin};
 use crate::colours::Colours;
 use crate::motion::{self, Tween};
 use crate::press;
+use crate::shape::{sd_rounded_box4, smin};
 use crate::style::{CONTROL, CORNER_FULL, PANEL_PAD, SECTION_CORNER};
 
 /// The bar: the Mac's overlay scroller (Apple Look, his pick 2026-12-09: the Mac's look,
@@ -316,7 +316,7 @@ impl Operation for Faces {
 
     fn custom(&mut self, _: Option<&Id>, bounds: Rectangle, state: &mut dyn Any) {
         if let Some(press::Face(r)) = state.downcast_ref::<press::Face>() {
-            // `blob::sd_rounded_box4`'s order: top right, bottom right, bottom left, top left.
+            // `shape::sd_rounded_box4`'s order: top right, bottom right, bottom left, top left.
             // Each cut to half the box as the painter cuts it (`patches/iced_tiny_skia`
             // `engine.rs`): the calendar's last hour box asks 28 on 43 tall and shows 21.5,
             // and the water ran into it (his find 2026-12-01).
@@ -360,7 +360,7 @@ fn sd(p: Point, r: Rectangle, radii: [f32; 4]) -> f32 {
     sd_rounded_box4(p.x - r.center_x(), p.y - r.center_y(), r.width / 2.0, r.height / 2.0, radii)
 }
 
-/// Two shapes' meeting, its edges turned round a `k` circle (`blob::smin` turned).
+/// Two shapes' meeting, its edges turned round a `k` circle (`shape::smin` turned).
 fn smax(a: f32, b: f32, k: f32) -> f32 {
     -smin(-a, -b, k)
 }
