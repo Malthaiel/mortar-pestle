@@ -63,37 +63,37 @@ pub const LABEL_SMALL: Role = Role::new(11.0, 16.0, Weight::Normal, 0.5);
 /// and lines in pixels, as Apple's points at 1x. Their own module while Material's
 /// roles hold `BODY` / `TITLE`: a part takes these at its own Apple step, then
 /// Material's go. The weights name Apple's; `patches/iced_graphics` `to_weight` draws
-/// each at Onest's number (Regular 454, stroke-matched; the others Onest's own until
-/// matched, step 2b). No letter spacing yet: SF Pro's tracking table (the sheet's
-/// Tracking) is his call for Onest. The two captions take the HIG's weights (changed
+/// each at the Onest weight whose strokes match it (`WEIGHT`). Letter spacing SF Pro's,
+/// by size (the sheet's Tracking, in points; his pick 2026-12-09 over Onest's own, on
+/// a page of the two side by side). The two captions take the HIG's weights (changed
 /// 2025-12-16; the kit has Caption 1's twin Semibold and Caption 2 Regular).
 pub mod apple {
     use super::{Role, Weight};
 
-    pub const LARGE_TITLE: Role = Role::new(26.0, 32.0, Weight::Normal, 0.0);
-    pub const LARGE_TITLE_EMPHASIZED: Role = Role::new(26.0, 32.0, Weight::Bold, 0.0);
-    pub const TITLE_1: Role = Role::new(22.0, 26.0, Weight::Normal, 0.0);
-    pub const TITLE_1_EMPHASIZED: Role = Role::new(22.0, 26.0, Weight::Bold, 0.0);
-    pub const TITLE_2: Role = Role::new(17.0, 22.0, Weight::Normal, 0.0);
-    pub const TITLE_2_EMPHASIZED: Role = Role::new(17.0, 22.0, Weight::Bold, 0.0);
-    pub const TITLE_3: Role = Role::new(15.0, 20.0, Weight::Normal, 0.0);
-    pub const TITLE_3_EMPHASIZED: Role = Role::new(15.0, 20.0, Weight::Semibold, 0.0);
-    pub const HEADLINE: Role = Role::new(13.0, 16.0, Weight::Bold, 0.0);
+    pub const LARGE_TITLE: Role = Role::new(26.0, 32.0, Weight::Normal, 0.22);
+    pub const LARGE_TITLE_EMPHASIZED: Role = Role::new(26.0, 32.0, Weight::Bold, 0.22);
+    pub const TITLE_1: Role = Role::new(22.0, 26.0, Weight::Normal, -0.26);
+    pub const TITLE_1_EMPHASIZED: Role = Role::new(22.0, 26.0, Weight::Bold, -0.26);
+    pub const TITLE_2: Role = Role::new(17.0, 22.0, Weight::Normal, -0.43);
+    pub const TITLE_2_EMPHASIZED: Role = Role::new(17.0, 22.0, Weight::Bold, -0.43);
+    pub const TITLE_3: Role = Role::new(15.0, 20.0, Weight::Normal, -0.23);
+    pub const TITLE_3_EMPHASIZED: Role = Role::new(15.0, 20.0, Weight::Semibold, -0.23);
+    pub const HEADLINE: Role = Role::new(13.0, 16.0, Weight::Bold, -0.08);
     /// Apple's Heavy is 800, iced's `ExtraBold`.
-    pub const HEADLINE_EMPHASIZED: Role = Role::new(13.0, 16.0, Weight::ExtraBold, 0.0);
+    pub const HEADLINE_EMPHASIZED: Role = Role::new(13.0, 16.0, Weight::ExtraBold, -0.08);
     /// The Mac's default text size (the HIG: 13, at least 10).
-    pub const BODY: Role = Role::new(13.0, 16.0, Weight::Normal, 0.0);
-    pub const BODY_EMPHASIZED: Role = Role::new(13.0, 16.0, Weight::Semibold, 0.0);
+    pub const BODY: Role = Role::new(13.0, 16.0, Weight::Normal, -0.08);
+    pub const BODY_EMPHASIZED: Role = Role::new(13.0, 16.0, Weight::Semibold, -0.08);
     pub const CALLOUT: Role = Role::new(12.0, 15.0, Weight::Normal, 0.0);
     pub const CALLOUT_EMPHASIZED: Role = Role::new(12.0, 15.0, Weight::Semibold, 0.0);
-    pub const SUBHEADLINE: Role = Role::new(11.0, 14.0, Weight::Normal, 0.0);
-    pub const SUBHEADLINE_EMPHASIZED: Role = Role::new(11.0, 14.0, Weight::Semibold, 0.0);
-    pub const FOOTNOTE: Role = Role::new(10.0, 13.0, Weight::Normal, 0.0);
-    pub const FOOTNOTE_EMPHASIZED: Role = Role::new(10.0, 13.0, Weight::Semibold, 0.0);
-    pub const CAPTION_1: Role = Role::new(10.0, 13.0, Weight::Normal, 0.0);
-    pub const CAPTION_1_EMPHASIZED: Role = Role::new(10.0, 13.0, Weight::Medium, 0.0);
-    pub const CAPTION_2: Role = Role::new(10.0, 13.0, Weight::Medium, 0.0);
-    pub const CAPTION_2_EMPHASIZED: Role = Role::new(10.0, 13.0, Weight::Semibold, 0.0);
+    pub const SUBHEADLINE: Role = Role::new(11.0, 14.0, Weight::Normal, 0.06);
+    pub const SUBHEADLINE_EMPHASIZED: Role = Role::new(11.0, 14.0, Weight::Semibold, 0.06);
+    pub const FOOTNOTE: Role = Role::new(10.0, 13.0, Weight::Normal, 0.12);
+    pub const FOOTNOTE_EMPHASIZED: Role = Role::new(10.0, 13.0, Weight::Semibold, 0.12);
+    pub const CAPTION_1: Role = Role::new(10.0, 13.0, Weight::Normal, 0.12);
+    pub const CAPTION_1_EMPHASIZED: Role = Role::new(10.0, 13.0, Weight::Medium, 0.12);
+    pub const CAPTION_2: Role = Role::new(10.0, 13.0, Weight::Medium, 0.12);
+    pub const CAPTION_2_EMPHASIZED: Role = Role::new(10.0, 13.0, Weight::Semibold, 0.12);
 
     #[cfg(test)]
     mod tests {
@@ -138,6 +138,9 @@ pub mod apple {
             assert_eq!(rows[5], (13.0, 16.0), "Body");
             assert_eq!(rows[10], (10.0, 13.0), "Caption 2");
             assert_eq!(HEADLINE.weight, Weight::Bold);
+            // The sheet's Tracking (points) at each style's size.
+            let tracking = [LARGE_TITLE, TITLE_2, BODY, CALLOUT, FOOTNOTE].map(|r| r.tracking);
+            assert_eq!(tracking, [0.22, -0.43, -0.08, 0.0, 0.12]);
             for (i, (r, e)) in ALL.into_iter().enumerate() {
                 assert_eq!((r.size, r.line, r.tracking), (e.size, e.line, e.tracking), "row {i}");
                 assert!(number(e.weight) > number(r.weight), "row {i}: the twin is heavier");
@@ -169,8 +172,13 @@ pub const BAR_TEXT: Role = TITLE_MEDIUM;
 /// whose strokes match Apple's Regular (Apple's 9.7% of the letter size, Onest's 400
 /// 8.68%, 500 10.59%; the Apple Sheet's Type row). iced's weights are named steps, so
 /// `patches/iced_graphics` `to_weight` draws its `Normal` at 454; 400 is never drawn.
-/// Bold in the strip's menus (his calls 2026-10-29), Onest's 700 until a part first
-/// takes Apple's Bold (the plan's open question).
+/// Apple's heavier weights the same way (Apple Look step 2b, his pick 2026-12-09, every
+/// app at once): each Onest weight as much thicker than 454 as Apple's is than its
+/// Regular, measured on the upright of the T in the HIG's own picture of SF Pro's
+/// weights (`font-weight-sf-pro@2x.png`: Medium 1.249, Semibold 1.430, Bold 1.678,
+/// Heavy 2.037) against Onest's outlines: Medium 583, Semibold 676, Bold 804; Heavy
+/// past Onest's 900 (1.863), so drawn at 900. Bold in the strip's menus (his calls
+/// 2026-10-29), so at 804 since (700 before).
 pub const WEIGHT: Weight = Weight::Normal;
 pub const MENU_WEIGHT: Weight = Weight::Bold;
 /// Line heights: running text (`body`), and rows + the strip clock (`row`, `.strip-clock`).

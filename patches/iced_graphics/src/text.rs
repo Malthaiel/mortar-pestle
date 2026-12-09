@@ -286,18 +286,20 @@ fn to_family(family: font::Family) -> cosmic_text::Family<'static> {
     }
 }
 
-/// Patched by Mortar & Pestle: `Normal` is drawn at 454, the weight of Onest whose
-/// strokes match Apple's Regular (Apple Look, `mp_ui::style::WEIGHT`).
+/// Patched by Mortar & Pestle: Apple's weights drawn as the weights of Onest whose
+/// strokes match them (Apple Look, `mp_ui::style::WEIGHT`): `Normal` at 454, Apple's
+/// Regular; `Medium`, `Semibold` and `Bold` each as much thicker as Apple's are than its
+/// Regular; `ExtraBold` (Apple's Heavy) at Onest's heaviest, 900, as thick as it goes.
 fn to_weight(weight: font::Weight) -> cosmic_text::Weight {
     match weight {
         font::Weight::Thin => cosmic_text::Weight::THIN,
         font::Weight::ExtraLight => cosmic_text::Weight::EXTRA_LIGHT,
         font::Weight::Light => cosmic_text::Weight::LIGHT,
         font::Weight::Normal => cosmic_text::Weight(454),
-        font::Weight::Medium => cosmic_text::Weight::MEDIUM,
-        font::Weight::Semibold => cosmic_text::Weight::SEMIBOLD,
-        font::Weight::Bold => cosmic_text::Weight::BOLD,
-        font::Weight::ExtraBold => cosmic_text::Weight::EXTRA_BOLD,
+        font::Weight::Medium => cosmic_text::Weight(583),
+        font::Weight::Semibold => cosmic_text::Weight(676),
+        font::Weight::Bold => cosmic_text::Weight(804),
+        font::Weight::ExtraBold => cosmic_text::Weight(900),
         font::Weight::Black => cosmic_text::Weight::BLACK,
     }
 }

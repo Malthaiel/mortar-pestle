@@ -119,12 +119,13 @@ mod tests {
 
     /// The text patches (`patches/iced_core`, `iced_graphics`, `cosmic-text`), measured
     /// through iced as every app's text is, on both shaping paths: a font's letter
-    /// spacing widens a word by a spacing a letter (Material Look step 2); Regular text
-    /// is Onest drawn at 454 and Bold at 700, at their real widths (HarfBuzz on the font
-    /// file: Hamburgefonstiv is 8.058 ems at 454, 8.241 at 700, and 8.017 at the file's
-    /// default 400, which `to_weight` must never hand on; kerned, as the advanced path
-    /// draws it, 8.018 / 8.201 / 7.977; Apple Look step 2); and a slanted word is the same
-    /// Onest, tilted, as wide.
+    /// spacing widens a word by a spacing a letter (Material Look step 2); each weight is
+    /// Onest drawn at its stroke-matched number (`style::WEIGHT`), at its real width
+    /// (HarfBuzz on the font file, Apple Look step 2: Hamburgefonstiv is 8.058 ems at 454
+    /// and 8.017 at the file's default 400, which `to_weight` must never hand on; kerned,
+    /// as the advanced path draws it, 0.040 less at every weight; fontTools gives the
+    /// same, and the rest, step 2b: 8.151 at 583, 8.220 at 676, 8.315 at 804, 8.386 at
+    /// 900); and a slanted word is the same Onest, tilted, as wide.
     #[test]
     fn letter_spacing_and_weight_reach_the_shaper() {
         iced::advanced::graphics::text::font_system().write().expect("font system").load_font(std::borrow::Cow::Borrowed(crate::FONT_TTF));
@@ -137,7 +138,8 @@ mod tests {
             assert!((spaced - letters * 0.5).abs() < 0.01, "{shaping:?}: spacing added {spaced}");
             // Advanced shaping also kerns (Onest's pairs here take 0.040 ems off).
             let kern = if shaping == text::Shaping::Basic { 0.0 } else { 0.040 };
-            for (weight, ems) in [(iced::font::Weight::Normal, 8.058), (iced::font::Weight::Bold, 8.241)] {
+            use iced::font::Weight;
+            for (weight, ems) in [(Weight::Normal, 8.058), (Weight::Medium, 8.151), (Weight::Semibold, 8.220), (Weight::Bold, 8.315), (Weight::ExtraBold, 8.386)] {
                 let got = w(Font { weight, ..plain }) / 14.0;
                 assert!((got - (ems - kern)).abs() < 0.005, "{shaping:?}: {weight:?} is {got} ems");
             }
