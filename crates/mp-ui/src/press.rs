@@ -344,11 +344,14 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Press<'_, M> {
                 }
             }
             // The release is left to others (a taken one starves the widgets after). One
-            // already taken (a held `Reorder` row dropped) only lets go.
+            // already taken (a held `Reorder` row dropped) only lets go a shared face; a
+            // press this button took itself is its own click even so: a `Reorder` takes
+            // the release after a button's press only to stop its item's own on-release
+            // (`drag.rs` `down`; the browser tab's X would be dead behind it).
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
                 if let Some(i) = s.held.take()
                     && over == Some(i)
-                    && !taken
+                    && (!taken || !self.shared)
                     && let Some(on) = self.items[i].on.clone()
                 {
                     shell.publish(on);

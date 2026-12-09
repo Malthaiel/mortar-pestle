@@ -105,7 +105,9 @@ struct State {
     press: Option<(usize, Point, Instant)>,
     /// The item the press went down on, and whether a button inside it took the
     /// press: a release over another item is no click, nor one after a button's
-    /// press (the button had its click; the item's own on release would fire too).
+    /// press (the button has its click; the item's own on release would fire too:
+    /// the music wall's tile after its play). A `press::button` that took the press
+    /// still acts on this taken release (`press.rs`); a mouse area's on-release does not.
     down: Option<(usize, bool)>,
     held: Option<usize>,
     /// Slot to item while one is held; the items' own order otherwise.
