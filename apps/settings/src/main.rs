@@ -31,7 +31,7 @@ use mp_ui::keys::{self, Bind, Combo, Key, Mods};
 use mp_ui::press;
 use mp_ui::style::{BODY, ICON, SPACE_100, SPACE_150, apple as words};
 use mp_ui::time::region;
-use mp_ui::{FONT_TTF, REGULAR, ask, empty, keycap, parts, pic, rail, scroll, search, see, slider, switch};
+use mp_ui::{FONT_TTF, REGULAR, ask, card, empty, keycap, parts, pic, rail, scroll, search, see, slider, switch};
 
 /// The window's name to niri (its window rules match it).
 const APP_ID: &str = "mp-settings";
@@ -113,9 +113,6 @@ const PICKS: [&str; 3] = [region::CLOCK, region::TEMPERATURE, region::DATA_SIZE]
 /// boxes rule); the page 20 in
 /// (`Lists/Forms/Example`'s margins).
 const SIDE: f32 = 180.0;
-/// Search's page card: its corner and its edge's strength.
-const CARD_CORNER: f32 = 16.0;
-const CARD_EDGE: f32 = 0.08;
 const MARGIN: f32 = 20.0;
 /// The page's title (Apple's toolbar title, `Bars/Toolbar/Content/Header - Title`: Title 3
 /// emphasized in #4D4D4D, black at this strength over white).
@@ -761,15 +758,8 @@ impl Settings {
         };
         let title = text(title).size(words::TITLE_3_EMPHASIZED.size).font(words::TITLE_3_EMPHASIZED.font()).line_height(text::LineHeight::Absolute(words::TITLE_3_EMPHASIZED.line.into())).color(c.grey(TITLE_INK));
         // Search's page card (his ask on seeing the plain window, 2026-12-09: "contained
-        // within its own box like the search browser right side content area"): the card
-        // colour, corner 16 (Search's settings panel), a 1 line of the words at 8%
-        // (`CardEdge`); its shadow (black 7%, 6, 1 down) waits for a shared page card.
-        let (ground, edge) = (c.surface_container, c.grey(CARD_EDGE));
-        let page = container(column![title, page].spacing(MARGIN)).padding(MARGIN).width(Length::Fill).height(Length::Fill).style(move |_| container::Style {
-            background: Some(ground.into()),
-            border: iced::border::rounded(CARD_CORNER).width(1.0).color(edge),
-            ..Default::default()
-        });
+        // within its own box like the search browser right side content area").
+        let page = card::page(container(column![title, page].spacing(MARGIN)).padding(MARGIN).width(Length::Fill).height(Length::Fill), &c);
         let side = container(self.side()).width(SIDE).height(Length::Fill);
         // His boxes rule (2026-12-07): the side panel's gap from the window's edge, `SECTION_GAP` between.
         let both: Element<'_, Message> = container(row![side, page].spacing(mp_ui::style::SECTION_GAP).height(Length::Fill)).padding(mp_ui::drawer::PAD).into();

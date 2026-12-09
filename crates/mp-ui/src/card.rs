@@ -40,6 +40,23 @@ pub fn section<'a, Message: 'a>(inside: Container<'a, Message>, c: &Colours) -> 
     inside.style(move |_| container::Style { background: Some(ground.into()), border: border::rounded(SECTION_CORNER), ..Default::default() })
 }
 
+/// A window's page card (Search's settings panel, Apple Look step 4, his OK 2026-12-09:
+/// the one shared page box, so no app draws its own shadow): the section's face, corners
+/// `PAGE_CORNER`, a 1 line of the words at `PAGE_EDGE` (Search's `CardEdge`) and Search's
+/// soft shadow, black at `PAGE_SHADOW`, `PAGE_BLUR` soft, 1 down. Settings' page first;
+/// Files', Notes' and the browser's page cards at their steps.
+pub const PAGE_CORNER: f32 = 16.0;
+const PAGE_EDGE: f32 = 0.08;
+const PAGE_SHADOW: f32 = 0.07;
+const PAGE_BLUR: f32 = 6.0;
+
+/// `inside` (sized and padded by the caller) on the page card.
+pub fn page<'a, Message: 'a>(inside: Container<'a, Message>, c: &Colours) -> Container<'a, Message> {
+    let (ground, edge) = (c.surface_container, c.grey(PAGE_EDGE));
+    let shadow = iced::Shadow { color: Color::BLACK.scale_alpha(PAGE_SHADOW), offset: Vector::new(0.0, 1.0), blur_radius: PAGE_BLUR };
+    inside.style(move |_| container::Style { background: Some(ground.into()), border: border::rounded(PAGE_CORNER).width(1.0).color(edge), shadow, ..Default::default() })
+}
+
 /// The curves where the card's top and right sides turn into the notch, and its own.
 const ROUND: f32 = CORNER_MEDIUM;
 /// The picture in the notch: Caelestia's `font.icon.medium` (its glyph box, measured 24 on
