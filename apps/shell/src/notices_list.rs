@@ -1,88 +1,87 @@
 //! The bell's list (Right Panel Split step 1, his picks 2026-11-26): every kept notice, a
 //! bar menu as the clock's, power's, Bluetooth's and the speaker's are (`popout.rs`): it
 //! grows out of the bar while the pointer rests on the bell, flush with the screen's
-//! right edge, as tall as its cards and at most half the screen, then it scrolls. Till
+//! right edge, as tall as its stacks and at most half the screen, then it scrolls. Till
 //! then it was the side panel's top box (`side.rs`, M&P Shell plan step 6): Caelestia's
 //! sidebar dock (@bcbb5d5 `modules/sidebar/{NotifDock,NotifDockList,NotifGroup,
 //! NotifGroupList,Notif}.qml`), as Windows' `NotifDock.jsx`.
 //!
-//! One card per program, newest first: its picture, its name, the newest's age, a count
-//! with an arrow, and its first 3 notices one line each. Opened (the count, a right
-//! click, or a press dragged 20 px down; 20 px up shuts) each notice gets its own box:
-//! the whole title and body, X and the sender's buttons. A notice or a whole card dragged
-//! sideways past 30% flies off and is closed, as by a middle click (on a notice it alone,
-//! elsewhere on the card all of it); the clear-all button closes the cards one after
-//! another (Caelestia's `clearTimer`). The wheel scrolls the list.
-//! The title row: Caelestia's title, then clear-all and the pin, round buttons as tall as
-//! the row. The pin keeps the menu out till pressed again (Malthaiel's ask 2026-11-04;
-//! `main.rs` `hover`). Clear-all sat over the list's bottom right (Caelestia's
-//! `clearBtn`) till the list ended under its last card: there it would cover that card
-//! (his pick 2026-11-26, beside the pin).
+//! Since Apple Look step 8 (his picks 2026-12-09) a Mac's Notification Center (Apple's
+//! Mac guide, "Get notifications on Mac"): one stack per program, newest first. Folded,
+//! its newest notice on Apple's card (`popups::draw_notice`, the pop-ups' card) with up
+//! to `PEEKS` cards peeking under it; a click on it (Apple's), a right click or a press
+//! dragged 20 px down spreads it: a top line of the program's name and Show Less, then
+//! each notice whole on its own card with the sender's buttons; Show Less, a right click
+//! or a press dragged 20 px up folds it. The pointer on a card shows Apple's corner X: it
+//! closes that notice, and on a folded stack's top it widens to Clear All, the whole
+//! stack. A notice or a whole stack dragged sideways past 30% flies off and is closed, as
+//! by a middle click (on a spread card it alone, elsewhere on the stack all of it); the
+//! clear-all button closes the stacks one after another (Caelestia's `clearTimer`). The
+//! wheel scrolls the list.
+//! The title row: Caelestia's title, then clear-all and the pin, Apple's toolbar buttons
+//! (his pick 2026-12-09; round Material buttons as tall as the row before). The pin
+//! keeps the menu out till pressed again (Malthaiel's ask 2026-11-04; `main.rs`
+//! `hover`). Clear-all sat over the list's bottom right (Caelestia's `clearBtn`) till
+//! the list ended under its last card: there it would cover that card (his pick
+//! 2026-11-26, beside the pin).
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
-use iced::advanced::image::{self as img, Renderer as _};
-use iced::advanced::{Renderer as _, renderer};
+use iced::advanced::Renderer as _;
 use iced::time::Instant;
 use iced::widget::image;
-use iced::{Color, Event, Point, Rectangle, Renderer, Size, Vector, border, mouse};
-use mp_ui::paint::mix;
-use mp_ui::{pic, scroll};
+use iced::{Event, Point, Rectangle, Renderer, Size, Vector, mouse};
+use mp_ui::style::{Role, SECTION_CORNER, SECTION_GAP, apple};
+use mp_ui::words::{self, cut_in};
+use mp_ui::{ask, drag, pic, scroll, toolbar};
 
 use crate::colours::Colours;
 use crate::menu::{Body, Reply};
 use crate::motion::{self, Tween};
 use crate::notices::{self, Notice};
-use crate::popups::{self, centred, say};
+use crate::popups::{self, CLOSE_OUT, IN_X, Words, say};
 use crate::{icon, popout, side, style};
-use mp_ui::words::{self, cut, tall, width};
 
-/// Caelestia `padding.medium` / `spacing.medium` (a card's padding, the room between
-/// parts) and `spacing.small` / `extraSmall` (between cards and lines).
-const PAD: f32 = style::SPACE_100;
-const SMALL: f32 = style::SPACE_50;
-const PICTURE: f32 = notices::PICTURE as f32;
 /// A card's width: the menu's content, the side panel's width less the menu's insets
-/// (his pick 2: as wide as the side panel), and its text column's start and width.
+/// (his pick 2: as wide as the side panel).
 fn gw() -> f32 {
     side::WIDTH - 2.0 * popout::INSET
 }
-const COL_X: f32 = PAD + PICTURE + style::SPACE_100;
-fn col_w() -> f32 {
-    gw() - COL_X - PAD
-}
-const TITLE_LINE: f32 = style::BODY * style::LINE_TIGHT;
-const SMALL_LINE: f32 = style::SMALL * style::LINE_TIGHT;
-/// The count pill (Caelestia: its count + `padding.extraSmall`), which sets the header.
-const PILL_H: f32 = SMALL_LINE + SMALL;
-const HEAD: f32 = PILL_H;
-/// Shut cards show this many notices (Caelestia's `NotifGroup`).
-const PREVIEW: usize = 3;
+/// The title row: as tall as Apple's toolbar buttons in it; the list a gap under it.
+const ROW: f32 = toolbar::BUTTON;
+const LIST_Y: f32 = ROW + style::SPACE_100;
+/// Between stacks: the boxes' gap (his even-gap rule).
+const APART: f32 = SECTION_GAP;
+/// A folded stack's cards under its top: at most `PEEKS`, each showing `PEEK` under the
+/// one over it and `PEEK_IN` narrower each side (ours, for him to look at: Apple's kit
+/// has no stack).
+const PEEKS: usize = 2;
+const PEEK: f32 = 8.0;
+const PEEK_IN: f32 = 10.0;
+/// A spread stack's top line (Show Less, a push button, sets it), and the room under it
+/// and between its cards.
+const HEAD: f32 = ask::PUSH;
+const SPREAD: f32 = style::SPACE_100;
+const SHOW_LESS: &str = "Show Less";
+/// The title row's and a spread stack's top line's words.
+const HEADING: Role = apple::HEADLINE;
 /// A drag past this share of the width flies it off.
 const CLEAR: f32 = 0.3;
-/// A press dragged this far down opens a card, up shuts it.
+/// A press dragged this far down spreads a stack, up folds it.
 const EXPAND: f32 = 20.0;
-/// The title row: as tall as its round buttons; the list a gap-2 under it.
-const ROW: f32 = style::CONTROL;
-const LIST_Y: f32 = ROW + PAD;
 /// The empty list's words under its dino (Caelestia's; the picture `mp_ui::empty`'s).
 const UP_TO_DATE: &str = "All up to date!";
-const NO_BODY: &str = "No body here! :/";
 /// The pin's pick (`Reply::Pick`): its only one.
 pub const PIN: usize = 0;
 
-/// The list's height: its cards, kept to what the menu may be (`tall`, its whole body:
+/// The list's height: its stacks, kept to what the menu may be (`tall`, its whole body:
 /// half the screen, his pick 2) less the title row and the menu's insets; empty, the
 /// picture and its words.
 fn list_h(empty: bool, full_h: f32, tall: f32) -> f32 {
     if empty { mp_ui::empty::tall(gw(), UP_TO_DATE) } else { full_h.min((tall - 2.0 * popout::INSET - LIST_Y).max(0.0)) }
-}
-
-fn bold(t: iced::advanced::text::Text<&str>) -> iced::advanced::text::Text<&str> {
-    iced::advanced::text::Text { font: crate::BOLD, ..t }
 }
 
 /// What the list shows, made when its menu first shows on some screen and dropped with
@@ -112,22 +111,15 @@ impl Data {
 /// The list's own pictures (and on a recolour).
 pub struct Pictures {
     dino: image::Handle,
+    /// Apple's toolbar pictures: in the secondary grey (`toolbar::button`'s).
     clear: image::Handle,
-    /// The pin, plain and lit (pinned: on `pin_live`, Search's live pin).
-    pin: [image::Handle; 2],
-    down: image::Handle,
-    up: image::Handle,
+    pin: image::Handle,
 }
 
 impl Pictures {
     pub fn new(c: &Colours) -> Self {
-        Self {
-            dino: mp_ui::empty::picture(mp_ui::empty::Kind::Nothing, mp_ui::empty::side(Size::new(gw(), mp_ui::empty::tall(gw(), UP_TO_DATE)), UP_TO_DATE) as u32, c.outline),
-            clear: icon::svg(pic!("bx-list-x"), style::ICON, c.on_surface),
-            pin: side::pair(pic!("bx-pin"), c),
-            down: icon::svg(pic!("bx-chevron-down"), style::ICON_SM, c.on_surface_variant),
-            up: icon::svg(pic!("bx-chevron-up"), style::ICON_SM, c.on_surface_variant),
-        }
+        let tool = |svg: &[u8]| icon::svg(svg, toolbar::PICTURE, c.secondary_label());
+        Self { dino: mp_ui::empty::picture(mp_ui::empty::Kind::Nothing, mp_ui::empty::side(Size::new(gw(), mp_ui::empty::tall(gw(), UP_TO_DATE)), UP_TO_DATE) as u32, c.outline), clear: tool(pic!("bx-list-x")), pin: tool(pic!("bx-pin")) }
     }
 }
 
@@ -149,86 +141,37 @@ pub struct List<'a> {
 /// What the list keeps while shut, so it reopens where you were (the reopen-as-shut rule
 /// of every panel, his pick 2026-11-23: it opened at the list's top with every card shut,
 /// its state dropped with its sheet in `popout.rs`): the list's scroll spot and the
-/// opened cards.
+/// spread stacks.
 #[derive(Clone, Debug, Default)]
 pub struct Kept {
     scroll: f32,
     open: HashSet<String>,
 }
 
-/// A notice's words, measured once (as the pop-ups').
-struct Lines {
-    key: (String, String, String),
-    /// Shut: the title cut to the line, its width, and the body in the rest.
-    title: String,
-    title_w: f32,
-    preview: String,
-    /// Open: the title and body wrapped, beside the age.
-    title_h: f32,
-    body_h: f32,
-    age_w: f32,
-}
-
-impl Lines {
-    fn new(n: &Notice) -> Self {
-        let age = notices::age(n.at);
-        let age_w = width(&age, style::SMALL);
-        let title = cut(&n.summary, style::BODY, col_w());
-        let title_w = width(&title, style::BODY);
-        let rest = col_w() - title_w - SMALL;
-        let preview = if rest > 2.0 * style::SMALL { cut(&n.body, style::SMALL, rest) } else { String::new() };
-        let inner = col_w() - 2.0 * PAD;
-        Self {
-            title_h: tall(&n.summary, style::BODY, inner - age_w - SMALL).max(TITLE_LINE),
-            body_h: tall(if n.body.is_empty() { NO_BODY } else { &n.body }, style::SMALL, inner),
-            key: (n.summary.clone(), n.body.clone(), age),
-            title,
-            title_w,
-            preview,
-            age_w,
-        }
-    }
-
-    fn stale(&self, n: &Notice) -> bool {
-        (&self.key.0, &self.key.1) != (&n.summary, &n.body) || self.key.2 != notices::age(n.at)
-    }
-
-    /// An open notice's box.
-    fn open_h(&self) -> f32 {
-        (2.0 * PAD + self.title_h + SMALL + self.body_h + style::SPACE_100 + style::CONTROL).ceil()
-    }
-}
-
-/// A card's header, measured once: the name cut beside the age and the count.
-struct Head {
-    key: (usize, String),
-    name: String,
-    age: String,
-    age_w: f32,
-    count: String,
-    count_w: f32,
-}
-
-impl Head {
-    fn pill_w(&self) -> f32 {
-        self.count_w + SMALL + style::ICON_SM as f32 + style::SPACE_150
-    }
-}
-
-/// A program's card.
+/// A program's stack.
 struct Group<'n> {
     app: &'n str,
     notices: Vec<&'n Notice>,
-    critical: bool,
+}
+
+impl Group<'_> {
+    /// How many cards peek under its top while folded.
+    fn peeks(&self) -> usize {
+        (self.notices.len() - 1).min(PEEKS)
+    }
 }
 
 /// What the pointer is on.
 #[derive(Clone, PartialEq)]
 enum Over {
     Nothing,
+    /// A stack: folded, anywhere on it; spread, its top line but Show Less.
     Group(String),
+    /// A spread stack's card.
     Row(u32),
-    Pill(String),
+    ShowLess(String),
+    /// A card's corner X.
+    Close(u32),
     Button(u32, usize),
     Clear,
     Pin,
@@ -246,25 +189,33 @@ struct Press {
 }
 
 pub struct State {
-    /// The opened cards (Caelestia's `expandedNotifs`).
+    /// The spread stacks (Caelestia's `expandedNotifs`).
     open: HashSet<String>,
-    /// Each card's place and height in the list, gliding.
+    /// Each stack's place and height in the list, gliding.
     y: HashMap<String, Tween>,
     h: HashMap<String, Tween>,
-    /// Sideways: each card's and each notice's (dragged, or flying off).
+    /// Sideways: each stack's and each notice's (dragged, or flying off).
     gx: HashMap<String, Tween>,
     nx: HashMap<u32, Tween>,
     /// Flying off: closed once their glide ends.
     gone_g: HashSet<String>,
     gone_n: HashSet<u32>,
-    /// Clear all: each card's turn.
+    /// Clear all: each stack's turn.
     clearing: Vec<(Instant, String)>,
-    lines: HashMap<u32, Lines>,
-    heads: HashMap<String, Head>,
+    words: HashMap<u32, Words>,
+    /// Each program's name, cut beside Show Less.
+    names: HashMap<String, String>,
+    /// Show Less's and Clear All's widths, measured at the first layout (the fonts are
+    /// loaded only with the first surface, CLAUDE.md Gotchas).
+    show_less_w: f32,
+    clear_all_w: f32,
+    /// The corner X widening to Clear All (0..1), and the stack top it is on.
+    grow: Tween,
+    grow_for: Option<u32>,
     /// The list's scroll and bar: every list's (`mp_ui::scroll`).
     scroll: scroll::Glide,
     bar: scroll::Bar,
-    /// The cards' whole height, and the list's (`list_h`).
+    /// The stacks' whole height, and the list's (`list_h`).
     full_h: f32,
     list_h: f32,
     over: Over,
@@ -280,11 +231,8 @@ impl List<'_> {
         let mut out: Vec<Group> = Vec::new();
         for n in self.notices() {
             match out.iter_mut().find(|g| g.app == n.app) {
-                Some(g) => {
-                    g.critical |= n.critical;
-                    g.notices.push(n);
-                }
-                None => out.push(Group { app: &n.app, notices: vec![n], critical: n.critical }),
+                Some(g) => g.notices.push(n),
+                None => out.push(Group { app: &n.app, notices: vec![n] }),
             }
         }
         out
@@ -294,48 +242,81 @@ impl List<'_> {
         Rectangle { x: 0.0, y: LIST_Y, width: gw(), height: s.list_h }
     }
 
-    /// The pin: a round button at the title row's right; clear-all a gap-2 left of it.
+    /// The pin: Apple's toolbar button at the title row's right; clear-all beside it.
     fn pin_rect() -> Rectangle {
-        Rectangle { x: gw() - ROW, y: 0.0, width: ROW, height: ROW }
+        Rectangle { x: gw() - toolbar::WIDE, y: 0.0, width: toolbar::WIDE, height: ROW }
     }
 
     fn clear_rect() -> Rectangle {
-        Rectangle { x: gw() - 2.0 * ROW - style::SPACE_100, ..Self::pin_rect() }
+        Rectangle { x: gw() - 2.0 * toolbar::WIDE, ..Self::pin_rect() }
     }
 
-    /// A card's notices with their places from the card's top left: one line each shut
-    /// (the first `PREVIEW`), each its own box open.
-    fn rows(&self, s: &State, g: &Group, open: bool) -> Vec<(u32, Rectangle)> {
-        let mut y = PAD + HEAD + if open { SMALL } else { 0.0 };
-        let shown = if open { g.notices.len() } else { PREVIEW.min(g.notices.len()) };
-        g.notices[..shown]
+    /// A spread stack's Show Less, from its top left.
+    fn show_less_rect(s: &State) -> Rectangle {
+        Rectangle { x: gw() - s.show_less_w, y: 0.0, width: s.show_less_w, height: HEAD }
+    }
+
+    /// A stack's cards from its top left: folded, its newest notice; spread, each whole
+    /// under the top line.
+    fn rows(s: &State, g: &Group, open: bool) -> Vec<(u32, Rectangle)> {
+        let h = |id: u32| s.words.get(&id).map_or(0.0, |w| if open { w.whole_h() } else { w.shut_h() });
+        if !open {
+            let id = g.notices[0].id;
+            return vec![(id, Rectangle { x: 0.0, y: 0.0, width: gw(), height: h(id) })];
+        }
+        let mut y = HEAD + SPREAD;
+        g.notices
             .iter()
             .map(|n| {
-                let h = if open { s.lines.get(&n.id).map_or(TITLE_LINE, Lines::open_h) } else { TITLE_LINE };
-                let r = Rectangle { x: COL_X, y, width: col_w(), height: h };
-                y += h + SMALL;
+                let r = Rectangle { x: 0.0, y, width: gw(), height: h(n.id) };
+                y += r.height + SPREAD;
                 (n.id, r)
             })
             .collect()
     }
 
-    fn card_h(&self, s: &State, g: &Group, open: bool) -> f32 {
-        let rows = self.rows(s, g, open);
-        let column = rows.last().map_or(HEAD, |(_, r)| r.y + r.height - PAD);
-        (2.0 * PAD + PICTURE.max(column)).ceil()
+    fn card_h(s: &State, g: &Group, open: bool) -> f32 {
+        let bottom = Self::rows(s, g, open).last().map_or(0.0, |(_, r)| r.y + r.height);
+        if open { bottom } else { bottom + g.peeks() as f32 * PEEK }
     }
 
-    /// A card's place in the list, from the content's top left.
+    /// A stack's place in the list, from the content's top left.
     fn card_rect(&self, s: &State, app: &str, now: Instant) -> Rectangle {
         let list = Self::list_rect(s);
         let value = |m: &HashMap<String, Tween>| m.get(app).map_or(0.0, |t| t.value(now));
         Rectangle { x: list.x + value(&s.gx), y: list.y + value(&s.y) - s.scroll.value(now).y, width: gw(), height: value(&s.h) }
     }
 
-    /// An open notice's buttons from its box's top left: X (as wide as it is tall, or the
-    /// whole row with no other), then the sender's, sharing the rest (the pop-ups').
-    fn buttons(n: &Notice, h: f32) -> Vec<Rectangle> {
-        popups::buttons(PAD, h - PAD - style::CONTROL, col_w() - 2.0 * PAD, n.actions.len())
+    /// Notice `id`'s card from the content's top left (a spread card slid sideways too),
+    /// with its stack's program.
+    fn notice_rect(&self, s: &State, id: u32, now: Instant) -> Option<(Rectangle, String)> {
+        let g = self.groups().into_iter().find(|g| g.notices.iter().any(|n| n.id == id))?;
+        let open = s.open.contains(g.app);
+        let (_, r) = Self::rows(s, &g, open).into_iter().find(|(n, _)| *n == id)?;
+        let stack = self.card_rect(s, g.app, now);
+        let dx = if open { s.nx.get(&id).map_or(0.0, |t| t.value(now)) } else { 0.0 };
+        Some((Rectangle { x: stack.x + r.x + dx, y: stack.y + r.y, ..r }, g.app.to_string()))
+    }
+
+    /// The program whose folded stack of more than one `id` tops: its X is Clear All.
+    fn folded_stack(&self, s: &State, id: u32) -> Option<String> {
+        let g = self.groups().into_iter().find(|g| g.notices[0].id == id)?;
+        (g.notices.len() > 1 && !s.open.contains(g.app)).then(|| g.app.to_string())
+    }
+
+    /// The card the pointer is on, which shows its X.
+    fn pointed(&self, s: &State) -> Option<u32> {
+        match &s.over {
+            Over::Close(id) | Over::Row(id) | Over::Button(id, _) => Some(*id),
+            Over::Group(app) if !s.open.contains(app) => self.groups().into_iter().find(|g| g.app == app).map(|g| g.notices[0].id),
+            _ => None,
+        }
+    }
+
+    /// The corner X's room for notice `id`'s card `card`: widened while it is Clear All.
+    fn close_rect(s: &State, id: u32, card: Rectangle, now: Instant) -> Rectangle {
+        let grow = if s.grow_for == Some(id) { s.grow.value(now) } else { 0.0 };
+        popups::close_rect(card, grow, s.clear_all_w)
     }
 
     fn over(&self, s: &State, p: Point, now: Instant) -> Over {
@@ -345,47 +326,61 @@ impl List<'_> {
         if !self.notices().is_empty() && Self::clear_rect().contains(p) {
             return Over::Clear;
         }
-        if !Self::list_rect(s).contains(p) {
+        let list = Self::list_rect(s);
+        // The corner X stands past its card's top left, over the list's edge.
+        let room = Rectangle { x: list.x - CLOSE_OUT, y: list.y - CLOSE_OUT, width: list.width + CLOSE_OUT, height: list.height + CLOSE_OUT };
+        if !room.contains(p) {
             return Over::Nothing;
         }
         for g in self.groups() {
-            let card = self.card_rect(s, g.app, now);
-            if s.gone_g.contains(g.app) || !card.contains(p) {
+            if s.gone_g.contains(g.app) {
                 continue;
             }
-            let local = Point::new(p.x - card.x, p.y - card.y);
-            if let Some(head) = s.heads.get(g.app) {
-                let w = head.pill_w();
-                if (Rectangle { x: gw() - PAD - w, y: PAD, width: w, height: PILL_H }).contains(local) {
-                    return Over::Pill(g.app.into());
+            let stack = self.card_rect(s, g.app, now);
+            let open = s.open.contains(g.app);
+            let rows = Self::rows(s, &g, open);
+            for (id, r) in &rows {
+                let dx = if open { s.nx.get(id).map_or(0.0, |t| t.value(now)) } else { 0.0 };
+                let card = Rectangle { x: stack.x + r.x + dx, y: stack.y + r.y, ..*r };
+                // Its X only while the card's top shows (never over the title row).
+                if card.y >= list.y && Self::close_rect(s, *id, card, now).contains(p) {
+                    return Over::Close(*id);
                 }
             }
-            let open = s.open.contains(g.app);
-            for (id, r) in self.rows(s, &g, open) {
-                if !r.contains(local) {
-                    continue;
+            if !stack.contains(p) || !list.contains(p) {
+                continue;
+            }
+            let local = Point::new(p.x - stack.x, p.y - stack.y);
+            if open {
+                if Self::show_less_rect(s).contains(local) {
+                    return Over::ShowLess(g.app.into());
                 }
-                if open && let Some(n) = g.notices.iter().find(|n| n.id == id) {
+                for (id, r) in rows {
+                    let dx = s.nx.get(&id).map_or(0.0, |t| t.value(now));
+                    let r = Rectangle { x: r.x + dx, ..r };
+                    if !r.contains(local) {
+                        continue;
+                    }
                     let inner = Point::new(local.x - r.x, local.y - r.y);
-                    if let Some(b) = Self::buttons(n, r.height).iter().position(|b| b.contains(inner)) {
+                    if let Some(b) = s.words.get(&id).and_then(|w| w.buttons(gw()).iter().position(|b| b.contains(inner))) {
                         return Over::Button(id, b);
                     }
+                    return Over::Row(id);
                 }
-                return Over::Row(id);
             }
             return Over::Group(g.app.into());
         }
         Over::Nothing
     }
 
-    /// A card flies off the way it was dragged and its notices close after.
+    /// A stack flies off the way it was dragged and its notices close after.
     fn leave_group(s: &mut State, app: &str, way: f32, now: Instant) {
         if s.gone_g.insert(app.into()) {
             s.gx.entry(app.into()).or_insert_with(|| Tween::new(0.0, motion::SPATIAL)).go_with(way * gw(), now, motion::SPATIAL_FAST);
         }
     }
 
-    /// One notice flies off and closes after; a card's last takes its card with it
+    /// One notice flies off and closes after; a stack's last takes its stack with it
     /// (Windows' `NotifGroup`).
     fn leave_notice(&self, s: &mut State, id: u32, way: f32, now: Instant) {
         let Some(app) = self.notices().iter().find(|n| n.id == id).map(|n| n.app.as_str()) else { return };
@@ -393,7 +388,7 @@ impl List<'_> {
             return Self::leave_group(s, app, way, now);
         }
         if s.gone_n.insert(id) {
-            s.nx.entry(id).or_insert_with(|| Tween::new(0.0, motion::SPATIAL)).go_with(way * col_w(), now, motion::SPATIAL_FAST);
+            s.nx.entry(id).or_insert_with(|| Tween::new(0.0, motion::SPATIAL)).go_with(way * gw(), now, motion::SPATIAL_FAST);
         }
     }
 
@@ -419,8 +414,12 @@ impl Body for List<'_> {
             gone_g: HashSet::new(),
             gone_n: HashSet::new(),
             clearing: Vec::new(),
-            lines: HashMap::new(),
-            heads: HashMap::new(),
+            words: HashMap::new(),
+            names: HashMap::new(),
+            show_less_w: 0.0,
+            clear_all_w: 0.0,
+            grow: Tween::new(0.0, motion::EFFECTS),
+            grow_for: None,
             scroll,
             bar: scroll::Bar::default(),
             full_h: 0.0,
@@ -431,39 +430,37 @@ impl Body for List<'_> {
     }
 
     fn size(&self, s: &mut State) -> Size {
-        // Nothing read yet: its title row, and the spot and open cards it keeps untouched.
+        // Nothing read yet: its title row, and the spot and open stacks it keeps untouched.
         let Some(d) = self.data else { return Size::new(gw(), ROW) };
         let now = Instant::now();
+        if s.show_less_w == 0.0 {
+            s.show_less_w = ask::choice_width(SHOW_LESS);
+            s.clear_all_w = popups::clear_all_w();
+        }
         // Words measured once, again only when they change.
         let ids: HashSet<u32> = d.list.iter().map(|n| n.id).collect();
-        s.lines.retain(|id, _| ids.contains(id));
+        s.words.retain(|id, _| ids.contains(id));
         s.nx.retain(|id, _| ids.contains(id));
         for n in &d.list {
-            if s.lines.get(&n.id).is_none_or(|l| l.stale(n)) {
-                s.lines.insert(n.id, Lines::new(n));
+            if s.words.get(&n.id).is_none_or(|w| w.stale(n)) {
+                s.words.insert(n.id, Words::new(n, gw()));
             }
         }
-        // The cards: each glides to its place and height; a new one appears in place.
+        // The stacks: each glides to its place and height; a new one appears in place.
         let groups = self.groups();
         let apps: HashSet<&str> = groups.iter().map(|g| g.app).collect();
         for m in [&mut s.y, &mut s.h, &mut s.gx] {
             m.retain(|app, _| apps.contains(app.as_str()));
         }
         s.open.retain(|app| apps.contains(app.as_str()));
-        s.heads.retain(|app, _| apps.contains(app.as_str()));
+        s.names.retain(|app, _| apps.contains(app.as_str()));
         let mut y = 0.0;
         for g in &groups {
-            let age = notices::age(g.notices[0].at);
-            let key = (g.notices.len(), age.clone());
-            if s.heads.get(g.app).is_none_or(|h| h.key != key) {
-                let count = g.notices.len().to_string();
-                let count_w = width(&count, style::SMALL);
-                let age_w = width(&age, style::SMALL);
-                let pill_w = count_w + SMALL + style::ICON_SM as f32 + style::SPACE_150;
-                let name = cut(g.app, style::SMALL, col_w() - pill_w - age_w - 2.0 * SMALL);
-                s.heads.insert(g.app.into(), Head { key, name, age, age_w, count, count_w });
+            if !s.names.contains_key(g.app) {
+                let room = gw() - IN_X - s.show_less_w - style::SPACE_100;
+                s.names.insert(g.app.into(), cut_in(g.app, HEADING, room, 1));
             }
-            let h = self.card_h(s, g, s.open.contains(g.app));
+            let h = Self::card_h(s, g, s.open.contains(g.app));
             if let (Some(ty), Some(th)) = (s.y.get_mut(g.app), s.h.get_mut(g.app)) {
                 ty.go(y, now);
                 th.go(h, now);
@@ -471,9 +468,9 @@ impl Body for List<'_> {
                 s.y.insert(g.app.into(), Tween::new(y, motion::SPATIAL));
                 s.h.insert(g.app.into(), Tween::new(h, motion::SPATIAL));
             }
-            y += h + SMALL;
+            y += h + APART;
         }
-        s.full_h = (y - SMALL).max(0.0);
+        s.full_h = (y - APART).max(0.0);
         s.list_h = list_h(d.list.is_empty(), s.full_h, self.tall);
         s.scroll.within(Vector::new(0.0, (s.full_h - s.list_h).max(0.0)), now);
         *self.kept.borrow_mut() = Kept { scroll: s.scroll.to().y, open: s.open.clone() };
@@ -488,28 +485,23 @@ impl Body for List<'_> {
         self.draw_in(s, renderer, content, content, alpha, now);
     }
 
-    /// The title row and the cards, cut to `clip` (the menu card's shown part).
+    /// The title row and the stacks, cut to `clip` (the menu card's shown part).
     fn draw_in(&self, s: &State, renderer: &mut Renderer, c: Rectangle, clip: Rectangle, alpha: f32, now: Instant) {
         let Some(d) = self.data else { return };
         let col = &self.colours;
         let p = &d.pictures;
-        let fade = |colour: Color| Color { a: colour.a * alpha, ..colour };
-        let hover = |on: Color| fade(Color { a: style::HOVER, ..on });
-        let quad = |b: Rectangle| renderer::Quad { bounds: b, border: border::rounded(b.height / 2.0), ..Default::default() };
         let at = |r: Rectangle| Rectangle { x: (c.x + r.x).round(), y: (c.y + r.y).round(), width: r.width.round(), height: r.height.round() };
-        let picture = |renderer: &mut Renderer, h: &image::Handle, b: Rectangle| {
-            renderer.draw_image(img::Image { opacity: alpha, ..img::Image::new(h.clone()) }, b, clip);
-        };
 
-        // Caelestia's title: the count, then "notifications", in the Quick toggles title's
-        // size (Malthaiel's call 2026-11-04).
+        // Caelestia's title: the count, then "notifications", in Apple's Headline (the
+        // Quick toggles title's size before, Malthaiel's call 2026-11-04), its ink in line
+        // with the cards' insides.
         let title = match d.list.len() {
             0 => "Notifications".to_string(),
             1 => "1 notification".to_string(),
             n => format!("{n} notifications"),
         };
         let row = at(Rectangle { x: 0.0, y: 0.0, width: gw(), height: ROW });
-        say(renderer, bold(words::text(&title, style::BODY, f32::INFINITY, false)), Point::new(row.x + SMALL, row.center_y()), fade(col.on_surface_variant), row, clip);
+        say(renderer, words::styled(&title, HEADING, f32::INFINITY, false), Point::new(row.x + IN_X, row.center_y()), col.secondary_label().scale_alpha(alpha), row, clip);
 
         let list = at(Self::list_rect(s));
         if d.list.is_empty() {
@@ -520,31 +512,47 @@ impl Body for List<'_> {
             if let Some(shown) = list.intersection(&clip) {
                 renderer.with_layer(shown, |renderer| {
                     for g in self.groups() {
-                        self.draw_card(s, renderer, &g, at(self.card_rect(s, g.app, now)), shown, alpha, now);
+                        self.draw_stack(s, renderer, &g, at(self.card_rect(s, g.app, now)), shown, alpha, now);
                     }
                     s.bar.draw(renderer, list, s.full_h, s.scroll.value(now).y, alpha, col, now);
                 });
             }
-            let b = at(Self::clear_rect());
-            renderer.fill_quad(quad(b), fade(col.secondary_container));
-            if s.over == Over::Clear {
-                renderer.fill_quad(quad(b), hover(col.on_surface));
+            // The pointed card's corner X, past its card's top left and the list's edge;
+            // only while the card's top shows in the list.
+            if let Some(id) = self.pointed(s)
+                && let Some((card, app)) = self.notice_rect(s, id, now)
+            {
+                let card = at(card);
+                let b = Self::close_rect(s, id, card, now);
+                let by = (1.0 - s.gx.get(&app).map_or(0.0, |t| t.value(now)).abs() / gw()).clamp(0.0, 1.0);
+                let room = Rectangle { x: b.x - 2.0, y: b.y - 2.0, width: b.width + 4.0, height: b.height + 4.0 };
+                if card.y >= list.y
+                    && b.y + b.height <= list.y + list.height
+                    && let Some(room) = room.intersection(&clip)
+                {
+                    let grow = if s.grow_for == Some(id) { s.grow.value(now) } else { 0.0 };
+                    renderer.with_layer(room, |renderer| popups::draw_close(renderer, card, grow, s.clear_all_w, col, self.cards, alpha * by, room));
+                }
             }
-            picture(renderer, &p.clear, centred(b, style::ICON as f32));
+            toolbar::paint(renderer, at(Self::clear_rect()), &p.clear, s.over == Over::Clear, false, alpha, clip, col);
         }
-        // The pin: clear-all's look; pinned, the live one (as a field being typed in:
-        // Material's focus layer over its face).
-        let b = at(Self::pin_rect());
-        renderer.fill_quad(quad(b), fade(if self.pinned { mix(col.secondary_container, col.on_secondary_container, style::FOCUS) } else { col.secondary_container }));
-        if s.over == Over::Pin {
-            renderer.fill_quad(quad(b), hover(col.on_surface));
-        }
-        picture(renderer, &p.pin[self.pinned as usize], centred(b, style::ICON as f32));
+        // The pin: lit while pinned (Apple's toolbar button that stays on).
+        toolbar::paint(renderer, at(Self::pin_rect()), &p.pin, s.over == Over::Pin, self.pinned, alpha, clip, col);
     }
 
     fn moving(&self, s: &State, now: Instant) -> bool {
         let any = |m: &HashMap<String, Tween>| m.values().any(|t| t.moving(now));
-        s.press.is_some() || !s.gone_g.is_empty() || !s.gone_n.is_empty() || !s.clearing.is_empty() || s.scroll.moving(now) || s.bar.moving(now) || any(&s.y) || any(&s.h) || any(&s.gx) || s.nx.values().any(|t| t.moving(now))
+        s.press.is_some()
+            || !s.gone_g.is_empty()
+            || !s.gone_n.is_empty()
+            || !s.clearing.is_empty()
+            || s.scroll.moving(now)
+            || s.bar.moving(now)
+            || s.grow.moving(now)
+            || any(&s.y)
+            || any(&s.h)
+            || any(&s.gx)
+            || s.nx.values().any(|t| t.moving(now))
     }
 
     fn clickable(&self, s: &State) -> bool {
@@ -558,7 +566,7 @@ impl Body for List<'_> {
 
 impl List<'_> {
     fn handle(&self, s: &mut State, event: &Event, at: Option<Point>, now: Instant) -> Reply {
-        // Clear all: each card's turn; then the ones done flying off are closed.
+        // Clear all: each stack's turn; then the ones done flying off are closed.
         let turns: Vec<String> = s.clearing.iter().filter(|(t, _)| now >= *t).map(|(_, app)| app.clone()).collect();
         s.clearing.retain(|(t, _)| now < *t);
         for app in turns {
@@ -576,6 +584,17 @@ impl List<'_> {
 
         if !self.busy(s) {
             s.over = at.map_or(Over::Nothing, |p| self.over(s, p, now));
+        }
+        // Apple's Clear All: the pointer on a folded stack's top X widens it.
+        match &s.over {
+            Over::Close(id) if self.folded_stack(s, *id).is_some() => {
+                if s.grow_for != Some(*id) {
+                    s.grow = Tween::new(0.0, motion::EFFECTS);
+                    s.grow_for = Some(*id);
+                }
+                s.grow.go(1.0, now);
+            }
+            _ => s.grow.go(0.0, now),
         }
         s.bar.hover(at.is_some_and(|p| Self::list_rect(s).contains(p)), now);
         let toggle = |s: &mut State, app: String| {
@@ -602,8 +621,9 @@ impl List<'_> {
                 if let Some(t) = tween {
                     t.set(x);
                 }
-                // A notice's drag opens or shuts only a shut card (Caelestia's `NotifGroupList`).
-                let can = matches!(press.held, Held::Group(_)) || app.as_ref().is_some_and(|a| !s.open.contains(a));
+                // Only a stack's drag spreads or folds it (Caelestia's `NotifGroupList`:
+                // a spread card's drag only moves it).
+                let can = matches!(press.held, Held::Group(_));
                 if let Some(app) = app.filter(|_| can && dy.abs() > EXPAND)
                     && s.open.contains(&app) != (dy > 0.0)
                 {
@@ -622,10 +642,13 @@ impl List<'_> {
                         let every = (69.8 - 12.3 * (self.notices().len().max(1) as f32).ln()).clamp(15.0, 80.0);
                         s.clearing = self.groups().iter().enumerate().map(|(i, g)| (now + Duration::from_secs_f32(i as f32 * every / 1000.0), g.app.to_string())).collect();
                     }
-                    Over::Pill(app) => toggle(s, app),
-                    Over::Button(id, 0) => self.leave_notice(s, id, 1.0, now),
+                    Over::ShowLess(app) => toggle(s, app),
+                    Over::Close(id) => match self.folded_stack(s, id) {
+                        Some(app) => Self::leave_group(s, &app, 1.0, now),
+                        None => self.leave_notice(s, id, 1.0, now),
+                    },
                     Over::Button(id, b) => {
-                        if let Some(key) = self.notices().iter().find(|n| n.id == id).and_then(|n| n.actions.get(b - 1)).map(|a| a.0.clone()) {
+                        if let Some(key) = self.notices().iter().find(|n| n.id == id).and_then(|n| n.actions.get(b)).map(|a| a.0.clone()) {
                             notices::invoke(id, key);
                         }
                     }
@@ -642,8 +665,13 @@ impl List<'_> {
             }
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
                 let Some(press) = s.press.take() else { return Reply::None };
+                // Let go where it was pressed: a click, which spreads a folded stack (Apple's).
+                let click = at.is_some_and(|p| (p.x - press.from.x).abs() < drag::SLIP && (p.y - press.from.y).abs() < drag::SLIP);
                 match press.held {
                     Held::Group(app) => {
+                        if click && !s.open.contains(&app) {
+                            s.open.insert(app.clone());
+                        }
                         let x = s.gx.get(&app).map_or(0.0, |t| t.value(now));
                         if x.abs() < CLEAR * gw() {
                             if let Some(t) = s.gx.get_mut(&app) {
@@ -655,7 +683,7 @@ impl List<'_> {
                     }
                     Held::Row(id) => {
                         let x = s.nx.get(&id).map_or(0.0, |t| t.value(now));
-                        if x.abs() < CLEAR * col_w() {
+                        if x.abs() < CLEAR * gw() {
                             if let Some(t) = s.nx.get_mut(&id) {
                                 t.go(0.0, now);
                             }
@@ -668,8 +696,8 @@ impl List<'_> {
             }
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)) => {
                 let app = match s.over.clone() {
-                    Over::Group(app) | Over::Pill(app) => Some(app),
-                    Over::Row(id) | Over::Button(id, _) => self.app_of(id),
+                    Over::Group(app) | Over::ShowLess(app) => Some(app),
+                    Over::Row(id) | Over::Button(id, _) | Over::Close(id) => self.app_of(id),
                     _ => None,
                 };
                 let Some(app) = app else { return Reply::None };
@@ -678,8 +706,8 @@ impl List<'_> {
             }
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Middle)) => {
                 match s.over.clone() {
-                    Over::Group(app) | Over::Pill(app) => Self::leave_group(s, &app, 1.0, now),
-                    Over::Row(id) | Over::Button(id, _) => self.leave_notice(s, id, 1.0, now),
+                    Over::Group(app) | Over::ShowLess(app) => Self::leave_group(s, &app, 1.0, now),
+                    Over::Row(id) | Over::Button(id, _) | Over::Close(id) => self.leave_notice(s, id, 1.0, now),
                     _ => return Reply::None,
                 }
                 Reply::Used
@@ -688,85 +716,51 @@ impl List<'_> {
         }
     }
 
-    /// One program's card at `card` (on the screen), cut to the list's `shown` part.
+    /// One program's stack at `stack` (on the screen), cut to its gliding height and the
+    /// list's `shown` part.
     #[allow(clippy::too_many_arguments)]
-    fn draw_card(&self, s: &State, renderer: &mut Renderer, g: &Group, card: Rectangle, shown: Rectangle, alpha: f32, now: Instant) {
-        if card.intersection(&shown).is_none() {
-            return;
-        }
+    fn draw_stack(&self, s: &State, renderer: &mut Renderer, g: &Group, stack: Rectangle, shown: Rectangle, alpha: f32, now: Instant) {
+        let Some(room) = stack.intersection(&shown) else { return };
         let Some(d) = self.data else { return };
         let col = &self.colours;
         // Flying off: it fades as it goes.
         let by = (1.0 - s.gx.get(g.app).map_or(0.0, |t| t.value(now)).abs() / gw()).clamp(0.0, 1.0);
-        let fade = |colour: Color, f: f32| Color { a: colour.a * alpha * by * f, ..colour };
-        let quad = |b: Rectangle, radius: f32| renderer::Quad { bounds: b, border: border::rounded(radius), ..Default::default() };
-        renderer.fill_quad(quad(card, style::CORNER_LARGE), fade(col.secondary_container, 1.0));
-
-        let spot = Rectangle { x: card.x + PAD, y: card.y + PAD, width: PICTURE, height: PICTURE };
-        let (face, badge) = d.faces.get(g.app).map_or((None, None), |(f, b)| (f.as_ref(), b.as_ref()));
-        popups::picture(renderer, spot, (face, badge), g.critical, col, self.cards, alpha * by, shown);
-
-        // The header: the name, the newest's age, the count pill with its arrow.
-        if let Some(head) = s.heads.get(g.app) {
-            let line = card.y + PAD + HEAD / 2.0;
-            let x = card.x + COL_X;
-            say(renderer, words::text(&head.name, style::SMALL, f32::INFINITY, false), Point::new(x, line), fade(col.on_surface_variant, 1.0), card, shown);
-            let w = head.pill_w();
-            let pill = Rectangle { x: card.x + gw() - PAD - w, y: card.y + PAD, width: w, height: PILL_H };
-            let age = pill.x - SMALL - head.age_w;
-            say(renderer, words::text(&head.age, style::SMALL, f32::INFINITY, false), Point::new(age, line), fade(col.outline, 1.0), card, shown);
-            let patch = |by: f32| Color { a: style::HOVER * by, ..col.on_surface };
-            renderer.fill_quad(quad(pill, PILL_H / 2.0), fade(patch(if s.over == Over::Pill(g.app.into()) { 2.0 } else { 1.0 }), 1.0));
-            let count_x = pill.x + style::SPACE_150 / 2.0;
-            say(renderer, words::text(&head.count, style::SMALL, f32::INFINITY, false), Point::new(count_x, line), fade(col.on_surface_variant, 1.0), card, shown);
-            let arrow = style::ICON_SM as f32;
-            let spot = Rectangle { x: count_x + head.count_w + SMALL, y: (pill.center_y() - arrow / 2.0).round(), width: arrow, height: arrow };
-            // Opened, the arrow points up (Caelestia turns it).
-            let shape = if s.open.contains(g.app) { &d.pictures.up } else { &d.pictures.down };
-            renderer.draw_image(img::Image { opacity: alpha * by, ..img::Image::new(shape.clone()) }, spot, shown);
-        }
-
+        let faces = d.faces.get(g.app).map_or((None, None), |(f, b)| (f.as_ref(), b.as_ref()));
         let open = s.open.contains(g.app);
-        for (id, r) in self.rows(s, g, open) {
-            let (Some(n), Some(l)) = (g.notices.iter().find(|n| n.id == id), s.lines.get(&id)) else { continue };
-            let dx = s.nx.get(&id).map_or(0.0, |t| t.value(now));
-            let row_by = (1.0 - dx.abs() / col_w()).clamp(0.0, 1.0);
-            let b = Rectangle { x: (card.x + r.x + dx).round(), y: (card.y + r.y).round(), width: r.width, height: r.height.round() };
-            let fade = |colour: Color| Color { a: colour.a * alpha * by * row_by, ..colour };
-            if !open {
-                let line = b.y + TITLE_LINE / 2.0;
-                say(renderer, words::text(&l.title, style::BODY, f32::INFINITY, false), Point::new(b.x, line), fade(col.on_surface), card, shown);
-                if !l.preview.is_empty() {
-                    let to = Point::new(b.x + l.title_w + SMALL, line);
-                    say(renderer, words::text(&l.preview, style::SMALL, f32::INFINITY, false), to, fade(col.on_surface_variant), card, shown);
+        let rows = Self::rows(s, g, open);
+        renderer.with_layer(room, |renderer| {
+            if open {
+                // The top line: the program's name, Show Less at the right.
+                if let Some(name) = s.names.get(g.app) {
+                    let to = Point::new(stack.x + IN_X, stack.y + HEAD / 2.0);
+                    say(renderer, words::styled(name, HEADING, f32::INFINITY, false), to, col.secondary_label().scale_alpha(alpha * by), stack, room);
                 }
-                continue;
-            }
-            // Opened: its own box, the whole title beside its age, the body, the buttons.
-            renderer.fill_quad(quad(b, style::CORNER_MEDIUM), fade(col.surface_container));
-            let inner = col_w() - 2.0 * PAD;
-            say(renderer, words::text(&n.summary, style::BODY, inner - l.age_w - SMALL, true), Point::new(b.x + PAD, b.y + PAD), fade(col.on_surface), card, shown);
-            let age = notices::age(n.at);
-            let to = Point::new(b.x + b.width - PAD - l.age_w, b.y + PAD + TITLE_LINE / 2.0);
-            say(renderer, words::text(&age, style::SMALL, f32::INFINITY, false), to, fade(col.outline), card, shown);
-            let body = if n.body.is_empty() { NO_BODY } else { &n.body };
-            say(renderer, words::text(body, style::SMALL, inner, true), Point::new(b.x + PAD, b.y + PAD + l.title_h + SMALL), fade(col.on_surface_variant), card, shown);
-            for (i, button) in Self::buttons(n, b.height).into_iter().enumerate() {
-                let button = Rectangle { x: b.x + button.x, y: b.y + button.y, ..button };
-                renderer.fill_quad(quad(button, button.height / 2.0), fade(col.secondary_container));
-                if s.over == Over::Button(id, i) {
-                    renderer.fill_quad(quad(button, button.height / 2.0), fade(Color { a: style::HOVER, ..col.on_surface }));
-                }
-                if i == 0 {
-                    renderer.draw_image(img::Image { opacity: alpha * by * row_by, ..img::Image::new(self.cards.close.clone()) }, centred(button, style::ICON as f32), shown);
-                } else if let Some((_, label)) = n.actions.get(i - 1) {
-                    let label = cut(label, style::SMALL, button.width - 2.0 * PAD);
-                    let w = width(&label, style::SMALL);
-                    let to = Point::new((button.x + (button.width - w) / 2.0).round(), button.center_y());
-                    say(renderer, words::text(&label, style::SMALL, f32::INFINITY, false), to, fade(col.on_surface), card, shown);
+                let b = Self::show_less_rect(s);
+                let b = Rectangle { x: stack.x + b.x, y: stack.y + b.y, ..b };
+                ask::paint_choice(renderer, b, SHOW_LESS, ask::Kind::Tonal, alpha * by, room, col);
+            } else if let Some((_, top)) = rows.first() {
+                // The cards under its top: each a strip of a box narrower than the one over
+                // it, its top hidden under that one (the boxes are see-through).
+                for i in 1..=g.peeks() {
+                    let i = i as f32;
+                    let from = stack.y + top.height + (i - 1.0) * PEEK;
+                    let card = Rectangle { x: stack.x + i * PEEK_IN, y: from - SECTION_CORNER, width: stack.width - 2.0 * i * PEEK_IN, height: PEEK + SECTION_CORNER };
+                    if let Some(cut) = (Rectangle { y: from, height: PEEK, ..card }).intersection(&room) {
+                        renderer.with_layer(cut, |renderer| {
+                            let (q, face) = mp_ui::card::quad(card, alpha * by, col);
+                            renderer.fill_quad(q, face);
+                        });
+                    }
                 }
             }
-        }
+            for (id, r) in rows {
+                let (Some(n), Some(w)) = (g.notices.iter().find(|n| n.id == id), s.words.get(&id)) else { continue };
+                let dx = if open { s.nx.get(&id).map_or(0.0, |t| t.value(now)) } else { 0.0 };
+                let row_by = (1.0 - dx.abs() / gw()).clamp(0.0, 1.0);
+                let b = Rectangle { x: (stack.x + r.x + dx).round(), y: (stack.y + r.y).round(), width: r.width, height: r.height.round() };
+                popups::draw_notice(renderer, b, n, w, if open { 1.0 } else { 0.0 }, faces, col, self.cards, alpha * by * row_by, room);
+            }
+        });
     }
 }
 

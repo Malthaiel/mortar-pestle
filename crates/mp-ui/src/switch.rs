@@ -49,8 +49,9 @@ pub(crate) fn knob(renderer: &mut Renderer, b: Rectangle, alpha: f32) {
 
 /// A `face` box `b` with corners `radius` and `KNOB_SHADOWS`, faded by `alpha`: drawn once
 /// per shadow (a quad takes one), the face over itself (the knobs; the segmented
-/// control's slip, `bar`).
-pub(crate) fn lifted(renderer: &mut Renderer, b: Rectangle, radius: f32, face: Color, alpha: f32) {
+/// control's slip, `bar`; a self-drawn push button, `ask::paint_choice`; the strip's
+/// notices' corner X). Apple's lifted plain control.
+pub fn lifted(renderer: &mut Renderer, b: Rectangle, radius: f32, face: Color, alpha: f32) {
     for (y, blur, strength) in KNOB_SHADOWS {
         let shadow = Shadow { color: Color::BLACK.scale_alpha(strength * alpha), offset: Vector::new(0.0, y), blur_radius: blur };
         renderer.fill_quad(renderer::Quad { bounds: b, border: border::rounded(radius), shadow, ..Default::default() }, face.scale_alpha(alpha));

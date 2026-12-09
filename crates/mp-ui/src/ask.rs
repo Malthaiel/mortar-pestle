@@ -13,8 +13,10 @@
 //! Its choices are Apple's push buttons since Apple Look step 4 (his pick 2026-12-09,
 //! every app at once); the card stays Material's till its own step.
 
+use iced::advanced::text::Renderer as _;
+use iced::advanced::{Renderer as _, renderer};
 use iced::widget::{column, container, float, mouse_area, opaque, row, space, stack, text};
-use iced::{Alignment, Color, Element, Length, Padding, Pixels, Point, Shadow, Vector, border};
+use iced::{Alignment, Color, Element, Length, Padding, Pixels, Point, Rectangle, Renderer, Shadow, Size, Vector, border};
 
 use crate::REGULAR;
 use crate::colours::{Colours, apple};
@@ -36,7 +38,7 @@ pub const BUTTON: f32 = 40.0;
 /// `PUSH_CORNER`, its words Apple's Body `PUSH_IN` in from each end.
 pub const PUSH: f32 = 22.0;
 const PUSH_CORNER: f32 = 5.0;
-const PUSH_IN: f32 = 7.0;
+pub const PUSH_IN: f32 = 7.0;
 /// Under the headline, and between the words and what the box is about (`TitlePadding`).
 const PARTS_GAP: f32 = SPACE_200;
 /// Over the choices (`textPadding`, with a finger; 16 with a mouse).
@@ -93,6 +95,33 @@ pub fn choice<'a, Message: Clone + 'a>(words: &'a str, kind: Kind, on: Option<Me
     };
     let shadows: &[(f32, f32, f32)] = if lifted { &crate::switch::KNOB_SHADOWS } else { &[] };
     shadows.iter().fold(plate(button, Shadow::default()), |inside, &(y, blur, strength)| plate(inside, Shadow { color: Color::BLACK.scale_alpha(strength), offset: Vector::new(0.0, y), blur_radius: blur }))
+}
+
+/// A choice's width as `paint_choice` draws it: its words in Body, `PUSH_IN` each side.
+pub fn choice_width(words: &str) -> f32 {
+    let style = crate::style::apple::BODY;
+    (crate::words::width_in(words, style.size, style.font()) + 2.0 * PUSH_IN).ceil()
+}
+
+/// A choice painted by hand at `b` (`PUSH` tall; the strip's notices, which draw
+/// themselves): `choice`'s face, shadows and words, faded by `alpha`, the words cut to
+/// fit.
+pub fn paint_choice(renderer: &mut Renderer, b: Rectangle, words: &str, kind: Kind, alpha: f32, clip: Rectangle, c: &Colours) {
+    let (face, ink) = look(kind, true, c);
+    if kind == Kind::Filled {
+        renderer.fill_quad(renderer::Quad { bounds: b, border: border::rounded(PUSH_CORNER), ..Default::default() }, face.scale_alpha(alpha));
+    } else {
+        crate::switch::lifted(renderer, b, PUSH_CORNER, face, alpha);
+    }
+    let style = crate::style::apple::BODY;
+    let wide = |s: &str| crate::words::width_in(s, style.size, style.font());
+    let room = b.width - 2.0 * PUSH_IN;
+    let shown = crate::words::fit(words, room, wide);
+    let w = wide(&shown);
+    let t = crate::words::styled(&shown, style, room, false);
+    let t =
+        iced::advanced::text::Text { content: shown.clone(), bounds: Size::new(room, style.line), size: t.size, line_height: t.line_height, font: t.font, align_x: t.align_x, align_y: t.align_y, shaping: t.shaping, wrapping: t.wrapping };
+    renderer.fill_text(t, Point::new((b.x + (b.width - w) / 2.0).round(), b.center_y()), ink.scale_alpha(alpha), clip);
 }
 
 /// A choice's face and words, `live` or greyed.

@@ -8,7 +8,7 @@ use iced::alignment::Vertical;
 use iced::{Font, Pixels, Renderer, Size};
 
 use crate::REGULAR;
-use crate::style::{LINE, LINE_TIGHT};
+use crate::style::{LINE, LINE_TIGHT, Role};
 
 /// Words to draw or measure: `content` at `size` in `REGULAR`, `width` wide; one line
 /// (`LINE_TIGHT`, centred on its spot) or wrapped (`LINE`, from its top).
@@ -24,6 +24,25 @@ pub fn text(content: &str, size: f32, width: f32, wrap: bool) -> text::Text<&str
         shaping: text::Shaping::Basic,
         wrapping: if wrap { text::Wrapping::WordOrGlyph } else { text::Wrapping::None },
     }
+}
+
+/// `text` in a type role (`style::Role`: Apple's text styles, `style::apple`): its font
+/// (weight, letter spacing), size and whole line height. A self-drawn part's Apple words
+/// (the strip's notices).
+pub fn styled(content: &str, role: Role, width: f32, wrap: bool) -> text::Text<&str> {
+    text::Text { font: role.font(), line_height: text::LineHeight::Absolute(Pixels(role.line)), ..text(content, role.size, width, wrap) }
+}
+
+/// `tall` in a type role.
+pub fn tall_in(s: &str, role: Role, w: f32) -> f32 {
+    if s.is_empty() { 0.0 } else { bounds(styled(s, role, w, true)).height.ceil() }
+}
+
+/// `s` in a type role, `w` wide, cut with an ellipsis to at most `lines` lines (a
+/// notice's body: Apple's two).
+pub fn cut_in(s: &str, role: Role, w: f32, lines: usize) -> String {
+    let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    if lines <= 1 { fit(&s, w, |s| width_in(s, role.size, role.font())) } else { fit(&s, lines as f32 * role.line, |s| tall_in(s, role, w)) }
 }
 
 /// What `t` takes as drawn (a part that builds its own `Text` to draw: the lyrics).

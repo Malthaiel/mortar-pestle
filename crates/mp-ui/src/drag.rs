@@ -28,7 +28,8 @@ use crate::style::CORNER_LARGE;
 
 /// Windows' `HOLD_MS` and `MOVE_THRESHOLD`.
 pub const HOLD: Duration = Duration::from_millis(180);
-const SLIP: f32 = 10.0;
+/// A press moved less than this is a click, not a drag (the notices list's stacks too).
+pub const SLIP: f32 = 10.0;
 /// A step's glide: the rulebook's quick move. `GLIDE_TIME` is how long after a drop
 /// moves still glide.
 const GLIDE: motion::Motion = motion::SPATIAL_FAST;

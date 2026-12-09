@@ -2,18 +2,20 @@
 //! `modules/notifications/Content.qml` + `Notification.qml` (@bcbb5d5) in the top-right
 //! corner, grown out of the bar and the frame's right side on the bar menu's sheet
 //! (`popout.rs`, Caelestia Menus step 4; a card of their own sliding in from behind the
-//! right edge before). Caelestia's card motion, every size from the rulebook (his pick
-//! 2026-11-03); the cards spaced as the side panel's boxes (his even-gap rule): as wide
-//! as its insides, 12 apart, corners 12.
+//! right edge before). Caelestia's card motion (his pick 2026-11-03); the cards spaced as
+//! the side panel's boxes (his even-gap rule): as wide as its insides, 12 apart.
 //!
 //! Newest on top; a new card slides in from the right as the rest glide down, a
-//! leaving one flies out sideways as the rest close up. A card: the picture (the
-//! sender's, the program's as a badge on it, or the program's alone), the title, a
-//! dot and its age, one line of the body, and an arrow that opens it all: the
-//! program's name, the whole title and body, and its buttons (X, then the sender's).
-//! Caelestia's hands: the pointer on a card holds its time; dragged sideways past 30%
-//! it leaves the corner (it stays in the list); dragged 20 px down it opens, up it
-//! shuts; a middle click or X closes it.
+//! leaving one flies out sideways as the rest close up. A card is Apple's notice
+//! (`System/Notification`, Apple Look step 8, his picks 2026-12-09; the bell's list draws
+//! each notice on it too, `draw_notice`): the picture (the sender's, the program's as a
+//! badge on it, or the program's alone), the title, the time at the top right, at most
+//! two lines of the body; opened, the whole title and body and the sender's buttons.
+//! Caelestia's hands: the pointer on a card holds its time and shows Apple's corner X
+//! (its Mac guide: "Clear a single notification: click X"); dragged sideways past 30% it
+//! leaves the corner (it stays in the list); dragged 20 px down it opens, up it shuts; a
+//! middle click or the X closes it. Caelestia's arrow that opened it went with Apple's
+//! banner (his pick 2026-12-09), and with it the program's name over the opened words.
 
 use iced::advanced::image::{self as img, Renderer as _};
 use iced::advanced::text::{self, Renderer as _};
@@ -21,6 +23,9 @@ use iced::advanced::{Renderer as _, renderer};
 use iced::time::Instant;
 use iced::widget::image;
 use iced::{Color, Event, Point, Rectangle, Renderer, Size, border, mouse};
+use mp_ui::ask;
+use mp_ui::colours::apple as grey;
+use mp_ui::style::{Role, apple};
 
 use crate::colours::Colours;
 use crate::menu::{Body, Reply};
@@ -29,38 +34,61 @@ use crate::notices::{self, Notice};
 use crate::side::inside;
 use crate::{icon, style};
 use mp_ui::pic;
-use mp_ui::words::{self, cut, tall, width};
+use mp_ui::words::{self, cut_in, tall_in, width_in};
 
 /// The box's width: Caelestia's `sizes.notifs.width` (= its sidebar's, and Windows'
 /// `--side-w`); off the rulebook, built to show him. A card is the side panel's insides
 /// wide (`side::inside`).
 pub const WIDTH: f32 = 430.0;
-/// A card's padding (Caelestia `padding.medium`), and the room between a line's parts
-/// (`spacing.small`); between cards, the side panel's boxes' (Caelestia's
-/// `spacing.medium` too).
-const PAD: f32 = style::SPACE_100;
+/// Between cards, the side panel's boxes' (Caelestia's `spacing.medium` too).
 const SPACE: f32 = mp_ui::style::SECTION_GAP;
-const SMALL_GAP: f32 = style::SPACE_50;
 const PICTURE: f32 = notices::PICTURE as f32;
 /// The program's badge on the sender's picture (Caelestia `sizes.notifs.badge` 20).
 const BADGE: f32 = style::ICON as f32;
-const ARROW: f32 = style::ICON as f32;
-const TEXT_X: f32 = PAD + PICTURE + style::SPACE_100;
-/// Where the text and the buttons end: the arrow's room on the right.
-fn text_w() -> f32 {
-    inside() - TEXT_X - PAD - ARROW - SMALL_GAP
-}
 /// Caelestia `notifs.clearThreshold` and `expandThreshold`.
 const CLEAR: f32 = 0.3;
 const EXPAND: f32 = 20.0;
-const TITLE_LINE: f32 = style::BODY * style::LINE_TIGHT;
-const SMALL_LINE: f32 = style::SMALL * style::LINE_TIGHT;
+
+/// Apple's notice card (the Apple Sheet's `System/Notification/Default`): its face the
+/// boxes' (`mp_ui::card::quad`, his pick over Apple's own vibrant card), as wide as its
+/// room; inside, the kit's numbers: the Content group `IN_X` / `IN_Y` in, at least
+/// `CONTENT` tall, the picture (`notices::PICTURE`, the kit's App Icon 40) centred down
+/// it, `BOTTOM` under it (75 - 13 - 50); the words (Title + Description) from `TEXT_X`
+/// (10 + 48) to `TEXT_END` short of the card's right (346 - 313), the time `TIME_END`
+/// short of it (346 - 332), its line's top at `TIME_Y`.
+pub(crate) const IN_X: f32 = 10.0;
+const IN_Y: f32 = 13.0;
+const CONTENT: f32 = 50.0;
+const BOTTOM: f32 = 12.0;
+const TEXT_X: f32 = 58.0;
+const TEXT_END: f32 = 33.0;
+const TIME_END: f32 = 14.0;
+const TIME_Y: f32 = 12.0;
+/// The Description's top 17.5 under the Title's, whose line is 16: 1.5, whole (CLAUDE.md
+/// Gotchas: whole gaps, so 16 + 2 + 32 fills `CONTENT`).
+const BODY_GAP: f32 = 2.0;
+/// Shut, the body's lines (the kit's Description: 32, two of 16).
+const BODY_LINES: usize = 2;
+/// The kit's words: the title SF Pro Bold 13 / 16 (Headline), the body Regular 13 / 16
+/// (Body), the time Regular 11 / 14 (Subheadline) in the tertiary grey.
+const TITLE: Role = apple::HEADLINE;
+const BODY: Role = apple::BODY;
+const TIME: Role = apple::SUBHEADLINE;
+/// Between the title and the time, over the sender's buttons and between them (ours: the
+/// kit has neither).
+const GAP: f32 = style::SPACE_100;
+/// The corner X (his OK 2026-12-09; Apple's Mac guide, not in the kit, so its sizes are
+/// ours for him to look at): a `CLOSE` circle on Apple's lifted plain face
+/// (`mp_ui::switch::lifted`, the push button's), `CLOSE_OUT` past the card's top left;
+/// on a stack's top card it widens to "Clear All" (`CLEAR_ALL`, the bell's list).
+const CLOSE: f32 = 18.0;
+pub(crate) const CLOSE_OUT: f32 = 5.0;
+const CLEAR_ALL: &str = "Clear All";
 
 /// The cards' own pictures, drawn on start and on a recolour.
 pub struct Pictures {
-    pub(crate) down: image::Handle,
-    pub(crate) up: image::Handle,
-    pub(crate) close: image::Handle,
+    /// The corner X's.
+    pub(crate) x: image::Handle,
     bell: image::Handle,
     /// The bell on a critical notice's `warn` circle.
     bell_on_error: image::Handle,
@@ -69,13 +97,7 @@ pub struct Pictures {
 impl Pictures {
     pub fn new(c: &Colours) -> Self {
         let bell = pic!("bx-bell");
-        Self {
-            down: icon::svg(pic!("bx-chevron-down"), style::ICON, c.on_surface),
-            up: icon::svg(pic!("bx-chevron-up"), style::ICON, c.on_surface),
-            close: icon::svg(pic!("bx-x"), style::ICON, c.on_surface),
-            bell: icon::svg(bell, style::ICON, c.on_surface),
-            bell_on_error: icon::svg(bell, style::ICON, c.surface_container),
-        }
+        Self { x: icon::svg(pic!("bx-x"), style::ICON_SM, c.secondary_label()), bell: icon::svg(bell, style::ICON, c.on_surface), bell_on_error: icon::svg(bell, style::ICON, c.surface_container) }
     }
 }
 
@@ -91,55 +113,155 @@ pub(crate) fn centred(b: Rectangle, side: f32) -> Rectangle {
     Rectangle { x: b.x + ((b.width - side) / 2.0).round(), y: b.y + ((b.height - side) / 2.0).round(), width: side, height: side }
 }
 
-/// An open notice's buttons, a row `w` wide from `x` with its top at `y`: X (as wide as
-/// it is tall, or the whole row with no other), then the sender's `n`, sharing the rest.
-pub(crate) fn buttons(x: f32, y: f32, w: f32, n: usize) -> Vec<Rectangle> {
-    let x_w = if n == 0 { w } else { style::CONTROL };
-    let mut out = vec![Rectangle { x, y, width: x_w, height: style::CONTROL }];
-    let each = ((w - x_w - n as f32 * SMALL_GAP) / n.max(1) as f32).floor();
-    for i in 0..n {
-        out.push(Rectangle { x: x + x_w + SMALL_GAP + i as f32 * (each + SMALL_GAP), y, width: each, height: style::CONTROL });
-    }
-    out
+/// A card's height round its words `text` tall.
+fn card_h(text: f32) -> f32 {
+    IN_Y + CONTENT.max(text) + BOTTOM
 }
 
-/// A card's words, measured: cut again only when they change (and the age, whose
-/// width the title shares).
-struct Lines {
-    key: (String, String, String, String),
+/// The body's share of the words' height, under the title.
+fn under_title(body: f32) -> f32 {
+    if body > 0.0 { BODY_GAP + body } else { 0.0 }
+}
+
+/// The sender's buttons, a row from `x` with its top at `y`, each as wide as its words
+/// (`widths`), `GAP` apart; past `room` they share it.
+pub(crate) fn buttons(x: f32, y: f32, room: f32, widths: &[f32]) -> Vec<Rectangle> {
+    let n = widths.len() as f32;
+    let whole: f32 = widths.iter().sum::<f32>() + (n - 1.0).max(0.0) * GAP;
+    let each = ((room - (n - 1.0).max(0.0) * GAP) / n.max(1.0)).floor();
+    let mut at = x;
+    widths
+        .iter()
+        .map(|&w| {
+            let w = if whole > room { each } else { w };
+            let b = Rectangle { x: at, y, width: w, height: ask::PUSH };
+            at += w + GAP;
+            b
+        })
+        .collect()
+}
+
+/// A notice's words on a card `w` wide, measured once: again only when they change (and
+/// the age, whose width the title shares).
+pub(crate) struct Words {
+    key: (String, String, String),
     age: String,
+    age_w: f32,
+    /// Shut: the title on one line beside the time, the body in at most `BODY_LINES`.
     title: String,
-    preview: String,
-    name: String,
-    /// The whole title and body, wrapped, when open.
-    title_h: f32,
+    body: String,
     body_h: f32,
+    /// Whole: both wrapped.
+    title_h: f32,
+    whole_body_h: f32,
+    /// The sender's buttons' widths.
+    widths: Vec<f32>,
 }
 
-impl Lines {
-    fn new(n: &Notice) -> Self {
+impl Words {
+    pub(crate) fn new(n: &Notice, w: f32) -> Self {
         let age = notices::age(n.at);
-        let key = (n.summary.clone(), n.body.clone(), n.app.clone(), age.clone());
-        let after = 2.0 * SMALL_GAP + width("\u{2022}", style::SMALL) + width(&age, style::SMALL);
+        let age_w = width_in(&age, TIME.size, TIME.font()).ceil();
+        let title_w = w - TEXT_X - TIME_END - age_w - GAP;
+        let body_w = w - TEXT_X - TEXT_END;
+        let body = cut_in(&n.body, BODY, body_w, BODY_LINES);
         Self {
-            title: cut(&n.summary, style::BODY, text_w() - after),
-            preview: cut(&n.body, style::SMALL, text_w()),
-            name: cut(&n.app, style::SMALL, text_w() - after),
-            title_h: tall(&n.summary, style::BODY, text_w()),
-            body_h: tall(&n.body, style::SMALL, text_w()),
-            key,
+            title: cut_in(&n.summary, TITLE, title_w, 1),
+            body_h: tall_in(&body, BODY, body_w),
+            body,
+            title_h: tall_in(&n.summary, TITLE, title_w).max(TITLE.line),
+            whole_body_h: tall_in(&n.body, BODY, body_w),
+            widths: n.actions.iter().map(|(_, label)| ask::choice_width(label)).collect(),
+            key: (n.summary.clone(), n.body.clone(), age.clone()),
             age,
+            age_w,
         }
     }
 
-    fn stale(&self, n: &Notice) -> bool {
-        (&self.key.0, &self.key.1, &self.key.2) != (&n.summary, &n.body, &n.app) || self.key.3 != notices::age(n.at)
+    pub(crate) fn stale(&self, n: &Notice) -> bool {
+        (&self.key.0, &self.key.1) != (&n.summary, &n.body) || self.key.2 != notices::age(n.at)
+    }
+
+    /// The card's height shut.
+    pub(crate) fn shut_h(&self) -> f32 {
+        card_h(TITLE.line + under_title(self.body_h))
+    }
+
+    /// The card's height whole: the words and the sender's buttons.
+    pub(crate) fn whole_h(&self) -> f32 {
+        let buttons = if self.widths.is_empty() { 0.0 } else { GAP + ask::PUSH };
+        card_h(self.title_h + under_title(self.whole_body_h) + buttons)
+    }
+
+    /// The sender's buttons from the top left of a whole card `w` wide.
+    pub(crate) fn buttons(&self, w: f32) -> Vec<Rectangle> {
+        buttons(TEXT_X, IN_Y + self.title_h + under_title(self.whole_body_h) + GAP, w - TEXT_X - TEXT_END, &self.widths)
+    }
+}
+
+/// Notice `n` on its card `at` (on the screen), shut (`whole` 0) to whole (1), the two
+/// sets of words crossfading; its pictures `faces` (`picture`). Both the pop-ups and the
+/// bell's list.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn draw_notice(renderer: &mut Renderer, at: Rectangle, n: &Notice, w: &Words, whole: f32, faces: (Option<&image::Handle>, Option<&image::Handle>), c: &Colours, p: &Pictures, alpha: f32, clip: Rectangle) {
+    let (card, face) = mp_ui::card::quad(at, alpha, c);
+    renderer.fill_quad(card, face);
+    let spot = Rectangle { x: at.x + IN_X, y: at.y + IN_Y + ((CONTENT - PICTURE) / 2.0).round(), width: PICTURE, height: PICTURE };
+    picture(renderer, spot, faces, n.critical, c, p, alpha, clip);
+
+    let ink = |strength: f32, by: f32| c.grey(strength).scale_alpha(alpha * by);
+    let say = |renderer: &mut Renderer, words: text::Text<&str>, to: Point, colour: Color| say(renderer, words, to, colour, at, clip);
+    let x = at.x + TEXT_X;
+    let title_mid = at.y + IN_Y + TITLE.line / 2.0;
+    say(renderer, words::styled(&w.age, TIME, f32::INFINITY, false), Point::new(at.x + at.width - TIME_END - w.age_w, at.y + TIME_Y + TIME.line / 2.0), ink(grey::TERTIARY_LABEL, 1.0));
+    if whole < 1.0 {
+        let by = 1.0 - whole;
+        say(renderer, words::styled(&w.title, TITLE, f32::INFINITY, false), Point::new(x, title_mid), ink(grey::LABEL, by));
+        let body_w = at.width - TEXT_X - TEXT_END;
+        say(renderer, words::styled(&w.body, BODY, body_w, true), Point::new(x, at.y + IN_Y + TITLE.line + BODY_GAP), ink(grey::LABEL, by));
+    }
+    if whole > 0.0 {
+        let title_w = at.width - TEXT_X - TIME_END - w.age_w - GAP;
+        say(renderer, words::styled(&n.summary, TITLE, title_w, true), Point::new(x, at.y + IN_Y), ink(grey::LABEL, whole));
+        let body_w = at.width - TEXT_X - TEXT_END;
+        say(renderer, words::styled(&n.body, BODY, body_w, true), Point::new(x, at.y + IN_Y + w.title_h + BODY_GAP), ink(grey::LABEL, whole));
+        for (b, (_, label)) in w.buttons(at.width).into_iter().zip(&n.actions) {
+            let b = Rectangle { x: at.x + b.x, y: at.y + b.y, ..b };
+            ask::paint_choice(renderer, b, label, ask::Kind::Tonal, alpha * whole, clip, c);
+        }
+    }
+}
+
+/// The corner X over card `at`: its circle, or widened by `grow` (0..1) to `wide`, the
+/// stack's Clear All pill.
+pub(crate) fn close_rect(at: Rectangle, grow: f32, wide: f32) -> Rectangle {
+    Rectangle { x: at.x - CLOSE_OUT, y: at.y - CLOSE_OUT, width: (CLOSE + (wide - CLOSE) * grow).round(), height: CLOSE }
+}
+
+/// The Clear All pill's width: its words in the time's size, a push button's room each side.
+pub(crate) fn clear_all_w() -> f32 {
+    (width_in(CLEAR_ALL, TIME.size, TIME.font()) + 2.0 * ask::PUSH_IN).ceil().max(CLOSE)
+}
+
+/// The corner X over card `at` (on the screen), `grow` its Clear All share.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn draw_close(renderer: &mut Renderer, at: Rectangle, grow: f32, wide: f32, c: &Colours, p: &Pictures, alpha: f32, clip: Rectangle) {
+    let b = close_rect(at, grow, wide);
+    mp_ui::switch::lifted(renderer, b, CLOSE / 2.0, c.surface_bright, alpha);
+    if grow < 1.0 {
+        let spot = centred(Rectangle { width: CLOSE, ..b }, style::ICON_SM as f32);
+        renderer.draw_image(img::Image { opacity: alpha * (1.0 - grow), ..img::Image::new(p.x.clone()) }, spot, clip);
+    }
+    if grow > 0.0 {
+        let w = width_in(CLEAR_ALL, TIME.size, TIME.font());
+        let to = Point::new((b.x + (b.width - w) / 2.0).round(), b.center_y());
+        say(renderer, words::styled(CLEAR_ALL, TIME, f32::INFINITY, false), to, c.grey(grey::LABEL).scale_alpha(alpha * grow), b, clip);
     }
 }
 
 struct Card {
     n: Notice,
-    lines: Lines,
+    words: Words,
     x: Tween,
     y: Tween,
     h: Tween,
@@ -149,22 +271,13 @@ struct Card {
 }
 
 impl Card {
-    fn shut_h() -> f32 {
-        (2.0 * PAD + PICTURE.max(TITLE_LINE + SMALL_LINE)).ceil()
-    }
-
-    fn open_h(&self) -> f32 {
-        let body = if self.lines.body_h > 0.0 { self.lines.body_h + SMALL_GAP } else { 0.0 };
-        (2.0 * PAD + TITLE_LINE + SMALL_GAP + self.lines.title_h + SMALL_GAP + body + style::CONTROL).ceil()
-    }
-
     fn target_h(&self) -> f32 {
-        if self.open { self.open_h() } else { Self::shut_h() }
+        if self.open { self.words.whole_h() } else { self.words.shut_h() }
     }
 
     /// 0 shut .. 1 open, by its height now: what fades in and out with it.
     fn opened(&self, now: Instant) -> f32 {
-        let (shut, open) = (Self::shut_h(), self.open_h());
+        let (shut, open) = (self.words.shut_h(), self.words.whole_h());
         if open <= shut {
             return if self.open { 1.0 } else { 0.0 };
         }
@@ -183,23 +296,13 @@ impl Card {
     fn rect(&self, now: Instant) -> Rectangle {
         Rectangle { x: self.x.value(now), y: self.y.value(now), width: inside(), height: self.h.value(now) }
     }
-
-    /// The arrow's spot from the card's top left, and the room round it that takes a click.
-    fn arrow() -> Rectangle {
-        Rectangle { x: inside() - PAD - ARROW, y: PAD + ((TITLE_LINE - ARROW) / 2.0).round(), width: ARROW, height: ARROW }
-    }
-
-    /// The buttons when open, from the card's top left.
-    fn buttons(&self) -> Vec<Rectangle> {
-        buttons(TEXT_X, self.open_h() - PAD - style::CONTROL, text_w(), self.n.actions.len())
-    }
 }
 
 /// What the pointer is on.
 #[derive(Clone, Copy, PartialEq)]
 enum Over {
     Nothing,
-    Arrow(u32),
+    Close(u32),
     Button(u32, usize),
 }
 
@@ -231,10 +334,10 @@ impl Popups<'_> {
             let mut card = found.unwrap_or_else(|| {
                 let mut x = Tween::new(inside(), motion::SPATIAL);
                 x.go(0.0, now);
-                Card { lines: Lines::new(n), n: n.clone(), x, y: Tween::new(0.0, motion::SPATIAL), h: Tween::new(0.0, motion::SPATIAL), open: false, leaving: false, fresh: true }
+                Card { words: Words::new(n, inside()), n: n.clone(), x, y: Tween::new(0.0, motion::SPATIAL), h: Tween::new(0.0, motion::SPATIAL), open: false, leaving: false, fresh: true }
             });
-            if card.lines.stale(n) {
-                card.lines = Lines::new(n);
+            if card.words.stale(n) {
+                card.words = Words::new(n, inside());
             }
             card.n = n.clone();
             cards.push(card);
@@ -263,21 +366,22 @@ impl Popups<'_> {
         (y - SPACE).max(0.0)
     }
 
+    /// The card under `p`: on it, or on its corner X.
     fn card_at(s: &State, p: Point, now: Instant) -> Option<usize> {
-        s.cards.iter().position(|c| !c.leaving && c.rect(now).contains(p))
+        s.cards.iter().position(|c| !c.leaving && (c.rect(now).contains(p) || close_rect(c.rect(now), 0.0, CLOSE).contains(p)))
     }
 
     fn over(s: &State, p: Point, now: Instant) -> Over {
         let Some(i) = Self::card_at(s, p, now) else { return Over::Nothing };
         let c = &s.cards[i];
         let at = c.rect(now);
-        let local = Point::new(p.x - at.x, p.y - at.y);
-        if grow(Card::arrow(), SMALL_GAP).contains(local) {
-            return Over::Arrow(c.n.id);
+        if close_rect(at, 0.0, CLOSE).contains(p) {
+            return Over::Close(c.n.id);
         }
+        let local = Point::new(p.x - at.x, p.y - at.y);
         if c.open
             && c.opened(now) > 0.5
-            && let Some(b) = c.buttons().iter().position(|b| b.contains(local))
+            && let Some(b) = c.words.buttons(inside()).iter().position(|b| b.contains(local))
         {
             return Over::Button(c.n.id, b);
         }
@@ -337,19 +441,14 @@ impl Body for Popups<'_> {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 let Some(id) = s.hovered else { return Reply::None };
                 match s.over {
-                    Over::Arrow(id) => {
-                        if let Some(c) = s.cards.iter_mut().find(|c| c.n.id == id && !c.leaving) {
-                            c.open = !c.open;
-                        }
-                    }
-                    Over::Button(id, 0) => {
+                    Over::Close(id) => {
                         notices::dismiss(id);
                         if let Some(c) = s.cards.iter_mut().find(|c| c.n.id == id) {
                             c.leave(now);
                         }
                     }
                     Over::Button(id, b) => {
-                        let key = s.cards.iter().find(|c| c.n.id == id).and_then(|c| c.n.actions.get(b - 1)).map(|a| a.0.clone());
+                        let key = s.cards.iter().find(|c| c.n.id == id).and_then(|c| c.n.actions.get(b)).map(|a| a.0.clone());
                         if let Some(key) = key {
                             notices::invoke(id, key);
                         }
@@ -399,74 +498,21 @@ impl Body for Popups<'_> {
     fn draw_in(&self, s: &State, renderer: &mut Renderer, content: Rectangle, clip: Rectangle, alpha: f32, now: Instant) {
         let c = &self.colours;
         let p = self.pictures;
-        let fade = |colour: Color, by: f32| Color { a: colour.a * alpha * by, ..colour };
         for card in &s.cards {
             let r = card.rect(now);
             let at = Rectangle { x: (content.x + r.x).round(), y: (content.y + r.y).round(), width: inside(), height: r.height.round() };
             let Some(cut) = at.intersection(&clip) else { continue };
             let n = &card.n;
-            let open = card.opened(now);
             renderer.with_layer(cut, |renderer| {
-                let quad = |b: Rectangle, radius: f32| renderer::Quad { bounds: b, border: border::rounded(radius), ..Default::default() };
-                let (card_quad, face) = mp_ui::card::quad(at, alpha, c);
-                renderer.fill_quad(card_quad, face);
-
-                let spot = Rectangle { x: at.x + PAD, y: at.y + PAD, width: PICTURE, height: PICTURE };
-                picture(renderer, spot, (n.face.as_ref(), n.badge.as_ref()), n.critical, c, p, alpha, cut);
-
-                let l = &card.lines;
-                let x = at.x + TEXT_X;
-                let line1 = at.y + PAD + TITLE_LINE / 2.0;
-                let say = |renderer: &mut Renderer, words: text::Text<&str>, to: Point, colour: Color| say(renderer, words, to, colour, at, cut);
-                // The first line: shut, the title then the dot and age; open, the
-                // program's name in its place (the title moves down to wrap).
-                let dot_age = |renderer: &mut Renderer, from: f32, by: f32| {
-                    let dot = from + SMALL_GAP;
-                    say(renderer, words::text("\u{2022}", style::SMALL, f32::INFINITY, false), Point::new(dot, line1), fade(c.on_surface_variant, by));
-                    let age = dot + width("\u{2022}", style::SMALL) + SMALL_GAP;
-                    say(renderer, words::text(&l.age, style::SMALL, f32::INFINITY, false), Point::new(age, line1), fade(c.on_surface_variant, by));
-                };
-                if open < 1.0 {
-                    let by = 1.0 - open;
-                    say(renderer, words::text(&l.title, style::BODY, f32::INFINITY, false), Point::new(x, line1), fade(c.on_surface, by));
-                    dot_age(renderer, x + width(&l.title, style::BODY), by);
-                    let line2 = at.y + PAD + TITLE_LINE + SMALL_LINE / 2.0;
-                    say(renderer, words::text(&l.preview, style::SMALL, f32::INFINITY, false), Point::new(x, line2), fade(c.on_surface_variant, by));
-                }
-                if open > 0.0 {
-                    say(renderer, words::text(&l.name, style::SMALL, f32::INFINITY, false), Point::new(x, line1), fade(c.on_surface_variant, open));
-                    dot_age(renderer, x + width(&l.name, style::SMALL), open);
-                    let title = at.y + PAD + TITLE_LINE + SMALL_GAP;
-                    say(renderer, words::text(&n.summary, style::BODY, text_w(), true), Point::new(x, title), fade(c.on_surface, open));
-                    let body = title + l.title_h + SMALL_GAP;
-                    if l.body_h > 0.0 {
-                        say(renderer, words::text(&n.body, style::SMALL, text_w(), true), Point::new(x, body), fade(c.on_surface_variant, open));
-                    }
-                    for (i, b) in card.buttons().into_iter().enumerate() {
-                        let b = Rectangle { x: at.x + b.x, y: at.y + b.y, ..b };
-                        renderer.fill_quad(quad(b, b.height / 2.0), fade(c.secondary_container, open));
-                        if s.over == Over::Button(n.id, i) {
-                            renderer.fill_quad(quad(b, b.height / 2.0), fade(Color { a: style::HOVER, ..c.on_surface }, open));
-                        }
-                        if i == 0 {
-                            renderer.draw_image(img::Image { opacity: alpha * open, ..img::Image::new(p.close.clone()) }, centred(b, style::ICON as f32), cut);
-                        } else if let Some((_, label)) = n.actions.get(i - 1) {
-                            let label = words::cut(label, style::SMALL, b.width - 2.0 * PAD);
-                            let w = width(&label, style::SMALL);
-                            say(renderer, words::text(&label, style::SMALL, f32::INFINITY, false), Point::new((b.x + (b.width - w) / 2.0).round(), b.center_y()), fade(c.on_surface, open));
-                        }
-                    }
-                }
-
-                // The arrow, a hover patch round it as Caelestia's `StateLayer`.
-                let arrow = Card::arrow();
-                let arrow = Rectangle { x: at.x + arrow.x, y: at.y + arrow.y, ..arrow };
-                if s.over == Over::Arrow(n.id) {
-                    renderer.fill_quad(quad(grow(arrow, SMALL_GAP), ARROW / 2.0 + SMALL_GAP), fade(Color { a: style::HOVER, ..c.on_surface }, 1.0));
-                }
-                let shape = if card.open { &p.up } else { &p.down };
-                renderer.draw_image(img::Image { opacity: alpha, ..img::Image::new(shape.clone()) }, arrow, cut);
+                draw_notice(renderer, at, n, &card.words, card.opened(now), (n.face.as_ref(), n.badge.as_ref()), c, p, alpha, cut);
             });
+            // The pointer on it: Apple's corner X, past the card's edge.
+            if s.hovered == Some(n.id)
+                && !card.leaving
+                && let Some(room) = grow(at, CLOSE_OUT).intersection(&clip)
+            {
+                renderer.with_layer(room, |renderer| draw_close(renderer, at, 0.0, CLOSE, c, p, alpha, room));
+            }
         }
     }
 
@@ -524,7 +570,8 @@ pub(crate) fn picture(renderer: &mut Renderer, spot: Rectangle, (face, badge): (
 /// words spill under the box (his catch 2026-11-03).
 pub(crate) fn say(renderer: &mut Renderer, words: text::Text<&str>, to: Point, colour: Color, near: Rectangle, clip: Rectangle) {
     let text::Text { content, bounds, size, line_height, font, align_x, align_y, shaping, wrapping } = words;
-    let tall = if wrapping == text::Wrapping::None { size.0 * style::LINE_TIGHT } else { clip.height };
+    // One line: its own line's height (an Apple style's whole line, or `LINE_TIGHT`'s).
+    let tall = if wrapping == text::Wrapping::None { line_height.to_absolute(size).0 } else { clip.height };
     let bounds = Size::new(bounds.width.min(near.width), bounds.height.min(tall));
     let words = text::Text { content: content.to_string(), bounds, size, line_height, font, align_x, align_y, shaping, wrapping };
     let reach = Rectangle { x: near.x - near.width, y: near.y - near.width, width: 3.0 * near.width, height: 4096.0 };
@@ -543,13 +590,19 @@ mod tests {
 
     #[test]
     fn button_rows() {
-        let c = style::CONTROL;
-        // Alone, X is the whole row.
-        assert_eq!(buttons(10.0, 5.0, 300.0, 0), [Rectangle { x: 10.0, y: 5.0, width: 300.0, height: c }]);
-        // With the sender's two: X square, then the two sharing the rest, a gap between each.
-        let each = ((300.0 - c - 2.0 * SMALL_GAP) / 2.0).floor();
-        let second = 10.0 + c + SMALL_GAP;
-        let row = [(10.0, c), (second, each), (second + each + SMALL_GAP, each)].map(|(x, width)| Rectangle { x, y: 5.0, width, height: c });
-        assert_eq!(buttons(10.0, 5.0, 300.0, 2), row);
+        let h = ask::PUSH;
+        // Room enough: each as wide as its words, `GAP` apart.
+        assert_eq!(buttons(10.0, 5.0, 300.0, &[60.0, 80.0]), [Rectangle { x: 10.0, y: 5.0, width: 60.0, height: h }, Rectangle { x: 10.0 + 60.0 + GAP, y: 5.0, width: 80.0, height: h }]);
+        // Too wide: they share the room.
+        let each = ((100.0 - GAP) / 2.0).floor();
+        assert_eq!(buttons(0.0, 0.0, 100.0, &[90.0, 90.0]), [Rectangle { x: 0.0, y: 0.0, width: each, height: h }, Rectangle { x: each + GAP, y: 0.0, width: each, height: h }]);
+    }
+
+    #[test]
+    fn the_card_is_apples_with_two_lines() {
+        // The kit's card is 75 tall: 13 + the 50 content + 12, which a title and two body
+        // lines fill exactly.
+        assert_eq!(card_h(0.0), 75.0);
+        assert_eq!(TITLE.line + under_title(BODY_LINES as f32 * BODY.line), CONTENT);
     }
 }

@@ -6,20 +6,10 @@
 //! The hand-drawn side panel (the recorder over the switches, its strip pills) went in
 //! step 2: the tools are ordinary iced parts now.
 
-use iced::widget::image;
-
-use crate::colours::Colours;
-use crate::{icon, style};
-
 /// The panel's width: Caelestia's `sizes.sidebar.width` (its notices' too).
 pub const WIDTH: f32 = crate::popups::WIDTH;
 
 /// The panel's insides: `WIDTH` less its padding (the music box's, `drawer::PAD`).
 pub fn inside() -> f32 {
     WIDTH - 2.0 * mp_ui::drawer::PAD
-}
-
-/// A picture plain and lit (both `ink`), at the button size.
-pub fn pair(svg: &[u8], c: &Colours) -> [image::Handle; 2] {
-    [icon::svg(svg, style::ICON, c.on_surface), icon::svg(svg, style::ICON, c.on_surface)]
 }

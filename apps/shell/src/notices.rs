@@ -37,9 +37,10 @@ const KEEP: usize = 100;
 /// his pick 2026-11-03), and over a full-screen window (`fullscreenExpireTimeout`).
 const TIME: Duration = Duration::from_millis(5000);
 const FULLSCREEN_TIME: Duration = Duration::from_millis(2000);
-/// The sender's picture, cut round (the rulebook's control height; Caelestia's 42 is
-/// off the table), and the program's beside it or alone (the icon sizes).
-pub const PICTURE: u32 = mp_ui::style::CONTROL as u32;
+/// The sender's picture, cut round (Apple's notice's App Icon, 40, Apple Look step 8;
+/// the rulebook's control height before, Caelestia's 42 off the table), and the
+/// program's beside it or alone (the icon sizes).
+pub const PICTURE: u32 = 40;
 pub const BADGE_ICON: u32 = mp_ui::style::ICON_SM;
 pub const ALONE_ICON: u32 = mp_ui::style::ICON;
 
