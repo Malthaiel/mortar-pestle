@@ -9,7 +9,7 @@
 use iced::widget::{Text, container, space, text};
 use iced::{Alignment, Color, Element, Length, Padding, Pixels};
 
-use crate::colours::Colours;
+use crate::colours::{Colours, apple as apple_grey};
 use crate::paint::mix;
 use crate::press::{self, Look, Press};
 use crate::style::{HOVER, apple};
@@ -32,9 +32,10 @@ pub const CORNER: f32 = 5.0;
 /// Apple's greys are the text colour at a set strength over the ground (the sheet's Fills
 /// and Text): the pick's patch Fills Primary, the pointer's Fills Tertiary, faint words
 /// Text Tertiary.
-const PICKED: f32 = 0.10;
-const POINTED: f32 = 0.05;
-const FAINT: f32 = 0.25;
+// Read from `colours::apple`, their one home (was restated here till 2026-12-09).
+const PICKED: f32 = apple_grey::FILL_PRIMARY;
+const POINTED: f32 = apple_grey::FILL_TERTIARY;
+const FAINT: f32 = apple_grey::TERTIARY_LABEL;
 
 /// The pick's patch, solid on the `surface` frame the side lists lie on (a lifted row's
 /// card too).
