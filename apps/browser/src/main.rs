@@ -65,6 +65,14 @@ const FIELD: f32 = 560.0;
 const FIELD_LINE: f32 = 22.0;
 const FIELD_ROOM: [f32; 2] = [14.0, 22.0];
 const FIELD_LIFT: f32 = 60.0;
+/// A tab row's close cross while the pointer is on it (Search's `Side.swift`, his ask
+/// 2026-12-09): a `CROSS` circle of the words at `CROSS_FILL`, the x `CROSS_PICTURE` in
+/// the secondary grey, as the row's end piece; a playing tab's speaker moves `CROSS_GAP`
+/// before it.
+const CROSS: f32 = 15.0;
+const CROSS_FILL: f32 = 0.07;
+const CROSS_PICTURE: u32 = 12;
+const CROSS_GAP: f32 = 8.0;
 
 fn main() -> iced::Result {
     // The engine's helper processes start this same program: they run and end here.
@@ -150,6 +158,8 @@ struct Browser {
     folded: bool,
     /// A tab's right-click menu: the tab and where it opened.
     menu: Option<(usize, Point)>,
+    /// The tab under the pointer: its row shows the close cross.
+    pointed: Option<usize>,
     pictures: Pictures,
     /// When the tabs were last checked for sleep.
     nap_checked: Instant,
@@ -226,6 +236,8 @@ enum Message {
     Pick(usize),
     /// A tab middle-clicked, or Close Tab in its menu.
     Close(usize),
+    /// The pointer came onto (true) or left (false) tab `i`.
+    Pointed(usize, bool),
     Menu(Option<usize>),
     Pin(usize, bool),
     /// The New tab row pressed.
@@ -258,6 +270,7 @@ impl Browser {
             ready: false,
             folded: false,
             menu: None,
+            pointed: None,
             pictures: Pictures::new(),
             nap_checked: Instant::now(),
             cursor: engine::Cursor::Arrow,
@@ -505,6 +518,13 @@ impl Browser {
                 return Task::batch(tasks);
             }
             Message::Pick(i) => return self.pick(i),
+            Message::Pointed(i, on) => {
+                if on {
+                    self.pointed = Some(i);
+                } else if self.pointed == Some(i) {
+                    self.pointed = None;
+                }
+            }
             Message::Close(i) => {
                 self.menu = None;
                 return self.close(i);
@@ -847,7 +867,15 @@ impl Browser {
         let speaker = self.pictures.unmute.tinted(rail::PICTURE, c.on_surface_variant);
         let rows = self.tabs.list[pins..].iter().enumerate().map(|(k, t)| {
             let i = pins + k;
-            let end = (!t.sound.is_empty()).then(|| image(speaker.clone()).width(rail::PICTURE as f32).height(rail::PICTURE as f32).into());
+            let sound: Option<Element<'_, Message>> = (!t.sound.is_empty()).then(|| image(speaker.clone()).width(rail::PICTURE as f32).height(rail::PICTURE as f32).into());
+            // Under the pointer the cross takes the row's end, the speaker one place in (Search's).
+            let end = if self.pointed == Some(i) {
+                let x = image(self.pictures.close.tinted(CROSS_PICTURE, c.secondary_label())).width(CROSS_PICTURE as f32).height(CROSS_PICTURE as f32);
+                let cross = mp_ui::press::button(container(x).center(CROSS), rail::look(c.grey(CROSS_FILL), CROSS / 2.0, &c), Some(Message::Close(i)));
+                Some(iced::widget::Row::with_children(sound.into_iter().chain([cross.into()])).spacing(CROSS_GAP).align_y(iced::Alignment::Center).into())
+            } else {
+                sound
+            };
             let row = rail::item(self.picture(t, rail::PICTURE), rail::label(t.name(), c.on_surface), end, i == shown, Some(Message::Pick(i)), &c).shared();
             on_tab(row.into(), i)
         });
@@ -862,7 +890,7 @@ impl Browser {
 
 /// Tab `i`'s face: a middle click closes it, a right click opens its menu.
 fn on_tab(face: Element<'_, Message>, i: usize) -> Element<'_, Message> {
-    mouse_area(face).on_middle_press(Message::Close(i)).on_right_press(Message::Menu(Some(i))).into()
+    mouse_area(face).on_middle_press(Message::Close(i)).on_right_press(Message::Menu(Some(i))).on_enter(Message::Pointed(i, true)).on_exit(Message::Pointed(i, false)).into()
 }
 
 fn reload() -> Task<Message> {
