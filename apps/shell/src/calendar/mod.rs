@@ -758,7 +758,7 @@ impl Panel {
                     && let Some(i) = store.get(at, day)
                 {
                     let now = timer::now();
-                    let timed = Timed { at, day, name: i.name.clone() };
+                    let timed = Timed { at, day, name: i.name.clone(), uid: store.uid(at).unwrap_or_default() };
                     match end(&i, now) {
                         _ if i.task => timer.start(timer.last, Some(timed), now),
                         Some(end) if end > now => timer.start_event(timed, end),

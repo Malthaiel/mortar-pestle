@@ -16,6 +16,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use iced::Subscription;
 
 use super::ics::{self, Day};
+use super::store::Store;
 
 /// The countdowns the clock's menu offers: minutes, and its row's name.
 pub const LENGTHS: [(u32, &str); 6] = [(5, "5 Minutes"), (10, "10 Minutes"), (15, "15 Minutes"), (25, "25 Minutes"), (45, "45 Minutes"), (60, "60 Minutes")];
@@ -45,13 +46,15 @@ pub enum Clock {
 }
 
 /// The calendar item a run times (pick 18: its row wears the timer's picture): its block,
-/// the day it shows on and its name. An item has no lasting name in the file and its
-/// block moves when the file changes, so all three must match.
+/// the day it shows on, its name and its `UID`. Its block moves when items before it come
+/// or go and its name can change, so `Timer::follow` finds it again by `UID` after each
+/// change (an item with none: by block and name), and the row picture matches all three.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Timed {
     pub at: usize,
     pub day: Day,
     pub name: String,
+    pub uid: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -157,7 +160,8 @@ impl Timer {
             };
             text += &format!("kind {}\n{way} {ms}\nphase {}\n", word(r.kind), r.phase);
             if let Some(t) = &r.timed {
-                text += &format!("timed {} {} {} {} {}\n", t.at, t.day.0, t.day.1, t.day.2, t.name.replace('\n', " "));
+                let uid = if t.uid.is_empty() { "-" } else { &t.uid };
+                text += &format!("timed {} {} {} {} {uid} {}\n", t.at, t.day.0, t.day.1, t.day.2, t.name.replace('\n', " "));
             }
         }
         crate::apps::save(&self.path, text);
@@ -178,11 +182,12 @@ impl Timer {
     }
 
     /// A click on the clock: the last kind starts when none runs; else it pauses or goes
-    /// on (an event's has no pause).
+    /// on. An event's has no pause (its end is fixed): a click stops it (his pick
+    /// 2026-12-08: a click on the clock never does nothing).
     pub fn click(&mut self, now: i64) {
         let Some(r) = &mut self.run else { return self.start(self.last, None, now) };
         if r.kind == Kind::Event {
-            return;
+            return self.stop();
         }
         r.clock = match r.clock {
             Clock::Going(_) => Clock::Held(r.left(now)),
@@ -195,6 +200,25 @@ impl Timer {
     pub fn stop(&mut self) {
         if self.run.take().is_some() {
             self.save();
+        }
+    }
+
+    /// The timed item found again after the calendar changed (his ask 2026-12-08: a
+    /// deleted event's timer kept running): its new block and name; gone from its day
+    /// (deleted, that one day of a run deleted), the timer stops.
+    pub fn follow(&mut self, store: &Store) {
+        let Some(t) = self.run.as_mut().and_then(|r| r.timed.as_mut()) else { return };
+        let day = t.day;
+        let at = if t.uid.is_empty() { Some(t.at) } else { store.find(&t.uid, day) };
+        // A task with no day shows on every day; anything else must show on its day.
+        let shown = at.and_then(|at| store.get(at, day)).filter(|i| (!t.uid.is_empty() || i.name == t.name) && (i.start.is_none() || store.on(day).iter().any(|o| o.at == i.at)));
+        match shown {
+            None => self.stop(),
+            Some(i) if (i.at, &i.name) != (t.at, &t.name) => {
+                (t.at, t.name) = (i.at, i.name);
+                self.save();
+            }
+            Some(_) => {}
         }
     }
 
@@ -281,10 +305,11 @@ fn parse(s: &str) -> Option<Kind> {
 
 /// A saved `timed` line: block, year, month, day, then the name.
 fn item(s: &str) -> Option<Timed> {
-    let mut parts = s.splitn(5, ' ');
+    let mut parts = s.splitn(6, ' ');
     let mut number = || parts.next()?.parse::<i64>().ok();
     let (at, year, month, day) = (number()?, number()?, number()?, number()?);
-    Some(Timed { at: at as usize, day: (year as i32, month as u32, day as u32), name: parts.next()?.to_string() })
+    let uid = parts.next().filter(|u| *u != "-").unwrap_or_default().to_string();
+    Some(Timed { at: at as usize, day: (year as i32, month as u32, day as u32), uid, name: parts.next()?.to_string() })
 }
 
 #[cfg(test)]
@@ -337,24 +362,50 @@ mod tests {
     }
 
     #[test]
-    fn an_event_counts_to_its_end_started_late_or_early_with_no_pause() {
+    fn an_event_counts_to_its_end_started_late_or_early_and_a_click_stops_it() {
         let mut t = fresh("event");
-        let timed = Timed { at: 3, day: (2026, 11, 8), name: "Gym".into() };
+        let timed = Timed { at: 3, day: (2026, 11, 8), name: "Gym".into(), uid: "gym@test".into() };
         // Started 20 minutes into an hour-long event: 40 left; early, all of it and more.
         for (start, left) in [(T0 + 20 * MINUTE, 40), (T0 - 10 * MINUTE, 70)] {
             t.start_event(timed.clone(), T0 + 60 * MINUTE);
-            t.click(start);
             assert_eq!(t.run.as_ref().unwrap().left(start), left * MINUTE);
         }
+        t.click(T0);
+        assert!(t.run.is_none(), "a click stops an event's, which has no pause");
+        t.start_event(timed, T0 + 60 * MINUTE);
         assert_eq!(t.step(T0 + 60 * MINUTE), [("Gym is over".to_string(), "Timer stopped".to_string())]);
         assert!(t.run.is_none());
         assert_eq!(t.last, Kind::Pomodoro, "an event's is never the last kind");
     }
 
     #[test]
+    fn the_timed_item_is_followed_and_its_delete_stops_the_timer() {
+        let path = std::env::temp_dir().join(format!("mp-timer-store-{}.ics", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let mut s = Store::load(path.clone());
+        let day = (2026, 11, 8);
+        let event = |name: &str| [("SUMMARY", Some(name.to_string())), ("DTSTART", Some("20261208T090000".into())), ("DTEND", Some("20261208T100000".into()))];
+        s.add(false, &event("First"));
+        let at = s.add(false, &event("Gym"));
+        let mut t = fresh("follow");
+        t.start_event(Timed { at, day, name: "Gym".into(), uid: s.uid(at).unwrap() }, T0 + 60 * MINUTE);
+        // The item before it deleted: the timer follows Gym to its new block.
+        s.delete(at - 1, day, super::super::store::Scope::One);
+        t.follow(&s);
+        assert_eq!(t.run.as_ref().and_then(|r| r.timed.as_ref()).map(|t| t.at), Some(at - 1));
+        assert_eq!(Timer::read(t.path.clone()).run, t.run, "followed, saved");
+        // Gym itself deleted: the timer stops.
+        s.delete(at - 1, day, super::super::store::Scope::One);
+        t.follow(&s);
+        assert!(t.run.is_none());
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(&t.path);
+    }
+
+    #[test]
     fn the_saved_file_reads_back_as_it_was() {
         let mut t = fresh("file");
-        t.start(Kind::Countdown(45), Some(Timed { at: 12, day: (2026, 0, 31), name: "Read chapter 3".into() }), T0);
+        t.start(Kind::Countdown(45), Some(Timed { at: 12, day: (2026, 0, 31), name: "Read chapter 3".into(), uid: "read@test".into() }), T0);
         t.click(T0 + 1000);
         let back = Timer::read(t.path.clone());
         assert_eq!((back.run, back.last), (t.run.clone(), t.last));

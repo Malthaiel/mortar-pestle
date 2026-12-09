@@ -850,6 +850,7 @@ impl Shell {
                 if self.calendar_on {
                     if self.calendar.is_none() && self.calendar_file.fresh() {
                         self.calendar_kept.reread();
+                        self.timer.follow(&self.calendar_file);
                     }
                     calendar::remind(&self.calendar_file, &mut self.reminded);
                 }
@@ -1638,6 +1639,8 @@ impl Shell {
         let Some(p) = &mut self.calendar else { return Task::none() };
         let full = p.full;
         let task = p.act(act, &mut self.calendar_file, &mut self.timer).map(Message::Cal);
+        // The timed item moved, renamed or deleted (a delete stops its timer).
+        self.timer.follow(&self.calendar_file);
         // Its corner button grew or shrank it.
         if p.full != full {
             return Task::batch([task, self.left_size()]);
