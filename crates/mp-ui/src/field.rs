@@ -30,6 +30,28 @@ pub fn apple<'a, Message: Clone + 'a>(placeholder: &str, value: &str, c: &Colour
     line(placeholder, value, c.grey(grey::TERTIARY_LABEL), c.grey(grey::LABEL), c.primary)
 }
 
+/// A window's address panel: Search's omnibox (`Omnibox.swift`, his pick 2026-12-09, the
+/// browser's), moved here when Files' Go to Folder became its second user (Apple Look step
+/// 12, his pick: Finder's Go to Folder floats over the window). `apple`'s line in Apple's
+/// Title 3 on a `PANEL_LINE` line, `PANEL_ROOM` round it (14 over and under, 22 each side),
+/// no glass, `PANEL_WIDE` wide (Search's `Metrics.fieldWidth`), on the page card
+/// (`card::page`: Search's panel is that card's faint edge and soft shadow). `bad` turns the
+/// words `error` (Files: Enter found no such folder). The caller centres it over its page
+/// with `PANEL_LIFT` of room kept under it, so it sits higher (Search's: "dead centre
+/// reads as low").
+pub const PANEL_WIDE: f32 = 560.0;
+pub const PANEL_LINE: f32 = 22.0;
+pub const PANEL_ROOM: [f32; 2] = [14.0, 22.0];
+pub const PANEL_LIFT: f32 = 60.0;
+
+/// The address panel: `on_input` on each change, `on_submit` on Enter.
+pub fn panel<'a, Message: Clone + 'a>(id: iced::widget::Id, placeholder: &str, value: &str, on_input: impl Fn(String) -> Message + 'a, on_submit: Message, bad: bool, c: &Colours) -> Element<'a, Message> {
+    let words = if bad { c.error } else { c.grey(grey::LABEL) };
+    let style = crate::style::apple::TITLE_3;
+    let input = line(placeholder, value, c.grey(grey::TERTIARY_LABEL), words, c.primary).id(id).on_input(on_input).on_submit(on_submit).size(style.size).line_height(LineHeight::Absolute(PANEL_LINE.into())).font(style.font());
+    crate::card::page(container(input).padding(PANEL_ROOM).width(PANEL_WIDE), c).into()
+}
+
 /// Lines on a card, wrapping: `bare`'s look, at running text's line height. The caller
 /// adds `on_action`, `height` and an `id`.
 pub fn area<'a, Message: Clone + 'a>(placeholder: &'a str, content: &'a text_editor::Content, c: &Colours) -> TextEditor<'a, PlainText, Message> {
