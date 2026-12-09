@@ -36,11 +36,9 @@
 //! something moves.
 
 use std::f32::consts::PI;
-use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
-use iced::advanced::image;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
@@ -49,10 +47,10 @@ use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Them
 use mp_ui::motion::{EFFECTS, Motion, SPATIAL, SPATIAL_FAST, Tween};
 use mp_ui::style::{HEADER, ICON, ICON_XL, LINE_TIGHT, SMALL, SPACE_50, SPACE_100, TITLE};
 use mp_ui::turned::{self, Flat};
-use mp_ui::{MEDIUM, icon, pic, scroll};
-use tiny_skia::{FillRule, FilterQuality, IntSize, Paint, PathBuilder, Pixmap, PixmapPaint, Stroke, Transform};
+use mp_ui::{MEDIUM, pic, scroll};
+use tiny_skia::{IntSize, Paint, PathBuilder, Pixmap, PixmapPaint, Stroke, Transform};
 
-use crate::music::wavy::skia;
+use mp_ui::solid::{P, Plane, Pose, Prism, V, add, circle, fill, hash, inside, mul, path, picture, pixels, raster, rounded, skia, solid, stroke, times};
 
 /// The body in mm, wide, tall and deep, its corners round: Canon's width and height, and
 /// its 42.2 deep less the lens (`LENS_PARTS`), as Canon's depth is the whole camera, back
@@ -199,25 +197,6 @@ pub fn camera<'a, M: 'a>(look: Look, width: f32, on: impl Fn(Out) -> Option<M> +
     Element::new(Camera { look, fit: fit(width), width, on: Box::new(on) })
 }
 
-type V = [f32; 3];
-type P = (f32, f32);
-
-fn add(a: V, b: V) -> V {
-    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
-}
-
-fn times(a: V, k: f32) -> V {
-    [a[0] * k, a[1] * k, a[2] * k]
-}
-
-fn dot(a: V, b: V) -> f32 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-
-fn cross(a: V, b: V) -> V {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
-}
-
 /// Tipped back `a` radians: its top comes toward the viewer.
 fn tip(a: f32) -> [V; 3] {
     let (s, c) = a.sin_cos();
@@ -234,67 +213,10 @@ fn aim(way: P, a: f32) -> [V; 3] {
     [[c + t * x * x, t * x * y, s * y], [t * x * y, c + t * y * y, -s * x], [-s * y, s * x, c]]
 }
 
-fn mul(a: [V; 3], b: [V; 3]) -> [V; 3] {
-    let column = |j: usize| [b[0][j], b[1][j], b[2][j]];
-    a.map(|row| [dot(row, column(0)), dot(row, column(1)), dot(row, column(2))])
-}
-
-/// How it is turned, and where: a mm of it is `s` dots, its middle at `o` on the picture.
-#[derive(Clone, Copy)]
-struct Pose {
-    m: [V; 3],
-    s: f32,
-    o: P,
-}
-
-impl Pose {
-    fn new(tipped: f32, aimed: f32, way: P, s: f32, o: P) -> Self {
-        Self { m: mul(aim(way, aimed), tip(tipped)), s, o }
-    }
-
-    fn turn(&self, v: V) -> V {
-        [dot(self.m[0], v), dot(self.m[1], v), dot(self.m[2], v)]
-    }
-
-    fn at(&self, v: V) -> P {
-        let q = self.turn(v);
-        (self.o.0 + q[0] * self.s, self.o.1 + q[1] * self.s)
-    }
-
-    /// A face whose outside is `n` shows.
-    fn faces(&self, n: V) -> bool {
-        self.turn(n)[2] > 1e-3
-    }
-
-    /// Face `plane`'s mm onto the picture.
-    fn face(&self, plane: Plane) -> Transform {
-        let (u, v) = (self.turn(plane.u), self.turn(plane.v));
-        let (e, f) = self.at(plane.o);
-        Transform::from_row(u[0] * self.s, u[1] * self.s, v[0] * self.s, v[1] * self.s, e, f)
-    }
-}
-
-/// A flat face: its top left, and its right and down, in mm from the body's middle (x right,
-/// y down, z toward the viewer at rest); its outside is right x down.
-#[derive(Clone, Copy)]
-struct Plane {
-    o: V,
-    u: V,
-    v: V,
-}
-
-impl Plane {
-    fn n(&self) -> V {
-        cross(self.u, self.v)
-    }
-
-    fn at(&self, (x, y): P) -> V {
-        add(self.o, add(times(self.u, x), times(self.v, y)))
-    }
-
-    fn up(&self, h: f32) -> Self {
-        Self { o: add(self.o, times(self.n(), h)), ..*self }
-    }
+/// Tipped back `tipped`, then aimed `aimed` toward `way`: a mm of it `s` dots, its middle
+/// at `o` on the picture.
+fn pose(tipped: f32, aimed: f32, way: P, s: f32, o: P) -> Pose {
+    Pose::new(mul(aim(way, aimed), tip(tipped)), s, o)
 }
 
 /// The back, from its top left.
@@ -315,168 +237,6 @@ fn front() -> Plane {
 /// The front seen from inside: the body pushed out of it to the back.
 fn inside_front() -> Plane {
     Plane { o: [-W / 2.0, -H / 2.0, -D / 2.0], u: [1.0, 0.0, 0.0], v: [0.0, 1.0, 0.0] }
-}
-
-fn circle((x, y): P, r: f32) -> Vec<P> {
-    (0..48).map(|k| k as f32 * PI / 24.0).map(|a| (x + r * a.cos(), y + r * a.sin())).collect()
-}
-
-/// A box round at its corners, clockwise from its top right.
-fn rounded([l, t, r, b]: [f32; 4], c: f32) -> Vec<P> {
-    let corners = [(r - c, t + c, -PI / 2.0), (r - c, b - c, 0.0), (l + c, b - c, PI / 2.0), (l + c, t + c, PI)];
-    corners.into_iter().flat_map(|(x, y, from)| (0..=8).map(move |k| from + k as f32 * PI / 16.0).map(move |a| (x + c * a.cos(), y + c * a.sin()))).collect()
-}
-
-/// `p` inside the closed outline `poly` (ray casting).
-fn inside(poly: &[P], p: P) -> bool {
-    let mut hit = false;
-    for (i, &(ax, ay)) in poly.iter().enumerate() {
-        let (bx, by) = poly[(i + 1) % poly.len()];
-        if (ay > p.1) != (by > p.1) && p.0 < ax + (p.1 - ay) * (bx - ax) / (by - ay) {
-            hit = !hit;
-        }
-    }
-    hit
-}
-
-/// An outline on a face, pushed `h` mm out of it.
-struct Prism {
-    plane: Plane,
-    outline: Vec<P>,
-    h: f32,
-}
-
-impl Prism {
-    fn disc(plane: Plane, at: P, r: f32, h: f32) -> Self {
-        Self { plane, outline: circle(at, r), h }
-    }
-
-    fn cap(&self) -> Plane {
-        self.plane.up(self.h)
-    }
-
-    fn ends(&self) -> impl Iterator<Item = V> + '_ {
-        let cap = self.cap();
-        self.outline.iter().flat_map(move |&p| [self.plane.at(p), cap.at(p)])
-    }
-
-    /// Its sides that face the viewer, each a four-cornered piece of the picture.
-    fn sides(&self, pose: &Pose) -> Vec<[P; 4]> {
-        let (cap, n) = (self.cap(), self.outline.len());
-        let mid = self.outline.iter().fold((0.0, 0.0), |m, p| (m.0 + p.0 / n as f32, m.1 + p.1 / n as f32));
-        (0..n)
-            .filter_map(|i| {
-                let (a, b) = (self.outline[i], self.outline[(i + 1) % n]);
-                // The edge's outside on the face: the side away from the middle.
-                let (mut nx, mut ny) = (b.1 - a.1, a.0 - b.0);
-                if nx * (a.0 + b.0 - 2.0 * mid.0) + ny * (a.1 + b.1 - 2.0 * mid.1) < 0.0 {
-                    (nx, ny) = (-nx, -ny);
-                }
-                let out = add(times(self.plane.u, nx), times(self.plane.v, ny));
-                pose.faces(out).then(|| [pose.at(self.plane.at(a)), pose.at(self.plane.at(b)), pose.at(cap.at(b)), pose.at(cap.at(a))])
-            })
-            .collect()
-    }
-
-    /// Its faces toward the viewer on the picture: its sides, then its cap (its base when
-    /// that shows instead); whether the cap shows.
-    fn faces(&self, pose: &Pose) -> (Vec<Vec<P>>, bool) {
-        let n = self.plane.n();
-        let cap = pose.faces(n);
-        let mut faces: Vec<Vec<P>> = self.sides(pose).into_iter().map(Vec::from).collect();
-        if cap || pose.faces(times(n, -1.0)) {
-            let face = if cap { self.cap() } else { self.plane };
-            faces.push(self.outline.iter().map(|&q| pose.at(face.at(q))).collect());
-        }
-        (faces, cap)
-    }
-
-    /// Drawn whole in `colour` (`solid`); whether its cap shows.
-    fn draw(&self, px: &mut Pixmap, pose: &Pose, colour: Color) -> bool {
-        let (faces, cap) = self.faces(pose);
-        solid(px, faces, colour);
-        cap
-    }
-
-    /// The point `p` of the picture on it.
-    fn covers(&self, pose: &Pose, p: P) -> bool {
-        let ring = |plane: Plane| self.outline.iter().map(|&q| pose.at(plane.at(q))).collect::<Vec<_>>();
-        inside(&ring(self.plane), p) || inside(&ring(self.cap()), p) || self.sides(pose).iter().any(|q| inside(q, p))
-    }
-}
-
-fn path<'p>(polys: impl IntoIterator<Item = &'p [P]>) -> Option<tiny_skia::Path> {
-    let mut b = PathBuilder::new();
-    for poly in polys {
-        for (k, &(x, y)) in poly.iter().enumerate() {
-            if k == 0 { b.move_to(x, y) } else { b.line_to(x, y) }
-        }
-        b.close();
-    }
-    b.finish()
-}
-
-/// Outlines filled in one go (no seams where they meet), through `at`.
-fn fill<'p>(px: &mut Pixmap, polys: impl IntoIterator<Item = &'p [P]>, colour: Color, at: Transform) {
-    if let Some(path) = path(polys) {
-        let mut paint = Paint { anti_alias: true, ..Paint::default() };
-        paint.set_color(skia(colour));
-        px.fill_path(&path, &paint, FillRule::Winding, at, None);
-    }
-}
-
-/// `pm` (`s` dots a mm) on a face (`at`), its middle at `(x, y)` mm, turned `turn`
-/// radians. Square on the picture at its own size (at rest): on whole dots, sharp.
-fn picture(px: &mut Pixmap, pm: &Pixmap, at: Transform, (x, y): P, s: f32, turn: f32, opacity: f32) {
-    let mut t = at.pre_translate(x, y).pre_concat(Transform::from_rotate(turn.to_degrees())).pre_scale(1.0 / s, 1.0 / s).pre_translate(-(pm.width() as f32) / 2.0, -(pm.height() as f32) / 2.0);
-    let square = (t.sx - 1.0).abs() < 1e-3 && (t.sy - 1.0).abs() < 1e-3 && t.kx.abs() < 1e-3 && t.ky.abs() < 1e-3;
-    if square {
-        (t.tx, t.ty) = (t.tx.round(), t.ty.round());
-    }
-    let quality = if square { FilterQuality::Nearest } else { FilterQuality::Bilinear };
-    px.draw_pixmap(0, 0, pm.as_ref(), &PixmapPaint { opacity, quality, ..PixmapPaint::default() }, t, None);
-}
-
-/// A picture (`icon::svg`, its straight colour) as tiny-skia's premultiplied one.
-fn raster(data: &[u8], size: u32, colour: Color) -> Option<Pixmap> {
-    let image::Handle::Rgba { width, height, pixels, .. } = icon::svg(data, size, colour) else { return None };
-    let mut bytes = pixels.to_vec();
-    for p in bytes.as_chunks_mut::<4>().0 {
-        let a = p[3] as u32;
-        for c in &mut p[..3] {
-            *c = (*c as u32 * a / 255) as u8;
-        }
-    }
-    Pixmap::from_vec(bytes, IntSize::from_wh(width, height)?)
-}
-
-/// Faces of one colour (a solid's, or several touching solids') in ONE fill: two fills
-/// meeting at an edge leave a light seam there (his photo 2026-11-28, each button's side
-/// and top). Each face turned the same way round on the picture first, so where faces
-/// overlap their windings add and never cancel into a hole.
-fn solid(px: &mut Pixmap, mut faces: Vec<Vec<P>>, colour: Color) {
-    for face in &mut faces {
-        let twice_area: f32 = face.iter().zip(face.iter().cycle().skip(1)).map(|(a, b)| a.0 * b.1 - b.0 * a.1).sum();
-        if twice_area < 0.0 {
-            face.reverse();
-        }
-    }
-    fill(px, faces.iter().map(Vec::as_slice), colour, Transform::identity());
-}
-
-/// Lines 1 wide (the rulebook's hairline) in `colour`, already on the picture.
-fn stroke(px: &mut Pixmap, lines: PathBuilder, colour: Color) {
-    if let Some(path) = lines.finish() {
-        let mut paint = Paint { anti_alias: true, ..Paint::default() };
-        paint.set_color(skia(colour));
-        px.stroke_path(&path, &paint, &Stroke { width: 1.0, ..Stroke::default() }, Transform::identity(), None);
-    }
-}
-
-fn hash(v: impl Hash) -> u64 {
-    let mut h = DefaultHasher::new();
-    v.hash(&mut h);
-    h.finish()
 }
 
 /// The parts, topmost first (how a press finds its part).
@@ -578,7 +338,7 @@ static ROOM: LazyLock<[f32; 4]> = LazyLock::new(|| {
     }
     let mut room = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
     for (t, a, way) in poses {
-        let pose = Pose::new(t, a, way, 1.0, (0.0, 0.0));
+        let pose = pose(t, a, way, 1.0, (0.0, 0.0));
         for &p in &points {
             let (x, y) = pose.at(p);
             room = [room[0].min(x), room[1].min(y), room[2].max(x), room[3].max(y)];
@@ -826,7 +586,7 @@ impl<M> Camera<'_, M> {
         }
         let s = self.fit.s;
         let colours = art(&mut st.art, l, s);
-        let pose = Pose::new(st.tip.value(now) * TIP, st.aim.value(now) * AIM, st.way, s, self.fit.o);
+        let pose = pose(st.tip.value(now) * TIP, st.aim.value(now) * AIM, st.way, s, self.fit.o);
         st.pose = Some(pose);
         let sink = st.sink.value(now);
         let (w, h) = (b.width.round().max(1.0) as u32, b.height.round().max(1.0) as u32);
@@ -962,7 +722,7 @@ impl<M> Camera<'_, M> {
             }
             solid(&mut px, faces, body_colour);
         }
-        px.pixels().iter().map(|p| (p.alpha() as u32) << 24 | (p.red() as u32) << 16 | (p.green() as u32) << 8 | p.blue() as u32).collect()
+        pixels(&px)
     }
 }
 
@@ -1035,7 +795,7 @@ mod tests {
     #[test]
     fn at_rest_the_back_is_flat_on_the_picture() {
         let f = fit(398.0);
-        let pose = Pose::new(0.0, 0.0, (-1.0, -1.0), f.s, f.o);
+        let pose = pose(0.0, 0.0, (-1.0, -1.0), f.s, f.o);
         let t = pose.face(back());
         assert!((t.sx - f.s).abs() < 1e-4 && (t.sy - f.s).abs() < 1e-4 && t.kx.abs() < 1e-5 && t.ky.abs() < 1e-5, "{t:?}");
         // Its top left lands half the body from its middle.
@@ -1049,7 +809,7 @@ mod tests {
     fn a_face_maps_there_and_back() {
         let f = fit(398.0);
         for (t, a) in [(TIP, 0.0), (0.0, AIM), (TIP * 0.5, AIM * 0.7)] {
-            let pose = Pose::new(t, a, (-0.8, -0.6), f.s, f.o);
+            let pose = pose(t, a, (-0.8, -0.6), f.s, f.o);
             for plane in [back(), top()] {
                 let face = pose.face(plane);
                 let p = (31.0, 17.0);
@@ -1066,12 +826,12 @@ mod tests {
     #[test]
     fn the_turns_go_the_asked_ways() {
         // Tipped back, the top comes toward the viewer and shows above the back.
-        let pose = Pose::new(TIP, 0.0, (-1.0, -1.0), 1.0, (0.0, 0.0));
-        assert!(pose.faces(top().n()));
-        assert!(pose.at(top().at((W / 2.0, D / 2.0))).1 < pose.at(back().at((W / 2.0, H / 2.0))).1);
+        let tipped = pose(TIP, 0.0, (-1.0, -1.0), 1.0, (0.0, 0.0));
+        assert!(tipped.faces(top().n()));
+        assert!(tipped.at(top().at((W / 2.0, D / 2.0))).1 < tipped.at(back().at((W / 2.0, H / 2.0))).1);
         // Aimed up and left: the lens (into the screen) leans up and left.
-        let pose = Pose::new(0.0, AIM, (-1.0, -1.0), 1.0, (0.0, 0.0));
-        let lens = pose.turn([0.0, 0.0, -1.0]);
+        let aimed = pose(0.0, AIM, (-1.0, -1.0), 1.0, (0.0, 0.0));
+        let lens = aimed.turn([0.0, 0.0, -1.0]);
         assert!(lens[0] < 0.0 && lens[1] < 0.0 && (lens[0] - lens[1]).abs() < 1e-5, "{lens:?}");
         assert!((lens[2] + AIM.cos()).abs() < 1e-5);
     }
@@ -1082,7 +842,7 @@ mod tests {
         let shapes = whole();
         for (t, a) in [(0.0, 0.0), (TIP, 0.0), (0.0, AIM), (TIP, AIM)] {
             for way in [(-1.0, 0.0), (-1.0, -1.0), (0.0, -1.0), (-3440.0, -1300.0)] {
-                let pose = Pose::new(t, a, way, f.s, f.o);
+                let pose = pose(t, a, way, f.s, f.o);
                 for (x, y) in shapes.iter().flat_map(Prism::ends).map(|p| pose.at(p)) {
                     assert!(x >= -1e-3 && x <= 398.0 + 1e-3 && y >= -1e-3 && y <= f.h + 1e-3, "{t} {a} {way:?}: {x} {y} in 398 x {}", f.h);
                 }
@@ -1090,7 +850,7 @@ mod tests {
         }
         // The body at rest sits in the bottom-right of its room (the room's spare is up
         // and left, where it turns).
-        let pose = Pose::new(0.0, 0.0, (-1.0, -1.0), f.s, f.o);
+        let pose = pose(0.0, 0.0, (-1.0, -1.0), f.s, f.o);
         let corner = pose.at(back().at((W, H)));
         assert!(corner.0 > 398.0 * 0.7 && corner.1 > f.h * 0.7, "{corner:?}");
         // At rest as far from its room's right as from its bottom, so from the frame's two
@@ -1103,7 +863,7 @@ mod tests {
     #[test]
     fn presses_find_their_parts() {
         let f = fit(398.0);
-        let pose = Pose::new(0.0, 0.0, (-1.0, -1.0), f.s, f.o);
+        let pose = pose(0.0, 0.0, (-1.0, -1.0), f.s, f.o);
         let on = |p: P| pose.at(back().at(p));
         assert_eq!(hit(&pose, on(RECORD)), Some(Part::Record));
         assert_eq!(hit(&pose, on(FUNC)), Some(Part::Func));
@@ -1143,7 +903,7 @@ mod tests {
         let (now, w, h) = (Instant::now() + Duration::from_secs(1), 398, camera.fit.h as u32);
         // The way to the middle of the smaller screen from its corner.
         for (name, tipped, aimed) in [("rest", 0.0, 0.0), ("aimed", 0.0, AIM), ("tipped", TIP, 0.0), ("both", TIP, AIM)] {
-            let pose = Pose::new(tipped, aimed, (-760.0, -410.0), camera.fit.s, camera.fit.o);
+            let pose = pose(tipped, aimed, (-760.0, -410.0), camera.fit.s, camera.fit.o);
             let rgba: Vec<u8> = camera.paint(st, &pose, 0.0, now, w, h).iter().flat_map(|p| p.to_be_bytes()).collect::<Vec<_>>().chunks(4).flat_map(|p| [p[1], p[2], p[3], p[0]]).collect();
             ::image::save_buffer(format!("{dir}/{name}.png"), &rgba, w, h, ::image::ExtendedColorType::Rgba8).expect("a PNG");
         }

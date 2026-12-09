@@ -43,7 +43,8 @@ mod popups;
 mod record;
 mod recorder;
 mod right;
-mod shapes;
+// The Material shapes moved to mp-ui (Revolver Face, its second user); `crate::shapes` kept.
+use mp_ui::shapes;
 mod share;
 mod side;
 mod sound;

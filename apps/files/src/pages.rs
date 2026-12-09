@@ -30,15 +30,14 @@ impl Files {
     /// picked (a folder inside one marks it: the longest match). A place under a drag lights
     /// and takes the drop, a half-second rest opens it (`Message::Spot`, `Rest`); a hold lifts
     /// a pin to drag it into order; a pin's right click opens its menu.
-    /// shortcut: the edge arcs and the pill show made-up numbers till the readers (plan step 5).
+    /// shortcut: the edge arcs show made-up numbers till the readers (plan step 5).
     pub(crate) fn side<'a>(&'a self, id: window::Id, w: &'a Win) -> Element<'a, Message> {
         let c = self.colours;
         let pic = &self.pictures;
         let made_up = |mark, share: f32, words: &str| face::Gauge { mark, share: Some(share), words: words.into() };
         // Drive used, Files' memory share, this folder's size against free space, the Bin against 1 GB.
         let gauges = [made_up(pic!("bx-server"), 0.64, "64%"), made_up(pic!("bx-chip"), 0.04, "4%"), made_up(pic!("bx-folder"), 0.3, "2.1G"), made_up(pic!("bx-trash"), 0.2, "208M")];
-        let pill = face::Pill { mark: pic!("bx-history"), words: face::age(0.7), widest: face::widest_age() };
-        let dial = face::face(self.tools(id, w), gauges, pill, c);
+        let dial = face::face(self.tools(id, w), gauges, c);
         // Each place: its picture or letter, where it goes, where a drop on it lands (Recents
         // takes none), its pin.
         let mut rows: Vec<(&Pair, Option<char>, Message, Option<Spot>, Option<usize>)> = vec![(&pic.history, None, Message::Page(id, Page::Recents), None, None)];

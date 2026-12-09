@@ -183,12 +183,6 @@ fn slots() -> [f32; 3] {
     })
 }
 
-/// The widest tab count the pill shows (0 to 999), so one size fits every count.
-fn widest_count() -> &'static str {
-    static WIDEST: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    WIDEST.get_or_init(|| face::widest((0..1000).map(|n| n.to_string())))
-}
-
 /// A tab's numbers' line at its widest: each picture, 4, its slot; 8 between.
 fn stats_width() -> f32 {
     slots().iter().map(|w| ICON_SM as f32 + SPACE_50 + w).sum::<f32>() + 2.0 * SPACE_100
@@ -787,7 +781,7 @@ impl Browser {
 
     /// The watch face's edge (his picks 2026-12-08): the browser's memory (its share of what
     /// every program uses), its processor, the shown page's loading, the tabs awake of all;
-    /// one not read yet greyed. The pill: the tabs open.
+    /// one not read yet greyed.
     fn dial(&self) -> face::Face<Message> {
         let gauge = |mark, read: Option<(f32, String)>| {
             let (share, words) = read.map_or((None, "-".to_string()), |(s, w)| (Some(s), w));
@@ -802,8 +796,7 @@ impl Browser {
             gauge(pic!("bx-loader-lines"), Some((loading, meter::percent(loading)))),
             gauge(pic!("bx-bolt"), Some((awake as f32 / n as f32, format!("{awake}/{n}")))),
         ];
-        let pill = face::Pill { mark: pic!("bx-tabs"), words: n.to_string(), widest: widest_count() };
-        face::face(self.tools(), gauges, pill, self.colours)
+        face::face(self.tools(), gauges, self.colours)
     }
 
     /// The tabs' card: the watch face on top, then the pinned tabs as logo buttons
