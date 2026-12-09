@@ -10,13 +10,15 @@
 //! `over_at` hangs it a given way down instead (Obsidian's prompt, whose top stays put
 //! as its list grows and shrinks); `under` hangs it below a spot with no scrim (GNOME
 //! Files' rename box under the file).
+//! Its choices are Apple's push buttons since Apple Look step 4 (his pick 2026-12-09,
+//! every app at once); the card stays Material's till its own step.
 
 use iced::widget::{column, container, float, mouse_area, opaque, row, space, stack, text};
-use iced::{Alignment, Color, Element, Length, Padding, Pixels, Point, Vector};
+use iced::{Alignment, Color, Element, Length, Padding, Pixels, Point, Shadow, Vector, border};
 
 use crate::REGULAR;
-use crate::colours::Colours;
-use crate::style::{BODY_MEDIUM, CORNER_EXTRA_LARGE, CORNER_FULL, CORNER_SMALL, HEADLINE_SMALL, LABEL_LARGE, SCRIM, SPACE_50, SPACE_100, SPACE_150, SPACE_200, SPACE_300};
+use crate::colours::{Colours, apple};
+use crate::style::{BODY_MEDIUM, CORNER_EXTRA_LARGE, CORNER_FULL, CORNER_SMALL, HEADLINE_SMALL, SCRIM, SPACE_50, SPACE_100, SPACE_150, SPACE_200, SPACE_300};
 use crate::{elevation, press};
 
 /// Round a box's parts: Compose's `dialogPadding` (with a finger; 20 with a mouse).
@@ -27,8 +29,14 @@ pub const MOST: f32 = 560.0;
 /// Round a `bare` box's parts (his pick 2026-12-01: the share card, Notes' picture
 /// picker and the browser's address box keep 12).
 pub const BARE_PAD: f32 = SPACE_150;
-/// A choice's height: Material's small button (`ButtonSmallTokens.ContainerHeight`).
+/// A picture button's height (`press`; the calendar's details, Scribe's record row):
+/// Material's small button (`ButtonSmallTokens.ContainerHeight`).
 pub const BUTTON: f32 = 40.0;
+/// A choice: Apple's push button (`Controls/Push Button/As Button`): `PUSH` tall, corners
+/// `PUSH_CORNER`, its words Apple's Body `PUSH_IN` in from each end.
+pub const PUSH: f32 = 22.0;
+const PUSH_CORNER: f32 = 5.0;
+const PUSH_IN: f32 = 7.0;
 /// Under the headline, and between the words and what the box is about (`TitlePadding`).
 const PARTS_GAP: f32 = SPACE_200;
 /// Over the choices (`textPadding`, with a finger; 16 with a mouse).
@@ -51,40 +59,49 @@ fn pill<'a, Message: Clone + 'a>(inside: impl Into<Element<'a, Message>>, high: 
     press::button(inside, look, on).width(press::Width::Shrink).height(high).padding(Padding { left: pad, right: pad, ..Padding::ZERO }).into()
 }
 
-/// Which of Material's buttons a choice is, each its face and words.
+/// Which push button a choice is, each its face and words. Apple has two faces: the
+/// accent one (the box's main choice) and the plain one; a choice that loses something
+/// takes the plain face with red words (AppKit's destructive button).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    /// The box's main choice: `FilledButton`, `primary` / `on_primary`.
+    /// The box's main choice: `.Primary`, `primary` / `on_primary`.
     Filled,
-    /// A choice beside it: `FilledTonalButton`, `secondary_container` / `on_secondary_container`.
+    /// A choice beside it: `.Secondary`, `surface_bright` (the segmented control's slip)
+    /// with label-grey words.
     Tonal,
-    /// Cancel: Material's `TextButton`, no face, its words `on_surface` (Material's are
-    /// `primary`; his rule 2026-12-01: words are never accent, only a face is).
+    /// Cancel: the same `.Secondary` (Apple has no faceless choice).
     Text,
-    /// A choice that loses something (Delete): a filled button in `error` / `on_error`.
+    /// A choice that loses something (Delete): `.Secondary` with `error` words.
     Danger,
 }
 
-/// A box's choice: Material's small button (`ButtonSmallTokens`: 40 tall, fully round,
-/// label large, 16 each side; a text button 12, `TextButtonHorizontalPadding`). No `on`:
-/// Material's disabled button (`on_surface` face at 0.1, words at 0.38; a text button no face).
+/// A box's choice: Apple's push button, its words on one line. The plain face lifted by
+/// the kit's two shadows (the switch knob's); the accent face plain (its kit shadows are
+/// white glows). No hover or press look (the kit has none): the press button only takes
+/// the click. No `on`: the one greyed look (`Colours::greyed`), unlifted.
 pub fn choice<'a, Message: Clone + 'a>(words: &'a str, kind: Kind, on: Option<Message>, c: &Colours) -> Element<'a, Message> {
     let (face, ink) = look(kind, on.is_some(), c);
-    let pad = if kind == Kind::Text { SPACE_150 } else { SPACE_200 };
+    let lifted = on.is_some() && kind != Kind::Filled;
+    let style = crate::style::apple::BODY;
     // One line always: Pick a Page broke in two beside the right panel's toggles (2026-12-05).
-    let label = text(words).size(LABEL_LARGE.size).font(LABEL_LARGE.font()).line_height(Pixels(LABEL_LARGE.line)).color(ink).wrapping(text::Wrapping::None);
-    pill(label, BUTTON, pad, face, ink, on)
+    let label = text(words).size(style.size).font(style.font()).line_height(Pixels(style.line)).color(ink).wrapping(text::Wrapping::None);
+    let clear = press::Look { face: Color::TRANSPARENT, words: Color::TRANSPARENT, rest: [PUSH_CORNER; 4], held: None };
+    let button: Element<'a, Message> = press::button(label, clear, on).width(press::Width::Shrink).height(PUSH).padding(Padding { left: PUSH_IN, right: PUSH_IN, ..Padding::ZERO }).into();
+    // One plate per shadow (a container draws one), the face over itself.
+    let plate = move |inside: Element<'a, Message>, shadow: Shadow| -> Element<'a, Message> {
+        container(inside).style(move |_| container::Style { background: Some(face.into()), border: border::rounded(PUSH_CORNER), shadow, ..Default::default() }).into()
+    };
+    let shadows: &[(f32, f32, f32)] = if lifted { &crate::switch::KNOB_SHADOWS } else { &[] };
+    shadows.iter().fold(plate(button, Shadow::default()), |inside, &(y, blur, strength)| plate(inside, Shadow { color: Color::BLACK.scale_alpha(strength), offset: Vector::new(0.0, y), blur_radius: blur }))
 }
 
 /// A choice's face and words, `live` or greyed.
 fn look(kind: Kind, live: bool, c: &Colours) -> (Color, Color) {
     match (kind, live) {
-        (Kind::Filled, true) => (c.primary, c.on_primary),
-        (Kind::Tonal, true) => (c.secondary_container, c.on_secondary_container),
-        (Kind::Text, true) => (Color::TRANSPARENT, c.on_surface),
-        (Kind::Danger, true) => (c.error, c.on_error),
-        (Kind::Text, false) => (Color::TRANSPARENT, c.greyed().1),
         (_, false) => c.greyed(),
+        (Kind::Filled, true) => (c.primary, c.on_primary),
+        (Kind::Tonal | Kind::Text, true) => (c.surface_bright, c.grey(apple::LABEL)),
+        (Kind::Danger, true) => (c.surface_bright, c.error),
     }
 }
 
@@ -182,16 +199,15 @@ mod tests {
     }
 
     #[test]
-    fn each_choice_takes_its_material_pair_and_greys_as_material_does() {
+    fn each_choice_takes_its_apple_face_and_greys_the_one_way() {
         let c = colours();
         assert_eq!(look(Kind::Filled, true, &c), (c.primary, c.on_primary));
-        assert_eq!(look(Kind::Tonal, true, &c), (c.secondary_container, c.on_secondary_container));
-        assert_eq!(look(Kind::Text, true, &c), (Color::TRANSPARENT, c.on_surface), "Cancel: no face, never accent words");
-        assert_eq!(look(Kind::Danger, true, &c), (c.error, c.on_error));
-        let grey = (c.on_surface.scale_alpha(0.1), c.on_surface.scale_alpha(0.38));
-        for kind in [Kind::Filled, Kind::Tonal, Kind::Danger] {
-            assert_eq!(look(kind, false, &c), grey, "{kind:?} greyed");
+        let plain = (c.surface_bright, c.grey(apple::LABEL));
+        assert_eq!(look(Kind::Tonal, true, &c), plain);
+        assert_eq!(look(Kind::Text, true, &c), plain, "Cancel: Apple's plain push button, never accent words");
+        assert_eq!(look(Kind::Danger, true, &c), (c.surface_bright, c.error));
+        for kind in [Kind::Filled, Kind::Tonal, Kind::Text, Kind::Danger] {
+            assert_eq!(look(kind, false, &c), c.greyed(), "{kind:?} greyed");
         }
-        assert_eq!(look(Kind::Text, false, &c), (Color::TRANSPARENT, grey.1));
     }
 }

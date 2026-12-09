@@ -382,7 +382,7 @@ pub fn share<'a>(tabs: [&'a Pair; 2], tab: usize, tiles: Vec<ShareTile<'a>>, pic
     let rows = most.div_ceil(2) as f32;
     let tall = rows * mp_ui::tile::height(h) + (rows - 1.0).max(0.0) * SPACE_150;
     // The rest of the card: tabs, foot (hairline, buttons), the gaps between, its padding.
-    let rest = mp_ui::tabs::height() + STROKE + ask::BUTTON + 3.0 * SPACE_150 + 2.0 * ask::BARE_PAD;
+    let rest = mp_ui::tabs::height() + STROKE + ask::PUSH + 3.0 * SPACE_150 + 2.0 * ask::BARE_PAD;
     let tall = tall.min(room - 2.0 * mp_ui::style::BAR - rest).max(0.0).ceil();
     let tile = |t: ShareTile<'a>| -> Element<'a, Out> {
         let on = picked == Some(&t.is);

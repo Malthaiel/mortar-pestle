@@ -42,12 +42,18 @@ const LAYER: f32 = 40.0;
 /// offset down, the blur and black's strength, each its own.
 pub(crate) const KNOB_SHADOWS: [(f32, f32, f32); 2] = [(1.0, 0.75, 0.05), (0.25, 0.25, 0.15)];
 
-/// A white knob `b` round, with `KNOB_SHADOWS`, faded by `alpha`: drawn once per shadow
-/// (a quad takes one), white over white.
+/// A white knob `b` round, with `KNOB_SHADOWS`, faded by `alpha`.
 pub(crate) fn knob(renderer: &mut Renderer, b: Rectangle, alpha: f32) {
+    lifted(renderer, b, b.width.min(b.height) / 2.0, Color::WHITE, alpha);
+}
+
+/// A `face` box `b` with corners `radius` and `KNOB_SHADOWS`, faded by `alpha`: drawn once
+/// per shadow (a quad takes one), the face over itself (the knobs; the segmented
+/// control's slip, `bar`).
+pub(crate) fn lifted(renderer: &mut Renderer, b: Rectangle, radius: f32, face: Color, alpha: f32) {
     for (y, blur, strength) in KNOB_SHADOWS {
         let shadow = Shadow { color: Color::BLACK.scale_alpha(strength * alpha), offset: Vector::new(0.0, y), blur_radius: blur };
-        renderer.fill_quad(renderer::Quad { bounds: b, border: border::rounded(b.width.min(b.height) / 2.0), shadow, ..Default::default() }, Color::WHITE.scale_alpha(alpha));
+        renderer.fill_quad(renderer::Quad { bounds: b, border: border::rounded(radius), shadow, ..Default::default() }, face.scale_alpha(alpha));
     }
 }
 

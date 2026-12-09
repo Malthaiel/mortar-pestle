@@ -1,41 +1,20 @@
-//! Key boxes (Keybinds plan, his pick "key boxes", a new part approved 2026-11-19): a
-//! shortcut drawn as one small box a key, `Super` `Shift` `T`. Each box a button's face
-//! (`secondary_container`) with the key's name, as tall as the top bar's boxes, the count
-//! badge's corner; a gap 4 between them. The numbers are tuned on his look. Material has
-//! no twin: it is ours, dressed (Material Look step 16, 2026-12-03): the names in label
-//! medium, in `on_secondary_container` (Material's words on that face).
+//! A shortcut's keys (Keybinds plan, his pick "key boxes", a new part approved 2026-11-19;
+//! ours: Apple has no twin). Since Apple Look step 4 (his pick 2026-12-09) no boxes: the
+//! keys as plain words, `Super + Shift + T`, as a Mac menu shows its shortcuts, in
+//! Apple's Body at a form row's end (`press::value`'s secondary grey).
 
-use iced::widget::{Row, container, text};
-use iced::{Alignment, Color, Element, border};
+use iced::widget::text;
+use iced::{Color, Element};
 
 use crate::colours::Colours;
-use crate::style::{BAR_BOX, CORNER_MEDIUM, LABEL_MEDIUM, Role, SPACE_50, SPACE_100};
+use crate::style::apple::BODY;
 
-/// The words' type role.
-const NAME: Role = LABEL_MEDIUM;
-
-/// `words` in `NAME`.
-fn name<'a>(words: impl text::IntoFragment<'a>, colour: Color) -> text::Text<'a> {
-    text(words).size(NAME.size).font(NAME.font()).line_height(text::LineHeight::Absolute(NAME.line.into())).color(colour)
-}
-
-/// One box a word (`keys::Combo::caps`).
+/// The keys (`keys::Combo::caps`), `+` between.
 pub fn caps<'a, Message: 'a>(caps: &[String], c: &Colours) -> Element<'a, Message> {
-    let c = *c;
-    Row::with_children(caps.iter().map(|cap| {
-        container(name(cap.clone(), c.on_secondary_container))
-            .padding([0.0, SPACE_100])
-            .height(BAR_BOX)
-            .align_y(Alignment::Center)
-            .style(move |_| container::Style { background: Some(c.secondary_container.into()), border: border::rounded(CORNER_MEDIUM), ..Default::default() })
-            .into()
-    }))
-    .spacing(SPACE_50)
-    .align_y(Alignment::Center)
-    .into()
+    words(caps.join(" + "), c.secondary_label())
 }
 
-/// Words where the boxes go (`No key`, `Press the new keys`), as tall as a box.
-pub fn words<'a, Message: 'a>(words: &'a str, colour: Color) -> Element<'a, Message> {
-    container(name(words, colour)).height(BAR_BOX).align_y(Alignment::Center).into()
+/// Words where the keys go (`No key`, `Press the new keys`).
+pub fn words<'a, Message: 'a>(words: impl text::IntoFragment<'a>, colour: Color) -> Element<'a, Message> {
+    text(words).size(BODY.size).font(BODY.font()).line_height(text::LineHeight::Absolute(BODY.line.into())).color(colour).into()
 }

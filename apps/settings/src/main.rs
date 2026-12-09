@@ -25,11 +25,11 @@ use std::sync::Arc;
 use iced::widget::{Column, Id, column, container, image, mouse_area, row, space, stack, text};
 use iced::{Alignment, Element, Length, Size, Subscription, Task, keyboard, mouse, window};
 use mp_ui::bar::{self, Bar};
-use mp_ui::colours::{self, Colours};
+use mp_ui::colours::{self, Colours, apple};
 use mp_ui::icon::Pair;
 use mp_ui::keys::{self, Bind, Combo, Key, Mods};
 use mp_ui::press;
-use mp_ui::style::{BODY, ICON, ICON_LG, SPACE_100, SPACE_150, apple as words};
+use mp_ui::style::{BODY, ICON, SPACE_100, SPACE_150, apple as words};
 use mp_ui::time::region;
 use mp_ui::{FONT_TTF, REGULAR, ask, empty, keycap, parts, pic, rail, scroll, search, see, slider, switch};
 
@@ -105,13 +105,14 @@ const SIZE_CHOICES: &Choices = &[("Binary (KiB, MiB)", Some("binary")), ("Decima
 /// The picks' files, in the order `Settings::region` holds their words.
 const PICKS: [&str; 3] = [region::CLOCK, region::TEMPERATURE, region::DATA_SIZE];
 
-/// The window as Search's (Apple Look step 4, his picks 2026-12-09): the side list 200
-/// wide (Apple's `Views/Windows/Window/With Sidebar`) bare on the frame, the page on its
+/// The window as Search's (Apple Look step 4, his picks 2026-12-09): the side list 180
+/// wide (Apple's sidebar rows, `Lists/Sidebar List/Item with Icon`: 180 in its 200
+/// column; the browser's tabs the same) bare on the frame, the page on its
 /// own card beside it (his ask on seeing Apple's plain window: "contained within its own
 /// box like the search browser"), `drawer::PAD` round and `SECTION_GAP` between (his
 /// boxes rule); the page 20 in
 /// (`Lists/Forms/Example`'s margins).
-const SIDE: f32 = 200.0;
+const SIDE: f32 = 180.0;
 /// Search's page card: its corner and its edge's strength.
 const CARD_CORNER: f32 = 16.0;
 const CARD_EDGE: f32 = 0.08;
@@ -128,12 +129,11 @@ const HEADING_IN: f32 = 10.0;
 /// gives a slider none.
 const SLIDER: f32 = 240.0;
 
-/// Each page's picture in the side list, in its circle's ink on every row (`rail`;
-/// `apps/settings/assets/README.md`).
+/// Each page's picture in the side list, in the accent on every row (Apple's sidebar
+/// symbols are tinted by it: `Item with Icon/x/Symbols/Active`; `apps/settings/assets/README.md`).
 fn page_pictures(c: &Colours) -> [Pair; 6] {
     let svgs: [&'static [u8]; 6] = [pic!("bx-image"), pic!("bx-keyboard"), pic!("bx-desktop"), pic!("bx-sidebar"), pic!("bx-microphone"), pic!("bx-globe")];
-    let ink = rail::picture_ink(false, c);
-    svgs.map(|d| Pair::new(d, ICON_LG, ink, ink))
+    svgs.map(|d| Pair::new(d, rail::PICTURE, c.primary, c.primary))
 }
 
 /// A screen on the Display page.
@@ -779,17 +779,15 @@ impl Settings {
         }
     }
 
-    /// The pages as the shared side rows (`mp_ui::rail`, one line each): the page's
-    /// picture and name. The browser chat redoes `rail::row` in Apple's look (step 3);
-    /// this list takes it as it is.
+    /// The pages as Apple's side rows (`rail::item`, the browser's tabs' row): the page's
+    /// picture and name, the shown one on the grey patch.
     fn side(&self) -> Element<'_, Message> {
         let c = self.colours;
-        let rows = TABS.iter().zip(&self.pages).enumerate().map(|(i, (&(tab, name), picture))| {
-            let lit = tab == self.tab;
-            let dot = image(picture.get(false)).width(ICON_LG as f32).height(ICON_LG as f32);
-            rail::row(dot, rail::name(name, lit, &c), None, i, TABS.len(), lit, Some(Message::Tab(tab)), &c).into()
+        let rows = TABS.iter().zip(&self.pages).map(|(&(tab, name), picture)| {
+            let dot = image(picture.get(false)).width(rail::PICTURE as f32).height(rail::PICTURE as f32);
+            rail::item(dot, rail::label(name, c.grey(apple::LABEL)), None, tab == self.tab, Some(Message::Tab(tab)), &c).into()
         });
-        Column::with_children(rows).spacing(rail::BETWEEN).into()
+        Column::with_children(rows).into()
     }
 
     /// The Appearance page: its groups in one scroll: the wallpaper (`wallpaper.rs`), the
@@ -886,7 +884,7 @@ impl Settings {
         let mut faded = self.colours;
         faded.on_surface = self.colours.greyed().1;
         let items = choices.iter().map(|&words| bar::words(words, None)).collect();
-        (named(name, note, &faded), Bar::new(items, None, &self.colours).across().into(), None)
+        (named(name, note, &faded), Bar::new(items, None, &self.colours).segmented().into(), None)
     }
 
     /// The weather's place: the Location row (the town picked and its station, the town
@@ -909,10 +907,11 @@ impl Settings {
         column![press::form(rows, &c), foot].into()
     }
 
-    /// One setting: its choices on the default button bar, the pick on `lit` (the saved one).
+    /// One setting: its choices on Apple's segmented control (`Bar::segmented`), the pick
+    /// on `lit` (the saved one).
     fn choice_row<'a>(&self, name: &'a str, note: &'a str, choices: Vec<(&'a str, Message)>, lit: Option<usize>) -> Row<'a> {
         let items = choices.into_iter().map(|(words, pick)| bar::words(words, Some(pick))).collect();
-        self.setting(name, note, Bar::new(items, lit, &self.colours).across())
+        self.setting(name, note, Bar::new(items, lit, &self.colours).segmented())
     }
 
     /// A Background row (See-Through Windows plan, his picks 2026-12-03): how solid, as
@@ -961,10 +960,10 @@ impl Settings {
         let b = &self.binds[i];
         let recording = self.recording.as_ref().filter(|r| r.row == i);
         let boxes: Element<'_, Message> = match (recording, &b.keys) {
-            (Some(r), _) if r.held.any() => row![keycap::caps(&r.held.caps(), &c), keycap::words("Press the new keys", c.on_surface_variant)].spacing(SPACE_100).align_y(Alignment::Center).into(),
-            (Some(_), _) => keycap::words("Press the new keys", c.on_surface_variant),
+            (Some(r), _) if r.held.any() => row![keycap::caps(&r.held.caps(), &c), keycap::words("Press the new keys", c.secondary_label())].spacing(SPACE_100).align_y(Alignment::Center).into(),
+            (Some(_), _) => keycap::words("Press the new keys", c.secondary_label()),
             (None, Some(k)) => keycap::caps(&k.caps(), &c),
-            (None, None) => keycap::words("No key", c.outline),
+            (None, None) => keycap::words("No key", c.grey(apple::TERTIARY_LABEL)),
         };
         // The arrow's room is kept on every row, so the boxes don't move when it shows.
         let reset: Element<'_, Message> = if b.changed() && recording.is_none() {
@@ -1008,9 +1007,10 @@ fn named<'a>(name: &'a str, note: impl text::IntoFragment<'a>, c: &Colours) -> E
     press::form_title(name, Some(note.into_fragment()), c)
 }
 
-/// The reset arrow, `muted` as the bar's pictures (`apps/settings/assets/README.md`).
+/// The reset arrow in the row's secondary grey, the label grey under the pointer
+/// (`apps/settings/assets/README.md`).
 fn reset_arrow(c: &Colours) -> Pair {
-    Pair::new(pic!("bx-rotate-ccw"), ICON, c.on_surface_variant, c.on_surface)
+    Pair::new(pic!("bx-rotate-ccw"), ICON, c.secondary_label(), c.grey(apple::LABEL))
 }
 
 /// Every M&P app told to re-read its settings (`mp-theme tap`), this one too: the

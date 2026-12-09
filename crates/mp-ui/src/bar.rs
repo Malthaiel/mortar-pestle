@@ -17,19 +17,25 @@
 //! rounded edge corners"), its buttons filling their cells. Picks and actions
 //! alike (his pick 2026-12-01). Since step 9 the shape morphs on fast-spatial
 //! (`press::Press::morph`) and the colour changes at once, as Compose's toggle buttons.
+//! `segmented` draws a bar of word buttons as Apple's segmented control instead (Apple
+//! Look step 4: Settings' choices; the other bars keep Material's till their steps).
 //!
 //! ```ignore
 //! Bar::new(vec![bar::picture(&back, Some(Message::Back)), bar::words("Undo", None)], None, &colours).across()
 //! ```
 
+use iced::advanced::layout::{self, Layout};
+use iced::advanced::widget::{Tree, Widget, tree};
+use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
+use iced::time::Instant;
 use iced::widget::text::Text;
 use iced::widget::{column, row};
 use iced::widget::{container, image, text};
-use iced::{Alignment, Color, Element, Length, Padding, Pixels, border};
+use iced::{Alignment, Color, Element, Event, Length, Padding, Pixels, Point, Rectangle, Renderer, Size, Theme, border, window};
 
-use crate::colours::Colours;
+use crate::colours::{Colours, apple};
 use crate::icon::Pair;
-use crate::motion;
+use crate::motion::{self, Tween};
 use crate::press::{self, Look, Width};
 use crate::style::{CORNER_EXTRA_SMALL, CORNER_FULL, CORNER_SMALL, ICON, LABEL_LARGE, SPACE_25, SPACE_50, SPACE_100, SPACE_200, STRIP_PILL};
 
@@ -131,12 +137,13 @@ pub struct Bar<'a, Message> {
     tall: f32,
     /// The face of a button not picked (`secondary_container` unless set).
     face: Option<Color>,
+    segmented: bool,
 }
 
 impl<'a, Message: Clone + 'a> Bar<'a, Message> {
     /// `pick`: the button in `primary` (none: no pick).
     pub fn new(items: Vec<Item<'a, Message>>, pick: Option<usize>, c: &Colours) -> Self {
-        Self { items, pick, colours: *c, across: false, before: 0, grid: None, tall: THICK, face: None }
+        Self { items, pick, colours: *c, across: false, before: 0, grid: None, tall: THICK, face: None, segmented: false }
     }
 
     /// The bar goes on a group whose first `n` members sit before it, `SPACE_25` away
@@ -171,6 +178,13 @@ impl<'a, Message: Clone + 'a> Bar<'a, Message> {
     /// Every button this tall instead of `THICK` (Files' places: `style::TOUCH`, his ask).
     pub fn height(mut self, tall: f32) -> Self {
         self.tall = tall;
+        self
+    }
+
+    /// Drawn as Apple's segmented control (`Segments`), across: its pick on the slip, an
+    /// item with no message greyed. Words only (`words`; a named button shows its name).
+    pub fn segmented(mut self) -> Self {
+        self.segmented = true;
         self
     }
 }
@@ -257,9 +271,193 @@ impl<'a, Message: Clone + 'a> Bar<'a, Message> {
 
 impl<'a, Message: Clone + 'a> From<Bar<'a, Message>> for Element<'a, Message> {
     fn from(b: Bar<'a, Message>) -> Self {
+        if b.segmented {
+            return Element::new(Segments::new(b));
+        }
         let across = b.across;
         let buttons = b.faces(false);
         if across { row(buttons).spacing(SPACE_25).into() } else { column(buttons).spacing(SPACE_25).into() }
+    }
+}
+
+/// Apple's segmented control (the Apple Sheet's `Controls/Segmented Control/Single Select`
+/// rows, Apple Look step 4, his pick 2026-12-09): a well `WELL` tall, corners
+/// `WELL_CORNER`, Fills Tertiary; each item as wide as its words and `SEGMENT_PAD` each
+/// side, `WELL_IN` in from the well, its words Apple's Body in the label grey; the pick on
+/// a slip (`surface_bright`, corners `SLIP_CORNER`, the kit's two shadows, as the switch's
+/// knob) sliding between picks on `SPATIAL_FAST` (Search's settle); a 1 x `SEPARATOR`
+/// line of Fills Quaternary between two items, none beside the pick (a Mac hides those).
+/// No hover or press look (the kit has none); the pick sent on a release over the item
+/// pressed. Items keep their own widths (AppKit's fit), not the kit's equal ones: a long
+/// screen name would widen every item.
+const WELL: f32 = 22.0;
+const WELL_CORNER: f32 = 6.0;
+const WELL_IN: f32 = 1.0;
+const SEGMENT_PAD: f32 = 8.0;
+const SLIP_CORNER: f32 = 5.0;
+const SEPARATOR: f32 = 12.0;
+/// The separator's top in the well (the kit's 6, not centred).
+const SEPARATOR_TOP: f32 = 6.0;
+
+struct Segments<'a, M> {
+    /// Each item's words and message (none: greyed).
+    items: Vec<(Element<'a, M>, Option<M>)>,
+    pick: Option<usize>,
+    colours: Colours,
+}
+
+impl<'a, M: 'a> Segments<'a, M> {
+    fn new(b: Bar<'a, M>) -> Self {
+        let c = b.colours;
+        let items = b
+            .items
+            .into_iter()
+            .map(|item| {
+                // shortcut: pictures and logos show nothing here; draw them when a segmented bar needs one.
+                let words = match item.face {
+                    Face::Words(w) | Face::Named(_, w) => w,
+                    Face::Letter(ch) => ch.to_string(),
+                    Face::Picture(_) | Face::Logo(_) => String::new(),
+                };
+                let ink = if item.on.is_some() { c.grey(apple::LABEL) } else { c.greyed().1 };
+                let style = crate::style::apple::BODY;
+                let words: Element<'a, M> = text(words).size(style.size).font(style.font()).line_height(Pixels(style.line)).color(ink).wrapping(text::Wrapping::None).into();
+                (words, item.on)
+            })
+            .collect();
+        Self { items, pick: b.pick, colours: c }
+    }
+}
+
+/// The item under `x` (from the well's left), by the spans laid out.
+fn item_at(spans: &[(f32, f32)], x: f32) -> Option<usize> {
+    spans.iter().position(|&(start, w)| x >= start && x < start + w)
+}
+
+/// The line before item `j` shows unless the pick is on either side of it.
+fn line_shows(j: usize, pick: Option<usize>) -> bool {
+    !pick.is_some_and(|p| p + 1 == j || p == j)
+}
+
+struct Slots {
+    /// Each item's start and width from the well's left, as last laid out.
+    spans: Vec<(f32, f32)>,
+    /// The slip's start and width.
+    slip: Option<(Tween, Tween)>,
+    pressed: Option<usize>,
+    now: Instant,
+}
+
+impl<M: Clone> Widget<M, Theme, Renderer> for Segments<'_, M> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<Slots>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(Slots { spans: Vec::new(), slip: None, pressed: None, now: Instant::now() })
+    }
+
+    fn children(&self) -> Vec<Tree> {
+        self.items.iter().map(|(words, _)| Tree::new(words)).collect()
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        let words: Vec<&Element<'_, M>> = self.items.iter().map(|(words, _)| words).collect();
+        tree.diff_children(&words);
+    }
+
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Shrink, Length::Shrink)
+    }
+
+    fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &layout::Limits) -> layout::Node {
+        let mut x = WELL_IN;
+        let mut spans = Vec::new();
+        let nodes = self
+            .items
+            .iter_mut()
+            .zip(&mut tree.children)
+            .map(|((words, _), t)| {
+                let node = words.as_widget_mut().layout(t, renderer, &layout::Limits::new(Size::ZERO, Size::INFINITE));
+                let s = node.size();
+                let w = (s.width + 2.0 * SEGMENT_PAD).ceil();
+                spans.push((x, w));
+                let placed = node.move_to(Point::new(x + ((w - s.width) / 2.0).round(), WELL_IN + ((WELL - 2.0 * WELL_IN - s.height) / 2.0).round()));
+                x += w;
+                placed
+            })
+            .collect();
+        tree.state.downcast_mut::<Slots>().spans = spans;
+        layout::Node::with_children(limits.resolve(Length::Shrink, Length::Shrink, Size::new(x + WELL_IN, WELL)), nodes)
+    }
+
+    fn update(&mut self, tree: &mut Tree, event: &Event, layout: Layout<'_>, cursor: mouse::Cursor, _renderer: &Renderer, _clipboard: &mut dyn Clipboard, shell: &mut Shell<'_, M>, _viewport: &Rectangle) {
+        let s = tree.state.downcast_mut::<Slots>();
+        s.now = match event {
+            Event::Window(window::Event::RedrawRequested(now)) => *now,
+            _ => Instant::now(),
+        };
+        let at = cursor.position_in(layout.bounds()).and_then(|p| item_at(&s.spans, p.x));
+        match event {
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) if at.is_some_and(|i| self.items[i].1.is_some()) => {
+                s.pressed = at;
+                shell.capture_event();
+            }
+            // The release is left to others (a taken one starves the widgets after).
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) if s.pressed.is_some() => {
+                if at == s.pressed
+                    && let Some(on) = at.and_then(|i| self.items[i].1.clone())
+                {
+                    shell.publish(on);
+                }
+                s.pressed = None;
+            }
+            _ => {}
+        }
+        let now = s.now;
+        match (self.pick.and_then(|i| s.spans.get(i).copied()), &mut s.slip) {
+            (Some((x, w)), Some((start, width))) => {
+                start.go(x, now);
+                width.go(w, now);
+                if start.moving(now) || width.moving(now) {
+                    shell.request_redraw();
+                }
+            }
+            (Some((x, w)), slip) => *slip = Some((Tween::new(x, motion::SPATIAL_FAST), Tween::new(w, motion::SPATIAL_FAST))),
+            (None, slip) => *slip = None,
+        }
+    }
+
+    fn draw(&self, tree: &Tree, renderer: &mut Renderer, theme: &Theme, style: &renderer::Style, layout: Layout<'_>, cursor: mouse::Cursor, viewport: &Rectangle) {
+        let s = tree.state.downcast_ref::<Slots>();
+        let (b, c) = (layout.bounds(), &self.colours);
+        renderer.fill_quad(renderer::Quad { bounds: b, border: border::rounded(WELL_CORNER), ..Default::default() }, c.grey(apple::FILL_TERTIARY));
+        for (j, &(x, _)) in s.spans.iter().enumerate().skip(1) {
+            if !line_shows(j, self.pick) {
+                continue;
+            }
+            let line = Rectangle::new(Point::new(b.x + x, b.y + SEPARATOR_TOP), Size::new(1.0, SEPARATOR));
+            renderer.fill_quad(renderer::Quad { bounds: line, ..Default::default() }, c.grey(apple::FILL_QUATERNARY));
+        }
+        // The slip where it has slid to; before its first update, at the pick.
+        let slip = match (&s.slip, self.pick.and_then(|i| s.spans.get(i))) {
+            (Some((start, width)), _) => Some((start.value(s.now), width.value(s.now))),
+            (None, Some(&span)) => Some(span),
+            (None, None) => None,
+        };
+        if let Some((x, w)) = slip {
+            let slip = Rectangle::new(Point::new(b.x + x, b.y + WELL_IN), Size::new(w, WELL - 2.0 * WELL_IN));
+            crate::switch::lifted(renderer, slip, SLIP_CORNER, c.surface_bright, 1.0);
+        }
+        for (((words, _), t), l) in self.items.iter().zip(&tree.children).zip(layout.children()) {
+            words.as_widget().draw(t, renderer, theme, style, l, cursor, viewport);
+        }
+    }
+
+    fn mouse_interaction(&self, tree: &Tree, layout: Layout<'_>, cursor: mouse::Cursor, _viewport: &Rectangle, _renderer: &Renderer) -> mouse::Interaction {
+        let s = tree.state.downcast_ref::<Slots>();
+        let live = cursor.position_in(layout.bounds()).and_then(|p| item_at(&s.spans, p.x)).is_some_and(|i| self.items[i].1.is_some());
+        if live { mouse::Interaction::Pointer } else { mouse::Interaction::default() }
     }
 }
 
@@ -291,6 +489,17 @@ mod tests {
         // Down: top end, bottom end.
         assert_eq!(corners(0, 2, false, INNER), [CORNER_FULL, CORNER_FULL, INNER, INNER]);
         assert_eq!(corners(1, 2, false, INNER), [INNER, INNER, CORNER_FULL, CORNER_FULL]);
+    }
+
+    #[test]
+    fn a_segment_is_found_by_its_span_and_the_lines_beside_the_pick_hide() {
+        let spans = [(1.0, 50.0), (51.0, 80.0), (131.0, 40.0)];
+        assert_eq!([0.5, 1.0, 50.9, 51.0, 170.9, 171.0].map(|x| item_at(&spans, x)), [None, Some(0), Some(0), Some(1), Some(2), None]);
+        // Lines sit before items 1 and 2.
+        assert_eq!([1, 2].map(|j| line_shows(j, None)), [true, true]);
+        assert_eq!([1, 2].map(|j| line_shows(j, Some(0))), [false, true]);
+        assert_eq!([1, 2].map(|j| line_shows(j, Some(1))), [false, false]);
+        assert_eq!([1, 2].map(|j| line_shows(j, Some(2))), [true, false]);
     }
 
     #[test]
