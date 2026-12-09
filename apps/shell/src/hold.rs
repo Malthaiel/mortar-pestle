@@ -43,11 +43,6 @@ impl Hold {
         self.over
     }
 
-    /// The pointer on its edge strip.
-    pub fn on_edge(&self) -> bool {
-        self.edge
-    }
-
     pub fn hover(&mut self, on: bool) {
         self.over = on;
         self.entered |= on;

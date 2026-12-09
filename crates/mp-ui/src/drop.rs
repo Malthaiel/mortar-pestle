@@ -348,6 +348,23 @@ fn card<'a, M: Clone + 'a>(items: Vec<Item<'a, M>>, check: Option<&Pair>, c: Col
     elevation::raised(inside, c.surface_container, CORNER, elevation::MENU)
 }
 
+/// The menu's card painted by hand at `bounds` (`card`'s face, corners, line and shadows):
+/// a part that paints its own insides, as the strip's bar menus and side panel (Apple Look
+/// step 11, his pick: every pop-out on the menu's card).
+pub fn paint_card(renderer: &mut iced::Renderer, bounds: iced::Rectangle, c: &Colours) {
+    use iced::advanced::Renderer as _;
+    elevation::draw(renderer, bounds, CORNER, c.surface_container, elevation::MENU);
+    let line = iced::advanced::renderer::Quad { bounds, border: border::rounded(CORNER).width(EDGE).color(c.grey(EDGE_STRENGTH)), ..Default::default() };
+    renderer.fill_quad(line, Color::TRANSPARENT);
+}
+
+/// What `paint_card` covers at `bounds`: the card and its shadows' reach, whole dots.
+pub fn card_room(bounds: iced::Rectangle) -> iced::Rectangle {
+    let r = elevation::MENU.reach();
+    let (x, y) = ((bounds.x - r.left).floor(), (bounds.y - r.top).floor());
+    iced::Rectangle { x, y, width: (bounds.x + bounds.width + r.right).ceil() - x, height: (bounds.y + bounds.height + r.bottom).ceil() - y }
+}
+
 /// A section's line.
 fn rule<'a, M: 'a>(c: &Colours) -> Element<'a, M> {
     let ink = c.grey(RULE_STRENGTH);

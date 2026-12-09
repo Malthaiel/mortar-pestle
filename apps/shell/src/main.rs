@@ -221,9 +221,8 @@ struct Shell {
     capture: capture::Capture,
     /// The share cards, one a screen, while a share waits on them (`share.rs`).
     sharing: Option<Sharing>,
-    /// The top bar (its surface) the pointer is on: the pop-ups opened from it on its
-    /// screen hold the keyboard while it is, as if pointed at (`bar_held`).
-    bar_over: Option<Id>,
+    /// Bar menus' click catchers to close (`pop_shut`; `update` closes them).
+    ungrab: Vec<Id>,
     /// Each open program's picture on the bar's workspaces, by its niri `app_id`: where
     /// it sits in `Pictures::programs` (`category.rs`), found once while it is open.
     programs: HashMap<String, usize>,
@@ -431,6 +430,8 @@ struct Screen {
     /// The bar's menu all the way in (shut, or not opened on this sheet): the sheet goes
     /// once the side panel is gone too.
     menu_in: bool,
+    /// The bar menu's click catcher while a menu opened by a click shows (`grab`).
+    grab: Option<Id>,
     /// The button whose panel shows, or showed last while it closes.
     shown: Pop,
     /// False while it closes.
@@ -490,6 +491,11 @@ enum Message {
     ButtonAt(Id, Pop, Rectangle),
     /// The pointer onto or off a menu button's column (the bar's whole height there).
     ButtonHover(Id, Pop, bool),
+    /// A press on a menu button's column: its menu opens, or shuts (`press`).
+    ButtonPress(Id, Pop),
+    /// A surface closed: a bar menu's click catcher, niri's word of a click off every part
+    /// of ours (`grab`), shuts its menu.
+    GrabGone(Id),
     /// A group of the bar laid out (`Group`); the pointer onto or off the music zone (the
     /// box opens).
     GroupAt(Id, Group, Rectangle),
@@ -572,8 +578,6 @@ enum Message {
     CaptureRun(capture::Kind, String, Option<u64>),
     /// Time to read what the recorder does (`capture::Capture::ticks`).
     CaptureTick,
-    /// The pointer came onto (true) or left a screen's top bar.
-    BarOver(Id, bool),
     /// `pkill -RTMIN+6 -x mp-shell`: the self-drive starts over (`drive.rs`); its beat.
     DriveStart,
     Drive,
@@ -662,7 +666,7 @@ impl Shell {
             panel,
             capture: capture::Capture::new(),
             sharing: None,
-            bar_over: None,
+            ungrab: Vec::new(),
             programs: HashMap::new(),
             drive: None,
         }
@@ -685,6 +689,7 @@ impl Shell {
         let pop = popped.then(|| {
             iced::event::listen_with(|event, _, id| match event {
                 iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape), .. }) => Some(Message::PopShut(id)),
+                iced::Event::Window(iced::window::Event::Closed) => Some(Message::GrabGone(id)),
                 iced::Event::Mouse(mouse::Event::CursorMoved { position }) => {
                     mp_ui::drop::keep_pointer_on(id, position);
                     None
@@ -783,6 +788,10 @@ impl Shell {
     fn update(&mut self, message: Message) -> Task<Message> {
         let before = self.opened();
         let task = self.handle(message);
+        // A bar menu shut: its click catcher goes.
+        let mut gone = std::mem::take(&mut self.ungrab);
+        gone.extend(self.screens.values_mut().filter(|s| !s.opened).filter_map(|s| s.grab.take()));
+        let task = Task::batch(std::iter::once(task).chain(gone.into_iter().map(iced::window::close)));
         let after = self.opened();
         let Some(music) = &after.0 else { return task };
         let mut shut = Task::none();
@@ -834,7 +843,7 @@ impl Shell {
         let screen = s.size();
         let frame = mp_ui::blob::Frame::read(screen);
         let left_rest = || self.calendar.as_ref().filter(|p| p.output == output).map_or_else(|| calendar::column(&frame), |p| calendar::rest(p, &frame));
-        let (b, c) = (mp_ui::drawer::rest(screen.width, music::size()), if left { left_rest() } else { popout::column(&frame) });
+        let (b, c) = (mp_ui::drawer::rest(screen.width, music::size()), if left { left_rest() } else { popout::side_card(&frame) });
         b.x < c.x + c.width && c.x < b.x + b.width
     }
 
@@ -890,6 +899,7 @@ impl Shell {
                     sheet_width: 0.0,
                     menu_over: false,
                     menu_in: true,
+                    grab: None,
                     shown: Pop::Clock,
                     opened: false,
                     notices_in: true,
@@ -944,15 +954,23 @@ impl Shell {
                 }
             }
             Message::ButtonHover(id, pop, on) => {
-                if let Some(b) = self.screen(id).and_then(|s| s.button(&pop)) {
+                let Some(s) = self.screen(id) else { return Task::none() };
+                if let Some(b) = s.button(&pop) {
                     b.over = on;
                 }
-                // One menu at a time: this button's grows, the music box shuts (his pick 1).
-                let shut = match &mut self.music {
-                    Some(music) if on => music.update(music::Msg::shut()),
-                    _ => Task::none(),
-                };
-                return Task::batch([shut, self.hover(id)]);
+                // A menu opened by a click shows: the pointer onto another button swaps to
+                // its menu at once (his picks 2, 9: a Mac's menu bar).
+                if on && s.grab.is_some() {
+                    s.shown = pop;
+                }
+            }
+            Message::ButtonPress(id, pop) => return self.press(id, pop),
+            Message::GrabGone(id) => {
+                let Some(s) = self.screens.values_mut().find(|s| s.grab == Some(id)) else { return Task::none() };
+                s.grab = None;
+                (s.opened, s.shown) = (s.pinned, if s.pinned { Pop::Bell } else { s.shown });
+                let output = s.output().to_string();
+                return self.sheet_keys(&output);
             }
             Message::GroupAt(id, group, at) => {
                 if let Some(s) = self.screen(id) {
@@ -1022,14 +1040,6 @@ impl Shell {
                 if let Some(p) = self.tools.as_mut().filter(|_| was && self.capture.live().is_none()) {
                     p.saved[0] = record::saved();
                 }
-            }
-            Message::BarOver(id, on) => {
-                if on {
-                    self.bar_over = Some(id);
-                } else {
-                    self.bar_over.take_if(|b| *b == id);
-                }
-                return Task::batch([self.bar_held(id), self.hover(id)]);
             }
             Message::Start => match &mut self.start {
                 Some(start) => start.open = !start.open,
@@ -1141,34 +1151,29 @@ impl Shell {
         Task::batch([picked, made, told])
     }
 
-    /// The bar's menu on the screen of `id` (its bar or its menu) follows the pointer
-    /// (Caelestia's `checkPopout` and `Interactions`, his pick 2026-11-21): on the clock's,
-    /// power's, Bluetooth's or the speaker's column it shows that one's page, its surface
-    /// made on the first; on the bar elsewhere, or off bar and menu, it shuts. Esc or a
-    /// pick shuts it till the pointer next comes onto a button.
-    fn hover(&mut self, id: Id) -> Task<Message> {
-        let Some(strip) = self.screens.values().find(|s| s.strip == id || s.menu == Some(id)).map(|s| s.strip) else { return Task::none() };
-        let bar = self.bar_over == Some(strip);
-        // The pointer gone on from a menu still out to the right panel's band there: the
-        // menu stays (his ask 2026-11-21: the panel opens under it). Onto the panel itself
-        // it goes (his ask 2026-11-22).
-        let output = self.screens.values().find(|s| s.strip == strip).map(|s| s.output().to_string());
-        let side = self.right.as_ref().is_some_and(|p| Some(&p.output) == output.as_ref() && !p.hold.shut && p.hold.on_edge());
+    /// A press on a bar button on the screen of `id` (Apple Look step 11, his pick 9: a
+    /// Mac's menu bar): its menu opens under it, its sheet made on the first, with a click
+    /// catcher (`grab`) so a click off every part of ours shuts it; pressed again it shuts
+    /// (a pinned bell list lets go of its pin). One menu at a time: the music box shuts.
+    fn press(&mut self, id: Id, pop: Pop) -> Task<Message> {
         let Some(s) = self.screen(id) else { return Task::none() };
-        let on = s.buttons.iter().find(|(_, b)| b.over).map(|(p, _)| *p);
-        if let Some(pop) = on {
-            s.shown = pop;
-        } else if s.pinned && !s.menu_over {
-            // Pinned, the bell's list is where the menu rests: back to it off every button
-            // and menu (Right Panel Split step 1, his pick 5: the pin still holds it).
-            s.shown = Pop::Bell;
-        }
-        s.opened = on.is_some() || s.menu_over || s.pinned || (side && !s.menu_in);
-        if !s.opened {
+        if s.opened && s.shown == pop {
+            (s.opened, s.pinned) = (false, false);
             return Task::none();
         }
-        s.menu_in = false;
-        sheet(s, bar)
+        (s.shown, s.opened) = (pop, true);
+        let made = sheet(s, true);
+        let caught = match s.grab {
+            Some(_) => Task::none(),
+            None => {
+                let g = Id::unique();
+                s.grab = Some(g);
+                grab(s.strip, g, s.button(&pop).map_or(Rectangle::default(), |b| b.at))
+            }
+        };
+        let output = s.output().to_string();
+        let shut = self.music.as_mut().map_or_else(Task::none, |m| m.update(music::Msg::shut()));
+        Task::batch([made, caught, shut, self.sheet_keys(&output)])
     }
 
     /// Screen `output`'s sheet goes once nothing is on it: the bar's menu all the way in,
@@ -1183,19 +1188,22 @@ impl Shell {
         s.menu.take().map_or_else(Task::none, iced::window::close)
     }
 
-    /// The sheet's keys on screen `output` (Esc): while the pointer is on the bar's menu,
-    /// the tools or their corner zone (`Hold::keys`) or the bar (his asks 2026-11-12), let
-    /// go otherwise.
+    /// The sheet's keys on screen `output` (Esc): while a menu opened by a click shows (a
+    /// Mac's menu takes the keys), or the pointer is on the bar's menu, the tools or their
+    /// corner zone (`Hold::keys`); let go otherwise.
     fn sheet_keys(&self, output: &str) -> Task<Message> {
         let Some(s) = self.screens.values().find(|s| s.output() == output) else { return Task::none() };
         let side = self.tools.as_ref().is_some_and(|p| p.output == output && p.hold.keys()) || self.right.as_ref().is_some_and(|p| p.output == output && p.hold.keys());
-        s.menu.map_or_else(Task::none, |id| keys(id, s.menu_over || side || self.bar_over == Some(s.strip)))
+        s.menu.map_or_else(Task::none, |id| keys(id, s.grab.is_some() || s.menu_over || side))
     }
 
-    /// The bar's menu shuts (it slides back into the bar; the surface goes once it has).
-    /// A pinned bell list stays (`hover` brings it back from another menu).
+    /// The bar's menu shuts at once, its click catcher with it (the sheet goes once nothing
+    /// is on it). A pinned bell list stays, back to it from another menu.
     fn pop_shut(&mut self) {
-        self.screens.values_mut().for_each(|s| s.opened = s.pinned && s.shown == Pop::Bell);
+        for s in self.screens.values_mut() {
+            (s.opened, s.shown) = (s.pinned, if s.pinned { Pop::Bell } else { s.shown });
+            self.ungrab.extend(s.grab.take());
+        }
     }
 
     /// After each message (`main`): the bell's list read while its menu shows on some
@@ -1268,11 +1276,7 @@ impl Shell {
             MenuEvent::Hover(on) => {
                 s.menu_over = on;
                 let output = s.output().to_string();
-                // The pointer on the bar's menu holds the right panel under it, as the bar does.
-                if let Some(p) = self.right.as_mut().filter(|p| p.output == output) {
-                    p.menu = on && !p.leaving;
-                }
-                return Task::batch([self.sheet_keys(&output), self.hover(id)]);
+                return self.sheet_keys(&output);
             }
             MenuEvent::Closed if !s.opened => {
                 let was_out = !s.menu_in;
@@ -1679,12 +1683,11 @@ impl Shell {
     /// The tools, opened from the corner's zone, their pictures made and their lists read
     /// with them: on their screen's sheet, made now when the bar's menu has none.
     fn open_tools(&mut self, name: String) -> Task<Message> {
-        let bar = self.bar_over.is_some_and(|b| self.screens.values().any(|s| s.strip == b && s.output() == name));
         let pictures = recorder::Pictures::new(&self.colours);
         self.tools = Some(Tools { hold: hold::Hold::new(false, true), pictures, output: name.clone(), after: None, menu: None, rows: [Rectangle::default(); 2], saved: [record::saved(), record::shots()] });
         let Some(s) = self.screens.values_mut().find(|s| s.output() == name) else { return Task::none() };
         if s.menu.is_none() {
-            return sheet(s, bar);
+            return sheet(s, false);
         }
         self.sheet_keys(&name)
     }
@@ -1778,7 +1781,7 @@ impl Shell {
     /// screen moves here, as the tools do (`tools_hover`, `right_shut`).
     fn right_hover(&mut self, id: Id, on: bool) -> Task<Message> {
         let Some(s) = self.screens.values().find(|s| s.side_zone == id) else { return Task::none() };
-        let (hole, name, strip) = (s.hole(), s.output().to_string(), s.strip);
+        let (hole, name) = (s.hole(), s.output().to_string());
         let opened = match &mut self.right {
             Some(p) if p.output == name => {
                 p.hold.edge(on);
@@ -1797,23 +1800,20 @@ impl Shell {
             None if on && hole > 0.0 && self.right_on => self.open_right(name),
             None => Task::none(),
         };
-        // The bar's menu there stays while the pointer is on it.
-        Task::batch([opened, self.hover(strip)])
+        opened
     }
 
     /// The right panel, opened from its band on screen `name`: its page read, on its
     /// screen's sheet (made now when the bar's menu has none); the page's fonts loaded
     /// on its first open (245 KB, `page::FONTS`).
     fn open_right(&mut self, name: String) -> Task<Message> {
-        let bar = self.bar_over.is_some_and(|b| self.screens.values().any(|s| s.strip == b && s.output() == name));
-        let menu = self.screens.values().any(|s| s.output() == name && s.menu_over);
-        self.right = Some(right::Panel::new(name.clone(), bar, menu, &self.right_kept, self.right_page.as_deref(), &self.colours));
+        self.right = Some(right::Panel::new(name.clone(), &self.right_kept, self.right_page.as_deref(), &self.colours));
         // Scribe's recordings' lengths not yet read.
         let jobs = Task::done(Message::Right(right::Msg::Jobs));
         let fonts = Task::batch([jobs, if std::mem::replace(&mut self.page_fonts, true) { Task::none() } else { Task::batch(mp_ui::page::FONTS.map(|f| iced::font::load(f).discard())) }]);
         let Some(s) = self.screens.values_mut().find(|s| s.output() == name) else { return fonts };
         if s.menu.is_none() {
-            return Task::batch([fonts, sheet(s, bar)]);
+            return Task::batch([fonts, sheet(s, false)]);
         }
         Task::batch([fonts, self.sheet_keys(&name)])
     }
@@ -1827,18 +1827,12 @@ impl Shell {
             MenuEvent::Hover(on) => {
                 p.hold.hover(on);
                 let output = p.output.clone();
-                let strip = self.screens.values().find(|s| s.output() == output).map(|s| s.strip);
-                return Task::batch([self.sheet_keys(&output), strip.map_or_else(Task::none, |id| self.hover(id))]);
+                return self.sheet_keys(&output);
             }
             MenuEvent::Dismiss => p.hold.shut = true,
             // On its way out, it has been laid out: its lists back where they were as it
             // shut.
-            MenuEvent::Out(out) => {
-                p.leaving = !out;
-                if out {
-                    return mp_ui::scroll::back(&std::mem::take(&mut p.back));
-                }
-            }
+            MenuEvent::Out(true) => return mp_ui::scroll::back(&std::mem::take(&mut p.back)),
             // Gone in: what it keeps read off it while it still shows (a read sent as it
             // was dropped found nothing: the left panel's find, 2026-11-23).
             MenuEvent::Closed if !open => return mp_ui::scroll::spots(vec![right::list()]).map(Message::RightShut),
@@ -1891,20 +1885,6 @@ impl Shell {
         if let Some(p) = &mut self.tools {
             p.menu = None;
         }
-    }
-
-    /// The pointer came onto or left the top bar `strip`: the menu opened from the bar on
-    /// its screen holds the keyboard while it is there (his asks 2026-11-12, Pop-up Title
-    /// Strips; not the notices, which come by themselves, his pick). The music box answers
-    /// to its own button only since Caelestia Menus step 2 (`music_hover`).
-    fn bar_held(&mut self, strip: Id) -> Task<Message> {
-        let on = self.bar_over == Some(strip);
-        let Some(s) = self.screens.values().find(|s| s.strip == strip) else { return Task::none() };
-        let output = s.output().to_string();
-        if let Some(p) = self.right.as_mut().filter(|p| p.output == output) {
-            p.bar = on && !p.leaving;
-        }
-        self.sheet_keys(&output)
     }
 
     /// A share waiting on the card: the card on every screen; no longer waiting
@@ -2036,6 +2016,7 @@ impl Shell {
             let screen = self.screens.values().find(|s| s.output() == start.output).map_or(Size::ZERO, Screen::size);
             return mp_ui::drawer::drawer(card, start.open, screen, self.colours, Message::StartBox).bottom().into();
         }
+        // A bar menu's click catcher, and any surface of no part: nothing drawn.
         let Some(s) = self.screens.values().find(|s| s.strip == id || s.menu == Some(id)) else {
             return Space::new().into();
         };
@@ -2058,7 +2039,7 @@ impl Shell {
                         Pop::Power => Box::new(menu::Buttons { pictures: self.pictures.power_buttons.clone(), colours: *c }),
                         Pop::Bell => Box::new(notices_list::List { data: self.bell.as_ref(), pinned: s.pinned, tall: s.size().height / 2.0, colours: *c, cards: &self.pictures.notices, kept: &self.bell_kept }),
                     };
-                    (b.at.center_x(), body)
+                    (b.at.x, body)
                 })
                 .collect();
             let current = s.buttons.iter().position(|(p, _)| *p == s.shown).unwrap_or(0);
@@ -2262,11 +2243,15 @@ impl Shell {
                 None => (Message::MusicHover(id, true), Message::MusicHover(id, false)),
             };
             columns.push(Space::new().width(at.x - x).into());
-            columns.push(mouse_area(Space::new().width(at.width).height(Fill)).on_enter(enter).on_exit(exit).into());
+            let column = mouse_area(Space::new().width(at.width).height(Fill)).on_enter(enter).on_exit(exit);
+            // A click opens its menu (a Mac's menu bar, his pick 9).
+            columns.push(match pop {
+                Some(pop) => column.on_press(Message::ButtonPress(id, pop)).into(),
+                None => column.into(),
+            });
             x = at.x + at.width;
         }
-        let bar = mouse_area(stack![bar, row(columns)]).on_enter(Message::BarOver(id, true)).on_exit(Message::BarOver(id, false));
-        measured(bar, move |at| Message::StripAt(id, at)).into()
+        measured(stack![bar, row(columns)], move |at| Message::StripAt(id, at)).into()
     }
 }
 
@@ -2389,6 +2374,19 @@ fn sheet(s: &mut Screen, keys: bool) -> Task<Message> {
         ..Default::default()
     };
     Task::done(Message::NewLayerShell { settings, id })
+}
+
+/// A bar menu's click catcher `id` on the bar `strip`, one unseen dot on its button `at`:
+/// a pop-up taking Wayland's menu grab, so niri closes it (`Message::GrabGone`) on a
+/// click off every surface of ours, as a Mac's menu shuts (Apple Look step 11). niri
+/// moves the keys with the pointer (focus-follows-mouse), so a sheet shut on losing them
+/// would shut as the pointer crossed a window (niri `handle_focus_follows_mouse`); a sheet
+/// over the whole screen catching clicks would hold ~20 MB a picture on the big screen.
+/// The grab also keeps the pointer off the windows while a menu shows, as a Mac's.
+fn grab(strip: Id, id: Id, at: Rectangle) -> Task<Message> {
+    use iced_exwlshell::actions::IcedNewPopupSettings;
+    use iced_exwlshell::reexport::{PixelSize, Position};
+    Task::done(Message::NewPopUp { settings: IcedNewPopupSettings::at_position(strip, PixelSize::px(1, 1), Position { x: at.x as i32, y: 0 }), id })
 }
 
 /// The surfaces a message builds again (iced_exwlshell's `redraw_scope`): none for a

@@ -272,15 +272,9 @@ pub struct Panel {
     /// corner sits under its bottom).
     pub hold: hold::Hold,
     pub output: String,
-    /// The pointer on its screen's top bar, on the bar's menu there (they hold it, as the
-    /// side panel's did: Caelestia Menus step 3), the Open window up (it holds it too).
-    pub bar: bool,
-    pub menu: bool,
+    /// The Open window up: it holds it. The top bar and its menus hold it no more since
+    /// Apple Look step 11 (his pick 11: a Mac's side panel, its own card).
     pub picking: bool,
-    /// On its way back into the frame (`MenuEvent::Out`): the bar and its menu hold it no
-    /// more (his find 2026-11-22: from the panel to a window and up onto the bar, it slid
-    /// out again).
-    pub leaving: bool,
     pub pictures: Pictures,
     pub tab: usize,
     pub shown: Shown,
@@ -328,15 +322,12 @@ pub struct Panel {
 }
 
 impl Panel {
-    pub fn new(output: String, bar: bool, menu: bool, kept: &Kept, path: Option<&Path>, c: &Colours) -> Self {
+    pub fn new(output: String, kept: &Kept, path: Option<&Path>, c: &Colours) -> Self {
         let shown = path.map_or(Shown::Nothing, read);
         Self {
             hold: hold::Hold::new(false, true),
             output,
-            bar,
-            menu,
             picking: false,
-            leaving: false,
             pictures: Pictures::new(c),
             tab: kept.tab,
             shown,
@@ -367,11 +358,10 @@ impl Panel {
         }
     }
 
-    /// What holds it besides the rule every panel shares: the bar and the bar's menu over
-    /// it, the Open window, and (`tools`) the pointer on the tools or their corner under it
-    /// (Caelestia's `inSidebarArea`).
+    /// What holds it besides the rule every panel shares: the Open window, and (`tools`)
+    /// the pointer on the tools or their corner under it (Caelestia's `inSidebarArea`).
     pub fn open(&self, tools: bool) -> bool {
-        self.hold.open(self.bar || self.menu || self.picking || tools)
+        self.hold.open(self.picking || tools)
     }
 
     /// A press or the page's word; `page` the page picked (`Picked` sets it); `voice` on.
