@@ -18,19 +18,19 @@ use std::path::{Path, PathBuf};
 
 use iced::keyboard::{Key, Modifiers, key::Named};
 use iced::widget::{Id, column, container, image, mouse_area, operation, row, scrollable, space, stack, text};
-use iced::{Alignment, Color, Element, Length, Point, Rectangle, Size, Subscription, Task, border, mouse, window};
-use mp_ui::bar::{self, Bar};
+use iced::{Alignment, Color, Element, Length, Pixels, Point, Rectangle, Size, Subscription, Task, border, mouse, window};
+use mp_ui::bar;
 use mp_ui::bin;
 use mp_ui::colours::{self, Colours};
 use mp_ui::drop;
-use mp_ui::face;
 use mp_ui::icon::Pair;
 use mp_ui::measured::measured;
 use mp_ui::paint::mix;
 use mp_ui::pic;
 use mp_ui::seam::{self, Seam};
-use mp_ui::style::{BODY, CONTROL, CORNER_LARGE, FADED, HOVER, ICON, LINE_TIGHT, MENU_PAD, SECTION_CORNER, SMALL, SPACE_50, SPACE_100, SPACE_150};
+use mp_ui::style::{BODY, CORNER_LARGE, FADED, HOVER, ICON, LINE_TIGHT, SECTION_CORNER, SMALL, SPACE_50, SPACE_100, SPACE_150, apple};
 use mp_ui::{FONT_TTF, REGULAR, card, see};
+use mp_ui::{press, rail, toolbar};
 
 use folder::{Entry, Sort};
 use kind::{KINDS, Kind};
@@ -38,11 +38,29 @@ use kind::{KINDS, Kind};
 /// GNOME's picture sizes (`nautilus-enums.h`, his OK 2026-11-03): the grid starts
 /// at 96, rows at 32.
 const GRID: [u32; 5] = [48, 64, 96, 168, 256];
-const ROWS: [u32; 3] = [16, 32, 64];
+/// The rows' pictures: Apple's list first (`Lists/Tables/x/Image`, 14), then GNOME's 32 and 64.
+const ROWS: [u32; 3] = [14, 32, 64];
 /// GNOME's window (`nautilus-window.blp`) and its sidebar: a fifth of the window,
-/// libadwaita's 180-280 (`AdwOverlaySplitView`).
+/// libadwaita's 180-280 (`AdwOverlaySplitView`); 180 is Apple's side row too.
 const WINDOW: Size = Size::new(890.0, 550.0);
+const SIDE_MIN: f32 = 180.0;
 const SIDE_MAX: f32 = 280.0;
+/// The path's arrows between its pieces (a table's disclosure arrow, 9 high: Boxicons'
+/// chevron draws half its box tall).
+const PATH_ARROW: u32 = 18;
+/// Apple's list (`Lists/Tables`): rows 20 tall and touching, their ground 10 in from the
+/// list's start and 8 from its end, its ends round 5; the picture 17 in from the ground's
+/// start, the name 6 after it, the other columns' words 5 in; the header 28 over a line.
+const TABLE_ROW: f32 = 20.0;
+const TABLE_IN: f32 = 10.0;
+const TABLE_OUT: f32 = 8.0;
+const TABLE_CORNER: f32 = 5.0;
+const TABLE_PICTURE_IN: f32 = 17.0;
+const TABLE_NAME_IN: f32 = 6.0;
+const TABLE_CELL_IN: f32 = 5.0;
+const TABLE_HEAD: f32 = 28.0;
+/// A picked row's other columns: white at 55% (`Rows/Mid Column/Selected`), ours `on_primary`.
+const TABLE_PICKED_SOFT: f32 = 0.55;
 /// The rows' size and date columns.
 const SIZE_W: f32 = 110.0;
 const DATE_W: f32 = 130.0;
@@ -279,7 +297,7 @@ enum Do {
     Restore,
     Empty,
     Pin,
-    /// Pin the folder shown, whatever is picked (the watch face's tool).
+    /// Pin the folder shown, whatever is picked (the empty-space menu's Pin).
     PinHere,
     Unpin(usize),
     Undo,
@@ -458,7 +476,7 @@ impl Files {
             windows: HashMap::new(),
             grid: true,
             grid_zoom: 2,
-            rows_zoom: 1,
+            rows_zoom: 0,
             sort: Sort::Az,
             hidden: false,
             reads: 0,
@@ -498,7 +516,7 @@ impl Files {
         // See-through (`transparent`): its grounds fade as windows do (`see::window`), its words stay whole.
         let settings = window::Settings { size: WINDOW, transparent: true, platform_specific: window::settings::PlatformSpecific { application_id: "mp-files".into(), ..Default::default() }, ..Default::default() };
         let (id, open) = window::open(settings);
-        let side = (WINDOW.width * 0.2).clamp(face::least_width(), SIDE_MAX);
+        let side = (WINDOW.width * 0.2).clamp(SIDE_MIN, SIDE_MAX);
         let win = Win {
             page: Page::Folder,
             folder: folder.clone(),
@@ -615,7 +633,7 @@ impl Files {
             Message::Resized(id, size) => {
                 if let Some(w) = self.windows.get_mut(&id) {
                     w.size = size;
-                    let max = (size.width * 0.5).max(face::least_width());
+                    let max = (size.width * 0.5).max(SIDE_MIN);
                     if w.seam.to() > max {
                         w.seam.go(max);
                     }
@@ -736,8 +754,8 @@ impl Files {
             }
             Message::Seam(id, m) => {
                 if let Some(w) = self.windows.get_mut(&id) {
-                    let max = (w.size.width * 0.5).max(face::least_width());
-                    w.seam.update(m, face::least_width(), max);
+                    let max = (w.size.width * 0.5).max(SIDE_MIN);
+                    w.seam.update(m, SIDE_MIN, max);
                 }
             }
             Message::Typed(id, t) => {
@@ -1000,9 +1018,9 @@ impl Files {
     fn view(&self, id: window::Id) -> Element<'_, Message> {
         let Some(w) = self.windows.get(&id) else { return space().into() };
         let c = self.colours;
-        // The page on its own card on the frame, the top bar inside it at its top, as the
-        // strip's menus (his asks 2026-12-07); the side list's buttons straight on the frame
-        // (his ask 2026-12-07: no card behind them), as the music box's button column.
+        // The page on its own card on the frame, the toolbar inside it at its top, as the
+        // strip's menus (his asks 2026-12-07); the side list straight on the frame (his ask
+        // 2026-12-07: no card behind it).
         let side = container(self.side(id, w)).width(w.seam.width()).height(Length::Fill);
         let body = row![side, w.seam.edge().map(move |m| Message::Seam(id, m)), self.page(id, w)].padding(mp_ui::drawer::PAD);
         let mut layers: Vec<Element<'_, Message>> = vec![body.into()];
@@ -1010,8 +1028,8 @@ impl Files {
             let items = self.context_items(id, w, target);
             if !items.is_empty() {
                 let place = drop::at_pointer(&items, at, w.size);
-                // The sort list ticks the sort in use.
-                let tick = (target == Target::Sort).then_some(&self.pictures.check);
+                // The sort list ticks the sort in use, the empty-space menu Show Hidden Files.
+                let tick = matches!(target, Target::Sort | Target::Here).then_some(&self.pictures.check);
                 layers.push(drop::layer(items, tick, c, place, w.size, Message::Context(id)));
             }
         }
@@ -1034,12 +1052,16 @@ impl Files {
         stack(layers).width(Length::Fill).height(Length::Fill).into()
     }
 
-    /// The top bar: back and forward, the path as pieces, the view button.
+    /// Apple's toolbar (Apple Look step 5, his picks 2026-12-09): Back and Forward, the path
+    /// as Finder's path bar (parents grey in Body, the shown folder in Headline, an arrow
+    /// between, each piece a quiet press that opens it and takes a drop), then the view swap
+    /// and Sort at its end (two of the watch face's tools; the rest went to the right-click
+    /// menu, Finder's way).
     fn top<'a>(&'a self, id: window::Id, w: &'a Win) -> Element<'a, Message> {
         let c = self.colours;
         let pic = &self.pictures;
         // Nowhere to go: greyed out.
-        let history = Bar::new(vec![bar::picture(&pic.back, (!w.back.is_empty()).then_some(Message::Back(id))), bar::picture(&pic.forward, (!w.forward.is_empty()).then_some(Message::Forward(id)))], None, &c).across();
+        let history = row![toolbar::button(&pic.back, (!w.back.is_empty()).then_some(Message::Back(id)), &c), toolbar::button(&pic.forward, (!w.forward.is_empty()).then_some(Message::Forward(id)), &c)];
         // The path: Home and what's inside it, or the disk's top ("/") down.
         let home = mp_ui::desktop::home();
         let mut pieces: Vec<(String, PathBuf)> = Vec::new();
@@ -1055,27 +1077,34 @@ impl Files {
             at = at.join(part);
             pieces.push((part.to_string_lossy().into_owned(), at.clone()));
         }
-        let items = pieces
-            .into_iter()
-            .map(|(name, path)| {
-                let item = bar::words(name, Some(Message::Go(id, path.clone())));
-                // A drop on a piece moves the dragged files into that folder.
-                match (w.page == Page::Folder).then_some(Spot::Folder(path)) {
-                    Some(s) => item.wrap(move |face| mouse_area(face).on_enter(Message::Spot(id, s.clone(), true)).on_exit(Message::Spot(id, s, false)).into()),
-                    None => item,
-                }
-            })
-            .collect();
+        let last = pieces.len() - 1;
+        let arrow = pic.forward.tinted(PATH_ARROW, c.secondary_label());
+        let mut line = row![].align_y(Alignment::Center);
+        for (i, (name, path)) in pieces.into_iter().enumerate() {
+            if i > 0 {
+                line = line.push(image(arrow.clone()).width(PATH_ARROW as f32).height(PATH_ARROW as f32));
+            }
+            let (role, ink) = if i == last { (apple::HEADLINE, c.on_surface) } else { (apple::BODY, c.secondary_label()) };
+            let words = text(name).size(role.size).line_height(Pixels(role.line)).font(role.font()).color(ink).wrapping(text::Wrapping::None);
+            let piece: Element<'a, Message> =
+                press::button(words, rail::look(Color::TRANSPARENT, rail::CORNER, &c), Some(Message::Go(id, path.clone()))).width(press::Width::Shrink).height(toolbar::BUTTON).padding([0.0, TABLE_CELL_IN]).into();
+            // A drop on a piece moves the dragged files into that folder.
+            line = line.push(match (w.page == Page::Folder).then_some(Spot::Folder(path)) {
+                Some(s) => mouse_area(piece).on_enter(Message::Spot(id, s.clone(), true)).on_exit(Message::Spot(id, s, false)).into(),
+                None => piece,
+            });
+        }
         let path: Element<'a, Message> = match &w.address {
             Some(t) => self.address_box(id, w, t),
-            None => container(Bar::new(items, None, &c).across()).width(Length::Fill).clip(true).into(),
+            None => container(line).width(Length::Fill).clip(true).into(),
         };
-        // The view, zoom, sort and hidden files are the watch face's tools (his ask 2026-12-08).
-        let mut top = row![history, path].spacing(SPACE_100).align_y(Alignment::Center);
+        let sort = SORTS.iter().position(|(s, _)| *s == self.sort).unwrap_or(0);
+        let mut top = row![history, path].spacing(toolbar::GAP).align_y(Alignment::Center);
         if w.page == Page::Bin {
             top = top.push(self.word_button("Empty Bin", (!self.binned.is_empty()).then_some(Message::Do(id, Do::Empty))));
         }
-        top.into()
+        let ends = row![toolbar::button(if self.grid { &pic.rows } else { &pic.grid }, Some(Message::Toggle), &c), toolbar::button(&pic.sorts[sort], Some(Message::SortMenu(id)), &c)];
+        top.push(ends).padding([0.0, toolbar::GAP]).height(toolbar::TALL).into()
     }
 
     /// The address box (Ctrl+L): the Library's search box, its face `surface_container`
@@ -1115,8 +1144,8 @@ impl Files {
         };
         // A press on the empty part starts a box; a right click there, its menu.
         let inside = mouse_area(inside).on_press(Message::BandStart(id)).on_right_press(Message::Right(id, None));
-        // The top bar inside the card at its top (his ask 2026-12-07), `MENU_PAD` in.
-        let inside = column![container(self.top(id, w)).padding(iced::Padding { bottom: 0.0, ..iced::Padding::new(MENU_PAD) }), inside];
+        // The toolbar inside the card at its top (his ask 2026-12-07).
+        let inside = column![self.top(id, w), inside];
         // A drag would land in the shown folder itself: the whole box is outlined.
         let whole = w.drag.as_ref().is_some_and(|d| d.over.as_ref() == Some(&Spot::Folder(w.folder.clone())));
         let outline = container(inside).width(Length::Fill).height(Length::Fill).style(move |_| container::Style { border: iced::Border { radius: SECTION_CORNER.into(), ..landing(whole, c) }, ..Default::default() });
@@ -1198,35 +1227,93 @@ impl Files {
     }
 
     fn rows_view<'a>(&'a self, id: window::Id, w: &'a Win) -> Element<'a, Message> {
-        let c = self.colours;
         let side = ROWS[self.rows_zoom];
         let line = row_height(side);
-        let head = |s: &'static str, width: Length| container(text(s).size(SMALL).color(c.outline)).width(width);
-        let header = row![space().width(side as f32), head("Name", Length::Fill), head("Size", Length::Fixed(SIZE_W)), head("Modified", Length::Fixed(DATE_W))].spacing(SPACE_150).padding([SPACE_100, SPACE_150]);
         let over = self.landing_name(w);
+        let picked_at = move |i: usize| w.shown.get(i).is_some_and(|&e| w.picked.contains(&w.entries[e].name));
         let list = self.long(id, w, w.shown.len(), line, move |at| {
             let e = &w.entries[w.shown[at]];
-            let picked = w.picked.contains(&e.name);
-            let (strong, soft) = if picked { (c.on_surface, c.on_surface) } else { (c.on_surface, c.on_surface_variant) };
-            let cell = |s: String, width: Length, colour: Color| container(text(s).size(BODY).line_height(LINE_TIGHT).color(colour).wrapping(text::Wrapping::None)).width(width).clip(true);
             let (size, date) = match e.details {
                 Some(d) => (folder::size(&d, e.dir), d.modified.map(folder::date).unwrap_or_default()),
                 None => (String::new(), String::new()),
             };
-            let inside = row![
-                image(self.pictures.kinds[e.kind as usize].get(picked)).width(side as f32).height(side as f32).opacity(self.faded(w, e)),
-                cell(e.name.clone(), Length::Fill, strong),
-                cell(size, Length::Fixed(SIZE_W), soft),
-                cell(date, Length::Fixed(DATE_W), soft),
-            ]
-            .spacing(SPACE_150)
-            .align_y(Alignment::Center)
-            .padding([0.0, SPACE_150]);
-            let face = self.face(picked, w.hover == Some(at), over == Some(e.os.as_os_str()), inside).width(Length::Fill).height(line - SPACE_50).align_y(Alignment::Center);
-            container(self.cell(id, at, face)).padding([0.0, SPACE_50]).height(line).into()
+            let row = Table {
+                at,
+                kind: e.kind,
+                faded: self.faded(w, e),
+                name: e.name.clone(),
+                rest: [(size, SIZE_W), (date, DATE_W)],
+                picked: picked_at(at),
+                above: at > 0 && picked_at(at - 1),
+                below: picked_at(at + 1),
+                target: over == Some(e.os.as_os_str()),
+            };
+            self.table_row(id, w, line, row)
         });
-        column![header, list].into()
+        column![self.table_head(side, [("Size", SIZE_W), ("Modified", DATE_W)]), list].into()
     }
+
+    /// Apple's list header (`Lists/Tables/Header`): each column's name in Subheadline in the
+    /// secondary grey, the first where the rows' names start, the others 5 in; a line under
+    /// it (Fills Quaternary). Its names don't sort (Sort is the toolbar's).
+    pub(crate) fn table_head<'a>(&self, side: u32, rest: [(&'static str, f32); 2]) -> Element<'a, Message> {
+        let c = self.colours;
+        let role = apple::SUBHEADLINE;
+        let head = |s: &'static str| text(s).size(role.size).line_height(Pixels(role.line)).font(role.font()).color(c.secondary_label()).wrapping(text::Wrapping::None);
+        let mut names = row![space().width(TABLE_IN + TABLE_PICTURE_IN + side as f32 + TABLE_NAME_IN), container(head("Name")).width(Length::Fill).clip(true)];
+        for (s, width) in rest {
+            names = names.push(container(head(s)).padding(iced::Padding { left: TABLE_CELL_IN, ..iced::Padding::ZERO }).width(width).clip(true));
+        }
+        let names = names.push(space().width(TABLE_OUT)).height(TABLE_HEAD).align_y(Alignment::Center);
+        let rule = c.grey(colours::apple::FILL_QUATERNARY);
+        let rule = container(space().height(1.0)).width(Length::Fill).style(move |_| container::Style { background: Some(rule.into()), ..Default::default() });
+        column![names, rule].into()
+    }
+
+    /// Apple's list row (`Lists/Tables/Rows`, Apple Look step 5): the kind's picture, the
+    /// name, the other columns in the secondary grey; every other row on Fills Quinary, the
+    /// pointed one on the side rows' pointer patch (Fills Tertiary, his pick 2026-12-09), a
+    /// picked one on the accent with `on_primary` words (`Selected`), a run of picked rows
+    /// one block, round only at its ends; a drop spot outlined (GTK's).
+    pub(crate) fn table_row<'a>(&'a self, id: window::Id, w: &Win, line: f32, t: Table) -> Element<'a, Message> {
+        let c = self.colours;
+        let side = ROWS[self.rows_zoom];
+        let (strong, soft) = if t.picked { (c.on_primary, c.on_primary.scale_alpha(TABLE_PICKED_SOFT)) } else { (c.on_surface, c.secondary_label()) };
+        let body = |s: String, colour: Color| text(s).size(apple::BODY.size).line_height(Pixels(apple::BODY.line)).font(apple::BODY.font()).color(colour).wrapping(text::Wrapping::None);
+        let kind = &self.pictures.kinds[t.kind as usize];
+        let picture = if t.picked { kind.tinted(side, c.on_primary) } else { kind.get(false) };
+        let mut inside = row![space().width(TABLE_PICTURE_IN), image(picture).width(side as f32).height(side as f32).opacity(t.faded), space().width(TABLE_NAME_IN), container(body(t.name, strong)).width(Length::Fill).clip(true)]
+            .align_y(Alignment::Center);
+        for (s, width) in t.rest {
+            inside = inside.push(container(body(s, soft)).padding(iced::Padding { left: TABLE_CELL_IN, ..iced::Padding::ZERO }).width(width).clip(true));
+        }
+        let ground = if t.picked {
+            Some(c.primary)
+        } else if w.hover == Some(t.at) {
+            Some(c.grey(colours::apple::FILL_TERTIARY))
+        } else {
+            (t.at % 2 == 1).then(|| c.grey(colours::apple::FILL_QUINARY))
+        };
+        let (top, bottom) = (if t.picked && t.above { 0.0 } else { TABLE_CORNER }, if t.picked && t.below { 0.0 } else { TABLE_CORNER });
+        let radius = border::Radius { top_left: top, top_right: top, bottom_right: bottom, bottom_left: bottom };
+        let edge = iced::Border { radius, ..landing(t.target, c) };
+        let face = container(inside).width(Length::Fill).height(line).align_y(Alignment::Center).style(move |_| container::Style { background: ground.map(Into::into), border: edge, ..Default::default() });
+        container(self.cell(id, t.at, face)).padding(iced::Padding { left: TABLE_IN, right: TABLE_OUT, ..iced::Padding::ZERO }).height(line).into()
+    }
+}
+
+/// One of Apple's list rows: which, its kind and picture's opacity, its name and other
+/// columns (words, width), whether it and its neighbours are picked, whether a drag lands on it.
+pub(crate) struct Table {
+    pub(crate) at: usize,
+    pub(crate) kind: Kind,
+    pub(crate) faded: f32,
+    pub(crate) name: String,
+    pub(crate) rest: [(String, f32); 2],
+    pub(crate) picked: bool,
+    pub(crate) above: bool,
+    pub(crate) below: bool,
+    pub(crate) target: bool,
 }
 
 /// Columns, each cell's width and a line's height for a grid `width` wide: as many
@@ -1245,9 +1332,10 @@ fn landing(on: bool, c: Colours) -> iced::Border {
     border::rounded(CORNER_LARGE).width(if on { 2.0 } else { 0.0 }).color(c.on_surface)
 }
 
-/// A row: the control height, or the picture's when it's taller (GNOME's 32 and 64).
+/// A list row: Apple's 20 (its 14 picture 3 from each edge), or the picture's and the
+/// same room when it's taller (GNOME's 32 and 64).
 fn row_height(side: u32) -> f32 {
-    CONTROL.max(side as f32 + 2.0 * SPACE_50) + SPACE_50
+    TABLE_ROW.max(side as f32 + TABLE_ROW - ROWS[0] as f32)
 }
 
 fn show_name(folder: &Path) -> String {

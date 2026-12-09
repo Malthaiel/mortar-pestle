@@ -121,8 +121,11 @@ impl Files {
         if columns > 1 || (w.page != Page::Recents && self.grid) {
             let (_, cell_w, _) = grid_cells(w.area.width, GRID[self.grid_zoom]);
             Rectangle { x: SPACE_50 + (i % columns) as f32 * cell_w, y: (i / columns) as f32 * line, width: cell_w - SPACE_50, height: line - SPACE_50 }
-        } else {
+        } else if w.page == Page::Recents {
             Rectangle { x: SPACE_50, y: i as f32 * line, width: w.area.width - 2.0 * SPACE_50, height: line - SPACE_50 }
+        } else {
+            // Apple's list rows touch, their ground in from the list's ends.
+            Rectangle { x: crate::TABLE_IN, y: i as f32 * line, width: w.area.width - crate::TABLE_IN - crate::TABLE_OUT, height: line }
         }
     }
 
@@ -477,8 +480,8 @@ impl Files {
             }
             Do::Empty if !self.binned.is_empty() => self.windows.get_mut(&id).unwrap().ask = Some(Ask::Empty),
             Do::Pin | Do::PinHere => {
-                // The one folder picked, else the folder shown (Ctrl+D, GNOME's); the watch
-                // face's tool always the folder shown.
+                // The one folder picked, else the folder shown (Ctrl+D, GNOME's); the
+                // empty-space menu's Pin always the folder shown.
                 let picked = if d == Do::Pin { self.picked_paths(w) } else { Vec::new() };
                 let folder = match picked.as_slice() {
                     [one] if one.is_dir() => one.clone(),

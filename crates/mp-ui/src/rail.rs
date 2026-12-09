@@ -59,6 +59,22 @@ pub fn label<'a>(words: impl text::IntoFragment<'a>, ink: Color) -> Text<'a> {
     text(words).size(apple::BODY.size).line_height(Pixels(apple::BODY.line)).font(apple::BODY.font()).color(ink).wrapping(text::Wrapping::None)
 }
 
+/// The section title's height and its words' top (`Section Title`: 32 tall, the words 13 down).
+const TITLE: f32 = 32.0;
+const TITLE_TOP: f32 = 13.0;
+/// The title layer's own opacity over Apple's secondary words (the kit's 74.9%).
+const TITLE_OPACITY: f32 = 0.749;
+
+/// Apple's section title over a group of side rows (`Lists/Sidebar List/Section Title`,
+/// Apple Look step 5, his pick 2026-12-09: Finder's "Favorites"): Subheadline Emphasized
+/// in the secondary grey, its start in line with the rows' pictures (16 in = a row's 10 +
+/// `LEAD`).
+pub fn title<'a, M: 'a>(words: impl text::IntoFragment<'a>, c: &Colours) -> Element<'a, M> {
+    let role = apple::SUBHEADLINE_EMPHASIZED;
+    let words = text(words).size(role.size).line_height(Pixels(role.line)).font(role.font()).color(c.secondary_label().scale_alpha(TITLE_OPACITY)).wrapping(text::Wrapping::None);
+    container(words).padding(Padding { top: TITLE_TOP, left: LEAD, ..Padding::ZERO }).height(TITLE).into()
+}
+
 /// Apple's side row: `picture` in its box, then `name`, then `end` (a tab's speaker) at the
 /// row's end; `lit` the pick, on the patch; `on` its press.
 pub fn item<'a, M: 'a>(picture: impl Into<Element<'a, M>>, name: impl Into<Element<'a, M>>, end: Option<Element<'a, M>>, lit: bool, on: Option<M>, c: &Colours) -> Press<'a, M> {

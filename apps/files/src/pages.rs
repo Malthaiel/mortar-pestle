@@ -1,122 +1,79 @@
-//! The File Explorer's step 2 views: the left column (the watch face's tools, then Recents,
-//! the places, the Bin and pinned folders as buttons), the Recents page (copies at work on top with a bar and a stop
-//! button, then every action with its Undo or Redo), the Bin page, the right-click
-//! menus, and the boxes (rename under the file, new folder, delete forever, empty
-//! the Bin, a name clash), all `mp_ui::ask`.
+//! The File Explorer's step 2 views: the left column (Apple's side list: Recents, the
+//! places, the Bin and pinned folders), the Recents page (copies at work on top with a bar
+//! and a stop button, then every action with its Undo or Redo), the Bin page, the
+//! right-click menus, and the boxes (rename under the file, new folder, delete forever,
+//! empty the Bin, a name clash), all `mp_ui::ask`.
 
-use iced::widget::{column, container, image, mouse_area, progress_bar, row, space, stack, text};
-use iced::{Alignment, Color, Element, Length, Point, border, mouse, window};
+use iced::widget::{Column, column, container, image, mouse_area, progress_bar, row, space, stack, text};
+use iced::{Alignment, Element, Length, Point, border, mouse, window};
 use mp_ui::ask;
 use mp_ui::bar::{self, Bar};
 use mp_ui::drag::{self, Reorder};
 use mp_ui::drop::{self, Item};
-use mp_ui::face;
 use mp_ui::icon::Pair;
-use mp_ui::pic;
-use mp_ui::style::{BODY, CORNER_MEDIUM, ICON, LINE_TIGHT, SMALL, SPACE_25, SPACE_50, SPACE_100, SPACE_150, TOUCH};
+use mp_ui::rail;
+use mp_ui::style::{BODY, CORNER_MEDIUM, ICON, LINE_TIGHT, SMALL, SPACE_50, SPACE_100, SPACE_150};
 
 use crate::acts::{key, name_note};
 use crate::ops::{Kind, Pick};
 use crate::recents::Act;
-use crate::{Ask, DATE_W, DRAG_PICTURE, Do, Drag, Files, GRID, Message, Page, ROWS, SORTS, Spot, Target, Win, folder, kind, row_height, show_name};
+use crate::{Ask, DATE_W, DRAG_PICTURE, Do, Drag, Files, GRID, Message, Page, ROWS, SORTS, Spot, Table, Target, Win, folder, kind, row_height, show_name};
 
 const WHERE_W: f32 = 220.0;
 
 impl Files {
-    /// The left column (Side List Look plan, his asks 2026-12-08): the watch face with Files'
-    /// less-common tools on its ring (`tools`), then the places as the music box's joined
-    /// buttons in a grid of 3, only the group's outer corners round (`bar::Bar::grid`, his
-    /// asks 2026-12-08, after Android's quick-settings tiles as `press::toggle`): Recents, the places, the Bin, the pins (their folder's first letter), the shown one
-    /// picked (a folder inside one marks it: the longest match). A place under a drag lights
-    /// and takes the drop, a half-second rest opens it (`Message::Spot`, `Rest`); a hold lifts
-    /// a pin to drag it into order; a pin's right click opens its menu.
-    /// shortcut: the edge arcs show made-up numbers till the readers (plan step 5).
+    /// The left column (Apple Look step 5, his picks 2026-12-09): Apple's side list as
+    /// Finder's, "Favorites" over Recents, the places and the Bin, "Pinned" over the pins,
+    /// each `rail::item` (its picture in the accent, the kit's tint), the shown one on the
+    /// quiet patch (a folder inside one marks it: the longest match). A place under a drag
+    /// lights and takes the drop, a half-second rest opens it (`Message::Spot`, `Rest`); a
+    /// hold lifts a pin to drag it into order; a pin's right click opens its menu.
     pub(crate) fn side<'a>(&'a self, id: window::Id, w: &'a Win) -> Element<'a, Message> {
         let c = self.colours;
         let pic = &self.pictures;
-        let made_up = |mark, share: f32, words: &str| face::Gauge { mark, share: Some(share), words: words.into() };
-        // Drive used, Files' memory share, this folder's size against free space, the Bin against 1 GB.
-        let gauges = [made_up(pic!("bx-server"), 0.64, "64%"), made_up(pic!("bx-chip"), 0.04, "4%"), made_up(pic!("bx-folder"), 0.3, "2.1G"), made_up(pic!("bx-trash"), 0.2, "208M")];
-        let dial = face::face(self.tools(id, w), gauges, c);
-        // Each place: its picture or letter, where it goes, where a drop on it lands (Recents
-        // takes none), its pin.
-        let mut rows: Vec<(&Pair, Option<char>, Message, Option<Spot>, Option<usize>)> = vec![(&pic.history, None, Message::Page(id, Page::Recents), None, None)];
-        rows.extend(self.places.iter().map(|p| (&pic.places[p.picture], None, Message::Go(id, p.path.clone()), Some(Spot::Folder(p.path.clone())), None)));
-        rows.push((&pic.trash, None, Message::Page(id, Page::Bin), Some(Spot::Bin), None));
-        rows.extend(self.pins.iter().enumerate().map(|(i, p)| (&pic.pinned, show_name(p).chars().next().and_then(|ch| ch.to_uppercase().next()), Message::Go(id, p.clone()), Some(Spot::Folder(p.clone())), Some(i))));
+        // Each place: its picture, its name, where it goes, where a drop on it lands (Recents takes none).
+        let mut rows: Vec<(&Pair, String, Message, Option<Spot>)> = vec![(&pic.history, "Recents".into(), Message::Page(id, Page::Recents), None)];
+        rows.extend(self.places.iter().map(|p| (&pic.places[p.picture], show_name(&p.path), Message::Go(id, p.path.clone()), Some(Spot::Folder(p.path.clone())))));
+        rows.push((&pic.trash, "Bin".into(), Message::Page(id, Page::Bin), Some(Spot::Bin)));
+        let fixed = rows.len();
+        rows.extend(self.pins.iter().map(|p| (&pic.pinned, show_name(p), Message::Go(id, p.clone()), Some(Spot::Folder(p.clone())))));
         let here = match w.page {
             Page::Recents => Some(0),
-            Page::Bin => Some(self.places.len() + 1),
+            Page::Bin => Some(fixed - 1),
             Page::Folder => {
-                let fixed = self.places.iter().enumerate().map(|(i, p)| (i + 1, &p.path));
-                let pins = self.pins.iter().enumerate().map(|(i, p)| (i + self.places.len() + 2, p));
-                fixed.chain(pins).filter(|(_, p)| w.folder.starts_with(p)).max_by_key(|(_, p)| p.components().count()).map(|(i, _)| i)
+                let places = self.places.iter().enumerate().map(|(i, p)| (i + 1, &p.path));
+                let pins = self.pins.iter().enumerate().map(|(i, p)| (i + fixed, p));
+                places.chain(pins).filter(|(_, p)| w.folder.starts_with(p)).max_by_key(|(_, p)| p.components().count()).map(|(i, _)| i)
             }
         };
         let over = w.drag.as_ref().and_then(|d| d.over.as_ref());
-        let items = rows
+        let mut items: Vec<Element<'a, Message>> = rows
             .into_iter()
             .enumerate()
-            .map(|(i, (pair, letter, go, spot, pin))| {
-                // The held pin, and the place a drag would drop into, lit as the pick.
-                let lit = w.lifted == Some(i) || (spot.is_some() && spot.as_ref() == over);
-                let item = match letter {
-                    Some(ch) => bar::letter(ch, Some(go)),
-                    None => bar::picture(pair, Some(go)),
+            .map(|(i, (pair, name, go, spot))| {
+                // The shown place, and the place a drag would drop into, on the patch.
+                let lit = here == Some(i) || (spot.is_some() && spot.as_ref() == over);
+                let picture = image(pair.tinted(rail::PICTURE, c.primary)).width(rail::PICTURE as f32).height(rail::PICTURE as f32);
+                let row = rail::item(picture, rail::label(name, c.on_surface), None, lit, Some(go), &c);
+                // A pin's press shared, so a hold still lifts it (`drag::Reorder`).
+                let pin = i.checked_sub(fixed);
+                let mut m = mouse_area(Element::from(if pin.is_some() { row.shared() } else { row }));
+                if let Some(p) = pin {
+                    m = m.on_right_press(Message::PinMenu(id, p));
                 }
-                .lit(lit);
-                if pin.is_none() && spot.is_none() {
-                    return item;
+                if let Some(s) = spot {
+                    m = m.on_enter(Message::Spot(id, s.clone(), true)).on_exit(Message::Spot(id, s, false));
                 }
-                item.wrap(move |face| {
-                    let mut m = mouse_area(face);
-                    if let Some(p) = pin {
-                        m = m.on_right_press(Message::PinMenu(id, p));
-                    }
-                    if let Some(s) = spot {
-                        m = m.on_enter(Message::Spot(id, s.clone(), true)).on_exit(Message::Spot(id, s, false));
-                    }
-                    m.into()
-                })
+                m.into()
             })
             .collect();
-        // Recents, the places and the Bin stay put; the pins after them move. The music
-        // box's joined buttons as a grid of 3 (his asks 2026-12-08), Material's touch target
-        // tall, on the face's circles' colour; `buttons()` shares their presses so a hold still lifts a pin.
-        let fixed = self.places.len() + 2;
-        let places = Reorder::new(Bar::new(items, here, &c).grid(3).height(TOUCH).face(c.surface_container_highest).buttons())
-            .across(3)
-            .spacing(SPACE_25)
-            .pinned(fixed)
-            .lift(c.primary, bar::INNER_HELD, drag::ROW_LEVEL)
-            .on_drag(move |i| Message::Lift(id, i), move |from, to| Message::MovePin(id, from.saturating_sub(fixed), to.saturating_sub(fixed)));
-        // Under the face the window edge's gap, as above it (his ask 2026-12-08).
-        column![Element::from(dial), places].spacing(mp_ui::drawer::PAD).into()
-    }
-
-    /// The watch face's tools, in ring order (his picks 2026-12-08: what isn't common enough
-    /// for a key): new folder, new file, the view swap (the other view's picture), zoom in and
-    /// out (greyed at their ends), sort (the sort in use's picture; its list at the pointer),
-    /// hidden files and pin this folder (lit while on), a terminal here. Folder-only tools
-    /// grey on Recents and the Bin.
-    fn tools(&self, id: window::Id, w: &Win) -> Vec<face::Tool<Message>> {
-        let pic = &self.pictures;
-        let folder = w.page == Page::Folder;
-        let (zoom, most) = if self.grid { (self.grid_zoom, GRID.len() - 1) } else { (self.rows_zoom, ROWS.len() - 1) };
-        let sort = SORTS.iter().position(|(s, _)| *s == self.sort).unwrap_or(0);
-        let pinned = self.pins.iter().position(|p| *p == w.folder);
-        let tool = |pair: &Pair, lit: bool, on: Option<Message>| face::Tool { mark: pair.data(), lit, on };
-        vec![
-            tool(&pic.folder_plus, false, folder.then_some(Message::Do(id, Do::NewFolder))),
-            tool(&pic.file_plus, false, folder.then_some(Message::Do(id, Do::NewFile))),
-            tool(if self.grid { &pic.rows } else { &pic.grid }, false, Some(Message::Toggle)),
-            tool(&pic.bigger, false, (zoom < most).then_some(Message::Zoom(1))),
-            tool(&pic.smaller, false, (zoom > 0).then_some(Message::Zoom(-1))),
-            tool(&pic.sorts[sort], false, Some(Message::SortMenu(id))),
-            tool(&pic.eye, self.hidden, Some(Message::Hidden)),
-            tool(&pic.pin, pinned.is_some(), folder.then_some(Message::Do(id, pinned.map_or(Do::PinHere, Do::Unpin)))),
-            tool(&pic.terminal, false, folder.then_some(Message::Terminal(id))),
-        ]
+        let pins = items.split_off(fixed);
+        let mut list = column![rail::title("Favorites", &c), Column::with_children(items)];
+        if !pins.is_empty() {
+            let pins = Reorder::new(pins).lift(rail::patch(&c), rail::CORNER, drag::ROW_LEVEL).on_drag(move |i| Message::Lift(id, fixed + i), move |from, to| Message::MovePin(id, from, to));
+            list = list.push(rail::title("Pinned", &c)).push(pins);
+        }
+        mp_ui::scroll::list(list, c).height(Length::Fill).into()
     }
 
     /// The dragged things under the pointer (GNOME Files' pile): up to four pictures,
@@ -245,33 +202,30 @@ impl Files {
         }
         let side = ROWS[self.rows_zoom];
         let line = row_height(side);
-        let head = |s: &'static str, width: Length| container(text(s).size(SMALL).color(c.outline)).width(width);
-        let header = row![space().width(side as f32), head("Name", Length::Fill), head("Original Location", Length::Fixed(WHERE_W)), head("Deleted", Length::Fixed(DATE_W))].spacing(SPACE_150).padding([SPACE_100, SPACE_150]);
         let home = mp_ui::desktop::home();
+        let picked_at = move |i: usize| self.binned.get(i).is_some_and(|b| w.picked.contains(&key(&b.binned)));
         let list = self.long(id, w, self.binned.len(), line, move |at| {
             let item = &self.binned[at];
             let name = item.binned.from.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            let picked = w.picked.contains(&key(&item.binned));
-            let (strong, soft) = if picked { (c.on_surface, c.on_surface) } else { (c.on_surface, c.on_surface_variant) };
             let up = item.binned.from.parent().map(|p| match p.strip_prefix(&home) {
                 Ok(rest) if rest.as_os_str().is_empty() => "Home".to_string(),
                 Ok(rest) => format!("~/{}", rest.display()),
                 Err(_) => p.display().to_string(),
             });
-            let cell = |s: String, width: Length, colour: Color| container(text(s).size(BODY).line_height(LINE_TIGHT).color(colour).wrapping(text::Wrapping::None)).width(width).clip(true);
-            let inside = row![
-                image(self.pictures.kinds[kind::of(&name, item.dir) as usize].get(picked)).width(side as f32).height(side as f32),
-                cell(name, Length::Fill, strong),
-                cell(up.unwrap_or_default(), Length::Fixed(WHERE_W), soft),
-                cell(folder::date(item.when), Length::Fixed(DATE_W), soft),
-            ]
-            .spacing(SPACE_150)
-            .align_y(Alignment::Center)
-            .padding([0.0, SPACE_150]);
-            let face = self.face(picked, w.hover == Some(at), false, inside).width(Length::Fill).height(line - SPACE_50).align_y(Alignment::Center);
-            container(self.cell(id, at, face)).padding([0.0, SPACE_50]).height(line).into()
+            let row = Table {
+                at,
+                kind: kind::of(&name, item.dir),
+                faded: 1.0,
+                name,
+                rest: [(up.unwrap_or_default(), WHERE_W), (folder::date(item.when), DATE_W)],
+                picked: picked_at(at),
+                above: at > 0 && picked_at(at - 1),
+                below: picked_at(at + 1),
+                target: false,
+            };
+            self.table_row(id, w, line, row)
         });
-        column![header, list].into()
+        column![self.table_head(side, [("Original Location", WHERE_W), ("Deleted", DATE_W)]), list].into()
     }
 
     /// The right-click menu for what was clicked.
@@ -300,14 +254,28 @@ impl Files {
                 v
             }
             (Page::Folder, Target::Here) => {
-                let mut v = vec![entry(&pic.folder_plus, "New Folder\u{2026}", Do::NewFolder)];
+                // The watch face's other tools came here (Apple Look step 5, his pick: Finder's
+                // way); one that can't act is left out (the HIG's Context menus).
+                let act = |icon: &Pair, label: &'static str, picked: bool, pick: Message| Item::Row(drop::Row { icon: icon.clone(), label, after: None, picked, pick });
+                let (zoom, most) = if self.grid { (self.grid_zoom, GRID.len() - 1) } else { (self.rows_zoom, ROWS.len() - 1) };
+                let mut v = vec![entry(&pic.folder_plus, "New Folder\u{2026}", Do::NewFolder), entry(&pic.file_plus, "New File\u{2026}", Do::NewFile), Item::Section];
                 if self.clipboard.is_some() {
                     v.push(entry(&pic.paste, "Paste", Do::Paste));
                 }
                 v.push(entry(&pic.select_all, "Select All", Do::All));
-                if !self.pins.contains(&w.folder) {
-                    v.push(entry(&pic.pin, "Pin", Do::Pin));
+                v.push(Item::Section);
+                v.push(act(&pic.eye, "Show Hidden Files", self.hidden, Message::Hidden));
+                if zoom < most {
+                    v.push(act(&pic.bigger, "Zoom In", false, Message::Zoom(1)));
                 }
+                if zoom > 0 {
+                    v.push(act(&pic.smaller, "Zoom Out", false, Message::Zoom(-1)));
+                }
+                v.push(Item::Section);
+                if !self.pins.contains(&w.folder) {
+                    v.push(entry(&pic.pin, "Pin", Do::PinHere));
+                }
+                v.push(act(&pic.terminal, "Open in Terminal", false, Message::Terminal(id)));
                 v
             }
             (Page::Bin, Target::Picks) => vec![entry(&pic.undo, "Restore", Do::Restore), entry(&pic.trash_x, "Delete Forever", Do::Delete)],
