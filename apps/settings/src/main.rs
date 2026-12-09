@@ -761,8 +761,8 @@ impl Settings {
         // within its own box like the search browser right side content area").
         let page = card::page(container(column![title, page].spacing(MARGIN)).padding(MARGIN).width(Length::Fill).height(Length::Fill), &c);
         let side = container(self.side()).width(SIDE).height(Length::Fill);
-        // His boxes rule (2026-12-07): the side panel's gap from the window's edge, `SECTION_GAP` between.
-        let both: Element<'_, Message> = container(row![side, page].spacing(mp_ui::style::SECTION_GAP).height(Length::Fill)).padding(mp_ui::drawer::PAD).into();
+        // Search's side list window (his pick 2026-12-09, every app's side list).
+        let both: Element<'_, Message> = rail::beside(side, None, page).height(Length::Fill).into();
         match self.asking_card() {
             Some(card) => stack![both, ask::over(card, Message::CancelAsk, &c)].into(),
             None => both,
@@ -777,7 +777,7 @@ impl Settings {
             let dot = image(picture.get(false)).width(rail::PICTURE as f32).height(rail::PICTURE as f32);
             rail::item(dot, rail::label(name, c.grey(apple::LABEL)), None, tab == self.tab, Some(Message::Tab(tab)), &c).into()
         });
-        Column::with_children(rows).into()
+        Column::with_children(rows).spacing(rail::APART).into()
     }
 
     /// The Appearance page: its groups in one scroll: the wallpaper (`wallpaper.rs`), the

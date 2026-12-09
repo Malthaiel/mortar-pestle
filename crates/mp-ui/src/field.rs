@@ -15,13 +15,19 @@ use iced::widget::{TextEditor, TextInput, column, container, stack, text, text_e
 use iced::{Border, Color, Element, Padding, border};
 
 use crate::REGULAR;
-use crate::colours::Colours;
+use crate::colours::{Colours, apple as grey};
 use crate::style::{BODY, BODY_LARGE, BODY_SMALL, CORNER_EXTRA_SMALL, CORNER_SMALL, DISPLAY_MEDIUM, FADED, LINE, LINE_TIGHT, SELECTION, SPACE_50, SPACE_200};
 
 /// The line on a card: the hint `on_surface_variant` (his pick 2026-11-22), the typed
 /// words `on_surface`, the cursor and picked words Material's (`primary`).
 pub fn bare<'a, Message: Clone + 'a>(placeholder: &str, value: &str, c: &Colours) -> TextInput<'a, Message> {
     line(placeholder, value, c.on_surface_variant, c.on_surface, c.primary)
+}
+
+/// The line in Apple's greys (Apple Look): the hint Text Tertiary, the words Label, the
+/// cursor and picked words `primary`: the search field's, the browser's address panel.
+pub fn apple<'a, Message: Clone + 'a>(placeholder: &str, value: &str, c: &Colours) -> TextInput<'a, Message> {
+    line(placeholder, value, c.grey(grey::TERTIARY_LABEL), c.grey(grey::LABEL), c.primary)
 }
 
 /// Lines on a card, wrapping: `bare`'s look, at running text's line height. The caller

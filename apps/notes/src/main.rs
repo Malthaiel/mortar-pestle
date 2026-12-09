@@ -24,7 +24,7 @@ use mp_ui::page::{self, doc, icons, links};
 use mp_ui::pill::Highlight;
 use mp_ui::seam::{self, Seam};
 use mp_ui::style::{BODY, CORNER_MEDIUM, ICON, ICON_SM, PANEL_PAD, Role, SECTION_GAP, SPACE_50, SPACE_100, SPACE_150, SPACE_200, apple};
-use mp_ui::{FONT_TTF, REGULAR, ask, card, drawer, empty, pic, rail, scroll, search, see, toolbar};
+use mp_ui::{FONT_TTF, REGULAR, ask, card, empty, pic, rail, scroll, search, see, toolbar};
 
 use links::{Dest, Index};
 use mp_ui::page::vault as tree;
@@ -834,7 +834,8 @@ impl Notes {
         let side = container(self.side()).width(self.seam.width()).height(Length::Fill);
         let top = card::section(container(self.top()).width(Length::Fill), &c);
         let page = card::section(container(self.page()).padding(scroll::margin()).width(Length::Fill).height(Length::Fill), &c);
-        let body = row![side, self.seam.edge().map(Message::Seam), column![top, page].spacing(SECTION_GAP).width(Length::Fill)].padding(drawer::PAD);
+        // Search's side list window (his pick 2026-12-09, every app's side list).
+        let body = rail::beside(side, Some(self.seam.edge().map(Message::Seam)), column![top, page].spacing(SECTION_GAP).width(Length::Fill));
         let mut layers: Vec<Element<'_, Message>> = vec![body.into()];
         if self.menu {
             let items = self.menu_items();
@@ -878,8 +879,9 @@ impl Notes {
     }
 
     /// The side list: Apple's side rows in a tree (`rail::branch`, Apple Look step 6, his
-    /// picks 2026-12-09), each level `rail::LEVEL` further in, a folder's arrow before its
-    /// picture; every row a picture in Apple's secondary grey: its picked one (Iconize's)
+    /// picks 2026-12-09), each level `rail::LEVEL` further in, a folder's arrow at its end
+    /// (his ask 2026-12-09: pictures as far in as every side list's); every row a picture
+    /// in Apple's secondary grey: its picked one (Iconize's)
     /// or, as Finder's, its kind's (folder, page, picture; his pick); the open page on the
     /// quiet patch, at once, as a Mac's (not pressable: a press would put it on Back's list
     /// again). Click opens, right-click its menu. The vault switcher at its foot.
@@ -903,7 +905,8 @@ impl Notes {
             let lit = self.page.as_ref() == Some(&e.path);
             let row = rail::branch(e.depth, arrow, picture, rail::label(e.name.as_str(), c.on_surface), lit, (!lit).then(|| Message::Pick(e.path.clone(), e.kind)), &c);
             mouse_area(row).on_right_press(Message::Context(Some(e.path.clone()))).into()
-        }));
+        }))
+        .spacing(rail::APART);
         column![scroll::list(rows, c).height(Length::Fill), self.switcher()].spacing(SPACE_100).into()
     }
 

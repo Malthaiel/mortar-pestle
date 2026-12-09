@@ -1022,7 +1022,8 @@ impl Files {
         // strip's menus (his asks 2026-12-07); the side list straight on the frame (his ask
         // 2026-12-07: no card behind it).
         let side = container(self.side(id, w)).width(w.seam.width()).height(Length::Fill);
-        let body = row![side, w.seam.edge().map(move |m| Message::Seam(id, m)), self.page(id, w)].padding(mp_ui::drawer::PAD);
+        // Search's side list window (his pick 2026-12-09, every app's side list).
+        let body = rail::beside(side, Some(w.seam.edge().map(move |m| Message::Seam(id, m))), self.page(id, w));
         let mut layers: Vec<Element<'_, Message>> = vec![body.into()];
         if let Some((at, target)) = w.context {
             let items = self.context_items(id, w, target);

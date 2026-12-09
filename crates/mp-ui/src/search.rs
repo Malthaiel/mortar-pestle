@@ -67,7 +67,7 @@ pub fn field<'a, Message: Clone + 'a>(
     // The words stop short of the clear button, which lies over the line's end.
     let room = if clear.is_some() { PICTURE as f32 + CLEAR_IN } else { 0.0 };
     let words = text_style::BODY;
-    let input = field::line(placeholder, value, c.grey(apple::TERTIARY_LABEL), c.grey(apple::LABEL), c.primary)
+    let input = field::apple(placeholder, value, &c)
         .id(id)
         .on_input(on_input)
         .on_submit_maybe(on_submit)

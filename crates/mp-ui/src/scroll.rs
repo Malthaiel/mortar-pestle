@@ -6,11 +6,10 @@
 //! (`Glide`) and paints the same bar (`Bar`); a part that steps on the wheel reads it
 //! one way too (`notches`, `steps`).
 //!
-//! The bar Material's (Compose's `InteractiveScrollbar`, Material Look step 4, his pick
-//! 2026-12-01 after seeing it beside Noctalia's 6 wide groove and handle): the handle
-//! only, 8 thick, 2 in from the list's edge and ends, round ends, at 0.7, 0.8 with the
-//! pointer on it, 0.95 held (`style::SCROLL_*`), in `primary` (his ask 2026-12-01,
-//! "accent colored", over Compose's `outline`). We paint it and move it
+//! The bar the Mac's overlay scroller (Apple Look, his pick 2026-12-09; Material's, in
+//! `primary`, before): the handle only, 7 thick, 11 with the pointer in its strip or
+//! holding it, 2 in from the list's edge and ends, round ends, the words' colour at half
+//! (`SCROLL_*` below). We paint it and move it
 //! ourselves (`Faded`): iced's own bar has no inset at the ends, no least length but 2
 //! and lights the whole rail, not the handle, so its bar is hidden. Drawn only while the
 //! list is longer than its box, and fading in only while the pointer is over the list
@@ -36,7 +35,23 @@ use crate::blob::{sd_rounded_box4, smin};
 use crate::colours::Colours;
 use crate::motion::{self, Tween};
 use crate::press;
-use crate::style::{CONTROL, CORNER_FULL, PANEL_PAD, SCROLL_BAR, SCROLL_HELD, SCROLL_HOVER, SCROLL_INSET, SCROLL_MIN, SCROLL_MOST, SCROLL_REST, SECTION_CORNER};
+use crate::style::{CONTROL, CORNER_FULL, PANEL_PAD, SECTION_CORNER};
+
+/// The bar: the Mac's overlay scroller (Apple Look, his pick 2026-12-09: the Mac's look,
+/// still shown while the pointer is over the list) as Firefox draws it on a Mac
+/// (`widget/ScrollbarDrawingCocoa.cpp` `GetThumbRect`; Apple's kit draws none): the handle
+/// only, `SCROLL_BAR` thick, `SCROLL_LIT` while the pointer is in the bar's strip (`room`)
+/// or holds it (switched at once, as Firefox), `SCROLL_INSET` in from the list's edge
+/// (its 1 + 1) and ends, fully round, the words' colour at `SCROLL_INK` (its overlay face,
+/// black on light and white on dark at 128 of 255), at least `SCROLL_MIN` long (its 26),
+/// at most `SCROLL_MOST` of the track (Compose's, kept). Its lit track and its thin outer
+/// line are left out.
+const SCROLL_BAR: f32 = 7.0;
+const SCROLL_LIT: f32 = 11.0;
+const SCROLL_INSET: f32 = 2.0;
+const SCROLL_MIN: f32 = 26.0;
+const SCROLL_MOST: f32 = 0.9;
+const SCROLL_INK: f32 = 128.0 / 255.0;
 
 /// The padding round a list filling a card, its bar in the card's right margin (the
 /// calendar's hours, then the music box's lists: his ask 2026-11-24, "the same thing"):
@@ -58,7 +73,7 @@ pub fn clear() -> Padding {
 }
 
 /// How far the bar of a list in a card's `margin` keeps from the card's edge: as far in
-/// from the card's ends (and its round corners, `Water`) as from its side, 4 (with `SCROLL_BAR` 6).
+/// from the card's ends (and its round corners, `Water`) as from its side, 4 (with `SCROLL_BAR` 7).
 pub fn card_ends() -> f32 {
     margin().right + SCROLL_INSET
 }
@@ -149,8 +164,8 @@ struct Fade {
     seen: Option<Seen>,
     /// The handle held, and how far along it the press took it.
     grab: Option<f32>,
-    /// The pointer on the handle.
-    on_handle: bool,
+    /// The pointer in the bar's strip (`room`) while there is a bar: the handle lit.
+    on_bar: bool,
     /// The faces drawn near a card list's ends (`Faces`), as they show.
     faces: Vec<(Rectangle, [f32; 4])>,
 }
@@ -193,7 +208,7 @@ impl Fade {
 /// The room a list's bar takes across its end edge, its whole length: a press there is
 /// the bar's, never the rows' (iced's own bar took its room the same way).
 fn room(list: Rectangle, sideways: bool) -> Rectangle {
-    let across = SCROLL_BAR + 2.0 * SCROLL_INSET;
+    let across = SCROLL_LIT + 2.0 * SCROLL_INSET;
     if sideways { Rectangle { y: list.y + list.height - across, height: across, ..list } } else { Rectangle { x: list.x + list.width - across, width: across, ..list } }
 }
 
@@ -492,7 +507,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Faded<'_, Message> {
     }
 
     fn state(&self) -> tree::State {
-        tree::State::new(Fade { bar: Bar::default(), held: false, from: None, edge: None, seen: None, grab: None, on_handle: false, faces: Vec::new() })
+        tree::State::new(Fade { bar: Bar::default(), held: false, from: None, edge: None, seen: None, grab: None, on_bar: false, faces: Vec::new() })
     }
 
     fn children(&self) -> Vec<Tree> {
@@ -534,9 +549,9 @@ impl<Message> Widget<Message, Theme, Renderer> for Faded<'_, Message> {
             fade.faces = faces;
             shell.request_redraw();
         }
-        let on = cursor.position().zip(read.seen).and_then(|(p, s)| rails(s.bounds, s.full, s.at, self.sideways, self.card).map(|(_, h)| h.contains(p))).unwrap_or(false);
-        if (read.seen, on) != (fade.seen, fade.on_handle) {
-            (fade.seen, fade.on_handle) = (read.seen, on);
+        let on = cursor.position().zip(read.seen).is_some_and(|(p, s)| rails(s.bounds, s.full, s.at, self.sideways, self.card).is_some() && room(s.bounds, self.sideways).contains(p));
+        if (read.seen, on) != (fade.seen, fade.on_bar) {
+            (fade.seen, fade.on_bar) = (read.seen, on);
             shell.request_redraw();
         }
     }
@@ -545,21 +560,15 @@ impl<Message> Widget<Message, Theme, Renderer> for Faded<'_, Message> {
         self.content.as_widget().draw(&tree.children[0], renderer, theme, style, layout, cursor, viewport);
         let fade = tree.state.downcast_ref::<Fade>();
         let (Some(s), Some(clip)) = (fade.seen, layout.bounds().intersection(viewport)) else { return };
-        let level = if fade.grab.is_some() {
-            SCROLL_HELD
-        } else if fade.on_handle {
-            SCROLL_HOVER
-        } else {
-            SCROLL_REST
-        };
+        let lit = fade.grab.is_some() || fade.on_bar;
         let now = Instant::now();
-        let a = level * fade.bar.shown(now);
+        let a = fade.bar.shown(now);
         let Some((track, handle)) = rails(s.bounds, s.full, s.at, self.sideways, self.card).filter(|_| a > 0.0) else { return };
         // Its own layer: a layer's words paint over its boxes, and the bar goes over the rows.
         renderer.with_layer(clip, |r| match Water::new(s.bounds, self.card, track, handle, &fade.faces).filter(|_| !self.sideways) {
             Some(water) => {
                 let (area, cover) = water.dots();
-                let ink = self.c.primary;
+                let ink = self.c.grey(SCROLL_INK);
                 let dots: Arc<[u32]> = cover
                     .iter()
                     .map(|&k| {
@@ -570,7 +579,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Faded<'_, Message> {
                     .collect();
                 r.draw_pixels(area, area.width as u32, dots);
             }
-            None => fade.bar.paint(r, s.bounds, s.full, s.at, self.sideways, self.card, level, &self.c, now),
+            None => fade.bar.paint(r, s.bounds, s.full, s.at, self.sideways, self.card, lit, 1.0, &self.c, now),
         });
     }
 
@@ -627,15 +636,24 @@ impl Bar {
     /// down its right side, the handle at rest (`rails`); nothing while it all fits.
     #[allow(clippy::too_many_arguments)]
     pub fn draw(&self, renderer: &mut Renderer, list: Rectangle, full: f32, scrolled: f32, alpha: f32, c: &Colours, now: Instant) {
-        self.paint(renderer, list, full, scrolled, false, [false; 2], SCROLL_REST * alpha, c, now);
+        self.paint(renderer, list, full, scrolled, false, [false; 2], false, alpha, c, now);
     }
 
-    /// The handle in `primary` at `level` of the fade's share.
+    /// The handle in the words' colour at `SCROLL_INK`, `alpha` of the fade's share;
+    /// `lit`, `SCROLL_LIT` thick, grown inward from the list's edge.
     #[allow(clippy::too_many_arguments)]
-    fn paint(&self, renderer: &mut Renderer, list: Rectangle, full: f32, at: f32, sideways: bool, card: [bool; 2], level: f32, c: &Colours, now: Instant) {
-        let a = level * self.shown(now);
-        let Some((_, handle)) = rails(list, full, at, sideways, card).filter(|_| a > 0.0) else { return };
-        renderer.fill_quad(renderer::Quad { bounds: handle, border: border::rounded(CORNER_FULL), ..renderer::Quad::default() }, c.primary.scale_alpha(a));
+    fn paint(&self, renderer: &mut Renderer, list: Rectangle, full: f32, at: f32, sideways: bool, card: [bool; 2], lit: bool, alpha: f32, c: &Colours, now: Instant) {
+        let a = alpha * self.shown(now);
+        let Some((_, mut handle)) = rails(list, full, at, sideways, card).filter(|_| a > 0.0) else { return };
+        if lit {
+            let more = SCROLL_LIT - SCROLL_BAR;
+            if sideways {
+                (handle.y, handle.height) = (handle.y - more, SCROLL_LIT);
+            } else {
+                (handle.x, handle.width) = (handle.x - more, SCROLL_LIT);
+            }
+        }
+        renderer.fill_quad(renderer::Quad { bounds: handle, border: border::rounded(CORNER_FULL), ..renderer::Quad::default() }, c.grey(SCROLL_INK).scale_alpha(a));
     }
 }
 
@@ -657,11 +675,11 @@ struct Over<'a, Message> {
 }
 
 /// The pointer's hold on an `over` bar: where on the handle it took it, and whether it
-/// is on the handle.
+/// is in the bar's strip.
 #[derive(Default)]
 struct Hold {
     grab: Option<f32>,
-    on_handle: bool,
+    on_bar: bool,
 }
 
 impl<Message> Widget<Message, Theme, Renderer> for Over<'_, Message> {
@@ -697,9 +715,9 @@ impl<Message> Widget<Message, Theme, Renderer> for Over<'_, Message> {
                 shell.capture_event();
             }
             Event::Mouse(mouse::Event::CursorMoved { position }) => {
-                let on = handle.is_some_and(|h| h.contains(*position));
-                if on != hold.on_handle {
-                    hold.on_handle = on;
+                let on = handle.is_some() && room(b, false).contains(*position);
+                if on != hold.on_bar {
+                    hold.on_bar = on;
                     shell.request_redraw();
                 }
                 if let Some(grab) = hold.grab {
@@ -718,14 +736,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Over<'_, Message> {
 
     fn draw(&self, tree: &Tree, renderer: &mut Renderer, _: &Theme, _: &renderer::Style, layout: Layout<'_>, _: mouse::Cursor, _: &Rectangle) {
         let hold = tree.state.downcast_ref::<Hold>();
-        let level = if hold.grab.is_some() {
-            SCROLL_HELD
-        } else if hold.on_handle {
-            SCROLL_HOVER
-        } else {
-            SCROLL_REST
-        };
-        self.bar.paint(renderer, layout.bounds(), self.full, self.scrolled, false, [false; 2], level, &self.c, Instant::now());
+        let lit = hold.grab.is_some() || hold.on_bar;
+        self.bar.paint(renderer, layout.bounds(), self.full, self.scrolled, false, [false; 2], lit, 1.0, &self.c, Instant::now());
     }
 }
 
@@ -1091,22 +1103,22 @@ mod tests {
     }
 
     #[test]
-    fn the_bar_lies_2_in_its_handle_between_24_and_nine_tenths() {
+    fn the_bar_lies_2_in_its_handle_between_26_and_nine_tenths() {
         let list = Rectangle { x: 0.0, y: 0.0, width: 100.0, height: 204.0 };
         // Half shown: the handle half the 200 track, at its top.
         let (track, h) = rails(list, 408.0, 0.0, false, [false; 2]).unwrap();
-        assert_eq!(track, Rectangle { x: 92.0, y: 2.0, width: 6.0, height: 200.0 });
+        assert_eq!(track, Rectangle { x: 91.0, y: 2.0, width: 7.0, height: 200.0 });
         assert_eq!((h.y, h.height), (2.0, 100.0));
         // Scrolled to the end: the handle at the track's end.
         let (_, h) = rails(list, 408.0, 204.0, false, [false; 2]).unwrap();
         assert_eq!(h.y + h.height, 202.0);
-        // Very long: never shorter than 24; barely longer: never more than 0.9 of the track.
-        assert_eq!(rails(list, 100_000.0, 0.0, false, [false; 2]).unwrap().1.height, 24.0);
+        // Very long: never shorter than 26; barely longer: never more than 0.9 of the track.
+        assert_eq!(rails(list, 100_000.0, 0.0, false, [false; 2]).unwrap().1.height, 26.0);
         assert_eq!(rails(list, 205.0, 0.0, false, [false; 2]).unwrap().1.height, 180.0);
         assert!(rails(list, 204.0, 0.0, false, [false; 2]).is_none(), "all fits: no bar");
         // Sideways: along the bottom.
         let wide = Rectangle { width: 204.0, height: 100.0, ..list };
-        assert_eq!(rails(wide, 408.0, 0.0, true, [false; 2]).unwrap().1, Rectangle { x: 2.0, y: 92.0, width: 100.0, height: 6.0 });
+        assert_eq!(rails(wide, 408.0, 0.0, true, [false; 2]).unwrap().1, Rectangle { x: 2.0, y: 91.0, width: 100.0, height: 7.0 });
         // A handle dragged to a spot scrolls the list to put it there: its middle halfway.
         assert_eq!(scrolled_to(Seen { bounds: list, full: 408.0, at: 0.0 }, 102.0, false, [false; 2]), 102.0);
     }
@@ -1116,13 +1128,13 @@ mod tests {
         // 196 track from 4 to 200, the handle's share 98.
         let list = Rectangle { x: 0.0, y: 0.0, width: 100.0, height: 204.0 };
         let h = |at: f32| rails(list, 408.0, at, false, [true; 2]).unwrap().1;
-        // In each corner 24, as on a very long list.
-        assert_eq!((h(0.0).y, h(0.0).height), (4.0, 24.0));
-        assert_eq!((h(204.0).y, h(204.0).height), (176.0, 24.0));
+        // In each corner 26, as on a very long list.
+        assert_eq!((h(0.0).y, h(0.0).height), (4.0, 26.0));
+        assert_eq!((h(204.0).y, h(204.0).height), (174.0, 26.0));
         assert_eq!(rails(list, 100_000.0, 0.0, false, [true; 2]).unwrap().1, h(0.0));
         // Leaving a corner its near end stays put as it grows; the middle of the way, its whole share.
         let out = h(30.0);
-        assert!((out.y - 4.0).abs() < 1e-3 && out.height > 24.0 && out.height < 98.0, "{out:?}");
+        assert!((out.y - 4.0).abs() < 1e-3 && out.height > 26.0 && out.height < 98.0, "{out:?}");
         assert!((h(102.0).height - 98.0).abs() < 1e-3);
         // A drag on its middle anywhere scrolls the list to where it already is.
         for at in [0.0, 10.0, 30.0, 102.0, 190.0, 204.0] {
@@ -1131,7 +1143,7 @@ mod tests {
         }
         // Only its card's end squeezes.
         let top = |at: f32| rails(list, 408.0, at, false, [true, false]).unwrap().1;
-        assert_eq!(top(0.0).height, 24.0);
+        assert_eq!(top(0.0).height, 26.0);
         assert_eq!((top(204.0).y + top(204.0).height, top(204.0).height), (202.0, 99.0));
     }
 

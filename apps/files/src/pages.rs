@@ -68,9 +68,9 @@ impl Files {
             })
             .collect();
         let pins = items.split_off(fixed);
-        let mut list = column![rail::title("Favorites", &c), Column::with_children(items)];
+        let mut list = column![rail::title("Favorites", &c), Column::with_children(items).spacing(rail::APART)];
         if !pins.is_empty() {
-            let pins = Reorder::new(pins).lift(rail::patch(&c), rail::CORNER, drag::ROW_LEVEL).on_drag(move |i| Message::Lift(id, fixed + i), move |from, to| Message::MovePin(id, from, to));
+            let pins = Reorder::new(pins).spacing(rail::APART).lift(rail::patch(&c), rail::CORNER, drag::ROW_LEVEL).on_drag(move |i| Message::Lift(id, fixed + i), move |from, to| Message::MovePin(id, from, to));
             list = list.push(rail::title("Pinned", &c)).push(pins);
         }
         mp_ui::scroll::list(list, c).height(Length::Fill).into()
