@@ -461,14 +461,6 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Segments<'_, M> {
     }
 }
 
-/// A round `secondary_container` track `THICK` tall round what it holds, 4 in at its
-/// ends: a search box where a bar would sit (the music box's web search, Files' address
-/// box), till the search step.
-pub fn track<'a, Message: 'a>(inside: impl Into<Element<'a, Message>>, c: &Colours) -> container::Container<'a, Message> {
-    let face = c.secondary_container;
-    container(inside).padding([0.0, SPACE_50]).height(THICK).align_y(Alignment::Center).style(move |_| container::Style { background: Some(face.into()), border: border::rounded(CORNER_FULL), ..Default::default() })
-}
-
 /// A bare picture centred in a `SLOT` square, no face (the music box's speaker); not a
 /// bar button.
 pub fn icon<'a, Message: 'a>(picture: image::Handle) -> Element<'a, Message> {

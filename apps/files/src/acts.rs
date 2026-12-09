@@ -15,7 +15,7 @@ use mp_ui::style::SPACE_50;
 
 use crate::ops::{self, Kind, News, Pick};
 use crate::recents::{self, Act, Line, Then};
-use crate::{Ask, Band, DRAG_PICTURE, DRAG_PICTURES, DRAG_REST, DRAG_SLIP, Do, Drag, EDGE, Files, GRID, Message, Page, Press, ROWS, Spot, Target, Win, grid_cells, kind_picture, row_height};
+use crate::{Ask, Band, DRAG_REST, DRAG_SLIP, Do, Drag, Dragged, EDGE, Files, GRID, Message, Page, Press, ROWS, Spot, Target, Win, grid_cells, row_height};
 use mp_ui::bin::{self, Binned};
 use mp_ui::open;
 
@@ -122,7 +122,8 @@ impl Files {
             let (_, cell_w, _) = grid_cells(w.area.width, GRID[self.grid_zoom]);
             Rectangle { x: SPACE_50 + (i % columns) as f32 * cell_w, y: (i / columns) as f32 * line, width: cell_w - SPACE_50, height: line - SPACE_50 }
         } else if w.page == Page::Recents {
-            Rectangle { x: SPACE_50, y: i as f32 * line, width: w.area.width - 2.0 * SPACE_50, height: line - SPACE_50 }
+            // Recents' rows touch too (Apple Look step 12).
+            Rectangle { x: crate::TABLE_IN, y: i as f32 * line, width: w.area.width - crate::TABLE_IN - crate::TABLE_OUT, height: line }
         } else {
             // Apple's list rows touch, their ground in from the list's ends.
             Rectangle { x: crate::TABLE_IN, y: i as f32 * line, width: w.area.width - crate::TABLE_IN - crate::TABLE_OUT, height: line }
@@ -156,8 +157,21 @@ impl Files {
                 return Task::none();
             }
             let paths = self.picked_paths(w);
-            let pictures = w.shown.iter().map(|&i| &w.entries[i]).filter(|e| w.picked.contains(&e.name)).take(DRAG_PICTURES).map(|e| kind_picture(e.kind, DRAG_PICTURE, &self.colours)).collect();
-            let drag = (!paths.is_empty()).then(|| Drag { paths, from: w.folder.clone(), pictures, at: p, over: None, rest: (p, 0) });
+            // Finder's drag: each picked thing in sight keeps its place round the pointer, its
+            // box read where it is drawn (`rect`, the list's own space) into the window's.
+            // shortcut: things scrolled out of sight get no copy (Finder's own), so a drag of
+            // a thousand builds only what shows.
+            let seen = Rectangle::new(Point::new(0.0, w.offset), w.area.size());
+            let to_window = iced::Vector::new(w.area.x, w.area.y - w.offset);
+            let items = (w.shown.iter().enumerate())
+                .filter(|&(_, &e)| w.picked.contains(&w.entries[e].name))
+                .filter_map(|(i, &e)| {
+                    let r = self.rect(w, i);
+                    let e = &w.entries[e];
+                    r.intersects(&seen).then(|| Dragged { from: Point::new(r.x, r.y) + to_window - press.from, size: r.size(), kind: e.kind, name: e.name.clone() })
+                })
+                .collect();
+            let drag = (!paths.is_empty()).then(|| Drag { paths, from: w.folder.clone(), items, at: p, over: None, rest: (p, 0) });
             let w = self.windows.get_mut(&id).unwrap();
             (w.press, w.drag, w.hover) = (None, drag, None);
         }

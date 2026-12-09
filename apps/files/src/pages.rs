@@ -4,22 +4,28 @@
 //! right-click menus, and the boxes (rename under the file, new folder, delete forever,
 //! empty the Bin, a name clash), all `mp_ui::ask`.
 
-use iced::widget::{Column, column, container, image, mouse_area, progress_bar, row, space, stack, text};
-use iced::{Alignment, Element, Length, Point, border, mouse, window};
+use iced::widget::{Column, column, container, image, mouse_area, pin, row, space, stack, text};
+use iced::{Alignment, Color, Element, Length, Pixels, Point, border, mouse, window};
 use mp_ui::ask;
-use mp_ui::bar::{self, Bar};
+use mp_ui::colours;
 use mp_ui::drag::{self, Reorder};
 use mp_ui::drop::{self, Item};
 use mp_ui::icon::Pair;
-use mp_ui::rail;
-use mp_ui::style::{BODY, CORNER_MEDIUM, ICON, LINE_TIGHT, SMALL, SPACE_50, SPACE_100, SPACE_150};
+use mp_ui::style::apple;
+use mp_ui::style::{BODY, ICON, SPACE_100};
+use mp_ui::{progress, rail, toolbar};
 
 use crate::acts::{key, name_note};
 use crate::ops::{Kind, Pick};
 use crate::recents::Act;
-use crate::{Ask, DATE_W, DRAG_PICTURE, Do, Drag, Files, GRID, Message, Page, ROWS, SORTS, Spot, Table, Target, Win, folder, kind, row_height, show_name};
+use crate::{
+    Ask, DATE_W, DRAG_SEEN, Do, Drag, Dragged, Files, GRID, Message, Page, RECENT_LINE, ROWS, SORTS, Spot, TABLE_CELL_IN, TABLE_CORNER, TABLE_IN, TABLE_NAME_IN, TABLE_OUT, TABLE_PICTURE_IN, Table, Target, Win, folder, kind, row_height,
+    show_name,
+};
 
 const WHERE_W: f32 = 220.0;
+/// The drag count badge's room round its number, over and under / each side (ours).
+const BADGE_ROOM: [f32; 2] = [2.0, 6.0];
 
 impl Files {
     /// The left column (Apple Look step 5, his picks 2026-12-09): Apple's side list as
@@ -76,47 +82,65 @@ impl Files {
         mp_ui::scroll::list(list, c).height(Length::Fill).into()
     }
 
-    /// The dragged things under the pointer (GNOME Files' pile): up to four pictures,
-    /// the first on top, each under it a step down and the other way across (10 px
-    /// for two, 6 for three, 4 for more; 6 across), and when there are two or more
-    /// their count on the accent at the pile's foot. Hung a gap from the pointer.
+    /// The dragged things (Finder's drag, AppKit's "no formation", his pick 2026-12-09,
+    /// Apple Look step 12; GNOME Files' pile of four pictures before): each picked thing in
+    /// sight as the grid or the list draws it, unpicked and `DRAG_SEEN` strong, kept where
+    /// it sat round the pointer; with two or more, Finder's red count badge `SPACE_100`
+    /// right of and under the pointer.
     pub(crate) fn drag_view<'a>(&'a self, d: &'a Drag) -> Element<'a, Message> {
         let c = self.colours;
-        let n = d.pictures.len();
-        let down = match n {
-            2 => 10.0,
-            3 => 6.0,
-            4.. => 4.0,
-            _ => 0.0,
-        };
-        let side = DRAG_PICTURE as f32;
-        let (width, height) = (side + 6.0, side + down * n.saturating_sub(1) as f32);
-        let place = |left: f32, top: f32| iced::Padding { left, top, ..iced::Padding::ZERO };
-        let mut pile: Vec<Element<'a, Message>> = (0..n).rev().map(|k| container(image(d.pictures[k].get(false)).width(side).height(side)).padding(place(if k % 2 == 1 { 6.0 } else { 0.0 }, down * k as f32)).into()).collect();
+        let mut layers: Vec<Element<'a, Message>> = d
+            .items
+            .iter()
+            .map(|t| {
+                let at = d.at + t.from;
+                let face = if self.grid { self.grid_thing((t.kind, t.name.clone(), false, 1.0, false), false, DRAG_SEEN, t.size) } else { self.row_thing(t) };
+                pin(face).position(at).into()
+            })
+            .collect();
         if d.paths.len() > 1 {
             let count = if d.paths.len() > 9999 { "9999+".to_string() } else { d.paths.len().to_string() };
-            let badge = container(text(count).size(SMALL).line_height(LINE_TIGHT).color(c.surface_container)).padding([SPACE_50, SPACE_100]).style(move |_| container::Style {
-                background: Some(c.on_surface.into()),
-                border: border::rounded(CORNER_MEDIUM),
-                ..Default::default()
-            });
-            pile.push(container(badge).width(width).height(height).align_x(Alignment::End).align_y(Alignment::End).into());
+            // Finder's drag count (his pick 2026-12-09, Apple Look step 12): a red round
+            // badge, the number in Headline; its room ours (`BADGE_ROOM`).
+            let role = apple::HEADLINE;
+            let number = text(count).size(role.size).line_height(Pixels(role.line)).font(role.font()).color(c.on_error);
+            let badge = container(number).padding(BADGE_ROOM).style(move |_| container::Style { background: Some(c.error.into()), border: border::rounded(role.line / 2.0 + BADGE_ROOM[0]), ..Default::default() });
+            layers.push(pin(badge).position(d.at + iced::Vector::new(SPACE_100, SPACE_100)).into());
         }
-        let pile = stack(pile).width(width).height(height);
-        container(container(pile).padding(place(d.at.x + SPACE_100, d.at.y + SPACE_100))).width(Length::Fill).height(Length::Fill).into()
+        stack(layers).width(Length::Fill).height(Length::Fill).into()
     }
 
-    /// A small text button on the default bar (Undo, Redo, Empty Bin); faded and
-    /// still when it can't be used.
-    pub(crate) fn word_button<'a>(&self, words: &'a str, on: Option<Message>) -> Element<'a, Message> {
-        Bar::new(vec![bar::words(words, on)], None, &self.colours).across().into()
+    /// A dragged list row: its picture and name where `table_row` puts them, no ground,
+    /// `DRAG_SEEN` strong.
+    fn row_thing<'a>(&self, t: &Dragged) -> Element<'a, Message> {
+        let c = self.colours;
+        let side = ROWS[self.rows_zoom] as f32;
+        let role = apple::BODY;
+        let name = text(t.name.clone()).size(role.size).line_height(Pixels(role.line)).font(role.font()).color(c.on_surface.scale_alpha(DRAG_SEEN)).wrapping(text::Wrapping::None);
+        let picture = image(self.pictures.kinds[t.kind as usize].get(false)).width(side).height(side).opacity(DRAG_SEEN);
+        row![space().width(TABLE_PICTURE_IN), picture, space().width(TABLE_NAME_IN), container(name).width(Length::Fill).clip(true)].align_y(Alignment::Center).width(t.size.width).height(t.size.height).into()
     }
 
-    /// Recents: copies at work first (a bar, the share done, a stop button), then
-    /// every action newest first with when, and Undo or Redo while it can be.
+    /// Recents: copies at work first (a bar, the share done, a stop button), then every
+    /// action newest first with when, and Undo or Redo while it can be. Apple Look step 12
+    /// (his picks 2026-12-09): Files' list rows (`Lists/Tables`: every other row Fills
+    /// Quinary, Body words, the rest in the secondary grey), `RECENT_LINE` tall to hold
+    /// Apple's push button (Undo / Redo, `ask::choice`), Apple's progress bar.
     pub(crate) fn recents_view<'a>(&'a self, id: window::Id, w: &'a Win) -> Element<'a, Message> {
         let c = self.colours;
         let pic = &self.pictures;
+        let soft = c.secondary_label();
+        let body = |s: String, colour: Color| {
+            let role = apple::BODY;
+            text(s).size(role.size).line_height(Pixels(role.line)).font(role.font()).color(colour).wrapping(text::Wrapping::None)
+        };
+        let picture = |p: &Pair| image(p.tinted(ICON, soft)).width(ICON as f32).height(ICON as f32);
+        // A row's room: the list rows' ground, the picture and name where theirs sit.
+        let line = |inside: Element<'a, Message>, odd: bool| -> Element<'a, Message> {
+            let ground = odd.then(|| c.grey(colours::apple::FILL_QUINARY));
+            let face = container(inside).width(Length::Fill).style(move |_| container::Style { background: ground.map(Into::into), border: border::rounded(TABLE_CORNER), ..Default::default() });
+            container(face).padding(iced::Padding { left: TABLE_IN, right: TABLE_OUT, ..iced::Padding::ZERO }).into()
+        };
         let mut parts: Vec<Element<'a, Message>> = Vec::new();
         for j in &self.jobs {
             let names: Vec<String> = j.pairs.iter().filter_map(|(f, _)| f.file_name()).map(|n| n.to_string_lossy().into_owned()).collect();
@@ -125,15 +149,18 @@ impl Files {
             let verb = if j.kind == Kind::Copy { "Copying" } else { "Moving" };
             let share = if j.total > 0 { (j.done as f32 / j.total as f32).min(1.0) } else { 0.0 };
             let top = row![
-                image(if j.kind == Kind::Copy { &pic.copy } else { &pic.cut }.get(false)).width(ICON as f32).height(ICON as f32),
-                text(format!("{verb} {what} to {to}")).size(BODY).line_height(LINE_TIGHT).color(c.on_surface).wrapping(text::Wrapping::None).width(Length::Fill),
-                text(format!("{}%", (share * 100.0) as u32)).size(SMALL).color(c.on_surface_variant),
-                Bar::new(vec![bar::picture(&pic.stop, Some(Message::Stop(j.id)))], None, &c).across(),
+                space().width(TABLE_PICTURE_IN),
+                picture(if j.kind == Kind::Copy { &pic.copy } else { &pic.cut }),
+                space().width(TABLE_NAME_IN),
+                container(body(format!("{verb} {what} to {to}"), c.grey(colours::apple::LABEL))).width(Length::Fill).clip(true),
+                body(format!("{}%", (share * 100.0) as u32), soft),
+                toolbar::button(&pic.stop, Some(Message::Stop(j.id)), &c),
             ]
-            .spacing(SPACE_150)
-            .align_y(Alignment::Center);
-            let thin = progress_bar(0.0..=1.0, share).girth(SPACE_50).style(move |_| progress_bar::Style { background: c.secondary_container.into(), bar: c.primary.into(), border: border::rounded(SPACE_50 / 2.0) });
-            parts.push(container(column![top, thin].spacing(SPACE_100)).padding([SPACE_100, SPACE_150]).into());
+            .align_y(Alignment::Center)
+            .height(RECENT_LINE);
+            // The bar under the words, from where they start to the row's end.
+            let thin = container(progress::bar(share, &c)).padding(iced::Padding { left: TABLE_PICTURE_IN, right: TABLE_NAME_IN, bottom: TABLE_NAME_IN, ..iced::Padding::ZERO });
+            parts.push(line(column![top, thin].into(), false));
         }
         if self.recents.is_empty() {
             if parts.is_empty() {
@@ -141,8 +168,7 @@ impl Files {
             }
             return column(parts).into();
         }
-        let line = crate::RECENT_LINE;
-        let list = self.long(id, w, self.recents.len(), line, move |i| {
+        let list = self.long(id, w, self.recents.len(), RECENT_LINE, move |i| {
             let l = &self.recents[i];
             // Its button works, or why not (a deletion forever has no button).
             let blocked = self.can.get(i);
@@ -165,22 +191,28 @@ impl Files {
             if l.stopped {
                 words += " \u{2014} stopped";
             }
-            let button = match &l.act {
+            let button: Element<'a, Message> = match &l.act {
                 Act::Delete(_) => space().width(Length::Shrink).into(),
-                _ if l.undone => self.word_button("Redo", ok.then_some(Message::Line(id, l.id, true))),
-                _ => self.word_button("Undo", ok.then_some(Message::Line(id, l.id, false))),
+                _ if l.undone => ask::choice("Redo", ask::Kind::Tonal, ok.then_some(Message::Line(id, l.id, true)), &c),
+                _ => ask::choice("Undo", ask::Kind::Tonal, ok.then_some(Message::Line(id, l.id, false)), &c),
             };
-            let shown = if l.undone { c.on_surface_variant } else { c.on_surface };
-            let mut said = row![text(words).size(BODY).line_height(LINE_TIGHT).color(shown).wrapping(text::Wrapping::None)].spacing(SPACE_100);
+            let shown = if l.undone { soft } else { c.grey(colours::apple::LABEL) };
+            let mut said = row![body(words, shown)].spacing(TABLE_NAME_IN);
             if let Some(why) = why {
-                said = said.push(text(format!("\u{2014} {why}")).size(BODY).line_height(LINE_TIGHT).color(c.outline).wrapping(text::Wrapping::None));
+                said = said.push(body(format!("\u{2014} {why}"), c.grey(colours::apple::TERTIARY_LABEL)));
             }
-            row![image(icon.get(false)).width(ICON as f32).height(ICON as f32), container(said).width(Length::Fill).clip(true), text(folder::date(l.at)).size(BODY).color(c.on_surface_variant).width(DATE_W), button,]
-                .spacing(SPACE_150)
-                .align_y(Alignment::Center)
-                .padding([0.0, SPACE_150])
-                .height(line)
-                .into()
+            let inside = row![
+                space().width(TABLE_PICTURE_IN),
+                picture(icon),
+                space().width(TABLE_NAME_IN),
+                container(said).width(Length::Fill).clip(true),
+                container(body(folder::date(l.at), soft)).padding(iced::Padding { left: TABLE_CELL_IN, ..iced::Padding::ZERO }).width(DATE_W).clip(true),
+                button,
+                space().width(TABLE_CELL_IN),
+            ]
+            .align_y(Alignment::Center)
+            .height(RECENT_LINE);
+            line(inside.into(), i % 2 == 1)
         });
         parts.push(list);
         column(parts).into()

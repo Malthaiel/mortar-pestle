@@ -19,18 +19,16 @@ use std::path::{Path, PathBuf};
 use iced::keyboard::{Key, Modifiers, key::Named};
 use iced::widget::{Id, column, container, image, mouse_area, operation, row, scrollable, space, stack, text};
 use iced::{Alignment, Color, Element, Length, Pixels, Point, Rectangle, Size, Subscription, Task, border, mouse, window};
-use mp_ui::bar;
 use mp_ui::bin;
 use mp_ui::colours::{self, Colours};
 use mp_ui::drop;
 use mp_ui::icon::Pair;
 use mp_ui::measured::measured;
-use mp_ui::paint::mix;
 use mp_ui::pic;
 use mp_ui::seam::{self, Seam};
-use mp_ui::style::{BODY, CORNER_LARGE, FADED, HOVER, ICON, LINE_TIGHT, SECTION_CORNER, SMALL, SPACE_50, SPACE_100, SPACE_150, apple};
+use mp_ui::style::{BODY, CORNER_LARGE, FADED, ICON, SPACE_50, apple};
 use mp_ui::{FONT_TTF, REGULAR, card, see};
-use mp_ui::{press, rail, toolbar};
+use mp_ui::{ask, field, press, rail, toolbar};
 
 use folder::{Entry, Sort};
 use kind::{KINDS, Kind};
@@ -61,16 +59,22 @@ const TABLE_CELL_IN: f32 = 5.0;
 const TABLE_HEAD: f32 = 28.0;
 /// A picked row's other columns: white at 55% (`Rows/Mid Column/Selected`), ours `on_primary`.
 const TABLE_PICKED_SOFT: f32 = 0.55;
+/// The grid (Finder's icon view; Apple's kit has none, so these are ours): the room round
+/// a picture on its patch, the gap to its name, the room round the name on its pill, and
+/// the name's most lines (Finder's 2).
+const GRID_PATCH: f32 = 4.0;
+const GRID_GAP: f32 = 4.0;
+const GRID_NAME_ROOM: [f32; 2] = [1.0, 4.0];
+const GRID_LINES: f32 = 2.0;
 /// The rows' size and date columns.
 const SIZE_W: f32 = 110.0;
 const DATE_W: f32 = 130.0;
-/// GTK's drag threshold (`gtk-dnd-drag-threshold`), GNOME Files' rest before a
-/// folder opens under a drag (`HOVER_TIMEOUT`) and its drag pictures' size
-/// (`NAUTILUS_DRAG_SURFACE_ICON_SIZE`), up to four (`MAX_DRAWN_DRAG_ICONS`).
+/// GTK's drag threshold (`gtk-dnd-drag-threshold`) and GNOME Files' rest before a
+/// folder opens under a drag (`HOVER_TIMEOUT`); how solid a dragged thing's copy is
+/// (Finder's see-through drag, Apple Look step 12: AppKit names no number, ours).
 const DRAG_SLIP: f32 = 8.0;
 const DRAG_REST: std::time::Duration = std::time::Duration::from_millis(500);
-const DRAG_PICTURE: u32 = 64;
-const DRAG_PICTURES: usize = 4;
+const DRAG_SEEN: f32 = 0.6;
 /// GTK's list edge that scrolls under a drag or a dragged box (`SCROLL_EDGE_SIZE`):
 /// a third of how deep the pointer is in it, a frame.
 const EDGE: f32 = 30.0;
@@ -203,8 +207,9 @@ enum Page {
     Bin,
 }
 
-/// A Recents line's height: the default bar (its Undo) and the gap under it.
-const RECENT_LINE: f32 = bar::THICK + SPACE_50;
+/// A Recents line's height (Apple Look step 12, ours: he looks live): a toolbar button's,
+/// so Apple's 22 push button (its Undo) sits 3 from each edge.
+const RECENT_LINE: f32 = toolbar::BUTTON;
 
 /// A box over the window (`mp_ui::ask`).
 #[derive(Debug, Clone)]
@@ -275,10 +280,21 @@ enum Spot {
 struct Drag {
     paths: Vec<PathBuf>,
     from: PathBuf,
-    pictures: Vec<Pair>,
+    items: Vec<Dragged>,
     at: Point,
     over: Option<Spot>,
     rest: (Point, u64),
+}
+
+/// A dragged thing as it sat in the window (Finder's drag, AppKit's "no formation": the
+/// copies keep their places round the pointer; his pick 2026-12-09, Apple Look step 12):
+/// its box's corner from the press, its box, its kind and name.
+#[derive(Debug, Clone)]
+struct Dragged {
+    from: iced::Vector,
+    size: Size,
+    kind: Kind,
+    name: String,
 }
 
 /// The keys that do `d` in `App::key`'s table, shown at its menu row's end (Apple's
@@ -371,7 +387,7 @@ struct Win {
     area: Rectangle,
     size: Size,
     seam: Seam,
-    /// Ctrl+L: the address being typed in place of the path's pieces; `bad` when
+    /// Ctrl+L: the address being typed in the panel over the folder; `bad` when
     /// Enter found nothing there (till the next letter).
     address: Option<String>,
     bad: bool,
@@ -785,7 +801,7 @@ impl Files {
             // A click off the box (it lets go of the keys): back to the pieces.
             Message::Pressed(id) => {
                 if let Some(w) = self.windows.get(&id).filter(|w| w.address.is_some()) {
-                    return operation::is_focused(w.address_id.clone()).map(move |on| Message::Focused(id, on));
+                    return field::focused(w.address_id.clone()).map(move |on| Message::Focused(id, on));
                 }
             }
             Message::Focused(id, on) => {
@@ -1054,8 +1070,10 @@ impl Files {
         }
         if let Some(b) = &w.band {
             let r = Band::rect(b.from, b.to);
-            let fill = Color { a: HOVER, ..c.on_surface };
-            let shape = container(space().width(r.width).height(r.height)).style(move |_| container::Style { background: Some(fill.into()), border: border::width(1).color(c.outline_variant), ..Default::default() });
+            // Finder's drag box (Apple Look step 12, his pick 2026-12-09): a faint grey fill, a
+            // thin grey edge, square; Apple's kit has none, so the two greys are ours.
+            let (fill, edge) = (c.grey(colours::apple::FILL_PRIMARY), c.grey(colours::apple::TERTIARY_LABEL));
+            let shape = container(space().width(r.width).height(r.height)).style(move |_| container::Style { background: Some(fill.into()), border: border::width(1).color(edge), ..Default::default() });
             let placed = container(shape).padding(iced::Padding { left: r.x + w.area.x, top: r.y + w.area.y - w.offset, ..iced::Padding::ZERO });
             layers.push(container(placed).width(Length::Fill).height(Length::Fill).into());
         }
@@ -1113,36 +1131,29 @@ impl Files {
                 None => piece,
             });
         }
-        let path: Element<'a, Message> = match &w.address {
-            Some(t) => self.address_box(id, w, t),
-            None => container(line).width(Length::Fill).clip(true).into(),
-        };
+        let path = container(line).width(Length::Fill).clip(true);
         let sort = SORTS.iter().position(|(s, _)| *s == self.sort).unwrap_or(0);
         let mut top = row![history, path].spacing(toolbar::GAP).align_y(Alignment::Center);
         if w.page == Page::Bin {
-            top = top.push(self.word_button("Empty Bin", (!self.binned.is_empty()).then_some(Message::Do(id, Do::Empty))));
+            // Finder's Trash: a plain push button (his pick 2026-12-09, Apple Look step 12).
+            top = top.push(ask::choice("Empty Bin", ask::Kind::Tonal, (!self.binned.is_empty()).then_some(Message::Do(id, Do::Empty)), &c));
         }
         let ends = row![toolbar::button(if self.grid { &pic.rows } else { &pic.grid }, Some(Message::Toggle), &c), toolbar::button(&pic.sorts[sort], Some(Message::SortMenu(id)), &c)];
         top.push(ends).padding([0.0, toolbar::GAP]).height(toolbar::TALL).into()
     }
 
-    /// The address box (Ctrl+L): the Library's search box, its face `surface_container`
-    /// on a `bar::track` while typing, its words 16 in (4 + 12), where the first path
-    /// piece's start; `error` when Enter found nothing.
+    /// The address box (Ctrl+L): Finder's Go to Folder floating over the folder's card
+    /// (his pick 2026-12-09, Apple Look step 12), the browser's address panel
+    /// (`field::panel`), its words `error` while Enter has found nothing.
     fn address_box<'a>(&'a self, id: window::Id, w: &'a Win, typed: &'a str) -> Element<'a, Message> {
-        let c = self.colours;
-        let (face, words) = if w.bad { (c.error, c.surface_container) } else { (c.surface_container, c.on_surface) };
-        let input = mp_ui::field::on("", typed, words).id(w.address_id.clone()).on_input(move |t| Message::Typed(id, t)).on_submit(Message::Submit(id));
-        let field = container(input).padding([0.0, SPACE_150]).width(Length::Fill).height(bar::SLOT).align_y(Alignment::Center).style(move |_| container::Style {
-            background: Some(face.into()),
-            border: border::rounded(bar::SLOT / 2.0),
-            ..Default::default()
-        });
-        bar::track(field, &c).width(Length::Fill).into()
+        let panel = field::panel(w.address_id.clone(), "", typed, move |t| Message::Typed(id, t), Message::Submit(id), w.bad, &self.colours);
+        container(panel).padding(iced::Padding { bottom: field::PANEL_LIFT, ..iced::Padding::ZERO }).center_x(Length::Fill).center_y(Length::Fill).into()
     }
 
-    /// The folder: its card (`card::section`) holding the top bar, then the grid or the rows, only what's on screen
-    /// built; a word when it's empty or can't be read.
+    /// The folder: the window's page card (`card::page`, Settings' and the browser's: his
+    /// pick 2026-12-09, Apple Look step 12) holding the top bar, then the grid or the rows,
+    /// only what's on screen built; a word when it's empty or can't be read; the address
+    /// box over it while typing.
     fn page<'a>(&'a self, id: window::Id, w: &'a Win) -> Element<'a, Message> {
         let c = self.colours;
         // Nothing to show: the dino, or for an error the alert circle (`mp_ui::empty`,
@@ -1167,8 +1178,12 @@ impl Files {
         let inside = column![self.top(id, w), inside];
         // A drag would land in the shown folder itself: the whole box is outlined.
         let whole = w.drag.as_ref().is_some_and(|d| d.over.as_ref() == Some(&Spot::Folder(w.folder.clone())));
-        let outline = container(inside).width(Length::Fill).height(Length::Fill).style(move |_| container::Style { border: iced::Border { radius: SECTION_CORNER.into(), ..landing(whole, c) }, ..Default::default() });
-        card::section(container(outline), &c).width(Length::Fill).height(Length::Fill).into()
+        let outline = container(inside).width(Length::Fill).height(Length::Fill).style(move |_| container::Style { border: iced::Border { radius: card::PAGE_CORNER.into(), ..landing(whole, c) }, ..Default::default() });
+        let mut layers = stack![outline];
+        if let Some(t) = &w.address {
+            layers = layers.push(self.address_box(id, w, t));
+        }
+        card::page(container(layers), &c).width(Length::Fill).height(Length::Fill).into()
     }
 
     /// The folder in this window's list a drag would land on, by name.
@@ -1196,19 +1211,6 @@ impl Files {
         if !self.cut.is_empty() && self.cut.contains(&w.folder.join(&e.os)) { FADED } else { 1.0 }
     }
 
-    /// A face: Search's `hover`, or `wash` when picked; outlined where a drag would land.
-    fn face<'a>(&self, picked: bool, hover: bool, target: bool, inside: impl Into<Element<'a, Message>>) -> container::Container<'a, Message> {
-        let c = self.colours;
-        let back = if picked {
-            Some(c.secondary_container)
-        } else if hover {
-            Some(mix(c.surface_container, c.on_surface, HOVER))
-        } else {
-            None
-        };
-        container(inside).style(move |_| container::Style { background: back.map(Into::into), border: landing(target, c), ..Default::default() })
-    }
-
     fn cell<'a>(&'a self, id: window::Id, at: usize, inside: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
         mouse_area(inside).on_press(Message::Pick(id, at)).on_double_click(Message::Open(id, at)).on_right_press(Message::Right(id, Some(at))).on_enter(Message::Hover(id, Some(at))).on_exit(Message::Hover(id, None)).into()
     }
@@ -1221,28 +1223,43 @@ impl Files {
         })
     }
 
-    /// GNOME's grid of `n` things, only the lines in sight built: each thing's kind,
-    /// name, whether it's picked, its picture's opacity and whether a drag lands on it.
+    /// The grid of `n` things, only the lines in sight built: each thing's kind, name,
+    /// whether it's picked, its picture's opacity and whether a drag lands on it.
     pub(crate) fn grid<'a>(&'a self, id: window::Id, w: &'a Win, n: usize, thing: impl Fn(usize) -> (Kind, String, bool, f32, bool) + 'a) -> Element<'a, Message> {
-        let c = self.colours;
-        let side = GRID[self.grid_zoom];
-        let (columns, cell_w, line) = grid_cells(w.area.width, side);
+        let (columns, cell_w, line) = grid_cells(w.area.width, GRID[self.grid_zoom]);
+        let size = Size::new(cell_w - SPACE_50, line - SPACE_50);
         self.long(id, w, n.div_ceil(columns), line, move |l| {
-            let cells = (l * columns..((l + 1) * columns).min(n)).map(|at| {
-                let (kind, name, picked, opacity, target) = thing(at);
-                let colour = c.on_surface;
-                let picture = image(self.pictures.kinds[kind as usize].get(picked)).width(side as f32).height(side as f32).opacity(opacity);
-                let name = container(text(name).size(SMALL).line_height(LINE_TIGHT).color(colour).align_x(Alignment::Center).wrapping(text::Wrapping::WordOrGlyph))
-                    .width(Length::Fill)
-                    .height(3.0 * SMALL * LINE_TIGHT)
-                    .clip(true)
-                    .align_x(Alignment::Center);
-                let inside = column![picture, name].spacing(SPACE_50).align_x(Alignment::Center).padding(SPACE_100);
-                let face = self.face(picked, w.hover == Some(at), target, inside).width(cell_w - SPACE_50).height(line - SPACE_50);
-                self.cell(id, at, face)
-            });
+            let cells = (l * columns..((l + 1) * columns).min(n)).map(|at| self.cell(id, at, self.grid_thing(thing(at), w.hover == Some(at), 1.0, size)));
             row(cells).spacing(SPACE_50).padding([0.0, SPACE_50]).height(line).into()
         })
+    }
+
+    /// One grid thing in a `size` cell, `seen` its strength (a drag's copy). Finder's icon
+    /// view (Apple Look step 12, his picks 2026-12-09; GNOME's cells before): the picture on
+    /// a patch only while picked (`rail::patch`) or `pointed` at (Fills Tertiary, the list
+    /// rows' pointer patch), outlined where a drag would land; the name under it in Callout
+    /// (Finder's 12), at most `GRID_LINES` lines, on an accent pill with `on_primary` words
+    /// while picked. Apple's kit has no icon view: `GRID_PATCH`, `GRID_GAP` and
+    /// `GRID_NAME_ROOM` are ours.
+    pub(crate) fn grid_thing<'a>(&self, (kind, name, picked, opacity, target): (Kind, String, bool, f32, bool), pointed: bool, seen: f32, size: Size) -> Element<'a, Message> {
+        let c = self.colours;
+        let side = GRID[self.grid_zoom] as f32;
+        let role = apple::CALLOUT;
+        let picture = image(self.pictures.kinds[kind as usize].get(picked)).width(side).height(side).opacity(opacity * seen);
+        let patch = if picked {
+            Some(rail::patch(&c))
+        } else if pointed {
+            Some(c.grey(colours::apple::FILL_TERTIARY))
+        } else {
+            None
+        };
+        let edge = iced::Border { radius: rail::CORNER.into(), ..landing(target, c) };
+        let picture = container(picture).padding(GRID_PATCH).style(move |_| container::Style { background: patch.map(Into::into), border: edge, ..Default::default() });
+        let (ink, pill) = if picked { (c.on_primary, Some(c.primary)) } else { (c.grey(colours::apple::LABEL), None) };
+        let words = text(name).size(role.size).line_height(Pixels(role.line)).font(role.font()).color(ink.scale_alpha(seen)).align_x(Alignment::Center).wrapping(text::Wrapping::WordOrGlyph);
+        let words = container(words).padding(GRID_NAME_ROOM).style(move |_| container::Style { background: pill.map(Into::into), border: border::rounded(TABLE_CORNER), ..Default::default() });
+        let name = container(words).width(Length::Fill).height(GRID_LINES * role.line + 2.0 * GRID_NAME_ROOM[0]).clip(true).align_x(Alignment::Center);
+        container(column![picture, name].spacing(GRID_GAP).align_x(Alignment::Center).padding(SPACE_50)).width(size.width).height(size.height).into()
     }
 
     fn rows_view<'a>(&'a self, id: window::Id, w: &'a Win) -> Element<'a, Message> {
@@ -1336,12 +1353,15 @@ pub(crate) struct Table {
 }
 
 /// Columns, each cell's width and a line's height for a grid `width` wide: as many
-/// cells as fit at their least width, stretched to fill the line (GTK's grid view).
+/// cells as fit at their least width, stretched to fill the line (GTK's grid view); a
+/// line holds the picture on its patch, the gap and the name's lines, `SPACE_50` round
+/// them and under the cell.
 fn grid_cells(width: f32, side: u32) -> (usize, f32, f32) {
     let least = (side as f32 + 48.0).max(112.0);
     let room = (width - 2.0 * SPACE_50).max(least);
     let columns = ((room / least).floor() as usize).max(1);
-    let line = side as f32 + 3.0 * SMALL * LINE_TIGHT + SPACE_50 + 2.0 * SPACE_100 + SPACE_50;
+    let name = GRID_LINES * apple::CALLOUT.line + 2.0 * GRID_NAME_ROOM[0];
+    let line = side as f32 + 2.0 * GRID_PATCH + GRID_GAP + name + 3.0 * SPACE_50;
     (columns, room / columns as f32, line)
 }
 

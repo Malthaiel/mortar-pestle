@@ -456,10 +456,12 @@ impl Hours {
     }
 
     /// An event's block, its name and times on it as they fit: two lines, else one. The
-    /// event happening now (`line` crosses it) is Material's progress bar (`progress`), its
-    /// words in the wider part, cut to it, in that part's ink: they never cross the gap (his
-    /// call 2026-12-05, Material Look chat 23: the name split in two inks was offered once
-    /// the painter's text clip cut letters, and he kept one side).
+    /// event happening now (`line` crosses it) is the progress bar (`progress`, Apple's since
+    /// Apple Look step 12: the part done `primary` over the faint track), its words in the
+    /// wider part, cut to it, in that part's ink: `on_primary` on the part done, Apple's
+    /// label grey on the track (his call 2026-12-05, Material Look chat 23: the name split
+    /// in two inks was offered once the painter's text clip cut letters, and he kept one
+    /// side).
     fn block(&self, renderer: &mut Renderer, r: Rectangle, named: Option<(&str, u32, u32)>, radius: border::Radius, line: Option<Rectangle>) {
         let c = self.colours;
         let face = |renderer: &mut Renderer, bounds: Rectangle, radius: border::Radius, colour| renderer.fill_quad(renderer::Quad { bounds, border: iced::Border { radius, ..Default::default() }, ..Default::default() }, colour);
@@ -471,7 +473,7 @@ impl Hours {
             }
             Some(p) => {
                 mp_ui::progress::draw(renderer, p, &c);
-                [p.done.map(|d| (d.0, c.on_primary)), p.rest.map(|t| (t.0, c.on_secondary_container))].into_iter().flatten().max_by(|a, b| a.0.width.total_cmp(&b.0.width)).into_iter().collect()
+                [p.done.map(|d| (d.0, c.on_primary)), p.rest.map(|t| (t.0, c.grey(mp_ui::colours::apple::LABEL)))].into_iter().flatten().max_by(|a, b| a.0.width.total_cmp(&b.0.width)).into_iter().collect()
             }
         };
         let Some((name, start, end)) = named else { return };
@@ -653,9 +655,9 @@ impl Widget<Act, Theme, Renderer> for Hours {
     }
 }
 
-/// The event happening now drawn as Material's progress bar (`mp_ui::progress`, his pick
+/// The event happening now drawn as the progress bar (`mp_ui::progress`, his pick
 /// 2026-12-05 off a compare page, over a line split round the event: a short one had no
-/// room) in its block's shape. How much is done is read off where `line` crosses the block
+/// room; Apple's since Apple Look step 12) in its block's shape. How much is done is read off where `line` crosses the block
 /// (a block's height is its minutes), so a block laid narrow or still being dragged fills
 /// the same.
 fn progress(r: Rectangle, radius: border::Radius, l: Rectangle) -> Option<mp_ui::progress::Parts> {
@@ -790,14 +792,16 @@ mod tests {
         assert!(progress(r, round, line(300.0)).is_none(), "an event not happening now is a plain block");
         let half = progress(r, round, line(144.0)).expect("half way through");
         let (done, rest) = (half.done.unwrap(), half.rest.unwrap());
-        assert_eq!((done.0.x, done.0.width), (10.0, 98.0));
-        assert_eq!((rest.0.x, rest.0.width), (112.0, 98.0), "GAP between the parts");
-        assert_eq!((done.1.top_left, done.1.top_right), (BLOCK, mp_ui::slider::INSIDE));
-        assert_eq!((rest.1.bottom_left, rest.1.bottom_right), (mp_ui::slider::INSIDE, BLOCK));
-        assert_eq!(half.stop.map(|s| s.x + s.width), Some(210.0 - mp_ui::progress::STOP));
+        assert_eq!((done.0.x, done.0.width), (10.0, 100.0));
+        assert_eq!((rest.0.x, rest.0.width), (110.0, 100.0), "the parts meet with no gap");
+        assert_eq!(half.track.0, r, "the track is the whole block");
+        assert_eq!((done.1.top_left, done.1.top_right), (BLOCK, BLOCK), "the part done keeps the block's corners");
+        assert_eq!((rest.1.bottom_left, rest.1.bottom_right), (BLOCK, BLOCK));
         let short = Rectangle::new(Point::new(10.0, 100.0), Size::new(200.0, HOUR / 4.0));
         assert!(progress(short, round, line(104.0)).is_some_and(|p| p.done.is_some() && p.rest.is_some()), "a 15-minute event fills too");
-        assert!(progress(r, round, line(100.5)).is_some_and(|p| p.done.is_none()), "just started: nothing done yet");
+        // No gap hides a sliver any more: half a minute in already shows a dot of the part done.
+        assert!(progress(r, round, line(100.0)).is_some_and(|p| p.done.is_none()), "just started: nothing done yet");
+        assert!(progress(r, round, line(100.5)).is_some_and(|p| p.done.is_some_and(|d| d.0.width == 1.0)));
     }
 
     const MON: Day = (2026, 10, 23);
