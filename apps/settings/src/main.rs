@@ -108,10 +108,10 @@ const PICKS: [&str; 3] = [region::CLOCK, region::TEMPERATURE, region::DATA_SIZE]
 /// The window as Search's (Apple Look step 4, his picks 2026-12-09): the side list 200
 /// wide (Apple's `Views/Windows/Window/With Sidebar`) bare on the frame, the page on its
 /// own card beside it (his ask on seeing Apple's plain window: "contained within its own
-/// box like the search browser"), `SIDE_PAD` round and between; the page 20 in
+/// box like the search browser"), `drawer::PAD` round and `SECTION_GAP` between (his
+/// boxes rule); the page 20 in
 /// (`Lists/Forms/Example`'s margins).
 const SIDE: f32 = 200.0;
-const SIDE_PAD: f32 = 8.0;
 /// Search's page card: its corner and its edge's strength.
 const CARD_CORNER: f32 = 16.0;
 const CARD_EDGE: f32 = 0.08;
@@ -771,7 +771,8 @@ impl Settings {
             ..Default::default()
         });
         let side = container(self.side()).width(SIDE).height(Length::Fill);
-        let both: Element<'_, Message> = container(row![side, page].spacing(SIDE_PAD).height(Length::Fill)).padding(SIDE_PAD).into();
+        // His boxes rule (2026-12-07): the side panel's gap from the window's edge, `SECTION_GAP` between.
+        let both: Element<'_, Message> = container(row![side, page].spacing(mp_ui::style::SECTION_GAP).height(Length::Fill)).padding(mp_ui::drawer::PAD).into();
         match self.asking_card() {
             Some(card) => stack![both, ask::over(card, Message::CancelAsk, &c)].into(),
             None => both,
