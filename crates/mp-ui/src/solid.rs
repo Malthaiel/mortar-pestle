@@ -199,80 +199,6 @@ impl Prism {
     }
 }
 
-/// Spots a dot takes across and down in `toon`: 3 x 3, its edges and tone lines smooth.
-const SAMPLES: usize = 3;
-
-/// A model of triangles (the revolver), each a group's (`tones` row), painted flat, Zdog's
-/// look kept but its order not: a turned model's faces cross, so each spot takes the nearest
-/// triangle (a depth buffer). Its tone is the band the light there falls in (over `bands[0]`
-/// the row's first, over `bands[1]` its second, else its third), the light blended across
-/// the triangle from its corners' (the test page's smooth bands, his pick 2026-12-08).
-/// `SAMPLES` x `SAMPLES` spots a dot, averaged, laid over `px`.
-pub fn toon(px: &mut Pixmap, pose: &Pose, tris: impl Iterator<Item = ([V; 3], [f32; 3], usize)>, tones: &[[Color; 3]], bands: [f32; 2]) {
-    let (w, h) = (px.width() as usize, px.height() as usize);
-    let (sw, sh, k) = (w * SAMPLES, h * SAMPLES, SAMPLES as f32);
-    let mut depth = vec![f32::NEG_INFINITY; sw * sh];
-    let mut tone = vec![u8::MAX; sw * sh];
-    for (v, light, row) in tris {
-        let p = v.map(|v| {
-            let (x, y) = pose.at(v);
-            (x * k, y * k, pose.turn(v)[2])
-        });
-        let area = (p[1].0 - p[0].0) * (p[2].1 - p[0].1) - (p[1].1 - p[0].1) * (p[2].0 - p[0].0);
-        if area.abs() < 1e-6 {
-            continue;
-        }
-        let span = |f: fn(&(f32, f32, f32)) -> f32, most: usize| {
-            let (lo, hi) = p.iter().map(f).fold((f32::MAX, f32::MIN), |(lo, hi), v| (lo.min(v), hi.max(v)));
-            ((lo.floor().max(0.0) as usize).min(most), (hi.ceil().max(0.0) as usize).min(most))
-        };
-        let ((x0, x1), (y0, y1)) = (span(|q| q.0, sw), span(|q| q.1, sh));
-        for y in y0..y1 {
-            let gy = y as f32 + 0.5;
-            for x in x0..x1 {
-                let gx = x as f32 + 0.5;
-                // Each corner's share of the spot: the triangle the spot makes with the other two.
-                let a = ((p[1].0 - gx) * (p[2].1 - gy) - (p[1].1 - gy) * (p[2].0 - gx)) / area;
-                let b = ((p[2].0 - gx) * (p[0].1 - gy) - (p[2].1 - gy) * (p[0].0 - gx)) / area;
-                let c = 1.0 - a - b;
-                let i = y * sw + x;
-                let z = a * p[0].2 + b * p[1].2 + c * p[2].2;
-                if a < 0.0 || b < 0.0 || c < 0.0 || z <= depth[i] {
-                    continue;
-                }
-                depth[i] = z;
-                let d = a * light[0] + b * light[1] + c * light[2];
-                tone[i] = (row * 3
-                    + if d > bands[0] {
-                        0
-                    } else if d > bands[1] {
-                        1
-                    } else {
-                        2
-                    }) as u8;
-            }
-        }
-    }
-    let palette: Vec<[f32; 4]> = tones.iter().flatten().map(|c| [c.r * c.a, c.g * c.a, c.b * c.a, c.a].map(|v| v * 255.0)).collect();
-    for (j, out) in px.pixels_mut().iter_mut().enumerate() {
-        let (x, y) = (j % w * SAMPLES, j / w * SAMPLES);
-        let mut sum = [0.0f32; 4];
-        for i in (y..y + SAMPLES).flat_map(|y| (x..x + SAMPLES).map(move |x| y * sw + x)) {
-            if let Some(c) = palette.get(tone[i] as usize) {
-                sum = [0, 1, 2, 3].map(|n| sum[n] + c[n]);
-            }
-        }
-        if sum[3] > 0.0 {
-            // Over what is there: what shows of it through the model's see-through edge.
-            let keep = 1.0 - sum[3] / (255.0 * (SAMPLES * SAMPLES) as f32);
-            let [r, g, b, a] = [sum[0], sum[1], sum[2], sum[3]].map(|v| v / (SAMPLES * SAMPLES) as f32);
-            let mix = |v: f32, under: u8| (v + under as f32 * keep).round().min(255.0) as u8;
-            let a = mix(a, out.alpha());
-            *out = tiny_skia::PremultipliedColorU8::from_rgba(mix(r, out.red()).min(a), mix(g, out.green()).min(a), mix(b, out.blue()).min(a), a).unwrap_or(*out);
-        }
-    }
-}
-
 pub fn path<'p>(polys: impl IntoIterator<Item = &'p [P]>) -> Option<tiny_skia::Path> {
     let mut b = PathBuilder::new();
     for poly in polys {
@@ -350,7 +276,7 @@ pub fn cut(px: &mut Pixmap, mut faces: Vec<Vec<P>>, mut holes: Vec<Vec<P>>, colo
 }
 
 /// Faces of one colour in one fill, a hairline of `rim` round them: a part lying over
-/// another of its colour, cut from it (the camera's flash parts, the revolver's plate).
+/// another of its colour, cut from it (the camera's flash parts).
 pub fn rimmed(px: &mut Pixmap, faces: Vec<Vec<P>>, colour: Color, rim: Color) {
     if let Some(path) = path(faces.iter().map(Vec::as_slice)) {
         let mut paint = Paint { anti_alias: true, ..Paint::default() };

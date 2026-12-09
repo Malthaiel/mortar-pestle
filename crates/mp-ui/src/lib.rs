@@ -43,7 +43,6 @@ pub mod portal;
 pub mod press;
 pub mod progress;
 pub mod rail;
-pub mod revolver;
 pub mod scroll;
 pub mod seam;
 pub mod search;

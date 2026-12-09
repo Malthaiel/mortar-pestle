@@ -11,33 +11,28 @@
 //! Angles: 0 at 3 o'clock, clockwise (the screen's y runs down). The edge is drawn as paths
 //! on a canvas, so it stays sharp at any size and turn; the cylinder as a dot picture by
 //! `solid`, the corner camera's 3D kit, the one painter it keeps for the reload play.
+//! The play is shelved (his call 2026-12-08, "wait 5-6 months for ai to advance"): the
+//! gun, its bake and its painter are saved at commit `a92a297` (`git show a92a297`), and
+//! the middle dots are only drawn until it comes back.
 //! Colours are Google's Wear OS roles (his ask 2026-12-08, androidx wear material3
 //! tokens): tracks and chambers Wear's `SurfaceContainer` (our nearest
 //! `surface_container_highest`), filled parts and every icon `primary`, words `on_surface`;
 //! a tool switched on `primary` with an `on_primary` icon, one out of reach
 //! `Colours::greyed`. The cylinder is the camera's body, `primary`, its dots `on_primary`
 //! (his ask 2026-12-08: "make the cartrage pink accent color like the camera").
-//!
-//! The middle dots are a button: the reload play (Revolver Face step 2: the gun,
-//! `revolver`, fades in round the wheel, holds, fades out, the edge arcs fading the other
-//! way). The gun reaches past the face, so it is drawn on an overlay over the window,
-//! the column's width, taking no pointer; while it shows, that overlay paints the cylinder
-//! too, through the same `paint`, on the same whole dots.
 
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::colours::Colours;
 use crate::icon::{Outline, outline};
-use crate::motion::{EFFECTS, EFFECTS_SLOW, SPATIAL, Tween};
+use crate::motion::{EFFECTS, SPATIAL, Tween};
 use crate::paint::mix;
-use crate::revolver;
 use crate::scroll;
-use crate::solid::{self, P, Pose};
+use crate::solid::{self, P};
 use crate::style::{HOVER, LINE_TIGHT, PRESS};
 use crate::words;
 use iced::advanced::graphics::geometry::Renderer as _;
 use iced::advanced::layout::{self, Layout};
-use iced::advanced::overlay;
 use iced::advanced::text::{Alignment, LineHeight, Shaping};
 use iced::advanced::widget::{Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
@@ -97,10 +92,6 @@ const GROWN: f32 = 122.75 / 88.0;
 const DIP: f32 = 142.0 / 88.0;
 const DOT: f32 = 7.0 / 88.0;
 const DOT_STEP: f32 = 23.0 / 88.0;
-/// The middle's button, and the gun's recoil plate over it, round to a chamber's radius.
-const PLATE: f32 = 1.0;
-/// The play (step 2): from the click till the gun fades out again.
-const HOLD: std::time::Duration = std::time::Duration::from_secs(2);
 /// The cylinder's outline to the edge arcs' inner edge, at a bump (face dots): the old
 /// spots' gap to the arcs.
 const GAP: f32 = 39.0;
@@ -236,17 +227,6 @@ struct State {
     picture: Option<Arc<[u32]>>,
     drawn: u64,
     icons: Vec<((usize, u32, [u8; 4]), Pixmap)>,
-    /// The middle dots' hover / press layer, and the dots pressed.
-    dots: Tween,
-    held_dots: bool,
-    /// The play from its start, and the gun's fade (0 gone, 1 shown).
-    play: Option<Instant>,
-    fade: Tween,
-    /// The gun's dot picture where it goes on the window, and its key; the gun alone, kept
-    /// painted while its place and size hold, and its key. Both let go when the play ends.
-    gun: Option<(Rectangle, Arc<[u32]>)>,
-    gun_drawn: u64,
-    body: Option<(u64, Pixmap)>,
 }
 
 /// The edge arc at `q` (face dots from the middle), the edge turned `rot`, the cylinder
@@ -385,17 +365,18 @@ impl<M> Face<M> {
         }
     }
 
-    /// The cylinder: its six-bump body, the chambers with their tools' icons and hover
-    /// layers, the middle dots on their hover layer; drawn in the face's units (its middle
-    /// at 0, `E` to its edge) through `at`, `s` dots a unit. The one painter of the
-    /// cylinder, the face's own picture and the gun's alike.
-    fn paint(&self, px: &mut Pixmap, st: &mut State, ring: f32, at: Transform, s: f32) {
+    /// The cylinder `w` square: its six-bump body, the chambers with their tools' icons and
+    /// hover layers, the three dots; as the window's dots.
+    fn paint(&self, st: &mut State, ring: f32, w: u32) -> Arc<[u32]> {
+        let Some(mut px) = Pixmap::new(w, w) else { return Arc::from(Vec::new()) };
         let (c, now) = (&self.c, st.now);
+        let s = w as f32 / (2.0 * E);
+        let o: P = (w as f32 / 2.0, w as f32 / 2.0);
         let turn = cyl(ring);
-        let body: Vec<P> = (0..720).map(|k| k as f32 * 0.5).map(|a| out(Point::ORIGIN, reach(a - turn, 0.0), a)).map(|p| (p.x, p.y)).collect();
-        solid::fill(px, [body.as_slice()], c.primary, at);
+        let body: Vec<P> = (0..720).map(|k| k as f32 * 0.5).map(|a| out(Point::new(o.0, o.1), reach(a - turn, 0.0) * s, a)).map(|p| (p.x, p.y)).collect();
+        solid::fill(&mut px, [body.as_slice()], c.primary, Transform::identity());
         for (a, tools) in chambers(self.tools.len(), ring) {
-            let m = out(Point::ORIGIN, RING * CR, a);
+            let m = out(Point::new(o.0, o.1), RING * CR * s, a);
             let face = match tools.as_slice() {
                 [] => c.surface_container_low,
                 ts => ts.iter().fold(Color::TRANSPARENT, |acc, &(i, k)| {
@@ -405,78 +386,27 @@ impl<M> Face<M> {
                     Color { r: acc.r + f.r * k, g: acc.g + f.g * k, b: acc.b + f.b * k, a: acc.a + f.a * k }
                 }),
             };
-            solid::fill(px, [solid::circle((m.x, m.y), CR).as_slice()], face, at);
+            solid::fill(&mut px, [solid::circle((m.x, m.y), CR * s).as_slice()], face, Transform::identity());
             for &(i, k) in &tools {
                 let ink = ICON_REST * CR * s * k;
                 if ink >= 1.0 {
                     let (_, colour) = self.colours(i);
                     if let Some((pm, shift)) = icon_picture(&mut st.icons, self.tools[i].mark, ink, colour) {
-                        solid::picture(px, &pm, at, (m.x + shift.0 / s, m.y + shift.1 / s), s, 0.0, 1.0);
+                        solid::picture(&mut px, &pm, Transform::identity(), (m.x + shift.0, m.y + shift.1), 1.0, 0.0, 1.0);
                     }
                 }
             }
         }
-        let layer = st.dots.value(now);
-        if layer > 0.0 {
-            solid::fill(px, [solid::circle((0.0, 0.0), PLATE * CR).as_slice()], mix(c.primary, c.on_primary, layer), at);
-        }
         for k in [-1.0, 0.0, 1.0] {
-            solid::fill(px, [solid::circle((k * DOT_STEP * CR, 0.0), DOT * CR).as_slice()], c.on_primary, at);
+            solid::fill(&mut px, [solid::circle((o.0 + k * DOT_STEP * CR * s, o.1), DOT * CR * s).as_slice()], c.on_primary, Transform::identity());
         }
-    }
-
-    /// The cylinder `w` square, as the window's dots.
-    fn picture(&self, st: &mut State, ring: f32, w: u32) -> Arc<[u32]> {
-        let Some(mut px) = Pixmap::new(w, w) else { return Arc::from(Vec::new()) };
-        let (s, half) = (w as f32 / (2.0 * E), w as f32 / 2.0);
-        self.paint(&mut px, st, ring, Transform::from_row(s, 0.0, 0.0, s, half, half), s);
         solid::pixels(&px)
     }
 
-    /// The gun round the cylinder, the face at `b`, as far as `area` (the window) lets it
-    /// go, the column's width: where it goes on the window (whole dots) and its dots;
-    /// painted again only when it changed.
-    fn gun(&self, st: &mut State, b: Rectangle, area: Rectangle) -> Option<(Rectangle, Arc<[u32]>)> {
-        let w = b.width.round().max(1.0);
-        let (fx, fy) = (b.x.round(), b.y.round());
-        let s = w / (2.0 * E);
-        // A mm of the gun: the wheel's bumps reach the model's cylinder's round.
-        let k = s * (RING + GROWN) * CR / revolver::radius();
-        let middle = (fx + w / 2.0, fy + w / 2.0);
-        let [_, t, _, bottom] = revolver::room(&Pose::new(revolver::sights(), k, middle));
-        let (l, r) = (fx, fx + w);
-        let t = t.min(fy).max(area.y).floor();
-        let bottom = bottom.max(fy + w).min(area.y + area.height).ceil();
-        let at = Rectangle::new(Point::new(l, t), Size::new(r - l, (bottom - t).max(1.0)));
-        let fade = st.fade.value(st.now);
-        let c = &self.c;
-        let o = (middle.0 - l, middle.1 - t);
-        let pose = Pose::new(revolver::sights(), k, o);
-        // The gun alone, painted only when its place, size or colours change (a paint takes
-        // ~17 ms at the browser's column, too long for every picture of the fade).
-        let tones = [c.on_primary_container, c.primary, c.inverse_primary, c.primary_container, c.on_primary, c.on_primary_fixed].map(|c| c.into_rgba8());
-        let body = solid::hash((tones, [at.width, at.height, k, o.0, o.1].map(f32::to_bits)));
-        if st.body.as_ref().is_none_or(|(key, _)| *key != body) {
-            st.body = revolver::paint(&pose, (at.width as u32, at.height as u32), c).map(|px| (body, px));
-        }
-        let key = solid::hash((st.drawn, body, fade.to_bits(), [at.x, at.y].map(f32::to_bits)));
-        if key != st.gun_drawn || st.gun.is_none() {
-            let mut px = Pixmap::new(at.width as u32, at.height as u32)?;
-            let ring = st.ring.value(st.now);
-            let plate = PLATE * revolver::radius() / (RING + GROWN);
-            let (_, gun) = st.body.take()?;
-            revolver::draw(&mut px, &gun, &pose, fade, c, plate, |px| self.paint(px, st, ring, Transform::from_row(s, 0.0, 0.0, s, o.0, o.1), s));
-            st.body = Some((body, gun));
-            st.gun_drawn = key;
-            st.gun = Some((at, solid::pixels(&px)));
-        }
-        st.gun.clone()
-    }
-
     /// An edge arc (`EDGES[n]`) at size `k` (1 at rest), the whole edge turned `turn`, the
-    /// cylinder `cyl`, `seen` of it shown: its icon, then its words, then its track and share, laid along the
+    /// cylinder `cyl`: its icon, then its words, then its track and share, laid along the
     /// cylinder's outline pushed out (the outer edge where it stands at rest).
-    fn edge(&self, f: &mut Frame, o: Point, s: f32, n: usize, k: f32, (turn, cyl, seen): (f32, f32, f32)) {
+    fn edge(&self, f: &mut Frame, o: Point, s: f32, n: usize, k: f32, (turn, cyl): (f32, f32)) {
         let (far, free, way) = EDGES[n];
         let (far, free) = (far + turn, free + turn);
         let g = &self.gauges[n];
@@ -487,8 +417,6 @@ impl<M> Face<M> {
                 (face, ink, ink)
             }
         };
-        // Faded out while the gun shows.
-        let (face, ink, pic, fill) = (face.scale_alpha(seen), ink.scale_alpha(seen), pic.scale_alpha(seen), self.c.primary.scale_alpha(seen));
         let w = WIDE * k;
         let d = GAP + WIDE - w / 2.0;
         // A part read along the outline turns with it, upright for the reading way.
@@ -515,7 +443,7 @@ impl<M> Face<M> {
         let line = Stroke::default().with_width(w * s).with_line_cap(LineCap::Round);
         f.stroke(&wave(o, s, d, cyl, p0, p1), line.with_color(face));
         if let Some(v) = g.share {
-            f.stroke(&wave(o, s, d, cyl, p0, p0 + (p1 - p0) * v.clamp(0.01, 1.0)), line.with_color(fill));
+            f.stroke(&wave(o, s, d, cyl, p0, p0 + (p1 - p0) * v.clamp(0.01, 1.0)), line.with_color(self.c.primary));
         }
     }
 }
@@ -569,13 +497,6 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Face<M> {
             picture: None,
             drawn: 0,
             icons: Vec::new(),
-            dots: rest,
-            held_dots: false,
-            play: None,
-            fade: Tween::new(0.0, EFFECTS_SLOW),
-            gun: None,
-            gun_drawn: 0,
-            body: None,
         })
     }
 
@@ -599,26 +520,19 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Face<M> {
         let now = s.now;
         let scale = b.width / (2.0 * E);
         let from_middle = cursor.position_in(b).map(|p| Vector::new(p.x - b.width / 2.0, p.y - b.height / 2.0));
-        let at = from_middle.map(|v| v * (1.0 / scale));
+        let dots = from_middle.map(|v| v * (1.0 / scale));
         let ring = s.ring.value(now);
         let rot = ring * EDGE_STEP + s.turn.value(now);
-        // Only a tool in reach takes the pointer, and none while the gun shows.
-        let place = from_middle.filter(|_| s.play.is_none()).and_then(|v| self.under(ring, v, scale)).filter(|i| self.tools[*i].on.is_some());
-        let dots = at.is_some_and(on_dots);
+        // Only a tool in reach takes the pointer.
+        let place = from_middle.and_then(|v| self.under(ring, v, scale)).filter(|i| self.tools[*i].on.is_some());
         let n = self.tools.len();
         match event {
-            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) if place.is_some() || dots => {
-                (s.held, s.held_dots) = (place, place.is_none());
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) if place.is_some() => {
+                s.held = place;
                 shell.capture_event();
             }
-            // A tool runs on its release over it (Material's buttons); the dots (re)start
-            // the play.
+            // A tool runs on its release over it (Material's buttons).
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
-                if std::mem::take(&mut s.held_dots) && dots {
-                    s.play = Some(now);
-                    s.fade.go(1.0, now);
-                    shell.capture_event();
-                }
                 if let Some(on) = s.held.take().filter(|i| place == Some(*i)).and_then(|i| self.tools[i].on.clone()) {
                     shell.publish(on);
                     shell.capture_event();
@@ -633,10 +547,10 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Face<M> {
             }
             // Over the edge band only the edge turns; elsewhere the cylinder a chamber a
             // notch (the edge turning along), running none.
-            Event::Mouse(mouse::Event::WheelScrolled { delta }) if at.is_some() => {
+            Event::Mouse(mouse::Event::WheelScrolled { delta }) if dots.is_some() => {
                 let steps = scroll::steps(&mut s.carry, *delta) as f32;
                 if steps != 0.0 {
-                    if at.is_some_and(|q| in_band(q, cyl(ring))) {
+                    if dots.is_some_and(|q| in_band(q, cyl(ring))) {
                         s.turn_aim -= EDGE_STEP * steps;
                         s.turn.go(s.turn_aim, now);
                     } else if n > 0 {
@@ -650,7 +564,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Face<M> {
         }
         // The arc under the pointer, read every frame: the wheel turns the edge under a still
         // pointer, and the arc it brings there grows too (his ask 2026-12-08).
-        s.cand = at.and_then(|q| edge_at(q, rot, cyl(ring)));
+        s.cand = dots.and_then(|q| edge_at(q, rot, cyl(ring)));
         // Speed only starts a grow; a grown arc stays while the pointer is on it (his ask).
         let still = s.last.is_none_or(|(_, t)| now.saturating_duration_since(t) >= STILL);
         let hot = s.cand.filter(|c| s.hot == Some(*c) || s.slow || still);
@@ -672,49 +586,25 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Face<M> {
                 now,
             );
         }
-        s.dots.go(
-            if dots && s.held_dots {
-                PRESS
-            } else if dots {
-                HOVER
-            } else {
-                0.0
-            },
-            now,
-        );
-        // The play: the gun fades in, holds, fades out, and the play ends.
-        if let Some(start) = s.play
-            && now.saturating_duration_since(start) >= HOLD
-        {
-            s.fade.go(0.0, now);
-            if !s.fade.moving(now) {
-                (s.play, s.gun, s.body) = (None, None, None);
-            }
-        }
         // The cylinder's picture, painted again only when something on it changed.
         let w = b.width.round().max(1.0) as u32;
         let ring = s.ring.value(now);
         let layers: Vec<u32> = s.layers.iter().map(|l| l.value(now).to_bits()).collect();
         let tools: Vec<(usize, bool, bool)> = self.tools.iter().map(|t| (t.mark.as_ptr() as usize, t.lit, t.on.is_some())).collect();
         let c = &self.c;
-        let key = solid::hash((ring.to_bits(), s.dots.value(now).to_bits(), layers, tools, w, [c.primary, c.on_primary, c.surface_container_low, c.surface_container_highest, c.on_surface].map(|c| c.into_rgba8())));
+        let key = solid::hash((ring.to_bits(), layers, tools, w, [c.primary, c.on_primary, c.surface_container_low, c.surface_container_highest, c.on_surface].map(|c| c.into_rgba8())));
         if key != s.drawn || s.picture.is_none() {
             s.drawn = key;
-            s.picture = Some(self.picture(s, ring, w));
+            s.picture = Some(self.paint(s, ring, w));
         }
         // Nothing ticks at rest: a redraw only while a spring moves, or when a resting
-        // pointer's wait for a grow runs out, or the gun's hold.
-        if s.ring.moving(now) || s.turn.moving(now) || s.grow.iter().chain(&s.layers).chain([&s.dots, &s.fade]).any(|t| t.moving(now)) {
+        // pointer's wait for a grow runs out.
+        if s.ring.moving(now) || s.turn.moving(now) || s.grow.iter().chain(&s.layers).any(|t| t.moving(now)) {
             shell.request_redraw();
-        } else {
-            if let (Some(c), Some((_, t))) = (s.cand, s.last)
-                && s.hot != Some(c)
-            {
-                shell.request_redraw_at(t + STILL);
-            }
-            if let Some(start) = s.play {
-                shell.request_redraw_at(start + HOLD);
-            }
+        } else if let (Some(c), Some((_, t))) = (s.cand, s.last)
+            && s.hot != Some(c)
+        {
+            shell.request_redraw_at(t + STILL);
         }
     }
 
@@ -725,9 +615,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Face<M> {
         let ring = st.ring.value(now);
         let s = b.width / (2.0 * E);
         let o = Point::new(b.width / 2.0, b.height / 2.0);
-        // While the gun shows its overlay paints the cylinder (`gun`).
-        let fade = st.fade.value(now);
-        if let Some(picture) = st.picture.as_ref().filter(|_| st.play.is_none() || fade == 0.0) {
+        if let Some(picture) = &st.picture {
             let w = b.width.round().max(1.0);
             let at = Rectangle::new(Point::new(b.x.round(), b.y.round()), Size::new(w, w));
             // Its own layer: a dot picture draws under its layer's boxes.
@@ -736,10 +624,8 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Face<M> {
         let mut f = Frame::new(renderer, b.size());
         // The edge turns half a chamber's step with the cylinder, plus its own wheel turn.
         let rot = ring * EDGE_STEP + st.turn.value(now);
-        if fade < 1.0 {
-            for (n, g) in st.grow.iter().enumerate() {
-                self.edge(&mut f, o, s, n, 1.0 + GROW * g.value(now), (rot, cyl(ring), 1.0 - fade));
-            }
+        for (n, g) in st.grow.iter().enumerate() {
+            self.edge(&mut f, o, s, n, 1.0 + GROW * g.value(now), (rot, cyl(ring)));
         }
         renderer.with_translation(Vector::new(b.x, b.y), |r| r.draw_geometry(f.into_geometry()));
     }
@@ -748,43 +634,10 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Face<M> {
         let b = layout.bounds();
         let st = tree.state.downcast_ref::<State>();
         let ring = st.ring.value(st.now);
-        let scale = b.width / (2.0 * E);
-        match cursor.position_in(b).map(|p| Vector::new(p.x - b.width / 2.0, p.y - b.height / 2.0)) {
-            Some(v) if on_dots(v * (1.0 / scale)) => mouse::Interaction::Pointer,
-            Some(v) if st.play.is_none() && self.under(ring, v, scale).is_some_and(|i| self.tools[i].on.is_some()) => mouse::Interaction::Pointer,
+        match cursor.position_in(b) {
+            Some(p) if self.under(ring, Vector::new(p.x - b.width / 2.0, p.y - b.height / 2.0), b.width / (2.0 * E)).is_some_and(|i| self.tools[i].on.is_some()) => mouse::Interaction::Pointer,
             _ => mouse::Interaction::default(),
         }
-    }
-
-    /// The gun over the window while the play runs.
-    fn overlay<'b>(&'b mut self, tree: &'b mut Tree, layout: Layout<'b>, _: &Renderer, viewport: &Rectangle, translation: Vector) -> Option<overlay::Element<'b, M, Theme, Renderer>> {
-        let st = tree.state.downcast_mut::<State>();
-        st.play?;
-        let (at, picture) = self.gun(st, layout.bounds() + translation, *viewport)?;
-        Some(overlay::Element::new(Box::new(Gun { at, picture })))
-    }
-}
-
-/// `q` (face dots from the middle) on the middle dots' button.
-fn on_dots(q: Vector) -> bool {
-    q.x.hypot(q.y) <= PLATE * CR
-}
-
-/// The gun's dot picture on the window: drawn over all, taking no pointer (iced hands the
-/// pointer on to what is under an overlay that shows none).
-struct Gun {
-    at: Rectangle,
-    picture: Arc<[u32]>,
-}
-
-impl<M> overlay::Overlay<M, Theme, Renderer> for Gun {
-    fn layout(&mut self, _: &Renderer, bounds: Size) -> layout::Node {
-        layout::Node::new(bounds)
-    }
-
-    fn draw(&self, renderer: &mut Renderer, _: &Theme, _: &renderer::Style, _: Layout<'_>, _: mouse::Cursor) {
-        let at = self.at;
-        renderer.with_layer(at, |r| r.draw_pixels(at, at.width as u32, self.picture.clone()));
     }
 }
 
@@ -870,50 +723,9 @@ mod tests {
         let mut tree = Widget::<(), Theme, Renderer>::state(&face);
         let st = tree.downcast_mut::<State>();
         let w = (2.0 * E * 88.0 / CR).round() as u32;
-        let dots = face.picture(st, 0.0, w);
+        let dots = face.paint(st, 0.0, w);
         let rgba: Vec<u8> = dots.iter().flat_map(|p| p.to_be_bytes()).collect::<Vec<_>>().chunks(4).flat_map(|p| [p[1], p[2], p[3], p[0]]).collect();
         image::save_buffer(format!("{dir}/cylinder.png"), &rgba, w, w, image::ExtendedColorType::Rgba8).expect("a PNG");
-        // The gun round it, as the browser's 236 column shows it 8 under the window's top,
-        // on the window's ground (the premultiplied dots laid over it).
-        let ground = face.c.surface;
-        let save = |name: &str, dots: &[u32], w: u32, h: u32| {
-            let g = [ground.r, ground.g, ground.b].map(|v| v * 255.0);
-            let rgb: Vec<u8> = dots
-                .iter()
-                .flat_map(|p| {
-                    let [a, r, gr, b] = p.to_be_bytes();
-                    let keep = 1.0 - a as f32 / 255.0;
-                    [r as f32 + g[0] * keep, gr as f32 + g[1] * keep, b as f32 + g[2] * keep].map(|v| v.round().min(255.0) as u8)
-                })
-                .collect();
-            image::save_buffer(format!("{dir}/{name}.png"), &rgb, w, h, image::ExtendedColorType::Rgb8).expect("a PNG");
-        };
-        st.play = Some(st.now);
-        st.fade.set(1.0);
-        let b = Rectangle::new(Point::new(0.0, 8.0), Size::new(236.0, 236.0));
-        let (at, dots) = face.gun(st, b, Rectangle::new(Point::ORIGIN, Size::new(236.0, 900.0))).expect("the gun");
-        save("gun", &dots, at.width as u32, at.height as u32);
-        // The model alone, turned: its left side, and three-quarters from behind.
-        for (name, m) in [("side", solid::about([0.0, 1.0, 0.0], -std::f32::consts::FRAC_PI_2)), ("turned", solid::mul(solid::about([1.0, 0.0, 0.0], 0.35), solid::about([0.0, 1.0, 0.0], -0.9)))] {
-            let (w, h) = (900, 700);
-            let pose = Pose::new(m, 1.8, (w as f32 / 2.0 - 120.0, h as f32 / 2.0 - 60.0));
-            let px = revolver::paint(&pose, (w, h), &face.c).expect("a picture");
-            save(name, &solid::pixels(&px), w, h);
-        }
-        // The time a paint of the gun takes at the column's size, and a picture of its fade.
-        let area = Rectangle::new(Point::ORIGIN, Size::new(236.0, 900.0));
-        let timed = |f: &mut dyn FnMut(usize)| {
-            let started = std::time::Instant::now();
-            (0..20).for_each(&mut *f);
-            started.elapsed().as_secs_f64() * 1000.0 / 20.0
-        };
-        let pose = Pose::new(revolver::sights(), 3.6, (118.0, 126.0));
-        let paint = timed(&mut |_| drop(revolver::paint(&pose, (at.width as u32, at.height as u32), &face.c)));
-        let fade = timed(&mut |n| {
-            st.fade.set(1.0 - n as f32 / 100.0);
-            face.gun(st, b, area);
-        });
-        eprintln!("the gun at {} x {}: {paint:.2} ms a paint, {fade:.2} ms a picture of the fade", at.width, at.height);
     }
 
     #[test]
