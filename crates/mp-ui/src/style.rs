@@ -16,9 +16,10 @@
 use iced::Font;
 use iced::font::Weight;
 
-/// One of Material's type roles (the sheet's Type scale, Compose's `TypeScaleTokens`):
-/// its size, line height and letter spacing in pixels, and its weight. Each part takes
-/// Apple's text style in its own Apple Look step; `font()` is what it draws with. Every
+/// A text style: Apple's (`apple`, the Apple Sheet's Text styles) or one of Material's
+/// type roles (the Material Sheet's Type scale, Compose's `TypeScaleTokens`): its size,
+/// line height and letter spacing in pixels, and its weight. Each part takes Apple's
+/// text style in its own Apple Look step; `font()` is what it draws with. Every Material
 /// weight Regular since Apple Look step 2 (his pick 2026-12-09, "Regular as Apple names
 /// it"; Material's Medium roles before).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -55,6 +56,102 @@ pub const BODY_SMALL: Role = Role::new(12.0, 16.0, Weight::Normal, 0.4);
 pub const LABEL_LARGE: Role = Role::new(14.0, 20.0, Weight::Normal, 0.1);
 pub const LABEL_MEDIUM: Role = Role::new(12.0, 16.0, Weight::Normal, 0.5);
 pub const LABEL_SMALL: Role = Role::new(11.0, 16.0, Weight::Normal, 0.5);
+
+/// Apple's macOS text styles (Apple Look step 2b; the Apple Sheet's Text styles: the
+/// kit's rows and the HIG's macOS table give the same sizes and line heights), each with
+/// its emphasized twin (`_EMPHASIZED`, what `.bold()` gives the style on a Mac). Sizes
+/// and lines in pixels, as Apple's points at 1x. Their own module while Material's
+/// roles hold `BODY` / `TITLE`: a part takes these at its own Apple step, then
+/// Material's go. The weights name Apple's; `patches/iced_graphics` `to_weight` draws
+/// each at Onest's number (Regular 454, stroke-matched; the others Onest's own until
+/// matched, step 2b). No letter spacing yet: SF Pro's tracking table (the sheet's
+/// Tracking) is his call for Onest. The two captions take the HIG's weights (changed
+/// 2025-12-16; the kit has Caption 1's twin Semibold and Caption 2 Regular).
+pub mod apple {
+    use super::{Role, Weight};
+
+    pub const LARGE_TITLE: Role = Role::new(26.0, 32.0, Weight::Normal, 0.0);
+    pub const LARGE_TITLE_EMPHASIZED: Role = Role::new(26.0, 32.0, Weight::Bold, 0.0);
+    pub const TITLE_1: Role = Role::new(22.0, 26.0, Weight::Normal, 0.0);
+    pub const TITLE_1_EMPHASIZED: Role = Role::new(22.0, 26.0, Weight::Bold, 0.0);
+    pub const TITLE_2: Role = Role::new(17.0, 22.0, Weight::Normal, 0.0);
+    pub const TITLE_2_EMPHASIZED: Role = Role::new(17.0, 22.0, Weight::Bold, 0.0);
+    pub const TITLE_3: Role = Role::new(15.0, 20.0, Weight::Normal, 0.0);
+    pub const TITLE_3_EMPHASIZED: Role = Role::new(15.0, 20.0, Weight::Semibold, 0.0);
+    pub const HEADLINE: Role = Role::new(13.0, 16.0, Weight::Bold, 0.0);
+    /// Apple's Heavy is 800, iced's `ExtraBold`.
+    pub const HEADLINE_EMPHASIZED: Role = Role::new(13.0, 16.0, Weight::ExtraBold, 0.0);
+    /// The Mac's default text size (the HIG: 13, at least 10).
+    pub const BODY: Role = Role::new(13.0, 16.0, Weight::Normal, 0.0);
+    pub const BODY_EMPHASIZED: Role = Role::new(13.0, 16.0, Weight::Semibold, 0.0);
+    pub const CALLOUT: Role = Role::new(12.0, 15.0, Weight::Normal, 0.0);
+    pub const CALLOUT_EMPHASIZED: Role = Role::new(12.0, 15.0, Weight::Semibold, 0.0);
+    pub const SUBHEADLINE: Role = Role::new(11.0, 14.0, Weight::Normal, 0.0);
+    pub const SUBHEADLINE_EMPHASIZED: Role = Role::new(11.0, 14.0, Weight::Semibold, 0.0);
+    pub const FOOTNOTE: Role = Role::new(10.0, 13.0, Weight::Normal, 0.0);
+    pub const FOOTNOTE_EMPHASIZED: Role = Role::new(10.0, 13.0, Weight::Semibold, 0.0);
+    pub const CAPTION_1: Role = Role::new(10.0, 13.0, Weight::Normal, 0.0);
+    pub const CAPTION_1_EMPHASIZED: Role = Role::new(10.0, 13.0, Weight::Medium, 0.0);
+    pub const CAPTION_2: Role = Role::new(10.0, 13.0, Weight::Medium, 0.0);
+    pub const CAPTION_2_EMPHASIZED: Role = Role::new(10.0, 13.0, Weight::Semibold, 0.0);
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        /// Each style and its twin, largest first.
+        const ALL: [(Role, Role); 11] = [
+            (LARGE_TITLE, LARGE_TITLE_EMPHASIZED),
+            (TITLE_1, TITLE_1_EMPHASIZED),
+            (TITLE_2, TITLE_2_EMPHASIZED),
+            (TITLE_3, TITLE_3_EMPHASIZED),
+            (HEADLINE, HEADLINE_EMPHASIZED),
+            (BODY, BODY_EMPHASIZED),
+            (CALLOUT, CALLOUT_EMPHASIZED),
+            (SUBHEADLINE, SUBHEADLINE_EMPHASIZED),
+            (FOOTNOTE, FOOTNOTE_EMPHASIZED),
+            (CAPTION_1, CAPTION_1_EMPHASIZED),
+            (CAPTION_2, CAPTION_2_EMPHASIZED),
+        ];
+
+        /// iced's `Weight` has no order of its own: its CSS number.
+        fn number(w: Weight) -> u16 {
+            match w {
+                Weight::Thin => 100,
+                Weight::ExtraLight => 200,
+                Weight::Light => 300,
+                Weight::Normal => 400,
+                Weight::Medium => 500,
+                Weight::Semibold => 600,
+                Weight::Bold => 700,
+                Weight::ExtraBold => 800,
+                Weight::Black => 900,
+            }
+        }
+
+        #[test]
+        fn styles_match_the_apple_sheet() {
+            // The sheet's Text styles rows: size / line height.
+            let rows = ALL.map(|(r, _)| (r.size, r.line));
+            assert_eq!(rows[0], (26.0, 32.0), "Large Title");
+            assert_eq!(rows[4], (13.0, 16.0), "Headline");
+            assert_eq!(rows[5], (13.0, 16.0), "Body");
+            assert_eq!(rows[10], (10.0, 13.0), "Caption 2");
+            assert_eq!(HEADLINE.weight, Weight::Bold);
+            for (i, (r, e)) in ALL.into_iter().enumerate() {
+                assert_eq!((r.size, r.line, r.tracking), (e.size, e.line, e.tracking), "row {i}");
+                assert!(number(e.weight) > number(r.weight), "row {i}: the twin is heavier");
+                // Whole lines, so faces and lines land on whole pixels (CLAUDE.md Gotchas).
+                assert_eq!(r.line.fract(), 0.0, "row {i}");
+                // The HIG's macOS least size.
+                assert!(r.size >= 10.0, "row {i}");
+                if let Some((next, _)) = ALL.get(i + 1) {
+                    assert!(next.size <= r.size, "row {i}: largest first");
+                }
+            }
+        }
+    }
+}
 
 /// Text sizes, each its nearest Material role's (Material Look step 2's map: Noctalia's
 /// 11 / 13 / 14 / 16 / 20 before); a part drops these for its exact role in its own step.
