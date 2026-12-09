@@ -1,6 +1,6 @@
 //! The rulebook: since 2026-12-09 Apple's flat macOS 15 (Apple Look, his picks; every
 //! number in the vault's Apple Sheet, `Knowledge/Mortar & Pestle/Reference/Apple
-//! Sheet.md`), moving over part by part: the font (Onest, Regular at 454) and the motion
+//! Sheet.md`), moving over part by part: the font (Onest, at least Medium, 583) and the motion
 //! first, every app at once (step 2). A part not yet redone keeps Material 3
 //! Expressive's sizes (Material Look, 2026-11-30, the vault's Material Sheet). Before
 //! it the Search browser's look (Search Look, 2026-11-20: its colours; the corners
@@ -168,10 +168,11 @@ pub const HEADER: f32 = TITLE_LARGE.size;
 /// button, first, then his call "time and weather numbers look small compared to the
 /// icons"; 15 off the Noctalia picture before).
 pub const BAR_TEXT: Role = TITLE_MEDIUM;
-/// Regular everywhere (Apple Look step 2, his pick 2026-12-09), drawn at 454: the weight
-/// whose strokes match Apple's Regular (Apple's 9.7% of the letter size, Onest's 400
+/// Regular everywhere (Apple Look step 2, his pick 2026-12-09), drawn at 583, Medium (his
+/// call 2026-12-09, "the text is too thin": no word thinner than Medium; 454 before, the
+/// weight whose strokes match Apple's Regular: Apple's 9.7% of the letter size, Onest's 400
 /// 8.68%, 500 10.59%; the Apple Sheet's Type row). iced's weights are named steps, so
-/// `patches/iced_graphics` `to_weight` draws its `Normal` at 454; 400 is never drawn.
+/// `patches/iced_graphics` `to_weight` draws its `Normal` at 583; 400 and 454 are never drawn.
 /// Apple's heavier weights the same way (Apple Look step 2b, his pick 2026-12-09, every
 /// app at once): each Onest weight as much thicker than 454 as Apple's is than its
 /// Regular, measured on the upright of the T in the HIG's own picture of SF Pro's
@@ -313,9 +314,11 @@ pub const PANEL_PAD: f32 = 14.0;
 /// `Tokens.spacing.medium` (`modules/dashboard/Dash.qml` at `0e6da61`), his pick
 /// 2026-11-21 (8 before). The big window's too (his pick).
 pub const SECTION_GAP: f32 = SPACE_150;
-/// A section's corner: the panel's 28 less the gap from its edge (`drawer::PAD`), so the
-/// gap runs evenly round it (his even-gap rule; 20 while the edge was 8).
-pub const SECTION_CORNER: f32 = CORNER_EXTRA_LARGE - crate::drawer::PAD;
+/// A box's corner (`card::section`): Apple's Group Box's 6 (Apple Look, his pick
+/// 2026-12-09, over his even-gap rule: inside the strip's 28 panels the gap round a box's
+/// corner no longer runs even). Before: the panel's 28 less the gap from its edge
+/// (`drawer::PAD`), 12.
+pub const SECTION_CORNER: f32 = 6.0;
 /// A line round a box or a menu: Noctalia's `borderWidth`.
 pub const STROKE: f32 = 1.0;
 /// A scroll bar: Material's (Compose's `InteractiveScrollbarDefaults` at the Material

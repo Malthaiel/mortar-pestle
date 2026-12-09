@@ -273,7 +273,7 @@ fn naming<'a>(p: &'a Panel, recording: &'a Path, voices: &'a [job::Voice], all: 
         match typed {
             Some(typed) => {
                 let line = field::bare("", typed, &c).id(typing()).on_input(Msg::NameTyped).on_submit(Msg::NameDone);
-                column![top, field::boxed("Name", line, None, c.surface_container, &c)].spacing(SPACE_150).into()
+                column![top, field::boxed("Name", line, None, mp_ui::card::seen(&c), &c)].spacing(SPACE_150).into()
             }
             None => top.into(),
         }

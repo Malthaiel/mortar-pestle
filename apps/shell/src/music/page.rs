@@ -33,10 +33,11 @@ pub const COVER: f32 = crate::music::main_page::BAND - 2.0 * SPACE_150;
 /// corner (his pick "Even gap, each place", as the boxes in the drawer). The main
 /// page's cover sits a gap-3 in (`record`): square (his pick 2026-11-21, 8 while the
 /// sections were 20).
-pub const COVER_CORNER: f32 = mp_ui::style::SECTION_CORNER - SPACE_150;
-/// The wall's and an artist's tiles and the playing song's cover, a gap-2 in: 4 (12
-/// while the sections were 20).
-pub const TILE_CORNER: f32 = mp_ui::style::SECTION_CORNER - SPACE_100;
+/// Square (0) since the box's corner went to Apple's 6 (Apple Look): never under 0.
+pub const COVER_CORNER: f32 = (mp_ui::style::SECTION_CORNER - SPACE_150).max(0.0);
+/// The wall's and an artist's tiles and the playing song's cover, a gap-2 in: square (0)
+/// since the box's corner went to Apple's 6 (4 while it was 12, 12 while 20).
+pub const TILE_CORNER: f32 = (mp_ui::style::SECTION_CORNER - SPACE_100).max(0.0);
 /// The album bar's buttons (the main page's), by kind: where each was laid out is kept
 /// for its menu.
 pub const CELLS: usize = 2;

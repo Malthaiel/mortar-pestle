@@ -296,11 +296,13 @@ impl<Message> Widget<Message, Theme, Renderer> for Lyrics<'_> {
                 }
             }
         });
-        // The mask: the box's Panel over both ends, solid at the edge, clear 12% in.
+        // The mask: the box's face as it shows (`card::seen`) over both ends, solid at the
+        // edge, clear 12% in.
+        let box_face = mp_ui::card::seen(&c);
         let band = (0.12 * b.height).round();
         renderer.with_layer(cut, |renderer| {
             for (r, (edge, inner)) in [(Rectangle::new(b.position(), Size::new(b.width, band)), (1.0, 0.0)), (Rectangle::new(Point::new(b.x, b.y + b.height - band), Size::new(b.width, band)), (0.0, 1.0))] {
-                let fade = Linear::new(Radians(std::f32::consts::PI)).add_stop(0.0, c.surface_container.scale_alpha(edge)).add_stop(1.0, c.surface_container.scale_alpha(inner));
+                let fade = Linear::new(Radians(std::f32::consts::PI)).add_stop(0.0, box_face.scale_alpha(edge)).add_stop(1.0, box_face.scale_alpha(inner));
                 renderer.fill_quad(renderer::Quad { bounds: r, ..Default::default() }, Background::Gradient(fade.into()));
             }
         });

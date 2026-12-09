@@ -408,7 +408,8 @@ impl Body for Popups<'_> {
             let open = card.opened(now);
             renderer.with_layer(cut, |renderer| {
                 let quad = |b: Rectangle, radius: f32| renderer::Quad { bounds: b, border: border::rounded(radius), ..Default::default() };
-                renderer.fill_quad(quad(at, mp_ui::style::SECTION_CORNER), fade(c.surface_container, 1.0));
+                let (card_quad, face) = mp_ui::card::quad(at, alpha, c);
+                renderer.fill_quad(card_quad, face);
 
                 let spot = Rectangle { x: at.x + PAD, y: at.y + PAD, width: PICTURE, height: PICTURE };
                 picture(renderer, spot, (n.face.as_ref(), n.badge.as_ref()), n.critical, c, p, alpha, cut);

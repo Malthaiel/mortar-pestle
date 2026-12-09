@@ -1155,10 +1155,12 @@ mod tests {
         let faces = [row];
         let (track, handle) = rails(list, 1200.0, 0.0, false, [true; 2]).unwrap();
         let water = Water::new(list, [true, true], track, handle, &faces).expect("at the top the water shows");
-        // Down the corner's slant from the card's top right: the card's 12 curve is 4.97
-        // in, the row's 28 curve 31.4; the water fills between them, 4 from each.
+        // Down the corner's slant from the card's top right: the card's curve
+        // (`SECTION_CORNER`) is that x (sqrt 2 - 1) in, the row's 28 curve 31.4; the water
+        // fills between them, 4 from each.
         let slant = |d: f32| water.sd(Point::new(card.x + card.width - d / 2f32.sqrt(), card.y + d / 2f32.sqrt()));
-        assert!((slant(4.97 + 4.0)).abs() < 0.05, "4 in from the card's curve: {}", slant(8.97));
+        let card_curve = SECTION_CORNER * (2f32.sqrt() - 1.0);
+        assert!((slant(card_curve + 4.0)).abs() < 0.05, "4 in from the card's curve: {}", slant(card_curve + 4.0));
         assert!((slant(31.4 - 4.0)).abs() < 0.1, "4 off the row's curve: {}", slant(27.4));
         assert!(slant(18.0) < 0.0, "the corner between is full");
         // Along the top it runs to where the row's curve ends (28 in from its right), round.

@@ -6,10 +6,10 @@
 //! speaker, glides along the bar from button to button, its old insides sliding out as the
 //! new slide in (`row`), and slides back into the bar once the pointer leaves bar and menu
 //! (`main.rs` decides; Esc too). Its body is the frame's colour melted into the bar
-//! (`mp_ui::blob`), its insides on a `ground` card `drawer::PAD` (16) in, its corners
-//! `mp_ui::style::SECTION_CORNER` (12) so the gap round them stays even, as the side panel's
-//! boxes and the music box's sections (his ask 2026-11-22, every bar menu; `MENU_PAD`'s 8
-//! before, his pick 7), the jelly on both.
+//! (`mp_ui::blob`), its insides on the shared box (`mp_ui::card::quad`, Apple's Group Box
+//! since Apple Look, corner 6) `drawer::PAD` (16) in, as the side panel's boxes and the
+//! music box's sections (his ask 2026-11-22, every bar menu; corner 12 for an even gap
+//! till Apple Look, `MENU_PAD`'s 8 before, his pick 7), the jelly on both.
 //!
 //! Caelestia's numbers, its left bar turned to our top one (its x is our y):
 //! - `out` (1 - its `offsetScale`) slides it out on DefaultSpatial and back on the same;
@@ -122,7 +122,7 @@ use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
 use iced::time::Instant;
-use iced::{Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector, border, window};
+use iced::{Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector, window};
 
 use crate::colours::Colours;
 use crate::menu::{MenuEvent, Page, Reply};
@@ -1269,10 +1269,10 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
         // along their row, the card showing its part of it.
         let rest = Rectangle { x: look.card.x.round(), y: look.card.y.round(), width: look.card.width.round(), height: look.card.height.round() } - look.slide;
         let card = rest + o;
-        let ground = self.colours.surface_container;
         let (row, view) = (self.row(&s.sizes), s.row.value(now));
         renderer.with_sheet(MENU, all, placed(all, look.shown + o, look.slide, look.pivot + o, look.matrix), |r| {
-            r.fill_quad(renderer::Quad { bounds: card, border: border::rounded(mp_ui::style::SECTION_CORNER), ..Default::default() }, ground);
+            let (card_quad, face) = mp_ui::card::quad(card, 1.0, &self.colours);
+            r.fill_quad(card_quad, face);
             for (i, ((_, page), state)) in self.pages.iter().zip(&s.pages).enumerate() {
                 let content = page_at(look.card - look.slide, s.sizes[i]) + Vector::new((row[i] - view).round(), 0.0) + o;
                 if content.intersects(&card) {

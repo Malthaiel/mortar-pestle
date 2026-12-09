@@ -1,11 +1,12 @@
-//! A panel's section (the music box's album, songs, playing bar, wall and artist's page;
-//! the calendar's boxes): a flat `ground` card on the panel's `frame`, no line, no
-//! shadow (Search Look step 4, his pick 10: Search's page on its frame), corner
-//! `style::SECTION_CORNER`, `style::SECTION_GAP` apart. Material Look step 13 (his pick
-//! 2026-12-03, off a compare page) kept it: Material's filled card is
-//! `surface_container_highest` (in light mode the same grey as a button bar's faces, which
-//! vanish on it), its elevated card `surface_container_low` with a level 1 shadow; the
-//! corner, 12, is already Material's (`ShapeKeyTokens.CornerMedium`).
+//! A box (every app's groups, the strip's panels' sections: the music box's album, songs,
+//! playing bar, wall and artist's page; the calendar's boxes): Apple's Group Box since
+//! Apple Look (his picks 2026-12-09: Apple's look, its corner, its line, every box; the
+//! Apple Sheet's `Views/Boxes/Group Box/Default`): the words' colour at Apple's quaternary
+//! fill (3%) so it takes the tint of what it sits on, a 1 line inside at the same 3%,
+//! corner `style::SECTION_CORNER` (Apple's 6), no shadow, `style::SECTION_GAP` apart.
+//! Before: Search's flat `surface_container` card, corner 12, no line (Search Look step 4,
+//! kept at Material Look step 13). Parts that paint by hand take it from `quad`; a part
+//! that must match its colour solid, from `seen`.
 //!
 //! `notched`: a section with Caelestia's settings-window corner button (Left Panel Full
 //! Size step 2, his pick 2026-11-26, frame 01 of the drawing page; `modules/nexus/Nexus.qml`
@@ -31,22 +32,39 @@ use iced::widget::canvas::{Frame, Path};
 use iced::widget::{Container, Stack, container};
 use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector};
 
-use crate::colours::Colours;
-use crate::style::{CORNER_MEDIUM, SECTION_CORNER, SPACE_50, SPACE_100, SPACE_150};
+use iced::widget::canvas::Stroke;
 
-/// `inside` (sized and padded by the caller) on the section's card.
+use crate::colours::{Colours, apple};
+use crate::style::{CORNER_MEDIUM, SECTION_CORNER, SPACE_50, SPACE_100, SPACE_150, STROKE};
+
+/// `inside` (sized and padded by the caller) on the box.
 pub fn section<'a, Message: 'a>(inside: Container<'a, Message>, c: &Colours) -> Container<'a, Message> {
-    let ground = c.surface_container;
-    inside.style(move |_| container::Style { background: Some(ground.into()), border: border::rounded(SECTION_CORNER), ..Default::default() })
+    let (q, face) = quad(Rectangle::default(), 1.0, c);
+    inside.style(move |_| container::Style { background: Some(face.into()), border: q.border, ..Default::default() })
+}
+
+/// The box at `bounds` as a painted quad and its face, both faded by `alpha`: for parts
+/// that paint by hand (the strip's pop-up notices, the bar menu's card).
+pub fn quad(bounds: Rectangle, alpha: f32, c: &Colours) -> (renderer::Quad, Color) {
+    let grey = c.grey(apple::FILL_QUATERNARY).scale_alpha(alpha);
+    (renderer::Quad { bounds, border: border::rounded(SECTION_CORNER).width(STROKE).color(grey), ..Default::default() }, grey)
+}
+
+/// The box's face as it shows on the frame (`surface`), solid: for a part that must match
+/// it exactly over the box (a fade over a list's ends, a text box's label gap). Only true
+/// for a box on the frame.
+pub fn seen(c: &Colours) -> Color {
+    crate::paint::mix(c.surface, c.on_surface, apple::FILL_QUATERNARY)
 }
 
 /// A window's page card (Search's settings panel, Apple Look step 4, his OK 2026-12-09:
-/// the one shared page box, so no app draws its own shadow): the section's face, corners
+/// the one shared page box, so no app draws its own shadow): Search's solid
+/// `surface_container` face (the boxes' face till they took Apple's), corners
 /// `PAGE_CORNER`, a 1 line of the words at `PAGE_EDGE` (Search's `CardEdge`) and Search's
 /// soft shadow, black at `PAGE_SHADOW`, `PAGE_BLUR` soft, 1 down. Settings' page first;
 /// Files', Notes' and the browser's page cards at their steps.
 pub const PAGE_CORNER: f32 = 16.0;
-const PAGE_EDGE: f32 = 0.08;
+pub const PAGE_EDGE: f32 = 0.08;
 const PAGE_SHADOW: f32 = 0.07;
 const PAGE_BLUR: f32 = 6.0;
 
@@ -77,12 +95,15 @@ fn rect(size: Size) -> Rectangle {
 /// `inside` on the section's card (as `section`), `corner` in a notch at its top right
 /// (a `press::picture`). What `inside` draws under the notch is hidden by it.
 pub fn notched<'a, M: 'a>(inside: Container<'a, M>, corner: impl Into<Element<'a, M>>, c: &Colours) -> Element<'a, M> {
-    Stack::with_children([section(inside, c).into(), Element::new(Notch { corner: corner.into(), frame: c.surface })]).into()
+    let edge = quad(Rectangle::default(), 1.0, c).1;
+    Stack::with_children([section(inside, c).into(), Element::new(Notch { corner: corner.into(), frame: c.surface, edge })]).into()
 }
 
 struct Notch<'a, M> {
     corner: Element<'a, M>,
     frame: Color,
+    /// The box's line, carried round the notch.
+    edge: Color,
 }
 
 /// The notch's own room (its curves aside) on a card at `b` round the button at `corner`:
@@ -147,8 +168,21 @@ impl<M> Widget<M, Theme, Renderer> for Notch<'_, M> {
             p.arc_to(Point::new(right - notch_w, top), Point::new(0.0, top), ROUND);
             p.close();
         });
+        // The box's 1 line round the notch's curves, as its own runs inside its edge: the
+        // same turns half a dot into the card (the card's curves 0.5 tighter, the notch's
+        // own 0.5 wider), from where the right side leaves its straight line to where the
+        // top's starts again, so it meets the box's line on the same dots.
+        let line = Path::new(|p| {
+            let (x, y) = (right - notch_w - 0.5, top + notch_h + 0.5);
+            p.move_to(Point::new(right - 0.5, h));
+            p.arc_to(Point::new(right - 0.5, y), Point::new(x, y), ROUND - 0.5);
+            p.arc_to(Point::new(x, y), Point::new(x, top + 0.5), ROUND + 0.5);
+            p.arc_to(Point::new(x, top + 0.5), Point::new(0.0, top + 0.5), ROUND - 0.5);
+            p.line_to(Point::new(0.0, top + 0.5));
+        });
         let mut frame = Frame::new(renderer, Size::new(w, h));
         frame.fill(&path, self.frame);
+        frame.stroke(&line, Stroke::default().with_color(self.edge).with_width(STROKE));
         renderer.with_translation(Vector::new(b.x + b.width - right, b.y - top), |renderer| renderer.draw_geometry(frame.into_geometry()));
         self.corner.as_widget().draw(&tree.children[0], renderer, theme, style, corner, cursor, viewport);
     }
