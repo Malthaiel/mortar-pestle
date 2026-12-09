@@ -59,6 +59,7 @@ pub mod switch;
 pub mod tabs;
 pub mod tile;
 pub mod time;
+pub mod toolbar;
 pub mod turned;
 pub mod watch;
 pub mod web;

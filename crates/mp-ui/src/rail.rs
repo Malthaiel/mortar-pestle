@@ -69,3 +69,30 @@ pub fn item<'a, M: 'a>(picture: impl Into<Element<'a, M>>, name: impl Into<Eleme
     let face = if lit { patch(c) } else { Color::TRANSPARENT };
     press::button(inside, look(face, CORNER, c), on).padding(Padding { left: LEAD, right: END, ..Padding::ZERO })
 }
+
+/// A level's step in (`Item with Icon/Default/Level 0` / `1` / `2`: content 10 / 18 / 26 in).
+pub const LEVEL: f32 = 8.0;
+/// A tree row's arrow box (`Label + Symbol + Disclosure`: the `Chevron` 13 wide at 2 in,
+/// the picture's box after it at 15).
+const ARROW: f32 = 13.0;
+const ARROW_LEAD: f32 = 2.0;
+/// The arrow's drawing: Boxicons' chevron at 16 is 7.6 long, about the ink of Apple's 9
+/// Bold chevron (its 8 x 11 text box); a few dots of its blank fall outside the box.
+const ARROW_PICTURE: u32 = 16;
+
+/// Apple's side row in a tree (Notes' pages, Apple Look step 6, his picks 2026-12-09),
+/// `level` deep, `LEVEL` further in a level: a folder's `arrow` (shut or open) in Text
+/// Tertiary in its own box (none: a page, the box left empty, `Disclosure
+/// Indicators/Empty`, so every picture lines up), then as `item`, no end piece; the patch
+/// the whole row's width.
+#[allow(clippy::too_many_arguments)]
+pub fn branch<'a, M: 'a>(level: usize, arrow: Option<&crate::icon::Pair>, picture: impl Into<Element<'a, M>>, name: impl Into<Element<'a, M>>, lit: bool, on: Option<M>, c: &Colours) -> Press<'a, M> {
+    let mark: Element<'a, M> = match arrow {
+        // Drawn at its own size, cut to its box.
+        Some(pair) => iced::widget::image(pair.tinted(ARROW_PICTURE, faint(c))).width(ARROW).height(ITEM).content_fit(iced::ContentFit::None).into(),
+        None => space().width(ARROW).into(),
+    };
+    let inside = iced::widget::row![mark, container(picture).center(BOX), space().width(GAP), container(name).width(Length::Fill).clip(true)].align_y(Alignment::Center).height(ITEM);
+    let face = if lit { patch(c) } else { Color::TRANSPARENT };
+    press::button(inside, look(face, CORNER, c), on).padding(Padding { left: ARROW_LEAD + LEVEL * level as f32, right: END, ..Padding::ZERO })
+}

@@ -15,17 +15,16 @@ use std::path::{Path, PathBuf};
 
 use iced::keyboard::{Key, Modifiers, key::Named};
 use iced::widget::{Column, Id, column, container, image, mouse_area, operation, row, scrollable, space, stack, text};
-use iced::{Alignment, ContentFit, Element, Length, Pixels, Point, Rectangle, Size, Subscription, Task, mouse, window};
-use mp_ui::bar::{self, Bar};
+use iced::{Alignment, ContentFit, Element, Length, Padding, Pixels, Point, Rectangle, Size, Subscription, Task, mouse, window};
 use mp_ui::colours::{self, Colours};
 use mp_ui::drop::{self, Item, Letter, Row};
 use mp_ui::icon::Pair;
 use mp_ui::measured::measured;
 use mp_ui::page::{self, doc, icons, links};
-use mp_ui::pill::{self, Highlight};
+use mp_ui::pill::Highlight;
 use mp_ui::seam::{self, Seam};
-use mp_ui::style::{BODY, CORNER_MEDIUM, ICON, ICON_SM, LINE_TIGHT, PANEL_PAD, SECTION_GAP, SPACE_50, SPACE_100, SPACE_150, SPACE_200};
-use mp_ui::{FONT_TTF, REGULAR, ask, card, drawer, empty, pic, scroll, search, see};
+use mp_ui::style::{BODY, CORNER_MEDIUM, ICON, ICON_SM, PANEL_PAD, Role, SECTION_GAP, SPACE_50, SPACE_100, SPACE_150, SPACE_200, apple};
+use mp_ui::{FONT_TTF, REGULAR, ask, card, drawer, empty, pic, rail, scroll, search, see, toolbar};
 
 use links::{Dest, Index};
 use mp_ui::page::vault as tree;
@@ -98,7 +97,10 @@ struct Pictures {
     new: Pair,
     shut: Pair,
     open: Pair,
+    /// A folder (and a vault), a page, a picture: a side row's picture when none is picked.
     vault: Pair,
+    page: Pair,
+    image: Pair,
     add: Pair,
     check: Pair,
     up: Pair,
@@ -122,6 +124,8 @@ impl Pictures {
             shut: m(pic!("bx-chevron-right"), ICON_SM),
             open: m(pic!("bx-chevron-down"), ICON_SM),
             vault: p(pic!("bx-folder"), ICON),
+            page: p(pic!("bx-file"), ICON),
+            image: p(pic!("bx-image"), ICON),
             add: p(pic!("bx-folder-plus"), ICON),
             check: p(pic!("bx-check"), ICON),
             up: m(pic!("bx-chevron-up"), ICON_SM),
@@ -828,7 +832,7 @@ impl Notes {
         // from the window's edge as the side panel's boxes from what shows (the same gaps).
         // The side list straight on the window's frame, no card (his ask 2026-12-08, every app's side list).
         let side = container(self.side()).width(self.seam.width()).height(Length::Fill);
-        let top = card::section(container(self.top()).padding(PANEL_PAD).width(Length::Fill), &c);
+        let top = card::section(container(self.top()).width(Length::Fill), &c);
         let page = card::section(container(self.page()).padding(scroll::margin()).width(Length::Fill).height(Length::Fill), &c);
         let body = row![side, self.seam.edge().map(Message::Seam), column![top, page].spacing(SECTION_GAP).width(Length::Fill)].padding(drawer::PAD);
         let mut layers: Vec<Element<'_, Message>> = vec![body.into()];
@@ -873,43 +877,46 @@ impl Notes {
         out
     }
 
-    /// The side list (`pill::row`, Material's drawer row, on the pill resting on the
-    /// open page), each level one step in (Obsidian's 12 + 4),
-    /// a folder's arrow before its name; the vault switcher at its foot.
+    /// The side list: Apple's side rows in a tree (`rail::branch`, Apple Look step 6, his
+    /// picks 2026-12-09), each level `rail::LEVEL` further in, a folder's arrow before its
+    /// picture; every row a picture in Apple's secondary grey: its picked one (Iconize's)
+    /// or, as Finder's, its kind's (folder, page, picture; his pick); the open page on the
+    /// quiet patch, at once, as a Mac's (not pressable: a press would put it on Back's list
+    /// again). Click opens, right-click its menu. The vault switcher at its foot.
     fn side<'a>(&'a self) -> Element<'a, Message> {
         let c = self.colours;
         let pic = &self.pictures;
-        let rows = self.rows();
-        let here = self.page.as_ref().and_then(|p| rows.iter().position(|e| &e.path == p));
-        let draw = |lit: bool| -> Element<'a, Message> {
-            Column::with_children(rows.iter().map(|&e| {
-                let arrow: Element<'a, Message> = match e.kind {
-                    Kind::Folder => image((if self.open.contains(&e.path) { &pic.open } else { &pic.shut }).tinted(ICON_SM, pill::ink(lit, &c))).width(ICON_SM as f32).height(ICON_SM as f32).into(),
-                    _ => space().width(ICON_SM as f32).into(),
-                };
-                // Its picked picture, after the arrow and before the name (Iconize's).
-                let picture = self.picks.letter(&e.path).map(|l| text(l.to_string()).font(icons::FONT).size(pill::PICTURE as f32).line_height(Pixels(pill::PICTURE as f32)).color(pill::ink(lit, &c)).wrapping(text::Wrapping::None));
-                let line = row![space().width(e.depth as f32 * SPACE_200), arrow].push(picture).push(pill::name(e.name.as_str(), pill::ink(lit, &c))).spacing(SPACE_50).align_y(Alignment::Center);
-                let cell = pill::row(line);
-                if lit { cell.into() } else { mouse_area(cell).on_press(Message::Pick(e.path.clone(), e.kind)).on_right_press(Message::Context(Some(e.path.clone()))).interaction(mouse::Interaction::Pointer).into() }
-            }))
-            .into()
-        };
-        let list = scroll::list(Highlight::new(draw(false), draw(true), here, None, &c), c).height(Length::Fill);
-        column![list, self.switcher()].spacing(SPACE_100).into()
+        let ink = c.secondary_label();
+        let rows = Column::with_children(self.rows().into_iter().map(|e| {
+            let arrow = (e.kind == Kind::Folder).then(|| if self.open.contains(&e.path) { &pic.open } else { &pic.shut });
+            let picture: Element<'a, Message> = match self.picks.letter(&e.path) {
+                Some(l) => text(l.to_string()).font(icons::FONT).size(rail::PICTURE as f32).line_height(Pixels(rail::PICTURE as f32)).color(ink).wrapping(text::Wrapping::None).into(),
+                None => {
+                    let kind = match e.kind {
+                        Kind::Folder => &pic.vault,
+                        Kind::Picture => &pic.image,
+                        Kind::Page | Kind::Other => &pic.page,
+                    };
+                    image(kind.tinted(rail::PICTURE, ink)).width(rail::PICTURE as f32).height(rail::PICTURE as f32).into()
+                }
+            };
+            let lit = self.page.as_ref() == Some(&e.path);
+            let row = rail::branch(e.depth, arrow, picture, rail::label(e.name.as_str(), c.on_surface), lit, (!lit).then(|| Message::Pick(e.path.clone(), e.kind)), &c);
+            mouse_area(row).on_right_press(Message::Context(Some(e.path.clone()))).into()
+        }));
+        column![scroll::list(rows, c).height(Length::Fill), self.switcher()].spacing(SPACE_100).into()
     }
 
-    /// The vault switcher (Obsidian's, at the side list's foot): the vault's name on the
-    /// hover patch; pressed, its menu opens above it. With no vault it opens a folder.
+    /// The vault switcher (Obsidian's, at the side list's foot) as Apple's side row: the
+    /// vault's name, an up arrow at its end; pressed, its menu opens above it. With no
+    /// vault it opens a folder.
     fn switcher<'a>(&'a self) -> Element<'a, Message> {
         let c = self.colours;
         let name = self.root.as_deref().map_or_else(|| "Open Folder as Vault".to_string(), tree::name);
-        let line = row![pill::picture(&self.pictures.vault, pill::ink(false, &c)), pill::name(name, pill::ink(false, &c)), space::horizontal(), image(self.pictures.up.get(false)).width(ICON_SM as f32).height(ICON_SM as f32)]
-            .spacing(SPACE_150)
-            .align_y(Alignment::Center);
-        let cell = pill::row(line);
-        let press = mouse_area(cell).on_press(if self.root.is_some() { Message::Menu(!self.menu) } else { Message::AddVault }).interaction(mouse::Interaction::Pointer);
-        measured(Highlight::hover(column![press], &c), Message::Switch).into()
+        let picture = image(self.pictures.vault.tinted(rail::PICTURE, c.secondary_label())).width(rail::PICTURE as f32).height(rail::PICTURE as f32);
+        let up = image(self.pictures.up.tinted(rail::PICTURE, rail::faint(&c))).width(rail::PICTURE as f32).height(rail::PICTURE as f32);
+        let on = if self.root.is_some() { Message::Menu(!self.menu) } else { Message::AddVault };
+        measured(rail::item(picture, rail::label(name, c.on_surface), Some(up.into()), false, Some(on), &c), Message::Switch).into()
     }
 
     /// Each vault (a check on the one shown), then Open Folder as Vault.
@@ -1017,23 +1024,30 @@ impl Notes {
         ask::over_at(card, (self.size.height * (1.0 - PROMPT_HIGH) / 2.0).round(), Message::PickerClose, &c)
     }
 
-    /// Back and Forward on the default button bar (greyed with nowhere to go), New note
-    /// (Obsidian's square pen; Ctrl+N), then where the page sits: its folders `muted`, its name `ink`.
+    /// Apple's toolbar (`mp_ui::toolbar`, Apple Look step 6, his picks 2026-12-09): Back and
+    /// Forward (greyed with nowhere to go), the page's name over its folders (`Header -
+    /// Title + Subtitle`: Title 3 bold over Subheadline in the secondary grey, its top 2
+    /// into the title's line; at the vault's top the name alone), New note (Obsidian's
+    /// square pen; Ctrl+N) at the end, Apple's place for a window's actions.
     fn top<'a>(&'a self) -> Element<'a, Message> {
         let c = self.colours;
         let pic = &self.pictures;
-        let history = Bar::new(vec![bar::picture(&pic.back, (!self.back.is_empty()).then_some(Message::Back)), bar::picture(&pic.forward, (!self.forward.is_empty()).then_some(Message::Forward))], None, &c).across();
-        let new = Bar::new(vec![bar::picture(&pic.new, self.root.is_some().then_some(Message::NewPage(None)))], None, &c).across();
+        let history = row![toolbar::button(&pic.back, (!self.back.is_empty()).then_some(Message::Back), &c), toolbar::button(&pic.forward, (!self.forward.is_empty()).then_some(Message::Forward), &c)];
         let (folders, name) = self.place();
-        let place = row![text(folders).size(BODY).line_height(LINE_TIGHT).color(c.on_surface_variant).wrapping(text::Wrapping::None), text(name).size(BODY).line_height(LINE_TIGHT).color(c.on_surface).wrapping(text::Wrapping::None)];
-        row![history, new, container(place).clip(true)].spacing(SPACE_150).align_y(Alignment::Center).height(bar::THICK).into()
+        let words = |w: String, r: Role, ink| text(w).size(r.size).line_height(Pixels(r.line)).font(r.font()).color(ink).wrapping(text::Wrapping::None);
+        let mut head = column![words(name, apple::TITLE_3_EMPHASIZED, c.on_surface)];
+        if !folders.is_empty() {
+            head = head.push(container(words(folders, apple::SUBHEADLINE, c.secondary_label())).padding(Padding::default().top(-2.0)));
+        }
+        let new = toolbar::button(&pic.new, self.root.is_some().then_some(Message::NewPage(None)), &c);
+        row![history, container(head).width(Length::Fill).clip(true), new].spacing(toolbar::GAP).padding([0.0, toolbar::GAP]).align_y(Alignment::Center).height(toolbar::TALL).into()
     }
 
-    /// The open page's folders inside the vault ("Knowledge / Plans / ") and its name.
+    /// The open page's folders inside the vault ("Knowledge / Plans") and its name.
     fn place(&self) -> (String, String) {
         let (Some(root), Some(page)) = (&self.root, &self.page) else { return Default::default() };
         let inside = page.strip_prefix(root).unwrap_or(page);
-        let folders = inside.parent().into_iter().flat_map(Path::iter).map(|f| format!("{} / ", f.to_string_lossy())).collect();
+        let folders = inside.parent().into_iter().flat_map(Path::iter).map(|f| f.to_string_lossy()).collect::<Vec<_>>().join(" / ");
         let file = tree::name(page);
         (folders, tree::kind(page).map_or_else(|| file.clone(), |k| tree::shown(&file, k)))
     }

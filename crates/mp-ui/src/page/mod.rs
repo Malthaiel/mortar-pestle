@@ -15,6 +15,11 @@
 //! Medium 16 words and gaps, over Google's two Markdown mappings onto Material's type
 //! scale (flutter_markdown `fromTheme` / `largeFromTheme`, its last commit `860ecde`).
 //! Don't re-offer them.
+//!
+//! Apple Look step 6 (his picks 2026-12-09): the words and headings Apple's iPhone text
+//! styles at their default size, Body 17 on 22, headings bold (`TEXT`, `HEADINGS`; the
+//! Mac's Body 13 was "too small and hard to read"), here and in the strip's notes panel
+//! alike; Obsidian's ratios (a list's step, faces, code at 0.875) and set gaps kept.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -23,7 +28,7 @@ use std::path::{Path, PathBuf};
 use crate::colours::Colours;
 use crate::icon::Pair;
 use crate::measured::measured;
-use crate::style::{BODY, CORNER_EXTRA_SMALL, CORNER_FULL, ICON, ICON_SM, LINE_TIGHT, SELECTION, SPACE_50, SPACE_100, SPACE_150, SPACE_200, STROKE, TITLE};
+use crate::style::{CORNER_EXTRA_SMALL, CORNER_FULL, ICON, ICON_SM, LINE_TIGHT, Role, SELECTION, SPACE_50, SPACE_100, SPACE_150, SPACE_200, STROKE};
 use crate::{BOLD, REGULAR};
 use iced::advanced::text::Paragraph as _;
 use iced::font::{Family, Style, Weight};
@@ -73,14 +78,29 @@ pub fn kind(path: &Path) -> Option<Kind> {
 pub const MONO: Font = Font { family: Family::Name("Noto Sans Mono"), weight: Weight::Normal, ..Font::DEFAULT };
 /// Obsidian's readable line width (`--file-line-width`).
 pub const LINE_WIDTH: f32 = 700.0;
-/// The page's line height: Obsidian's (`--line-height-normal`), its lines 24 apart at
-/// 16 (his ask 2026-11-22: two code rows sat 2 apart, Obsidian's 4; the rulebook's
-/// 1.45 before).
-const WORDS: f32 = 1.5;
-/// Obsidian's heading sizes, of the page's text, and their line heights
-/// (`--h1-line-height` ... `--h6-line-height`; the page's name takes h1's).
-const LADDER: [f32; 6] = [1.618, 1.462, 1.318, 1.188, 1.076, 1.0];
-const LADDER_LINE: [f32; 6] = [1.2, 1.2, 1.3, 1.4, 1.5, 1.5];
+/// The page's words and headings h1 to h6 (the page's name takes h1's): Apple's iPhone
+/// and iPad text styles at their default size (the HIG's Typography, "iOS, iPadOS Dynamic
+/// Type sizes", Large (default); his pick 2026-12-09 after the Mac's Body 13 was "too small
+/// and hard to read"; Obsidian's 16 at 1.5 before that): Body 17 on 22; Large Title 34 /
+/// 41, Title 1 28 / 34, Title 2 22 / 28, Title 3 20 / 25, Headline 17 / 22, Body 17 / 22,
+/// each its emphasized weight (his pick: bold headings); SF Pro's tracking by size (the
+/// Apple Sheet's Tracking). Every room the page reckons in its words' size (a list's
+/// step, a bullet, a face, a callout's line) follows it; Obsidian's set gaps (16 between
+/// blocks) stay.
+const TEXT: Role = Role { size: 17.0, line: 22.0, weight: Weight::Normal, tracking: -0.43 };
+const SIZE: f32 = TEXT.size;
+const WORDS: f32 = TEXT.line / TEXT.size;
+const HEADINGS: [Role; 6] = [
+    Role { size: 34.0, line: 41.0, weight: Weight::Bold, tracking: 0.40 },
+    Role { size: 28.0, line: 34.0, weight: Weight::Bold, tracking: 0.38 },
+    Role { size: 22.0, line: 28.0, weight: Weight::Bold, tracking: -0.26 },
+    Role { size: 20.0, line: 25.0, weight: Weight::Semibold, tracking: -0.45 },
+    Role { size: 17.0, line: 22.0, weight: Weight::Semibold, tracking: -0.43 },
+    Role { size: 17.0, line: 22.0, weight: Weight::Semibold, tracking: -0.43 },
+];
+/// The details box's words: Apple's Subhead on the same set (15 on 20), under the page's
+/// as Obsidian's 14 sit under its 16.
+const DETAIL: Role = Role { size: 15.0, line: 20.0, weight: Weight::Normal, tracking: -0.23 };
 /// The room under the page's name, of its size (`--inline-title-margin-bottom`).
 const NAME_GAP: f32 = 0.5;
 /// Iconize's room after a picked picture: before the page's name 8 (`.iconize-title-icon`
@@ -135,18 +155,19 @@ const TIGHT: f32 = 1.3;
 /// (Obsidian's `.callout-content .callout`).
 const CALLOUT_ROOM: f32 = SPACE_200;
 const CALLOUT_NEST: f32 = 20.0;
-/// The details box (Obsidian's `.metadata-*`): its heading's line (1.2 of 16), its rows'
-/// least height (`--metadata-input-height`, 1.75 of 16) and gap (`--metadata-gap`), a
-/// value's line (1.5 of 14), its key column (9em, less the 4 the box sits left of the
-/// words), a pill's line (1.3 of 14) and room over and under it (.25em), and the fold
-/// arrow's slot left of the heading (its `inset-inline-start: -22px` and padding 6, in
-/// our 16 margin).
-const DETAILS_HEAD: f32 = 19.0;
+/// The details box (Obsidian's `.metadata-*`): its rows' least height
+/// (`--metadata-input-height`, 1.75 of 16) and gap (`--metadata-gap`), its key column
+/// (9em, less the 4 the box sits left of the words), a pill's room over and under it
+/// (.25em), and the fold arrow's slot left of the heading (its `inset-inline-start:
+/// -22px` and padding 6, in our 16 margin). The heading the page's words, the rows
+/// `DETAIL`, each on Apple's line (Apple Look step 6; Obsidian's 1.2 of 16, 1.5 and 1.3
+/// of 14 before).
+const DETAILS_HEAD: f32 = TEXT.line;
 const DETAILS_ROW: f32 = 28.0;
 const DETAILS_GAP: f32 = 3.0;
-const DETAILS_LINE: f32 = 21.0;
+const DETAILS_LINE: f32 = DETAIL.line;
 const DETAILS_KEY: f32 = 140.0;
-const PILL_LINE: f32 = 18.0;
+const PILL_LINE: f32 = DETAIL.line;
 const PILL_ROOM: f32 = 3.0;
 const DETAILS_ARROW: f32 = 20.0;
 
@@ -363,12 +384,12 @@ impl Page {
     /// "Siz" / "e", 2026-11-26).
     fn natural(&self, cell: &[Inline], font: Font, c: &Colours) -> (f32, f32) {
         let mut spans = Vec::new();
-        cell.iter().for_each(|i| place(&mut spans, self.inline_words(i, font, TITLE, high(TITLE, WORDS), false, None, c)));
+        cell.iter().for_each(|i| place(&mut spans, self.inline_words(i, font, SIZE, high(SIZE, WORDS), false, None, c)));
         let lay = |w: f32| {
             <Renderer as iced::advanced::text::Renderer>::Paragraph::with_spans(iced::advanced::text::Text {
                 content: &spans[..],
                 bounds: Size::new(w, f32::INFINITY),
-                size: Pixels(TITLE),
+                size: Pixels(SIZE),
                 line_height: WORDS.into(),
                 font,
                 align_x: iced::advanced::text::Alignment::Left,
@@ -408,18 +429,19 @@ impl Page {
     /// The name atop the page, its gap under it.
     fn title<'a>(&'a self, l: &Look<'a>) -> Element<'a, Act> {
         let c = l.c;
-        let tall = high(size(0), LADDER_LINE[0]);
-        let picture = |p: char| text(p.to_string()).font(crate::page::icons::FONT).size(size(0)).line_height(Pixels(tall)).color(c.on_surface);
-        let name = || self.selectable(vec![Span::new(self.title.as_str())], size(0), l).font(BOLD).line_height(Pixels(tall)).color(c.on_surface);
+        let h = heading(0);
+        let tall = h.line;
+        let picture = |p: char| text(p.to_string()).font(crate::page::icons::FONT).size(h.size).line_height(Pixels(tall)).color(c.on_surface);
+        let name = || self.selectable(vec![Span::new(self.title.as_str())], h.size, l).font(h.font()).line_height(Pixels(tall)).color(c.on_surface);
         // A picked picture before it, on its first line (Iconize's flex row: a long name
         // wraps beside the picture, not under it).
         let title: Element<'a, Act> = match (l.name, self.picture) {
             // A new page's name typed where it stands, in its size and weight.
-            (Some(words), _) => crate::field::bare("", words, &c).id(name_box()).size(size(0)).font(BOLD).line_height(Pixels(tall)).on_input(Act::Name).on_submit(Act::Named).into(),
+            (Some(words), _) => crate::field::bare("", words, &c).id(name_box()).size(h.size).font(h.font()).line_height(Pixels(tall)).on_input(Act::Name).on_submit(Act::Named).into(),
             (None, Some(p)) => pressed(row![picture(p), name()].spacing(NAME_PICTURE_GAP), None),
             (None, None) => pressed(name(), None),
         };
-        container(title).padding(Padding::default().bottom((size(0) * NAME_GAP).round())).into()
+        container(title).padding(Padding::default().bottom((h.size * NAME_GAP).round())).into()
     }
 
     /// The page, with its name and details (`head`) or without.
@@ -437,8 +459,8 @@ impl Page {
         if !self.doc.notes.is_empty() {
             self.gap("\n\n");
             let notes = Column::with_children(self.doc.notes.iter().enumerate().map(|(n, blocks)| {
-                let number = container(text(format!("{}.", n + 1)).size(TITLE).line_height(Pixels(high(TITLE, WORDS))).color(c.outline)).width((TITLE * STEP).round()).padding(Padding::default().right(SPACE_100)).align_x(Alignment::End);
-                measured(pressed(row![number, self.blocks(blocks, self.room - (TITLE * STEP).round(), l, false, Inside { item: true, ..Inside::default() })], None), move |r| Act::Spot(Spot::Note(n), r)).into()
+                let number = container(text(format!("{}.", n + 1)).size(SIZE).line_height(Pixels(high(SIZE, WORDS))).color(c.outline)).width((SIZE * STEP).round()).padding(Padding::default().right(SPACE_100)).align_x(Alignment::End);
+                measured(pressed(row![number, self.blocks(blocks, self.room - (SIZE * STEP).round(), l, false, Inside { item: true, ..Inside::default() })], None), move |r| Act::Spot(Spot::Note(n), r)).into()
             }));
             page = page.push(container(column![rule(c), notes].spacing(SPACE_200)).padding(Padding::default().top(SPACE_200)));
         }
@@ -526,8 +548,8 @@ impl Page {
     fn typing<'a>(&'a self, content: &'a text_editor::Content, room: f32, l: &Look<'a>) -> Element<'a, Act> {
         crate::field::area("", content, &l.c)
             .id(reading::typing())
-            .size(TITLE)
-            .line_height(Pixels(high(TITLE, WORDS)))
+            .size(SIZE)
+            .line_height(Pixels(high(SIZE, WORDS)))
             .width(room)
             .on_action(Act::Type)
             .key_binding(|key| match key.key {
@@ -540,11 +562,12 @@ impl Page {
     fn block<'a>(&'a self, b: &'a Block, room: f32, l: &Look<'a>, done: bool, inside: Inside) -> Element<'a, Act> {
         let c = l.c;
         match b {
-            Block::Para(line) => self.line(line, REGULAR, (TITLE, high(TITLE, WORDS)), room, done, l),
+            Block::Para(line) => self.line(line, REGULAR, (SIZE, high(SIZE, WORDS)), room, done, l),
             Block::Heading { level, line, at } => {
                 let at = *at;
                 let step = (*level as usize).clamp(1, 6) - 1;
-                measured(self.line(line, BOLD, (size(step), high(size(step), LADDER_LINE[step])), room, false, l), move |r| Act::Spot(Spot::Heading(at), r)).into()
+                let h = heading(step);
+                measured(self.line(line, h.font(), (h.size, h.line), room, false, l), move |r| Act::Spot(Spot::Heading(at), r)).into()
             }
             Block::List { start, items } => self.list(*start, items, room, l, inside),
             Block::Quote(blocks) => {
@@ -570,22 +593,22 @@ impl Page {
     fn callout<'a>(&'a self, kind: &str, title: &'a [Inline], fold: Option<bool>, blocks: &'a [Block], at: usize, room: f32, l: &Look<'a>) -> Element<'a, Act> {
         let (picture, warn) = callout_look(kind);
         let tint = if warn { l.c.error } else { l.c.primary };
-        // 1.3 of 16 is 20.8: Obsidian's boxes are 100.8 tall on part pixels and paint 100
-        // or 101 by turns; 21 drifts least over a page (+2 after six boxes, 20 drifted -4).
-        let tall = high(TITLE, TIGHT);
+        // On whole pixels (1.3 of 16 was 20.8: Obsidian's boxes are 100.8 tall on part
+        // pixels and paint 100 or 101 by turns; 21 drifted least over a page).
+        let tall = high(SIZE, TIGHT);
         let glyph = |name: &str| crate::page::icons::letter(name).map(String::from).unwrap_or_default();
-        let letter = |name: &str| text(glyph(name)).font(crate::page::icons::FONT).size(TITLE).line_height(Pixels(tall)).color(tint);
+        let letter = |name: &str| text(glyph(name)).font(crate::page::icons::FONT).size(SIZE).line_height(Pixels(tall)).color(tint);
         let open = fold.map_or(1.0, |f| l.open.get(&Fold::Callout(at)).copied().unwrap_or(if f { 1.0 } else { 0.0 }));
         // Over and under the title: from its capitals' top and its letters' foot, the same
         // in every box whatever its picture; the picture slides left by its own blank, so
         // its ink starts where the words' do, `CALLOUT_ROOM` in (a box inside too).
-        let [_, cap_top, _, cap_foot] = crate::words::blank("H", TITLE, tall, BOLD);
+        let [_, cap_top, _, cap_foot] = crate::words::blank("H", SIZE, tall, BOLD);
         let (top, under_title) = ((CALLOUT_ROOM - cap_top).round(), (CALLOUT_ROOM - cap_foot).round());
-        let pic_left = crate::words::blank(&glyph(picture), TITLE, tall, crate::page::icons::FONT)[0].round();
+        let pic_left = crate::words::blank(&glyph(picture), SIZE, tall, crate::page::icons::FONT)[0].round();
         let inner = room - 2.0 * CALLOUT_ROOM;
         let arrow = fold.map(|_| letter(if open > 0.5 { "chevron-down" } else { "chevron-right" }));
-        let words = inner - TITLE + pic_left - SPACE_50 - arrow.as_ref().map_or(0.0, |_| TITLE + SPACE_50 + SPACE_100);
-        let mut head = row![container(letter(picture)).padding(Padding::default().left(-pic_left)), container(self.tinted(title, BOLD, (TITLE, tall), words, false, Some(tint), l)).max_width(words)].spacing(SPACE_50);
+        let words = inner - SIZE + pic_left - SPACE_50 - arrow.as_ref().map_or(0.0, |_| SIZE + SPACE_50 + SPACE_100);
+        let mut head = row![container(letter(picture)).padding(Padding::default().left(-pic_left)), container(self.tinted(title, BOLD, (SIZE, tall), words, false, Some(tint), l)).max_width(words)].spacing(SPACE_50);
         if let Some(a) = arrow {
             head = head.push(container(a).padding(Padding::default().right(SPACE_100)));
         }
@@ -632,7 +655,7 @@ impl Page {
         } else {
             space().width(ICON_SM as f32).into()
         };
-        let heading = row![container(arrow).width(DETAILS_ARROW), text("Properties").size(TITLE).line_height(Pixels(DETAILS_HEAD)).color(c.on_surface)];
+        let heading = row![container(arrow).width(DETAILS_ARROW), text("Properties").size(SIZE).line_height(Pixels(DETAILS_HEAD)).color(c.on_surface)];
         let heading = mouse_area(container(heading).padding(Padding { top: SPACE_50, bottom: SPACE_50, left: -DETAILS_ARROW, right: 0.0 }))
             .on_press(Act::Fold(Fold::Details, open > 0.5))
             .on_enter(Act::DetailsOver(true))
@@ -642,7 +665,7 @@ impl Page {
         let rows = Column::with_children(self.doc.details.iter().map(|d| {
             let key = row![
                 text(crate::page::icons::letter(detail_picture(d.kind)).map(String::from).unwrap_or_default()).font(crate::page::icons::FONT).size(ICON as f32).line_height(Pixels(ICON as f32)).color(c.on_surface_variant),
-                text(d.key.as_str()).size(BODY).line_height(Pixels(DETAILS_LINE)).color(c.on_surface_variant).wrapping(Wrapping::None)
+                text(d.key.as_str()).size(DETAIL.size).line_height(Pixels(DETAILS_LINE)).color(c.on_surface_variant).wrapping(Wrapping::None)
             ]
             .spacing(SPACE_100)
             .align_y(Alignment::Center);
@@ -662,25 +685,27 @@ impl Page {
     /// items and tags, a tick, Obsidian's faint "Empty", or what can't be drawn in `warn`.
     fn detail_value<'a>(&'a self, d: &'a doc::Detail, words: f32, l: &Look<'a>) -> Element<'a, Act> {
         let c = l.c;
-        let plain = |t: &'a str, colour: Color| -> Element<'a, Act> { text(t).size(BODY).line_height(Pixels(DETAILS_LINE)).color(colour).into() };
+        let plain = |t: &'a str, colour: Color| -> Element<'a, Act> { text(t).size(DETAIL.size).line_height(Pixels(DETAILS_LINE)).color(colour).into() };
         let pad = |e: Element<'a, Act>, top: f32| -> Element<'a, Act> { container(e).padding([top, SPACE_100]).width(Length::Fill).into() };
+        // A line of words in the middle of its row, as the key beside it.
+        let mid = (DETAILS_ROW - DETAILS_LINE) / 2.0;
         match &d.value {
-            doc::Shown::Empty => pad(plain("Empty", c.outline), SPACE_50),
-            doc::Shown::Warn(w) => pad(plain(w.as_str(), c.error), SPACE_50),
+            doc::Shown::Empty => pad(plain("Empty", c.outline), mid),
+            doc::Shown::Warn(w) => pad(plain(w.as_str(), c.error), mid),
             doc::Shown::Tick(done) => pad(crate::switch::tick(*done, l.check, None, &c), (DETAILS_ROW - crate::switch::TICK) / 2.0),
             doc::Shown::Lines(lines) => match d.kind {
                 props::Kind::List | props::Kind::Aliases | props::Kind::Tags => {
                     let tag = d.kind == props::Kind::Tags;
                     let pills = lines.iter().map(|line| {
                         let (face, ink) = if tag { (Color { a: TAG_TINT, ..c.primary }, c.primary) } else { (c.surface_container_high, c.on_surface) };
-                        let side = (BODY * TAG_SIDE).round();
-                        let inside = if tag { self.tinted(line, REGULAR, (BODY, PILL_LINE), words, false, Some(ink), l) } else { self.line(line, REGULAR, (BODY, PILL_LINE), words - 2.0 * side, false, l) };
+                        let side = (DETAIL.size * TAG_SIDE).round();
+                        let inside = if tag { self.tinted(line, REGULAR, (DETAIL.size, PILL_LINE), words, false, Some(ink), l) } else { self.line(line, REGULAR, (DETAIL.size, PILL_LINE), words - 2.0 * side, false, l) };
                         container(inside).padding([PILL_ROOM, side]).style(move |_| container::Style { background: Some(face.into()), border: border::rounded(CORNER_FULL), ..Default::default() }).into()
                     });
                     pad(iced::widget::Row::with_children(pills).spacing(SPACE_50).wrap().into(), (DETAILS_ROW - PILL_LINE - 2.0 * PILL_ROOM) / 2.0)
                 }
                 // Obsidian's long words stop at three lines.
-                _ => pad(container(Column::with_children(lines.iter().map(|line| self.line(line, REGULAR, (BODY, DETAILS_LINE), words, false, l)))).max_height(3.0 * DETAILS_LINE).clip(true).into(), SPACE_50),
+                _ => pad(container(Column::with_children(lines.iter().map(|line| self.line(line, REGULAR, (DETAIL.size, DETAILS_LINE), words, false, l)))).max_height(3.0 * DETAILS_LINE).clip(true).into(), mid),
             },
         }
     }
@@ -831,19 +856,19 @@ impl Page {
     fn list<'a>(&'a self, start: Option<u64>, items: &'a [Item], room: f32, l: &Look<'a>, inside: Inside) -> Element<'a, Act> {
         let c = l.c;
         let numbered = start.is_some();
-        let step = if (numbered && inside.numbers) || (!numbered && inside.bullets) { (TITLE * NEST).round() } else { (TITLE * STEP).round() };
+        let step = if (numbered && inside.numbers) || (!numbered && inside.bullets) { (SIZE * NEST).round() } else { (SIZE * STEP).round() };
         let within = Inside { item: true, bullets: inside.bullets || !numbered, numbers: inside.numbers || numbered, callout: inside.callout, top: false };
-        let line = high(TITLE, WORDS);
-        let bullet = (BULLET * TITLE).round();
+        let line = high(SIZE, WORDS);
+        let bullet = (BULLET * SIZE).round();
         Column::with_children(items.iter().enumerate().map(|(n, item)| {
             self.gap("\n");
             let (mark, gap): (Element<'a, Act>, f32) = match (item.tick, start) {
                 // Pressable within its own line: items stand closer than the tick's 40 room.
                 (Some((done, at)), _) => (crate::switch::tick_room(done, l.check, Some(Act::Tick(at)), &c, line), SPACE_100),
-                (None, Some(first)) => (text(format!("{}.", first + n as u64)).size(TITLE).line_height(Pixels(line)).color(c.outline).into(), SPACE_100),
+                (None, Some(first)) => (text(format!("{}.", first + n as u64)).size(SIZE).line_height(Pixels(line)).color(c.outline).into(), SPACE_100),
                 (None, None) => {
                     let dot = container(space()).width(bullet).height(bullet).style(move |_| container::Style { background: Some(c.outline.into()), border: border::rounded(CORNER_FULL), ..Default::default() });
-                    (dot.into(), (BULLET_AT * TITLE - bullet / 2.0).round())
+                    (dot.into(), (BULLET_AT * SIZE - bullet / 2.0).round())
                 }
             };
             let mark = container(mark).width(step).height(line).padding(Padding::default().right(gap)).align_x(Alignment::End).align_y(Alignment::Center);
@@ -858,7 +883,7 @@ impl Page {
     fn code<'a>(&'a self, words: &'a str, at: usize, l: &Look<'a>) -> Element<'a, Act> {
         let c = l.c;
         // The letters set on the whole text, not its span: a copy leaves out code letters with no face (`shown_only`).
-        let face = container(self.selectable(vec![Span::new(words)], BODY, l).font(MONO).line_height(WORDS).color(c.on_surface)).padding([SPACE_150, SPACE_200]).width(Length::Fill).style(move |_| container::Style {
+        let face = container(self.selectable(vec![Span::new(words)], SIZE * SMALLER, l).font(MONO).line_height(WORDS).color(c.on_surface)).padding([SPACE_150, SPACE_200]).width(Length::Fill).style(move |_| container::Style {
             background: Some(c.surface_container_high.into()),
             border: border::rounded(CORNER_EXTRA_SMALL),
             ..Default::default()
@@ -917,16 +942,16 @@ impl Page {
                     _ => Alignment::Start,
                 };
                 let inside: Element<'a, Act> = match cells.get(i) {
-                    Some(words) => self.line(words, font, (TITLE, tall), *w, false, l),
+                    Some(words) => self.line(words, font, (SIZE, tall), *w, false, l),
                     None => space().into(),
                 };
                 r = r.push(container(inside).width(w + 2.0 * SPACE_100).padding([SPACE_50, SPACE_100]).align_x(x)).push(line(Length::Fixed(STROKE), Length::Fill));
             }
             r.height(Length::Shrink).into()
         };
-        let mut grid = column![line(Length::Fill, Length::Fixed(STROKE)), row_of(head, BOLD, high(TITLE, LINE_TIGHT)), line(Length::Fill, Length::Fixed(STROKE))];
+        let mut grid = column![line(Length::Fill, Length::Fixed(STROKE)), row_of(head, BOLD, high(SIZE, LINE_TIGHT)), line(Length::Fill, Length::Fixed(STROKE))];
         for r in rows {
-            grid = grid.push(row_of(r, REGULAR, high(TITLE, WORDS))).push(line(Length::Fill, Length::Fixed(STROKE)));
+            grid = grid.push(row_of(r, REGULAR, high(SIZE, WORDS))).push(line(Length::Fill, Length::Fixed(STROKE)));
         }
         grid.width(Length::Shrink).into()
     }
@@ -1042,7 +1067,7 @@ fn high(size: f32, ratio: f32) -> f32 {
 /// A list item's room over and under, the first `k` halves added up on whole pixels as
 /// Obsidian's do.
 fn item_at(k: usize) -> f32 {
-    (k as f32 * ITEM_ROOM * TITLE).round()
+    (k as f32 * ITEM_ROOM * SIZE).round()
 }
 
 /// The blank under a block's last letters' foot as drawn (`words::blank`), so a box
@@ -1051,10 +1076,10 @@ fn item_at(k: usize) -> f32 {
 fn foot(b: &Block) -> f32 {
     let under = |size: f32, line: f32, font: Font| crate::words::blank("H", size, line, font)[3];
     match b {
-        Block::Para(_) => under(TITLE, high(TITLE, WORDS), REGULAR),
+        Block::Para(_) => under(SIZE, high(SIZE, WORDS), REGULAR),
         Block::Heading { level, .. } => {
-            let step = (*level as usize).clamp(1, 6) - 1;
-            under(size(step), high(size(step), LADDER_LINE[step]), BOLD)
+            let h = heading((*level as usize).clamp(1, 6) - 1);
+            under(h.size, h.line, h.font())
         }
         Block::List { items, .. } => match items.last() {
             Some(last) => item_at(2 * items.len()) - item_at(2 * items.len() - 1) + last.blocks.last().map_or(0.0, foot),
@@ -1152,9 +1177,9 @@ fn letter() -> f32 {
     })
 }
 
-/// A heading's text size (0 = h1, the page's name's too), on whole pixels.
-fn size(level: usize) -> f32 {
-    (TITLE * LADDER[level.min(5)]).round()
+/// A heading's style (0 = h1, the page's name's too).
+fn heading(level: usize) -> Role {
+    HEADINGS[level.min(5)]
 }
 
 fn rule<'a>(c: Colours) -> Element<'a, Act> {
