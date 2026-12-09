@@ -1,48 +1,54 @@
 //! The search field (Keybinds plan step 2: the music box's, moved here as Settings
-//! became its second user), Google's search bar since Material Look app step 6 (his ask
-//! 2026-12-07: "copy google's search bar everywhere"; `SearchBarTokens`, Compose
-//! `SearchBar.kt` at the sheet's pinned commit: one size only, 56, no mouse set): fully
-//! round, the glass `PICTURE` 24 centred in its round end, `IN` 16 between a picture and
-//! the words, the words body large (drawn Medium, his rule). Kept ours: `TALL` is the
-//! button bars' 40 (his call on seeing 56: "too large" in the Start menu and the tasks,
-//! and all one size, as the music box's bar beside it), the face their grey
-//! (`secondary_container`, his pick over Google's `surface_container_high`), lit while
-//! typing, and the bar fills the width its spot gives (his pick over Google's 360 to
-//! 720). Its words are the shared typing line (`field::bare`). While it holds words
-//! Google's clear X sits at its end. An `end` button is joined to it as a button bar's
-//! next button (his ask: the Start menu's cog, "a separate button thats connected").
+//! became its second user), Apple's toolbar search field since Apple Look step 4 (his pick
+//! 2026-12-09; the Apple Sheet's `Bars/Toolbar/Content/Search Field - Empty - Enabled`):
+//! 28 tall, corners 6, no face, a 1 line inside at Apple's quinary fill; the glass in a
+//! 20 box 7 in, the words 33 in, Apple's Body; typed words Apple's label grey, the hint
+//! its tertiary grey. It fills the width its spot gives. While it holds words Apple's
+//! clear button (`Controls/Text Field/x/Clear Button`, a filled circle with an x) sits 3
+//! from its end. No typing face and no focus ring: the toolbar field has no focused look
+//! in the kit (the typing cursor shows it). An `end` button is joined to it as a button
+//! bar's next button, as tall (his ask: the Start menu's cog, "a separate button thats
+//! connected"). Google's search bar (Material Look app step 6, 40 tall, fully round) is in
+//! git history before this.
 
 use iced::widget::text::LineHeight;
 use iced::widget::{Id, container, image, row, stack};
-use iced::{Alignment, Element, Font, Length, Padding, border};
+use iced::{Alignment, Element, Length, Padding, border};
 
-use crate::bar::{self, Bar, INNER};
-use crate::colours::Colours;
+use crate::bar::{self, Bar};
+use crate::colours::{Colours, apple};
 use crate::field;
 use crate::icon::Pair;
-use crate::paint::mix;
 use crate::pic;
 use crate::press;
-use crate::style::{BODY_LARGE, FOCUS, SPACE_25, SPACE_200, WEIGHT};
+use crate::style::{SPACE_25, apple as text_style};
 
-/// The bar's height (a button bar's, his call over Google's 56), its pictures
-/// (`IconSize`), centred in the round ends (Google's 16 at 56), and their room from the
-/// words (`LeadingLeadingIconIconLabelSpace`, `LabelTrailingTrailingIconIconSpace`).
-pub const TALL: f32 = bar::THICK;
-pub const PICTURE: u32 = 24;
-const EDGE: f32 = (TALL - PICTURE as f32) / 2.0;
-const IN: f32 = SPACE_200;
+/// The field's height and corners (`Group / base` 28, corner 6).
+pub const TALL: f32 = 28.0;
+const CORNER: f32 = 6.0;
+/// The glass's box and where it starts (`Symbol` 20 wide at 7), where the words start
+/// (`Search Label` at 33): the picture sits in the middle of its box.
+const GLASS_AT: f32 = 7.0;
+const GLASS_BOX: f32 = 20.0;
+const WORDS_AT: f32 = 33.0;
+/// The glass and the clear button: the kit's symbols are 16 tall.
+pub const PICTURE: u32 = 16;
+/// The clear button's room from the end (`Clear Button` at 187 in 206, 16 wide).
+const CLEAR_IN: f32 = 3.0;
+/// The glass's ink, #4D4D4D (Apple's vibrant label over white): black at this strength.
+const GLASS_INK: f32 = 1.0 - 0x4D as f32 / 255.0;
+/// The clear button's ink, #E6E6E6 (Apple's vibrant secondary fill): black at this strength.
+const CLEAR_INK: f32 = 1.0 - 0xE6 as f32 / 255.0;
 
-/// The glass, plain and lit (`ink` both, as the music box's): made once per colour change.
+/// The glass, plain and lit alike (Apple's has no lit look): made once per colour change.
 pub fn glass(c: &Colours) -> Pair {
-    Pair::new(pic!("bx-search"), PICTURE, c.on_surface, c.on_surface)
+    Pair::new(pic!("bx-search"), PICTURE, c.grey(GLASS_INK), c.grey(GLASS_INK))
 }
 
-/// The field: `placeholder` while empty, `typing` lighting it, `width` its words' room,
-/// `on_submit` sent on Enter (the calendar's "Add a task"). While `value` holds words, an
-/// X at its end (`on_surface_variant`, `on_surface` pointed at) sends `on_input` an empty
-/// string; `end`, a button bar's button, joins its right end (`SPACE_25` away, the corners
-/// where they meet `bar::INNER`).
+/// The field: `placeholder` while empty, `typing` lighting the glass's `Pair`, `width` its
+/// words' room, `on_submit` sent on Enter (the calendar's "Add a task"). While `value`
+/// holds words, the clear button at its end sends `on_input` an empty string; `end`, a
+/// button bar's button, joins its right end (`SPACE_25` away, as tall).
 #[allow(clippy::too_many_arguments)]
 pub fn field<'a, Message: Clone + 'a>(
     id: Id,
@@ -58,20 +64,21 @@ pub fn field<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     let c = *c;
     let clear = (!value.is_empty()).then(|| on_input(String::new()));
-    // The words stop short of the X, which lies over the line's end.
-    let room = if clear.is_some() { PICTURE as f32 + IN } else { 0.0 };
-    let font = Font { weight: WEIGHT, ..BODY_LARGE.font() };
-    let input = field::bare(placeholder, value, &c)
+    // The words stop short of the clear button, which lies over the line's end.
+    let room = if clear.is_some() { PICTURE as f32 + CLEAR_IN } else { 0.0 };
+    let words = text_style::BODY;
+    let input = field::line(placeholder, value, c.grey(apple::TERTIARY_LABEL), c.grey(apple::LABEL), c.primary)
         .id(id)
         .on_input(on_input)
         .on_submit_maybe(on_submit)
         .width(width)
-        .size(BODY_LARGE.size)
-        .line_height(LineHeight::Absolute(BODY_LARGE.line.into()))
-        .font(font)
+        .size(words.size)
+        .line_height(LineHeight::Absolute(words.line.into()))
+        .font(words.font())
         .padding(Padding { right: room, ..Padding::ZERO });
     let side = PICTURE as f32;
-    let line = row![image(glass.get(typing)).width(side).height(side), input].spacing(IN).align_y(Alignment::Center);
+    let glass = container(image(glass.get(typing)).width(side).height(side)).center_x(GLASS_BOX);
+    let line = row![glass, input].spacing(WORDS_AT - GLASS_AT - GLASS_BOX).align_y(Alignment::Center);
     // Over the line, not beside it: a stack hands the X's press to it alone, so the typing
     // box keeps the keys (iced's text box drops them on any press beside it).
     // Always a stack, the X pushed only while there are words: iced keeps a widget's state
@@ -81,19 +88,17 @@ pub fn field<'a, Message: Clone + 'a>(
     // find 2026-12-05: the calendar's tasks, the music search). Test below.
     let mut inside = stack![line];
     if let Some(cleared) = clear {
-        let x = Pair::kept(pic!("bx-x"), PICTURE, c.on_surface_variant, c.on_surface);
+        let x = Pair::kept(pic!("bx-x-circle"), PICTURE, c.grey(CLEAR_INK), c.grey(CLEAR_INK));
         inside = inside.push(container(press::picture(&x, cleared)).align_right(Length::Fill).center_y(Length::Fill));
     }
-    let round = TALL / 2.0;
-    let joined = if end.is_some() { INNER } else { round };
-    let corners = border::Radius { top_left: round, top_right: joined, bottom_right: joined, bottom_left: round };
-    let face = container(inside).padding([0.0, EDGE]).height(TALL).align_y(Alignment::Center).style(move |_| container::Style {
-        background: Some(if typing { mix(c.secondary_container, c.on_secondary_container, FOCUS) } else { c.secondary_container }.into()),
-        border: border::rounded(corners),
-        ..Default::default()
-    });
+    let edge = c.grey(apple::FILL_QUINARY);
+    let face = container(inside)
+        .padding(Padding { left: GLASS_AT, right: CLEAR_IN, ..Padding::ZERO })
+        .height(TALL)
+        .align_y(Alignment::Center)
+        .style(move |_| container::Style { border: border::rounded(CORNER).width(1.0).color(edge), ..Default::default() });
     match end {
-        Some(end) => row![face.width(Length::Fill), Bar::new(vec![end], None, &c).across().after(1)].spacing(SPACE_25).align_y(Alignment::Center).into(),
+        Some(end) => row![face.width(Length::Fill), Bar::new(vec![end], None, &c).across().after(1).height(TALL)].spacing(SPACE_25).align_y(Alignment::Center).into(),
         None => face.into(),
     }
 }

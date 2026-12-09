@@ -1,115 +1,95 @@
-//! The on / off switch and the tick box: Material's Switch and Checkbox since Material Look
-//! step 14 (his picks 2026-12-03, off a compare page: Google's plain switch, Google's
-//! checkbox; before, Caelestia's `StyledSwitch.qml` and a round tick).
+//! The on / off switch and the tick box. The switch is Apple's since Apple Look step 4
+//! (his pick 2026-12-09; the Apple Sheet's `Controls/Switch` rows): a track 26 x 15,
+//! fully round, `primary` while on, Apple's primary fill (`colours::apple::FILL_PRIMARY`)
+//! while off; a white knob 13 round, 1 in from the end it rests on, sliding on
+//! `SPATIAL_FAST` (Search's settle, as Search's own switch); the kit's two knob shadows.
+//! Not drawn: the track's inner shadows and the knob's 0.5 line at 2% (under a dot, unseen
+//! at 1x); no hover or held look (Apple's has none). The knob stays white in dark mode as
+//! macOS's do (the kit draws only light ones). Material's switch (52 x 32, Material Look
+//! step 14) is in git history before this.
 //!
-//! The switch (`SwitchTokens`, Compose's `Switch.kt` at the Material Sheet's pinned commit):
-//! a track 52 x 32, fully round, `primary` while on, `surface_container_highest` with a 2
-//! `outline` line while off; the handle's middle 16 in from the end it rests on, 16 round
-//! while off (`outline`), 24 while on (`on_primary`), 28 while held, sliding and growing on
-//! fast-spatial (Compose's `animationSpec`); the colours change at once (Compose animates
-//! none). The handle takes the tokens' hover and held colours, which Compose's code leaves
-//! out (`on_surface_variant` off, `primary_container` on): the tokens win where the two
-//! differ. No state layer circle round the handle (his call 2026-12-03, after seeing
-//! Material's 40 one: "remove that"), nor round the tick box (his call the same day,
-//! after his hand test: "remove the round patch that is around the checkmark boxes"). No
-//! pictures in the handle (his pick: the plain one).
+//! The tick box is still Material's Checkbox (Material Look step 14, his pick
+//! 2026-12-03; no state layer circle, his call that day): its Apple step is its own.
 //!
-//! Its owner keeps it, tells it what is on, hovered and pressed (`set`), and draws it
-//! where it laid it out (`draw`): a strip menu's page draws itself. In an element tree
-//! `toggle` is the widget round it.
+//! Its owner keeps the switch, tells it what is on (`set`), and draws it where it laid it
+//! out (`draw`): a strip menu's page draws itself. In an element tree `toggle` is the
+//! widget round it.
 
 use iced::advanced::image::{self as picture, Renderer as _};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
 use iced::time::Instant;
-use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, border, window};
+use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Shadow, Size, Theme, Vector, border, window};
 
-use crate::colours::Colours;
+use crate::colours::{Colours, apple};
 use crate::icon::Pair;
 use crate::motion::{self, Tween};
 
-/// The track (`SwitchTokens.TrackWidth` / `TrackHeight`).
+/// The track (`Controls/Switch/On`: 26 x 15).
 pub fn size() -> Size {
-    Size::new(52.0, 32.0)
+    Size::new(26.0, 15.0)
 }
 
-/// The track's line while off (`TrackOutlineWidth`).
-const LINE: f32 = 2.0;
-/// The handle off, on and held (`UnselectedHandleWidth`, `SelectedHandleWidth`,
-/// `PressedHandleWidth`).
-const OFF: f32 = 16.0;
-const ON: f32 = 24.0;
-const HELD: f32 = 28.0;
+/// The knob's side and its room from the track's edge (`knob` 13 at 1, 1).
+const KNOB: f32 = 13.0;
+const KNOB_IN: f32 = 1.0;
 /// A tick box's press room, a circle round it: Material's state layer's size
 /// (`CheckboxTokens.StateLayerSize`), not drawn (his call 2026-12-03).
 const LAYER: f32 = 40.0;
 
+/// Apple's knob shadows (`Controls/Switch/Off` `Knob`; the slider's knob the same): the
+/// offset down, the blur and black's strength, each its own.
+pub(crate) const KNOB_SHADOWS: [(f32, f32, f32); 2] = [(1.0, 0.75, 0.05), (0.25, 0.25, 0.15)];
+
+/// A white knob `b` round, with `KNOB_SHADOWS`, faded by `alpha`: drawn once per shadow
+/// (a quad takes one), white over white.
+pub(crate) fn knob(renderer: &mut Renderer, b: Rectangle, alpha: f32) {
+    for (y, blur, strength) in KNOB_SHADOWS {
+        let shadow = Shadow { color: Color::BLACK.scale_alpha(strength * alpha), offset: Vector::new(0.0, y), blur_radius: blur };
+        renderer.fill_quad(renderer::Quad { bounds: b, border: border::rounded(b.width.min(b.height) / 2.0), shadow, ..Default::default() }, Color::WHITE.scale_alpha(alpha));
+    }
+}
+
 pub struct Switch {
     /// What it was last told.
     on: bool,
-    lit: bool,
-    /// The handle's middle from the track's left, and its side.
-    middle: Tween,
-    side: Tween,
+    /// The knob's left from the track's left.
+    left: Tween,
 }
 
 impl Switch {
     pub fn new(on: bool) -> Self {
-        Self { on, lit: false, middle: Tween::new(Self::middle(on), motion::SPATIAL_FAST), side: Tween::new(Self::side(on, false), motion::SPATIAL_FAST) }
+        Self { on, left: Tween::new(Self::left(on), motion::SPATIAL_FAST) }
     }
 
-    /// The handle's middle: half the track's height in from the end it rests on.
-    fn middle(on: bool) -> f32 {
-        let s = size();
-        if on { s.width - s.height / 2.0 } else { s.height / 2.0 }
+    /// The knob's left: 1 in from the end it rests on.
+    fn left(on: bool) -> f32 {
+        if on { size().width - KNOB_IN - KNOB } else { KNOB_IN }
     }
 
-    fn side(on: bool, pressed: bool) -> f32 {
-        if pressed {
-            HELD
-        } else if on {
-            ON
-        } else {
-            OFF
-        }
-    }
-
-    /// What is on, and whether the pointer is on it and holds it down.
-    pub fn set(&mut self, on: bool, hovered: bool, pressed: bool, now: Instant) {
-        (self.on, self.lit) = (on, hovered || pressed);
-        self.middle.go(Self::middle(on), now);
-        self.side.go(Self::side(on, pressed), now);
+    /// What is on. The pointer's hover and hold change nothing (Apple's switch has no
+    /// look for them); kept in the call for its callers' shape.
+    pub fn set(&mut self, on: bool, _hovered: bool, _pressed: bool, now: Instant) {
+        self.on = on;
+        self.left.go(Self::left(on), now);
     }
 
     pub fn moving(&self, now: Instant) -> bool {
-        [self.middle, self.side].iter().any(|t| t.moving(now))
+        self.left.moving(now)
     }
 
-    /// The handle's box with the track's top left at `at`, on whole pixels.
-    fn handle(&self, at: Point, now: Instant) -> Rectangle {
-        let side = self.side.value(now).round();
-        let middle = Point::new(at.x + self.middle.value(now), at.y + size().height / 2.0);
-        Rectangle::new(Point::new((middle.x - side / 2.0).round(), (middle.y - side / 2.0).round()), Size::new(side, side))
+    /// The knob's box with the track's top left at `at`, on whole pixels.
+    fn knob(&self, at: Point, now: Instant) -> Rectangle {
+        Rectangle::new(Point::new((at.x + self.left.value(now)).round(), (at.y + KNOB_IN).round()), Size::new(KNOB, KNOB))
     }
 
     /// Drawn with its top left at `at`, faded by `alpha`.
     pub fn draw(&self, renderer: &mut Renderer, at: Point, c: &Colours, alpha: f32, now: Instant) {
-        let shade = |colour: Color| Color { a: colour.a * alpha, ..colour };
         let size = size();
-        let round = border::rounded(size.height / 2.0);
-        let track = Rectangle::new(at, size);
-        let (face, line) = if self.on { (c.primary, round) } else { (c.surface_container_highest, round.width(LINE).color(shade(c.outline))) };
-        renderer.fill_quad(renderer::Quad { bounds: track, border: line, ..Default::default() }, shade(face));
-
-        let handle = self.handle(at, now);
-        let colour = match (self.on, self.lit) {
-            (true, false) => c.on_primary,
-            (true, true) => c.primary_container,
-            (false, false) => c.outline,
-            (false, true) => c.on_surface_variant,
-        };
-        renderer.fill_quad(renderer::Quad { bounds: handle, border: border::rounded(handle.width / 2.0), ..Default::default() }, shade(colour));
+        let face = if self.on { c.primary } else { c.grey(apple::FILL_PRIMARY) };
+        renderer.fill_quad(renderer::Quad { bounds: Rectangle::new(at, size), border: border::rounded(size.height / 2.0), ..Default::default() }, face.scale_alpha(alpha));
+        knob(renderer, self.knob(at, now), alpha);
     }
 }
 
@@ -298,15 +278,13 @@ mod tests {
     use std::time::Duration;
 
     #[test]
-    fn the_handle_rests_16_in_and_grows_on_and_held() {
+    fn the_knob_rests_1_in_and_slides_across() {
         let at = Point::ORIGIN;
         let now = Instant::now();
         let mut s = Switch::new(false);
-        assert_eq!(s.handle(at, now), Rectangle::new(Point::new(8.0, 8.0), Size::new(OFF, OFF)));
-        s.set(true, false, false, now);
-        let later = now + Duration::from_secs(2);
-        assert_eq!(s.handle(at, later), Rectangle::new(Point::new(24.0, 4.0), Size::new(ON, ON)));
-        s.set(true, true, true, later);
-        assert_eq!(s.handle(at, later + Duration::from_secs(2)), Rectangle::new(Point::new(22.0, 2.0), Size::new(HELD, HELD)));
+        assert_eq!(s.knob(at, now), Rectangle::new(Point::new(1.0, 1.0), Size::new(KNOB, KNOB)));
+        s.set(true, true, true, now);
+        assert!(s.moving(now));
+        assert_eq!(s.knob(at, now + Duration::from_secs(2)), Rectangle::new(Point::new(12.0, 1.0), Size::new(KNOB, KNOB)));
     }
 }

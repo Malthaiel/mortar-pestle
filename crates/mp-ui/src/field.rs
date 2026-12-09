@@ -151,7 +151,7 @@ const DISABLED_OUTLINE: f32 = 0.12;
 
 /// `accent` draws the cursor, and the picked words at `SELECTION` (Compose's
 /// `TextSelectionColors`: the accent at 0.4).
-fn line<'a, Message: Clone + 'a>(placeholder: &str, value: &str, hint: Color, words: Color, accent: Color) -> TextInput<'a, Message> {
+pub(crate) fn line<'a, Message: Clone + 'a>(placeholder: &str, value: &str, hint: Color, words: Color, accent: Color) -> TextInput<'a, Message> {
     text_input(placeholder, value).size(BODY).font(REGULAR).line_height(LINE_TIGHT).padding(0).style(move |_, _| text_input::Style {
         background: Color::TRANSPARENT.into(),
         border: border::rounded(0),

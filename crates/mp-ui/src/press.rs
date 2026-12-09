@@ -535,34 +535,66 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Picture<M> {
     }
 }
 
-/// A segmented list row's height (`ListTokens.ItemOneLineContainerHeight`).
-pub const LIST_ROW: f32 = 56.0;
+/// Apple's form rows (Apple Look step 4, his pick 2026-12-09; the Apple Sheet's
+/// `Lists/Forms` rows): a one-line row 36 tall (`Default Row`), one with a subtitle 50
+/// (`Title + Subtitle`); what they hold 10 in from each end; the group one box, corners 6,
+/// Apple's quinary fill with a 1 line inside at 4% (`Row Position` `Background Style`),
+/// and a 1 line at 4% between rows (the rows' own edges, which overlap there; the kit's
+/// inset 2% separator on top is left out: plain drawing).
+pub const FORM_ROW: f32 = 36.0;
+const FORM_IN: f32 = 10.0;
+const FORM_CORNER: f32 = 6.0;
+const FORM_EDGE: f32 = 0.04;
+/// Over and under what a row holds: a title over a subtitle (16 + 2 + 14) centred in 50.
+/// Apple's sits 10 over and 8 under; centred is 9 each.
+const FORM_PAD: f32 = 9.0;
 
-/// Material's segmented list (Expressive, Compose `ListTokens`; the Material Sheet's Lists
-/// row, his pick 2026-12-04 off a compare page), moved here from the calendar's details
-/// page with its second user, Scribe's Setup box (Scribe plan step 3): each row a face of
-/// its own, `LIST_ROW` tall, on `surface_container_high`, 2 apart, 16 round at the group's
-/// ends and 4 between, rounding to 16 while held (`ItemPressedContainerExpressiveShape`;
-/// the 12 while pointed at is not copied); its name body large `on_surface` 16 in from its
-/// start, `end` (a `value`, a switch) 16 in from its end; a press anywhere on it its act
-/// (`None`: a plain face). Onest Regular at the roles' sizes (Apple Look step 2: every
-/// word Regular, drawn at 454).
-pub fn segmented<'a, M: Clone + 'a>(rows: Vec<(&'a str, Element<'a, M>, Option<M>)>, c: &Colours) -> Element<'a, M> {
-    use crate::style::{BODY_LARGE, CORNER_EXTRA_SMALL, CORNER_LARGE, SPACE_25, SPACE_200};
-    let n = rows.len();
-    let rows = rows.into_iter().enumerate().map(|(i, (label, end, act))| -> Element<'a, M> {
-        let look = Look { face: c.surface_container_high, words: c.on_surface, rest: joined_ends(i, n, CORNER_LARGE, CORNER_EXTRA_SMALL), held: Some([CORNER_LARGE; 4]) };
-        let name = iced::widget::text(label).size(BODY_LARGE.size).font(crate::REGULAR).line_height(iced::Pixels(BODY_LARGE.line)).color(c.on_surface);
-        let inside = iced::widget::row![name, iced::widget::space::horizontal(), end].align_y(iced::Alignment::Center);
-        button(inside, look, act).height(LIST_ROW).padding([0.0, SPACE_200]).into()
-    });
-    iced::widget::Column::with_children(rows).spacing(SPACE_25).into()
+/// Apple's form group: each row `left` (a title, or a title over a subtitle: `form_title`)
+/// and `right` (a control, a `value`, or nothing) with a press anywhere on it its act
+/// (`None`: the control takes the clicks). No hover or press look (Apple's rows have
+/// none); sent on a release over the row.
+pub fn form<'a, M: Clone + 'a>(rows: Vec<(Element<'a, M>, Element<'a, M>, Option<M>)>, c: &Colours) -> Element<'a, M> {
+    use crate::colours::apple;
+    use iced::widget::{Column, container, row, space};
+    let edge = c.grey(FORM_EDGE);
+    let clear = Look { face: Color::TRANSPARENT, words: Color::TRANSPARENT, rest: [0.0; 4], held: None };
+    let mut items: Vec<Element<'a, M>> = Vec::new();
+    for (i, (left, right, act)) in rows.into_iter().enumerate() {
+        if i > 0 {
+            items.push(container(space().width(Length::Fill).height(1.0)).style(move |_| container::Style { background: Some(edge.into()), ..Default::default() }).into());
+        }
+        let strut = space().width(0.0).height(FORM_ROW - 2.0 * FORM_PAD);
+        let inside = row![strut, container(left).width(Length::Fill), right].spacing(FORM_IN).align_y(iced::Alignment::Center);
+        items.push(button(inside, clear, act).width(Width::Fill).padding([FORM_PAD, FORM_IN]).into());
+    }
+    let fill = c.grey(apple::FILL_QUINARY);
+    container(Column::with_children(items)).style(move |_| container::Style { background: Some(fill.into()), border: border::rounded(FORM_CORNER).width(1.0).color(edge), ..Default::default() }).into()
 }
 
-/// A segmented row's value at its end: body medium, `on_surface_variant`, Onest Regular.
+/// A form row's title (Apple's Body, label grey) over its subtitle (Subheadline,
+/// secondary grey), 2 apart; no subtitle: the title alone.
+pub fn form_title<'a, M: 'a>(title: impl iced::widget::text::IntoFragment<'a>, subtitle: Option<iced::widget::text::Fragment<'a>>, c: &Colours) -> Element<'a, M> {
+    use crate::colours::apple;
+    use crate::style::apple as words;
+    let line = |w: crate::style::Role| iced::widget::text::LineHeight::Absolute(w.line.into());
+    let title = iced::widget::text(title).size(words::BODY.size).font(words::BODY.font()).line_height(line(words::BODY)).color(c.grey(apple::LABEL));
+    match subtitle {
+        Some(s) => iced::widget::column![title, iced::widget::text(s).size(words::SUBHEADLINE.size).font(words::SUBHEADLINE.font()).line_height(line(words::SUBHEADLINE)).color(c.secondary_label())].spacing(2.0).into(),
+        None => title.into(),
+    }
+}
+
+/// Apple's form rows for a list of names, each with `end` at its end (a `value`, a
+/// switch) and its act: the calendar's details page, Scribe's Setup box (they were
+/// Material's segmented list rows till Apple Look step 4).
+pub fn segmented<'a, M: Clone + 'a>(rows: Vec<(&'a str, Element<'a, M>, Option<M>)>, c: &Colours) -> Element<'a, M> {
+    form(rows.into_iter().map(|(label, end, act)| (form_title(label, None, c), end, act)).collect(), c)
+}
+
+/// A form row's value at its end (`Right Accessories/Label`): Apple's Body, secondary grey.
 pub fn value<'a, M: 'a>(words: String, c: &Colours) -> Element<'a, M> {
-    use crate::style::BODY_MEDIUM;
-    iced::widget::text(words).size(BODY_MEDIUM.size).font(crate::REGULAR).line_height(iced::Pixels(BODY_MEDIUM.line)).color(c.on_surface_variant).into()
+    use crate::style::apple::BODY;
+    iced::widget::text(words).size(BODY.size).font(BODY.font()).line_height(iced::widget::text::LineHeight::Absolute(BODY.line.into())).color(c.secondary_label()).into()
 }
 
 #[cfg(test)]

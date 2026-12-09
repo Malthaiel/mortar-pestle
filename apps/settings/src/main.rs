@@ -28,16 +28,16 @@ use mp_ui::bar::{self, Bar};
 use mp_ui::colours::{self, Colours};
 use mp_ui::icon::Pair;
 use mp_ui::keys::{self, Bind, Combo, Key, Mods};
-use mp_ui::press::{self, Look};
-use mp_ui::style::{BODY, CORNER_EXTRA_LARGE_INCREASED, CORNER_EXTRA_SMALL, HEADER, ICON, ICON_LG, LINE_TIGHT, SECTION_GAP, SMALL, SPACE_25, SPACE_50, SPACE_100, SPACE_150, SPACE_200};
+use mp_ui::press;
+use mp_ui::style::{BODY, ICON, ICON_LG, SPACE_100, SPACE_150, apple as words};
 use mp_ui::time::region;
-use mp_ui::{FONT_TTF, REGULAR, ask, card, empty, keycap, parts, pic, rail, scroll, search, see, slider, switch};
+use mp_ui::{FONT_TTF, REGULAR, ask, empty, keycap, parts, pic, rail, scroll, search, see, slider, switch};
 
 /// The window's name to niri (its window rules match it).
 const APP_ID: &str = "mp-settings";
-/// Noctalia's Settings window size (`settings_window.cpp:58-63`); niri tiles it at its
-/// own column width unless a rule floats it.
-const SIZE: Size = Size::new(1280.0, 600.0);
+/// Search's settings window (`SettingsPanel.width` / `height`, Apple Look step 4, his pick
+/// 2026-12-09; Noctalia's 1280 x 600 before); niri floats it at this size (dots' rule).
+const SIZE: Size = Size::new(720.0, 540.0);
 
 fn main() -> iced::Result {
     let arg = std::env::args().nth(1);
@@ -92,15 +92,9 @@ enum Tab {
     Region,
 }
 
-/// The side list's pages: name, the note under it (Caelestia's `description`).
-const TABS: [(Tab, &str, &str); 6] = [
-    (Tab::Appearance, "Appearance", "Wallpaper and colours"),
-    (Tab::Keybinds, "Keybinds", "Keyboard shortcuts"),
-    (Tab::Display, "Display", "Main screen for games"),
-    (Tab::Panels, "Panels", "What the desktop shows"),
-    (Tab::Voice, "Voice", "Typing by talking"),
-    (Tab::Region, "Language & region", "UI language, weather location, display units"),
-];
+/// The side list's pages by name (one line each since Apple Look step 4, his pick: Apple's
+/// and Search's rows have no note).
+const TABS: [(Tab, &str); 6] = [(Tab::Appearance, "Appearance"), (Tab::Keybinds, "Keybinds"), (Tab::Display, "Display"), (Tab::Panels, "Panels"), (Tab::Voice, "Voice"), (Tab::Region, "Language & region")];
 
 /// The Language & region page's picks (Caelestia's `LanguageAndRegion.qml` @0e6da61):
 /// each button's words and the word it saves (none = no file: Auto, or Decimal).
@@ -111,9 +105,25 @@ const SIZE_CHOICES: &Choices = &[("Binary (KiB, MiB)", Some("binary")), ("Decima
 /// The picks' files, in the order `Settings::region` holds their words.
 const PICKS: [&str; 3] = [region::CLOCK, region::TEMPERATURE, region::DATA_SIZE];
 
-/// The side list at most this wide, else a third of the window (Caelestia's
-/// `Tokens.sizes.nexus.maxNavWidth`, `modules/nexus/Nexus.qml`).
-const SIDE_MOST: f32 = 600.0;
+/// The window as Search's (Apple Look step 4, his picks 2026-12-09): the side list 200
+/// wide (Apple's `Views/Windows/Window/With Sidebar`) bare on the frame, the page on its
+/// own card beside it (his ask on seeing Apple's plain window: "contained within its own
+/// box like the search browser"), `SIDE_PAD` round and between; the page 20 in
+/// (`Lists/Forms/Example`'s margins).
+const SIDE: f32 = 200.0;
+const SIDE_PAD: f32 = 8.0;
+/// Search's page card: its corner and its edge's strength.
+const CARD_CORNER: f32 = 16.0;
+const CARD_EDGE: f32 = 0.08;
+const MARGIN: f32 = 20.0;
+/// The page's title (Apple's toolbar title, `Bars/Toolbar/Content/Header - Title`: Title 3
+/// emphasized in #4D4D4D, black at this strength over white).
+const TITLE_INK: f32 = 1.0 - 0x4D as f32 / 255.0;
+/// A group's heading (Apple's sidebar section title, `Lists/Sidebar List/Section Title`, a
+/// 32 box: its words 13 down, 5 over what follows); 10 in, as the rows' words.
+const HEADING_OVER: f32 = 13.0;
+const HEADING_UNDER: f32 = 5.0;
+const HEADING_IN: f32 = 10.0;
 /// A Background slider's width: the compare page's he picked from (2026-12-03); Material
 /// gives a slider none.
 const SLIDER: f32 = 240.0;
@@ -737,193 +747,187 @@ impl Settings {
         Subscription::batch(all)
     }
 
-    /// The side list on the left, the page on the right, a box over both while asking.
+    /// The side list on the frame, the page on its card (`SIDE`); a box over both while
+    /// asking.
     fn view(&self, _: window::Id) -> Element<'_, Message> {
-        let page = match self.tab {
-            Tab::Appearance => self.appearance(),
-            Tab::Keybinds => self.keybinds(),
-            Tab::Display => self.display(),
-            Tab::Panels => self.panels(),
-            Tab::Voice => self.voice(),
-            Tab::Region => self.region(),
+        let c = self.colours;
+        let (title, page) = match self.tab {
+            Tab::Appearance => ("Appearance", self.appearance()),
+            Tab::Keybinds => ("Keybinds", self.keybinds()),
+            Tab::Display => ("Display", self.display()),
+            Tab::Panels => ("Panels", self.panels()),
+            Tab::Voice => ("Voice", self.voice()),
+            Tab::Region => ("Language & region", self.region()),
         };
-        // On the frame, as the strip's menus (his asks 2026-12-07): the side list's buttons
-        // straight on it, the page on one card, its title, search and sections inside.
-        let page = card::section(container(page).padding(SPACE_200).width(Length::FillPortion(2)).height(Length::Fill), &self.colours);
-        let both = row![self.side(), page].spacing(SECTION_GAP);
-        let both: Element<'_, Message> = container(both).padding(mp_ui::drawer::PAD).width(Length::Fill).height(Length::Fill).into();
+        let title = text(title).size(words::TITLE_3_EMPHASIZED.size).font(words::TITLE_3_EMPHASIZED.font()).line_height(text::LineHeight::Absolute(words::TITLE_3_EMPHASIZED.line.into())).color(c.grey(TITLE_INK));
+        // Search's page card (his ask on seeing the plain window, 2026-12-09: "contained
+        // within its own box like the search browser right side content area"): the card
+        // colour, corner 16 (Search's settings panel), a 1 line of the words at 8%
+        // (`CardEdge`); its shadow (black 7%, 6, 1 down) waits for a shared page card.
+        let (ground, edge) = (c.surface_container, c.grey(CARD_EDGE));
+        let page = container(column![title, page].spacing(MARGIN)).padding(MARGIN).width(Length::Fill).height(Length::Fill).style(move |_| container::Style {
+            background: Some(ground.into()),
+            border: iced::border::rounded(CARD_CORNER).width(1.0).color(edge),
+            ..Default::default()
+        });
+        let side = container(self.side()).width(SIDE).height(Length::Fill);
+        let both: Element<'_, Message> = container(row![side, page].spacing(SIDE_PAD).height(Length::Fill)).padding(SIDE_PAD).into();
         match self.asking_card() {
-            Some(card) => stack![both, ask::over(card, Message::CancelAsk, &self.colours)].into(),
+            Some(card) => stack![both, ask::over(card, Message::CancelAsk, &c)].into(),
             None => both,
         }
     }
 
-    /// The pages as Caelestia's settings side list (`mp_ui::rail`, his ask 2026-11-22; the
-    /// pick `primary` since 2026-12-08): the page's picture in the circle, its name over its
-    /// note. A third of the window, at most `SIDE_MOST`.
+    /// The pages as the shared side rows (`mp_ui::rail`, one line each): the page's
+    /// picture and name. The browser chat redoes `rail::row` in Apple's look (step 3);
+    /// this list takes it as it is.
     fn side(&self) -> Element<'_, Message> {
         let c = self.colours;
-        let rows = TABS.iter().zip(&self.pages).enumerate().map(|(i, (&(tab, name, note), picture))| {
+        let rows = TABS.iter().zip(&self.pages).enumerate().map(|(i, (&(tab, name), picture))| {
             let lit = tab == self.tab;
             let dot = image(picture.get(false)).width(ICON_LG as f32).height(ICON_LG as f32);
-            rail::row(dot, rail::name(name, lit, &c), Some(rail::note(note, lit, &c).into()), i, TABS.len(), lit, Some(Message::Tab(tab)), &c).into()
+            rail::row(dot, rail::name(name, lit, &c), None, i, TABS.len(), lit, Some(Message::Tab(tab)), &c).into()
         });
-        container(Column::with_children(rows).spacing(rail::BETWEEN)).width(Length::FillPortion(1)).max_width(SIDE_MOST).into()
+        Column::with_children(rows).spacing(rail::BETWEEN).into()
     }
 
-    /// One of a page's joined rows (Caelestia's `ConnectedRect`): `raised`, row `i` of
-    /// `n`'s corners, what it holds 12 down and 16 across (Caelestia's 12 / 20; 20 is
-    /// not in the rulebook), `on` a click on it (its hover patch with it); `None`: a
-    /// plain face for a row whose control takes the clicks.
-    fn joined<'a>(&self, inside: impl Into<Element<'a, Message>>, i: usize, n: usize, on: Option<Message>) -> Element<'a, Message> {
-        let look = Look { face: self.colours.surface_container_high, words: self.colours.on_surface, rest: press::joined(i, n, CORNER_EXTRA_SMALL), held: None };
-        press::button(inside, look, on).padding([SPACE_150, SPACE_200]).into()
-    }
-
-    /// The Appearance page: its title, then its sections in one scroll (Keybinds' groups):
-    /// the wallpaper (`wallpaper.rs`), then the terminal knot's colours under it.
+    /// The Appearance page: its groups in one scroll: the wallpaper (`wallpaper.rs`), the
+    /// terminal knot's colours and background, the windows' background.
     fn appearance(&self) -> Element<'_, Message> {
         let c = &self.colours;
         let choices = vec![("Accent", Message::Knot(false)), ("TikTok", Message::Knot(true))];
         let knot = self.choice_row("Knot colours", "The knot in each new terminal", choices, Some(self.knot as usize));
-        let terminal = self.solid_row(self.terminal, Message::Terminal);
-        let terminal = column![self.joined(knot, 0, 2, None), self.joined(terminal, 1, 2, None)].spacing(SPACE_25);
-        let windows = self.joined(self.solid_row(self.windows, Message::Windows), 0, 1, None);
-        let sections = column![section("Wallpaper", self.wall.view(c), c), section("Terminal", terminal, c), section("Windows", windows, c)].spacing(SPACE_200);
-        column![text("Appearance").size(HEADER).line_height(LINE_TIGHT).color(c.on_surface), scroll::list(sections, *c).height(Length::Fill)].spacing(SPACE_100).into()
+        let terminal = press::form(vec![knot, self.solid_row(self.terminal, Message::Terminal)], c);
+        let windows = press::form(vec![self.solid_row(self.windows, Message::Windows)], c);
+        let sections = column![section("Wallpaper", self.wall.view(c), c), section("Terminal", terminal, c), section("Windows", windows, c)];
+        scroll::list(sections, *c).height(Length::Fill).into()
     }
 
-    /// The Display page: its title, then the main screen row, Fastest then each screen, its
-    /// accent on the pick (on Fastest while the picked screen is not plugged in: the bridge
-    /// uses the fastest then).
+    /// The Display page: the main screen row, Fastest then each screen, the pick on the
+    /// saved one (on Fastest while the picked screen is not plugged in: the bridge uses the
+    /// fastest then).
     fn display(&self) -> Element<'_, Message> {
         let mut choices = vec![("Fastest", Message::MainScreen(None))];
         choices.extend(self.screens.iter().map(|s| (s.words.as_str(), Message::MainScreen(Some(s.id.clone())))));
         let lit = self.main.as_ref().and_then(|main| self.screens.iter().position(|s| [&s.id, &s.name].contains(&main))).map_or(0, |i| i + 1);
-        let main = self.choice_row("Main screen", "Games open at this screen's size", choices, Some(lit));
-        column![text("Display").size(HEADER).line_height(LINE_TIGHT).color(self.colours.on_surface), self.joined(main, 0, 1, None)].spacing(SPACE_100).into()
+        press::form(vec![self.choice_row("Main screen", "Games open at this screen's size", choices, Some(lit))], &self.colours)
     }
 
-    /// The Panels page: its title, then a row for each part of the desktop a switch takes
-    /// off (`mp_ui::parts`): the Calendar (Calendar Panel step 6), the right panel (Right
-    /// Panel Split step 3), the default switch on the right, the rows joined.
+    /// The Panels page: a row for each part of the desktop a switch takes off
+    /// (`mp_ui::parts`): the Calendar (Calendar Panel step 6), the right panel (Right
+    /// Panel Split step 3).
     fn panels(&self) -> Element<'_, Message> {
         let c = &self.colours;
         let calendar = self.setting("Calendar", "The left panel, Super+C and reminders", switch::toggle(self.calendar, c, Message::Calendar(!self.calendar)));
         let right = self.setting("Right panel", "Notes and the browser, from the right edge", switch::toggle(self.right, c, Message::Right(!self.right)));
-        let rows = column![self.joined(calendar, 0, 2, None), self.joined(right, 1, 2, None)].spacing(SPACE_25);
-        column![text("Panels").size(HEADER).line_height(LINE_TIGHT).color(c.on_surface), rows].spacing(SPACE_100).into()
+        press::form(vec![calendar, right], c)
     }
 
-    /// The Voice page: voice typing on / off (`mp_ui::parts`), then the model sizes as
-    /// joined rows, each its name over Downloaded or its download size, the pick `wash` and
-    /// round all over (the side list's picked row); a click picks one (`mp-voice --pick`, which fetches it when
-    /// it isn't on the drive, a notice counting up).
+    /// The Voice page: voice typing on / off (`mp_ui::parts`), then the model sizes, each
+    /// its name over Downloaded or its download size, "In use" at the pick's end; a click
+    /// picks one (`mp-voice --pick`, which fetches it when it isn't on the drive, a notice
+    /// counting up).
     fn voice(&self) -> Element<'_, Message> {
         let c = self.colours;
         // Its keys, read off the row under `// Part: voice`: Keybinds may have moved it.
         let keys = self.binds.iter().find(|b| b.part.as_deref() == Some(parts::VOICE)).and_then(|b| b.keys.as_ref()).map_or("its shortcut".into(), |k| k.caps().join(" + "));
         let typing = self.setting("Voice typing", format!("Hold {keys} and talk; let go and the words are typed"), switch::toggle(self.voice, &c, Message::Voice(!self.voice)));
-        let mut page = column![text("Voice").size(HEADER).line_height(LINE_TIGHT).color(c.on_surface), section("Typing", self.joined(typing, 0, 1, None), &c)].spacing(SPACE_100);
         let rows: Element<'_, Message> = match &self.models {
-            Some(m) => Column::with_children(m.sizes.iter().enumerate().map(|(i, s)| {
-                let note = if s.downloaded { "Downloaded".to_string() } else { region::size(s.bytes) };
-                let rest = if s.picked { [CORNER_EXTRA_LARGE_INCREASED; 4] } else { press::joined(i, m.sizes.len(), CORNER_EXTRA_SMALL) };
-                let look = Look { face: if s.picked { c.secondary_container } else { c.surface_container_high }, words: c.on_surface, rest, held: None };
-                press::button(named(&s.name, note, &c), look, Some(Message::PickModel(s.word.clone()))).padding([SPACE_150, SPACE_200]).into()
-            }))
-            .spacing(SPACE_25)
-            .into(),
+            Some(m) => press::form(
+                m.sizes
+                    .iter()
+                    .map(|s| {
+                        let note = if s.downloaded { "Downloaded".to_string() } else { region::size(s.bytes) };
+                        let end: Element<'_, Message> = if s.picked { press::value("In use".into(), &c) } else { space().into() };
+                        (named(&s.name, note, &c), end, Some(Message::PickModel(s.word.clone())))
+                    })
+                    .collect(),
+                &c,
+            ),
             // The alert circle in the rest of the page (the last section).
             None => empty::view(empty::Kind::Error, "No model list from mp-voice.", &c),
         };
-        page = page.push(section("Model", rows, &c));
-        page.into()
+        column![section("Typing", press::form(vec![typing], &c), &c), section("Model", rows, &c)].into()
     }
 
     /// The Language & region page (Caelestia's `LanguageAndRegion.qml` @0e6da61, his ask
-    /// 2026-12-02): its sections in one scroll. What our apps can't do yet is there as
-    /// Caelestia has it but greyed (his pick): the UI language (our apps are English only)
-    /// and system temperatures (nothing shows them). The weather's place is a town search
-    /// where Caelestia has a coming-soon card (his pick, `place.rs`), and the time zone,
-    /// which Caelestia lacks, follows that town (his pick 2026-12-03): a row saying which.
+    /// 2026-12-02): its groups in one scroll. What our apps can't do yet is there but
+    /// greyed (his pick): the UI language (our apps are English only) and system
+    /// temperatures (nothing shows them). The weather's place is a town search (his pick,
+    /// `place.rs`), and the time zone follows that town (his pick 2026-12-03).
     fn region(&self) -> Element<'_, Message> {
         let c = self.colours;
-        let language = self.greyed("UI language", "The language used in the shell UI", &["Auto", "English"]);
-        let units = column![
-            self.joined(self.pick_row("Temperature", "Units for weather temperatures", 1, DEGREE_CHOICES), 0, 3, None),
-            self.joined(self.greyed("System temperatures", "Units for CPU and GPU temperatures", &["Auto", "°C", "°F", "K"]), 1, 3, None),
-            self.joined(self.pick_row("Data sizes", "Units for data sizes", 2, SIZE_CHOICES), 2, 3, None),
-        ]
-        .spacing(SPACE_25);
+        let language = press::form(vec![self.greyed("UI language", "The language used in the shell UI", &["Auto", "English"])], &c);
+        let units = press::form(
+            vec![
+                self.pick_row("Temperature", "Units for weather temperatures", 1, DEGREE_CHOICES),
+                self.greyed("System temperatures", "Units for CPU and GPU temperatures", &["Auto", "°C", "°F", "K"]),
+                self.pick_row("Data sizes", "Units for data sizes", 2, SIZE_CHOICES),
+            ],
+            &c,
+        );
         let clock = self.pick_row("Clock format", "How times are shown across the shell", 0, CLOCK_CHOICES);
-        let time = column![self.joined(clock, 0, 2, None), self.joined(named("Time zone", self.zone.as_str(), &c), 1, 2, None)].spacing(SPACE_25);
-        let sections = column![section("Language", self.joined(language, 0, 1, None), &c), section("Weather", self.weather_place(), &c), section("Units", units, &c), section("Time & date", time, &c),].spacing(SPACE_200);
-        column![text("Language & region").size(HEADER).line_height(LINE_TIGHT).color(c.on_surface), scroll::list(sections, c).height(Length::Fill)].spacing(SPACE_100).into()
+        let time = press::form(vec![clock, (named("Time zone", self.zone.as_str(), &c), space().into(), None)], &c);
+        let sections = column![section("Language", language, &c), section("Weather", self.weather_place(), &c), section("Units", units, &c), section("Time & date", time, &c)];
+        scroll::list(sections, c).height(Length::Fill).into()
     }
 
-    /// A Language & region pick (`PICKS[i]`): its choices, the accent on the saved word.
-    fn pick_row<'a>(&self, name: &'a str, note: &'a str, i: usize, choices: &'static Choices) -> Element<'a, Message> {
+    /// A Language & region pick (`PICKS[i]`): its choices, the pick on the saved word.
+    fn pick_row<'a>(&self, name: &'a str, note: &'a str, i: usize, choices: &'static Choices) -> Row<'a> {
         let saved = self.region[i].as_deref();
         let lit = choices.iter().position(|(_, word)| *word == saved);
         self.choice_row(name, note, choices.iter().map(|&(words, word)| (words, Message::Region(PICKS[i], word))).collect(), lit)
     }
 
-    /// A setting our apps can't use yet: Material's disabled look (`Colours::greyed`, the
-    /// one greyed look), its name and note in the greyed ink (`ListTokens`' disabled label
-    /// and supporting text, both `on_surface`) and its buttons greyed (`bar::words` with no
-    /// message).
-    fn greyed<'a>(&self, name: &'a str, note: &'a str, choices: &[&'a str]) -> Element<'a, Message> {
+    /// A setting our apps can't use yet: the one greyed look (`Colours::greyed`), its name
+    /// and note in the greyed ink and its buttons greyed (`bar::words` with no message).
+    fn greyed<'a>(&self, name: &'a str, note: &'a str, choices: &[&'a str]) -> Row<'a> {
         let mut faded = self.colours;
-        let ink = self.colours.greyed().1;
-        (faded.on_surface, faded.outline) = (ink, ink);
+        faded.on_surface = self.colours.greyed().1;
         let items = choices.iter().map(|&words| bar::words(words, None)).collect();
-        row![named(name, note, &faded), Bar::new(items, None, &self.colours).across()].align_y(Alignment::Center).into()
+        (named(name, note, &faded), Bar::new(items, None, &self.colours).across().into(), None)
     }
 
     /// The weather's place: the Location row (the town picked and its station, the town
-    /// search box under it), then the towns found as joined rows, each its name over its
-    /// state (a click picks it), then what the box waits on or why it stopped, else
-    /// OpenStreetMap's credit (its data's licence asks for it where places show).
+    /// search box under it), then the towns found, each its name over its state (a click
+    /// picks it); under the box what it waits on or why it stopped, else OpenStreetMap's
+    /// credit (its data's licence asks for it where places show).
     fn weather_place(&self) -> Element<'_, Message> {
         let c = self.colours;
         let p = &self.place;
-        let n = 1 + p.found.len();
         let field = search::field(Id::new("region-town"), "Search a town", &p.query, Message::Town, None, !p.query.is_empty(), Length::Fill, &self.glass, None, &c);
-        let mut rows = vec![self.joined(column![named("Location", p.note(), &c), field].spacing(SPACE_100), 0, n, None)];
-        rows.extend(p.found.iter().enumerate().map(|(i, t)| self.joined(named(&t.name, t.state.as_str(), &c), i + 1, n, Some(Message::PickTown(i)))));
+        let mut rows: Vec<Row<'_>> = vec![(column![named("Location", p.note(), &c), field].spacing(SPACE_100).into(), space().into(), None)];
+        rows.extend(p.found.iter().enumerate().map(|(i, t)| (named(&t.name, t.state.as_str(), &c), space().into(), Some(Message::PickTown(i)))));
         let foot = match p.doing {
             Some(place::Doing::Looking) => "Looking up towns",
             Some(place::Doing::Finding) => "Finding the nearest weather station",
             Some(place::Doing::Failed(why)) => why,
             None => "Places from OpenStreetMap",
         };
-        let foot = container(text(foot).size(SMALL).line_height(LINE_TIGHT).color(c.outline)).padding([0.0, SPACE_100]);
-        column![Column::with_children(rows).spacing(SPACE_25), foot].spacing(SPACE_50).into()
+        let foot = container(text(foot).size(words::SUBHEADLINE.size).font(words::SUBHEADLINE.font()).line_height(text::LineHeight::Absolute(words::SUBHEADLINE.line.into())).color(c.secondary_label())).padding([HEADING_UNDER, HEADING_IN]);
+        column![press::form(rows, &c), foot].into()
     }
 
-    /// One setting: its choices on the default button bar (`setting`), the accent on
-    /// `lit` (the saved one).
-    fn choice_row<'a>(&self, name: &'a str, note: &'a str, choices: Vec<(&'a str, Message)>, lit: Option<usize>) -> Element<'a, Message> {
+    /// One setting: its choices on the default button bar, the pick on `lit` (the saved one).
+    fn choice_row<'a>(&self, name: &'a str, note: &'a str, choices: Vec<(&'a str, Message)>, lit: Option<usize>) -> Row<'a> {
         let items = choices.into_iter().map(|(words, pick)| bar::words(words, Some(pick))).collect();
         self.setting(name, note, Bar::new(items, lit, &self.colours).across())
     }
 
     /// A Background row (See-Through Windows plan, his picks 2026-12-03): how solid, as
-    /// its note, and Material's slider (`SLIDER` wide), right = more solid.
-    fn solid_row<'a>(&self, solid: u8, moved: fn(f32) -> Message) -> Element<'a, Message> {
+    /// its note, and the slider (`SLIDER` wide), right = more solid.
+    fn solid_row<'a>(&self, solid: u8, moved: fn(f32) -> Message) -> Row<'a> {
         let slider = container(slider::slider(share_of(solid), &self.colours, moved)).width(SLIDER);
         self.setting("Background", format!("{solid}% solid"), slider)
     }
 
-    /// One setting: its name and note on the left, what changes it on the right.
-    fn setting<'a>(&self, name: &'a str, note: impl text::IntoFragment<'a>, control: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
-        row![named(name, note, &self.colours), control.into()].align_y(Alignment::Center).into()
+    /// One setting's form row: its name over its note, what changes it at the end.
+    fn setting<'a>(&self, name: &'a str, note: impl text::IntoFragment<'a>, control: impl Into<Element<'a, Message>>) -> Row<'a> {
+        (named(name, note, &self.colours), control.into(), None)
     }
 
-    /// The Keybinds page: its title, the search field, the shortcuts in their groups
-    /// (Caelestia's settings sections: a heading `muted` 8 in and 4 over its rows, the
-    /// rows joined, the groups 16 apart), Reset all under them while any row is changed.
+    /// The Keybinds page: the search field, then the shortcuts in their groups, Reset all
+    /// under them while any row is changed.
     fn keybinds(&self) -> Element<'_, Message> {
         let c = self.colours;
         let q = self.query.trim().to_lowercase();
@@ -939,26 +943,19 @@ impl Settings {
             // The dino in the room the list shows (its scroll fills the page).
             empty::view(empty::Kind::Nothing, "Nothing matches.", &c)
         } else {
-            Column::with_children(groups.into_iter().map(|(group, rows)| {
-                let n = rows.len();
-                let rows = Column::with_children(rows.into_iter().enumerate().map(|(k, i)| self.joined(self.row(i), k, n, Some(Message::Record(i))))).spacing(SPACE_25);
-                section(group, rows, &c)
-            }))
-            .spacing(SPACE_200)
-            .into()
+            Column::with_children(groups.into_iter().map(|(group, rows)| section(group, press::form(rows.into_iter().map(|i| self.row(i)).collect(), &c), &c))).into()
         };
         let field = search::field(Id::new("keybinds-search"), "Search", &self.query, Message::Query, None, !self.query.is_empty(), Length::Fill, &self.glass, None, &c);
-        let mut page = column![text("Keybinds").size(HEADER).line_height(LINE_TIGHT).color(c.on_surface), field, scroll::list(list, c).height(Length::Fill)].spacing(SPACE_100);
+        let mut page = column![field, scroll::list(list, c).height(Length::Fill)].spacing(SPACE_100);
         if self.binds.iter().any(Bind::changed) {
             page = page.push(row![space::horizontal(), ask::choice("Reset all", ask::Kind::Tonal, Some(Message::AskResetAll), &c)]);
         }
         page.into()
     }
 
-    /// One shortcut: its name, its key boxes (or what recording waits for), and the
-    /// reset arrow while it differs from how it came (its joined row: a click records
-    /// new keys).
-    fn row(&self, i: usize) -> Element<'_, Message> {
+    /// One shortcut's form row: its name, its key boxes (or what recording waits for), and
+    /// the reset arrow while it differs from how it came; a click records new keys.
+    fn row(&self, i: usize) -> Row<'_> {
         let c = self.colours;
         let b = &self.binds[i];
         let recording = self.recording.as_ref().filter(|r| r.row == i);
@@ -974,7 +971,7 @@ impl Settings {
         } else {
             space::horizontal().width(ICON as f32).into()
         };
-        row![text(b.name.as_str()).size(BODY).line_height(LINE_TIGHT).color(c.on_surface).width(Length::Fill), boxes, reset].spacing(SPACE_150).align_y(Alignment::Center).into()
+        (press::form_title(b.name.as_str(), None, &c), row![boxes, reset].spacing(SPACE_150).align_y(Alignment::Center).into(), Some(Message::Record(i)))
     }
 
     /// The box asking before a change: a clash names the row holding the keys; Reset all
@@ -993,18 +990,21 @@ impl Settings {
     }
 }
 
-/// A page's section (Caelestia's settings sections): its heading `muted`, 8 in and 4 over
-/// what it holds (Keybinds' groups, the Appearance page's).
+/// A form row: what it shows on the left and at its end, its act (`press::form`).
+type Row<'a> = (Element<'a, Message>, Element<'a, Message>, Option<Message>);
+
+/// A page's group: its heading (Apple's sidebar section title: Subheadline emphasized,
+/// secondary grey, `HEADING_*`), then what it holds.
 fn section<'a>(name: &'a str, body: impl Into<Element<'a, Message>>, c: &Colours) -> Element<'a, Message> {
-    let heading = container(text(name).size(SMALL).line_height(LINE_TIGHT).color(c.on_surface_variant)).padding([0.0, SPACE_100]);
-    column![heading, body.into()].spacing(SPACE_50).into()
+    let style = words::SUBHEADLINE_EMPHASIZED;
+    let heading = text(name).size(style.size).font(style.font()).line_height(text::LineHeight::Absolute(style.line.into())).color(c.secondary_label());
+    let heading = container(heading).padding(iced::Padding { top: HEADING_OVER, bottom: HEADING_UNDER, left: HEADING_IN, right: 0.0 });
+    column![heading, body.into()].into()
 }
 
-/// A row's name over its note, filling the row's width; the note `faint` (Caelestia's rows'
-/// `m3outline`).
+/// A row's name over its note (`press::form_title`).
 fn named<'a>(name: &'a str, note: impl text::IntoFragment<'a>, c: &Colours) -> Element<'a, Message> {
-    let words = column![text(name).size(BODY).line_height(LINE_TIGHT).color(c.on_surface), text(note).size(SMALL).line_height(LINE_TIGHT).color(c.outline)].spacing(SPACE_50);
-    container(words).width(Length::Fill).into()
+    press::form_title(name, Some(note.into_fragment()), c)
 }
 
 /// The reset arrow, `muted` as the bar's pictures (`apps/settings/assets/README.md`).

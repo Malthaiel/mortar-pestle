@@ -115,6 +115,35 @@ impl Colours {
     pub fn greyed(&self) -> (Color, Color) {
         (self.on_surface.scale_alpha(crate::style::DISABLED_FACE), self.on_surface.scale_alpha(crate::style::DISABLED))
     }
+
+    /// One of Apple's greys (`apple`): the words' colour at `strength`, see-through, so it
+    /// takes the tint of whatever it is drawn over.
+    pub fn grey(&self, strength: f32) -> Color {
+        self.on_surface.scale_alpha(strength)
+    }
+
+    /// Apple's secondary words (`apple::SECONDARY_LABEL`, a touch stronger in the dark).
+    pub fn secondary_label(&self) -> Color {
+        self.grey(if self.dark { apple::SECONDARY_LABEL_DARK } else { apple::SECONDARY_LABEL })
+    }
+}
+
+/// Apple's greys (Apple Look, his pick 6; the Apple Sheet's Colours rows `Fills (Opaque)`
+/// and `Text (Opaque)`): black in light mode, white in dark, at these strengths over
+/// whatever is under. Ours are `on_surface` at the same strengths (`Colours::grey`), so
+/// they take the wallpaper's tint. Light and dark share every strength but the secondary
+/// words'.
+pub mod apple {
+    pub const FILL_PRIMARY: f32 = 0.10;
+    pub const FILL_SECONDARY: f32 = 0.08;
+    pub const FILL_TERTIARY: f32 = 0.05;
+    pub const FILL_QUATERNARY: f32 = 0.03;
+    pub const FILL_QUINARY: f32 = 0.02;
+    pub const LABEL: f32 = 0.85;
+    pub const SECONDARY_LABEL: f32 = 0.50;
+    pub const SECONDARY_LABEL_DARK: f32 = 0.55;
+    pub const TERTIARY_LABEL: f32 = 0.25;
+    pub const QUATERNARY_LABEL: f32 = 0.10;
 }
 
 /// `$XDG_CONFIG_HOME`, else `~/.config`.
