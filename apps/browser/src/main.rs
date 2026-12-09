@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 
 use iced::keyboard::{self, Key, key::Named};
 use iced::mouse::{self, Button};
-use iced::widget::{Id, canvas, column, container, image, mouse_area, operation, row, space, stack, text};
+use iced::widget::{Id, canvas, column, container, image, mouse_area, operation, space, stack, text};
 use iced::window::raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Subscription, Task, Theme, Vector, window};
 use mp_ui::colours::{self, Colours};
@@ -34,9 +34,9 @@ use mp_ui::drop::{self, Item};
 use mp_ui::icon::Pair;
 use mp_ui::measured::measured;
 use mp_ui::pic;
-use mp_ui::style::{BODY, ICON, SECTION_CORNER, SECTION_GAP, apple};
+use mp_ui::style::{BODY, ICON, apple};
 use mp_ui::{FONT_TTF, REGULAR};
-use mp_ui::{ask, drawer, rail, scroll, search, see};
+use mp_ui::{card, field, rail, scroll, see, shape};
 use tabs::{Tab, Tabs};
 
 /// The tabs' column: Apple's side list row's width (the sheet's `Item with Icon` content,
@@ -55,8 +55,16 @@ const PIN_LOGO: u32 = 16;
 const PIN_FILL: f32 = 0.03;
 /// How often the tabs are checked for sleep (the engine wakes us at least once a second).
 const NAP_CHECK: Duration = Duration::from_secs(30);
-/// Search's address field, "in both the places it shows up" (`Metrics.fieldWidth`).
+/// Search's address panel (`Omnibox.swift`, his pick 2026-12-09): `FIELD` wide (its
+/// `Metrics.fieldWidth`, "in both the places it shows up"), the line `FIELD_LINE` tall in
+/// Apple's Title 3 (Search's 15.5, Apple's nearest style), `FIELD_ROOM` round it (14 over
+/// and under, 22 each side), no glass; on the page card (`card::page`: Search's panel is
+/// that card's faint edge and soft shadow), its middle half `FIELD_LIFT` over the page's
+/// (Search's: "dead centre reads as low").
 const FIELD: f32 = 560.0;
+const FIELD_LINE: f32 = 22.0;
+const FIELD_ROOM: [f32; 2] = [14.0, 22.0];
+const FIELD_LIFT: f32 = 60.0;
 
 fn main() -> iced::Result {
     // The engine's helper processes start this same program: they run and end here.
@@ -148,8 +156,9 @@ struct Browser {
     cursor: engine::Cursor,
     /// The address box's words while it shows.
     field: Option<String>,
-    /// The address box's glass (the shared search field's).
-    glass: Pair,
+    /// The page card's corner: niri's window corner less the card's gap from the window's
+    /// edge, so the two curves nest (Search's `Metrics.cardRadius`); read again on each tap.
+    corner: f32,
     pointer: Point,
     inside: bool,
     mods: u32,
@@ -252,7 +261,7 @@ impl Browser {
             pictures: Pictures::new(),
             nap_checked: Instant::now(),
             cursor: engine::Cursor::Arrow,
-            glass: search::glass(&c),
+            corner: page_corner(),
             pointer: Point::ORIGIN,
             inside: false,
             mods: 0,
@@ -564,7 +573,7 @@ impl Browser {
             }
             Message::Colours => {
                 self.colours = see::window(colours::load());
-                self.glass = search::glass(&self.colours);
+                self.corner = page_corner();
                 engine::dark(self.colours.dark);
             }
             Message::Input(event, captured) => return self.input(event, captured),
@@ -728,21 +737,27 @@ impl Browser {
 
     fn view(&self, _: window::Id) -> Element<'_, Message> {
         let c = self.colours;
-        let hole = canvas(Hole { card: self.card, colour: c.surface }).width(Length::Fill).height(Length::Fill);
+        let hole = canvas(Hole { card: self.card, corner: self.corner, colour: c.surface, edge: c.grey(card::PAGE_EDGE) }).width(Length::Fill).height(Length::Fill);
         let shown = self.tabs.shown();
         // The page's card: the hole the page shows through, in the card's own colour (`engine::start`).
         let page = mouse_area(space().width(Length::Fill).height(Length::Fill)).interaction(interaction(self.cursor));
         let card = stack![measured(page, Message::Card), scroll::over(&self.bar, shown.page_full, shown.page_y, c, Message::PageTo)];
-        let body = if self.folded { row![card] } else { row![self.side(), card].spacing(SECTION_GAP) };
-        let mut layers = stack![hole, body.padding(drawer::PAD)];
+        // Folded, the page alone, its gap from every edge (Search's).
+        let body: Element<'_, Message> = if self.folded { container(card).padding(rail::CARD_GAP).into() } else { rail::beside(self.side(), None, card).into() };
+        let mut layers = stack![hole, body];
         if let Some(words) = &self.field {
-            // The shared search field (Settings', the calendar's), lit: it always has the keys.
-            let field = search::field(address_id(), "Enter a web address or search", words, Message::Field, Some(Message::Go), true, Length::Fill, &self.glass, None, &c);
-            let boxed = container(ask::bare(field, &c)).width(FIELD);
+            let words = field::apple("Enter a web address or search", words, &c)
+                .id(address_id())
+                .on_input(Message::Field)
+                .on_submit(Message::Go)
+                .size(apple::TITLE_3.size)
+                .line_height(text::LineHeight::Absolute(FIELD_LINE.into()))
+                .font(apple::TITLE_3.font());
+            let boxed = card::page(container(words).padding(FIELD_ROOM).width(FIELD), &c);
             let over = self.card.unwrap_or_default();
             layers = layers.push(
                 container(boxed)
-                    .padding(iced::Padding { left: over.x, top: over.y, right: 0.0, bottom: 0.0 })
+                    .padding(iced::Padding { left: over.x, top: over.y, right: 0.0, bottom: FIELD_LIFT })
                     .width(Length::Fixed(over.x + over.width))
                     .height(Length::Fixed(over.y + over.height))
                     .center_x(Length::Fixed(over.x + over.width))
@@ -751,7 +766,7 @@ impl Browser {
         }
         if let Some((i, at)) = self.menu.filter(|(i, _)| *i < self.tabs.list.len()) {
             let over = self.card.unwrap_or_default();
-            let window = Size::new(over.x + over.width + drawer::PAD, over.y + over.height + drawer::PAD);
+            let window = Size::new(over.x + over.width + rail::CARD_GAP, over.y + over.height + rail::CARD_GAP);
             layers = layers.push(drop::layer(self.menu_items(i), None, c, at, window, Message::Menu(None)));
         }
         layers.into()
@@ -780,7 +795,8 @@ impl Browser {
         if !self.others(i).is_empty() {
             items.push(entry(&p.sleep, "Sleep Other Tabs", Message::SleepOthers(i)));
         }
-        items.push(entry(&p.close, "Close Tab", Message::Close(i)));
+        // Its key at its end (Apple's shortcut column); zoom has no key of ours.
+        items.push(entry(&p.close, "Close Tab", Message::Close(i)).keys(&["Ctrl", "W"]));
         items
     }
 
@@ -835,10 +851,10 @@ impl Browser {
             let row = rail::item(self.picture(t, rail::PICTURE), rail::label(t.name(), c.on_surface), end, i == shown, Some(Message::Pick(i)), &c).shared();
             on_tab(row.into(), i)
         });
-        let list = Reorder::new(rows.collect()).lift(rail::patch(&c), rail::CORNER, drag::ROW_LEVEL).on_drag(|_| Message::Lifted, Message::Moved);
+        let list = Reorder::new(rows.collect()).spacing(rail::APART).lift(rail::patch(&c), rail::CORNER, drag::ROW_LEVEL).on_drag(|_| Message::Lifted, Message::Moved);
         let plus = image(self.pictures.plus.tinted(rail::PICTURE, rail::faint(&c))).width(rail::PICTURE as f32).height(rail::PICTURE as f32);
         let new_tab = rail::item(plus, rail::label("New tab", rail::faint(&c)), None, false, Some(Message::NewTab), &c);
-        parts = parts.push(scroll::list(column![list, new_tab], c).height(Length::Fill));
+        parts = parts.push(scroll::list(column![list, new_tab].spacing(rail::APART), c).height(Length::Fill));
         // Straight on the window's frame, no card (his ask 2026-12-08, every app's side list).
         container(parts).width(SIDE).height(Length::Fill).into()
     }
@@ -885,9 +901,20 @@ fn interaction(c: engine::Cursor) -> mouse::Interaction {
 
 /// The window in the frame colour with the card's rounded hole (a section card's corner),
 /// where the page shows through from its surface underneath (the page holder).
+/// The page card's corner (see `Browser::corner`).
+fn page_corner() -> f32 {
+    (shape::window_corner() - rail::CARD_GAP).max(0.0)
+}
+
+/// The window's ground in `colour` with the page card cut out, corners `corner`, and the
+/// card's edge: Search's window page (`CardEdge` with the screen's scale, his pick
+/// 2026-12-09): a 1 line of the words at `card::PAGE_EDGE` just inside it, on whole dots,
+/// no shadow, so the page meets the frame on a sharp line.
 struct Hole {
     card: Option<Rectangle>,
+    corner: f32,
     colour: Color,
+    edge: Color,
 }
 
 impl canvas::Program<Message> for Hole {
@@ -898,10 +925,15 @@ impl canvas::Program<Message> for Hole {
         let path = canvas::Path::new(|b| {
             b.rectangle(Point::ORIGIN, bounds.size());
             if let Some(card) = self.card {
-                b.rounded_rectangle(card.position(), card.size(), SECTION_CORNER.into());
+                b.rounded_rectangle(card.position(), card.size(), self.corner.into());
             }
         });
         frame.fill(&path, canvas::Fill { style: canvas::Style::Solid(self.colour), rule: canvas::fill::Rule::EvenOdd });
+        if let Some(card) = self.card {
+            // The line's middle half a dot in, so it covers the card's outer row of dots.
+            let edge = canvas::Path::rounded_rectangle(card.position() + Vector::new(0.5, 0.5), card.size() - Size::new(1.0, 1.0), (self.corner - 0.5).max(0.0).into());
+            frame.stroke(&edge, canvas::Stroke::default().with_color(self.edge).with_width(1.0));
+        }
         vec![frame.into_geometry()]
     }
 }
