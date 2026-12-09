@@ -199,6 +199,43 @@ impl Prism {
     }
 }
 
+/// An outline of any shape, holes cut in it, pushed `h` units out of its face (the
+/// revolver's frame and grip): `Prism` keeps only the sides facing the viewer, read off its
+/// outline's middle, so it needs a round outline; a slab is drawn as all it covers, both
+/// ends and every side, so dents and holes need no care.
+pub struct Slab {
+    pub plane: Plane,
+    pub outline: Vec<P>,
+    pub holes: Vec<Vec<P>>,
+    pub h: f32,
+}
+
+impl Slab {
+    /// What it covers on the picture: its ends and every side; and its ends' holes (`cut`).
+    pub fn faces(&self, pose: &Pose) -> (Vec<Vec<P>>, Vec<Vec<P>>) {
+        let ends = [self.plane, self.plane.up(self.h)];
+        let on = |end: Plane, ring: &[P]| ring.iter().map(|&q| pose.at(end.at(q))).collect::<Vec<_>>();
+        let mut faces: Vec<Vec<P>> = ends.iter().map(|&end| on(end, &self.outline)).collect();
+        let mut holes = Vec::new();
+        for ring in std::iter::once(&self.outline).chain(&self.holes) {
+            for (i, &a) in ring.iter().enumerate() {
+                let b = ring[(i + 1) % ring.len()];
+                faces.push(vec![pose.at(ends[0].at(a)), pose.at(ends[0].at(b)), pose.at(ends[1].at(b)), pose.at(ends[1].at(a))]);
+            }
+        }
+        for &end in &ends {
+            holes.extend(self.holes.iter().map(|ring| on(end, ring)));
+        }
+        (faces, holes)
+    }
+
+    /// Every corner of it, both ends.
+    pub fn ends(&self) -> impl Iterator<Item = V> + '_ {
+        let cap = self.plane.up(self.h);
+        self.outline.iter().flat_map(move |&p| [self.plane.at(p), cap.at(p)])
+    }
+}
+
 pub fn path<'p>(polys: impl IntoIterator<Item = &'p [P]>) -> Option<tiny_skia::Path> {
     let mut b = PathBuilder::new();
     for poly in polys {
@@ -253,14 +290,38 @@ pub fn raster(data: &[u8], size: u32, colour: Color) -> Option<Pixmap> {
 /// meeting at an edge leave a light seam there (his photo 2026-11-28, each camera button's
 /// side and top). Each face turned the same way round on the picture first, so where faces
 /// overlap their windings add and never cancel into a hole.
-pub fn solid(px: &mut Pixmap, mut faces: Vec<Vec<P>>, colour: Color) {
+pub fn solid(px: &mut Pixmap, faces: Vec<Vec<P>>, colour: Color) {
+    cut(px, faces, Vec::new(), colour);
+}
+
+/// `solid` less `holes`, each lying in a face (a `Slab`'s): turned the other way round, its
+/// winding takes that face's back off, and only that, so a hole another face covers stays
+/// covered.
+pub fn cut(px: &mut Pixmap, mut faces: Vec<Vec<P>>, mut holes: Vec<Vec<P>>, colour: Color) {
+    let twice_area = |face: &[P]| -> f32 { face.iter().zip(face.iter().cycle().skip(1)).map(|(a, b)| a.0 * b.1 - b.0 * a.1).sum() };
     for face in &mut faces {
-        let twice_area: f32 = face.iter().zip(face.iter().cycle().skip(1)).map(|(a, b)| a.0 * b.1 - b.0 * a.1).sum();
-        if twice_area < 0.0 {
+        if twice_area(face) < 0.0 {
             face.reverse();
         }
     }
-    fill(px, faces.iter().map(Vec::as_slice), colour, Transform::identity());
+    for hole in &mut holes {
+        if twice_area(hole) > 0.0 {
+            hole.reverse();
+        }
+    }
+    fill(px, faces.iter().chain(&holes).map(Vec::as_slice), colour, Transform::identity());
+}
+
+/// Faces of one colour in one fill, a hairline of `rim` round them: a part lying over
+/// another of its colour, cut from it (the camera's flash parts, the revolver's plate).
+pub fn rimmed(px: &mut Pixmap, faces: Vec<Vec<P>>, colour: Color, rim: Color) {
+    if let Some(path) = path(faces.iter().map(Vec::as_slice)) {
+        let mut paint = Paint { anti_alias: true, ..Paint::default() };
+        paint.set_color(skia(rim));
+        // 2 wide on the edges: the fill over it leaves the outer 1.
+        px.stroke_path(&path, &paint, &Stroke { width: 2.0, ..Stroke::default() }, Transform::identity(), None);
+    }
+    solid(px, faces, colour);
 }
 
 /// Lines 1 wide (the rulebook's hairline) in `colour`, already on the picture.

@@ -48,9 +48,9 @@ use mp_ui::motion::{EFFECTS, Motion, SPATIAL, SPATIAL_FAST, Tween};
 use mp_ui::style::{HEADER, ICON, ICON_XL, LINE_TIGHT, SMALL, SPACE_50, SPACE_100, TITLE};
 use mp_ui::turned::{self, Flat};
 use mp_ui::{MEDIUM, pic, scroll};
-use tiny_skia::{IntSize, Paint, PathBuilder, Pixmap, PixmapPaint, Stroke, Transform};
+use tiny_skia::{IntSize, PathBuilder, Pixmap, PixmapPaint, Transform};
 
-use mp_ui::solid::{P, Plane, Pose, Prism, V, add, circle, fill, hash, inside, mul, path, picture, pixels, raster, rounded, skia, solid, stroke, times};
+use mp_ui::solid::{P, Plane, Pose, Prism, V, add, circle, fill, hash, inside, mul, picture, pixels, raster, rimmed, rounded, stroke, times};
 
 /// The body in mm, wide, tall and deep, its corners round: Canon's width and height, and
 /// its 42.2 deep less the lens (`LENS_PARTS`), as Canon's depth is the whole camera, back
@@ -714,13 +714,7 @@ impl<M> Camera<'_, M> {
         // lip, the hinge's joint.
         for part in flash(lift) {
             let (faces, _) = part.faces(pose);
-            if let Some(path) = path(faces.iter().map(Vec::as_slice)) {
-                let mut paint = Paint { anti_alias: true, ..Paint::default() };
-                paint.set_color(skia(detail));
-                // 2 wide on the edges: the fill over it leaves the outer 1.
-                px.stroke_path(&path, &paint, &Stroke { width: 2.0, ..Stroke::default() }, Transform::identity(), None);
-            }
-            solid(&mut px, faces, body_colour);
+            rimmed(&mut px, faces, body_colour, detail);
         }
         pixels(&px)
     }
