@@ -281,6 +281,24 @@ struct Drag {
     rest: (Point, u64),
 }
 
+/// The keys that do `d` in `App::key`'s table, shown at its menu row's end (Apple's
+/// shortcut column, Apple Look menus step, his pick 2026-12-09). Keep in step with that
+/// table: a key changed there and not here shows the wrong one.
+fn keys_of(d: &Do) -> &'static [&'static str] {
+    match d {
+        Do::All => &["Ctrl", "A"],
+        Do::Copy => &["Ctrl", "C"],
+        Do::Cut => &["Ctrl", "X"],
+        Do::Paste => &["Ctrl", "V"],
+        Do::NewFolder => &["Ctrl", "Shift", "N"],
+        Do::Pin => &["Ctrl", "D"],
+        Do::Rename => &["F2"],
+        Do::Delete => &["Shift", "Delete"],
+        Do::Bin => &["Delete"],
+        _ => &[],
+    }
+}
+
 /// The actions, from the keys and the right-click menus.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Do {
@@ -895,7 +913,7 @@ impl Files {
             Key::Character(c) if !typing => Some(c.to_lowercase()),
             _ => None,
         };
-        // GNOME Files' action keys.
+        // GNOME Files' action keys; a menu row shows them (`keys_of`: change both together).
         let act = match (key.as_ref(), ch.as_deref()) {
             (_, Some("a")) if keys.control() => Some(Do::All),
             (_, Some("c")) if keys.control() => Some(Do::Copy),

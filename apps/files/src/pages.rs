@@ -231,7 +231,7 @@ impl Files {
     /// The right-click menu for what was clicked.
     pub(crate) fn context_items(&self, id: window::Id, w: &Win, target: Target) -> Vec<Item<'_, Message>> {
         let pic = &self.pictures;
-        let entry = |icon: &Pair, label: &'static str, d: Do| Item::Row(drop::Row { icon: icon.clone(), label, after: None, picked: false, pick: Message::Do(id, d) });
+        let entry = |icon: &Pair, label: &'static str, d: Do| Item::Row(drop::Row { icon: icon.clone(), label, after: None, picked: false, pick: Message::Do(id, d) }).keys(crate::keys_of(&d));
         match (w.page, target) {
             (_, Target::Pin(i)) => vec![entry(&pic.unpin, "Unpin", Do::Unpin(i))],
             (_, Target::Sort) => SORTS.iter().enumerate().map(|(i, (sort, label))| Item::Row(drop::Row { icon: pic.sorts[i].clone(), label, after: None, picked: self.sort == *sort, pick: Message::Sort(*sort) })).collect(),
@@ -264,12 +264,12 @@ impl Files {
                 }
                 v.push(entry(&pic.select_all, "Select All", Do::All));
                 v.push(Item::Section);
-                v.push(act(&pic.eye, "Show Hidden Files", self.hidden, Message::Hidden));
+                v.push(act(&pic.eye, "Show Hidden Files", self.hidden, Message::Hidden).keys(&["Ctrl", "H"]));
                 if zoom < most {
-                    v.push(act(&pic.bigger, "Zoom In", false, Message::Zoom(1)));
+                    v.push(act(&pic.bigger, "Zoom In", false, Message::Zoom(1)).keys(&["Ctrl", "="]));
                 }
                 if zoom > 0 {
-                    v.push(act(&pic.smaller, "Zoom Out", false, Message::Zoom(-1)));
+                    v.push(act(&pic.smaller, "Zoom Out", false, Message::Zoom(-1)).keys(&["Ctrl", "-"]));
                 }
                 v.push(Item::Section);
                 if !self.pins.contains(&w.folder) {
