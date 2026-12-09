@@ -16,9 +16,10 @@
 //! `accent` (his ask 2026-11-22), what it covers `on_accent` (Caelestia's `Colouriser`),
 //! and under the pointer Material's hover layer of `on_primary` (Material Look app step
 //! 2, his pick 2026-12-03, as every other pill answers the pointer);
-//! the accent slides to the next current pill across the gaps, its leading end first and
-//! its trailing end after (`activeTrail`, on `motion::SLOW`; his pick "Slides over"
-//! 2026-11-22). The pill under the pointer turns Material's hover layer of `on_surface`
+//! the accent slides to the next current pill across the gaps (his pick "Slides over"
+//! 2026-11-22), its leading end on `motion::SPATIAL` and its trailing end on
+//! `motion::SLOW` (`activeTrail`); both Search's glide since Apple Look step 2, so it
+//! slides whole without stretching (his pick 2026-12-09, "plain slide"). The pill under the pointer turns Material's hover layer of `on_surface`
 //! (`style::HOVER`); each pill takes the room half way across the gaps to its
 //! neighbours, for hover and click alike; a press goes to its workspace (on press, not
 //! on release as Material's buttons: his pick 2026-12-03, the quickest jump).

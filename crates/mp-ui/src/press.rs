@@ -545,24 +545,24 @@ pub const LIST_ROW: f32 = 56.0;
 /// ends and 4 between, rounding to 16 while held (`ItemPressedContainerExpressiveShape`;
 /// the 12 while pointed at is not copied); its name body large `on_surface` 16 in from its
 /// start, `end` (a `value`, a switch) 16 in from its end; a press anywhere on it its act
-/// (`None`: a plain face). Rubik Medium at the roles' sizes (his call 2026-12-04: the
-/// roles' regular weight looked thin beside the rest of the desktop).
+/// (`None`: a plain face). Onest Regular at the roles' sizes (Apple Look step 2: every
+/// word Regular, drawn at 454).
 pub fn segmented<'a, M: Clone + 'a>(rows: Vec<(&'a str, Element<'a, M>, Option<M>)>, c: &Colours) -> Element<'a, M> {
     use crate::style::{BODY_LARGE, CORNER_EXTRA_SMALL, CORNER_LARGE, SPACE_25, SPACE_200};
     let n = rows.len();
     let rows = rows.into_iter().enumerate().map(|(i, (label, end, act))| -> Element<'a, M> {
         let look = Look { face: c.surface_container_high, words: c.on_surface, rest: joined_ends(i, n, CORNER_LARGE, CORNER_EXTRA_SMALL), held: Some([CORNER_LARGE; 4]) };
-        let name = iced::widget::text(label).size(BODY_LARGE.size).font(crate::MEDIUM).line_height(iced::Pixels(BODY_LARGE.line)).color(c.on_surface);
+        let name = iced::widget::text(label).size(BODY_LARGE.size).font(crate::REGULAR).line_height(iced::Pixels(BODY_LARGE.line)).color(c.on_surface);
         let inside = iced::widget::row![name, iced::widget::space::horizontal(), end].align_y(iced::Alignment::Center);
         button(inside, look, act).height(LIST_ROW).padding([0.0, SPACE_200]).into()
     });
     iced::widget::Column::with_children(rows).spacing(SPACE_25).into()
 }
 
-/// A segmented row's value at its end: body medium, `on_surface_variant`, Rubik Medium.
+/// A segmented row's value at its end: body medium, `on_surface_variant`, Onest Regular.
 pub fn value<'a, M: 'a>(words: String, c: &Colours) -> Element<'a, M> {
     use crate::style::BODY_MEDIUM;
-    iced::widget::text(words).size(BODY_MEDIUM.size).font(crate::MEDIUM).line_height(iced::Pixels(BODY_MEDIUM.line)).color(c.on_surface_variant).into()
+    iced::widget::text(words).size(BODY_MEDIUM.size).font(crate::REGULAR).line_height(iced::Pixels(BODY_MEDIUM.line)).color(c.on_surface_variant).into()
 }
 
 #[cfg(test)]

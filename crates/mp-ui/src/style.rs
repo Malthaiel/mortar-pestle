@@ -1,7 +1,8 @@
-//! The rulebook: since 2026-11-30 Material 3 Expressive (Material Look, his picks; every
-//! number in the vault's Material Sheet, `Knowledge/Mortar & Pestle/Reference/Material
-//! Sheet.md`; Rubik kept as the font, his call), moving over part by part: the type
-//! scale first (step 2). Before
+//! The rulebook: since 2026-12-09 Apple's flat macOS 15 (Apple Look, his picks; every
+//! number in the vault's Apple Sheet, `Knowledge/Mortar & Pestle/Reference/Apple
+//! Sheet.md`), moving over part by part: the font (Onest, Regular at 454) and the motion
+//! first, every app at once (step 2). A part not yet redone keeps Material 3
+//! Expressive's sizes (Material Look, 2026-11-30, the vault's Material Sheet). Before
 //! it the Search browser's look (Search Look, 2026-11-20: its colours; the corners
 //! Caelestia's since step 4); the sizes not yet moved still those
 //! of hooxoo's Noctalia setup (Noctalia Look, his picks 2026-11-08), measured on its
@@ -17,7 +18,9 @@ use iced::font::Weight;
 
 /// One of Material's type roles (the sheet's Type scale, Compose's `TypeScaleTokens`):
 /// its size, line height and letter spacing in pixels, and its weight. Each part takes
-/// its exact role in its own Material Look step; `font()` is what it draws with.
+/// Apple's text style in its own Apple Look step; `font()` is what it draws with. Every
+/// weight Regular since Apple Look step 2 (his pick 2026-12-09, "Regular as Apple names
+/// it"; Material's Medium roles before).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Role {
     pub size: f32,
@@ -31,8 +34,7 @@ impl Role {
         Self { size, line, weight, tracking }
     }
 
-    /// Rubik (kept over Material's Roboto Flex, his call 2026-11-30) at the role's
-    /// weight and letter spacing.
+    /// Onest (Apple Look step 2) at the role's weight and letter spacing.
     pub const fn font(self) -> Font {
         Font { weight: self.weight, letter_spacing: self.tracking, ..crate::FONT }
     }
@@ -45,14 +47,14 @@ pub const HEADLINE_LARGE: Role = Role::new(32.0, 40.0, Weight::Normal, 0.0);
 pub const HEADLINE_MEDIUM: Role = Role::new(28.0, 36.0, Weight::Normal, 0.0);
 pub const HEADLINE_SMALL: Role = Role::new(24.0, 32.0, Weight::Normal, 0.0);
 pub const TITLE_LARGE: Role = Role::new(22.0, 28.0, Weight::Normal, 0.0);
-pub const TITLE_MEDIUM: Role = Role::new(16.0, 24.0, Weight::Medium, 0.15);
-pub const TITLE_SMALL: Role = Role::new(14.0, 20.0, Weight::Medium, 0.1);
+pub const TITLE_MEDIUM: Role = Role::new(16.0, 24.0, Weight::Normal, 0.15);
+pub const TITLE_SMALL: Role = Role::new(14.0, 20.0, Weight::Normal, 0.1);
 pub const BODY_LARGE: Role = Role::new(16.0, 24.0, Weight::Normal, 0.5);
 pub const BODY_MEDIUM: Role = Role::new(14.0, 20.0, Weight::Normal, 0.25);
 pub const BODY_SMALL: Role = Role::new(12.0, 16.0, Weight::Normal, 0.4);
-pub const LABEL_LARGE: Role = Role::new(14.0, 20.0, Weight::Medium, 0.1);
-pub const LABEL_MEDIUM: Role = Role::new(12.0, 16.0, Weight::Medium, 0.5);
-pub const LABEL_SMALL: Role = Role::new(11.0, 16.0, Weight::Medium, 0.5);
+pub const LABEL_LARGE: Role = Role::new(14.0, 20.0, Weight::Normal, 0.1);
+pub const LABEL_MEDIUM: Role = Role::new(12.0, 16.0, Weight::Normal, 0.5);
+pub const LABEL_SMALL: Role = Role::new(11.0, 16.0, Weight::Normal, 0.5);
 
 /// Text sizes, each its nearest Material role's (Material Look step 2's map: Noctalia's
 /// 11 / 13 / 14 / 16 / 20 before); a part drops these for its exact role in its own step.
@@ -61,15 +63,18 @@ pub const SMALL: f32 = BODY_SMALL.size;
 pub const BODY: f32 = BODY_MEDIUM.size;
 pub const TITLE: f32 = TITLE_MEDIUM.size;
 pub const HEADER: f32 = TITLE_LARGE.size;
-/// The top bar's words (the clock, the weather): Material's title medium, 16 Medium
+/// The top bar's words (the clock, the weather): Material's title medium, 16
 /// (Material Look app step 1, 2026-12-03: label large, the words of Material's 32-tall
 /// button, first, then his call "time and weather numbers look small compared to the
 /// icons"; 15 off the Noctalia picture before).
 pub const BAR_TEXT: Role = TITLE_MEDIUM;
-/// Medium everywhere (500, as Noctalia's bar `font_weight` and Search's website's
-/// middle weight) until each part takes its role's weight; Bold in the strip's menus
-/// (his calls 2026-10-29, not yet redone).
-pub const WEIGHT: Weight = Weight::Medium;
+/// Regular everywhere (Apple Look step 2, his pick 2026-12-09), drawn at 454: the weight
+/// whose strokes match Apple's Regular (Apple's 9.7% of the letter size, Onest's 400
+/// 8.68%, 500 10.59%; the Apple Sheet's Type row). iced's weights are named steps, so
+/// `patches/iced_graphics` `to_weight` draws its `Normal` at 454; 400 is never drawn.
+/// Bold in the strip's menus (his calls 2026-10-29), Onest's 700 until a part first
+/// takes Apple's Bold (the plan's open question).
+pub const WEIGHT: Weight = Weight::Normal;
 pub const MENU_WEIGHT: Weight = Weight::Bold;
 /// Line heights: running text (`body`), and rows + the strip clock (`row`, `.strip-clock`).
 pub const LINE: f32 = 1.45;

@@ -1,12 +1,13 @@
-//! Motion as Material 3 Expressive has it (Material Look step 2, his pick "Material's real
-//! springs"): the six springs of its Expressive scheme (Compose's `ExpressiveMotionTokens`,
-//! the vault's Material Sheet § Motion), each a mass of 1 on a spring of some stiffness,
-//! slowed by a damping ratio. The spatial ones (moves, growth, slides) overshoot a little
-//! and settle back; the effects ones (fades, colours) are critically damped and never pass
-//! their end, so a fade stays in 0..1. A move sent somewhere new on its way keeps its
-//! speed (Compose's `Animatable.animateTo`), so it glides on from wherever it is however
-//! it was moving. Before it (Caelestia Menus, 2026-11-21) Caelestia's six cubic-bezier
-//! stand-ins for these springs, on set times.
+//! Motion as the Search browser draws Apple's (Apple Look step 2, his pick 2026-12-09;
+//! the vault's Apple Sheet § Motion, from Search's `Design.swift`; Apple's kit has none):
+//! two SwiftUI springs, glide and settle, each a mass of 1 on a spring of some stiffness
+//! slowed by a damping ratio, for moves, growth, slides and panels (they overshoot a
+//! little and settle back); and quick, a 140 ms ease-out, for fades and colours (never
+//! past its end, so a fade stays in 0..1). A move sent somewhere new on its way keeps
+//! its speed, so it glides on from wherever it is however it was moving; a fade starts
+//! its 140 ms again from where it is. Before it (Material Look, 2026-11-30) Material 3
+//! Expressive's six springs; before that (Caelestia Menus, 2026-11-21) Caelestia's six
+//! cubic-bezier stand-ins for them, on set times.
 
 use std::time::Duration;
 
@@ -15,11 +16,11 @@ use iced::time::Instant;
 /// How a value moves to where it is sent.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Motion {
-    /// Material's spring: mass 1, `stiffness`, and `damping` as a ratio (1 = no overshoot;
-    /// none of Material's is over 1).
+    /// A spring: mass 1, `stiffness`, and `damping` as a ratio (1 = no overshoot; none
+    /// over 1).
     Spring { stiffness: f32, damping: f32 },
-    /// A set time on a cubic-bezier: a reference app's own where its look is copied
-    /// (M&P Notes' folds: Obsidian's 100 ms).
+    /// A set time on a cubic-bezier: Search's quick ease-out (the fades), and a reference
+    /// app's own where its look is copied (M&P Notes' folds: Obsidian's 100 ms).
     Curve { ms: u64, curve: [f32; 4] },
 }
 
@@ -28,25 +29,37 @@ impl Motion {
         Self::Curve { ms, curve }
     }
 
-    const fn spring(stiffness: f32, damping: f32) -> Self {
-        Self::Spring { stiffness, damping }
+    /// SwiftUI's `.spring(response:dampingFraction:)`: mass 1, stiffness (2 pi /
+    /// response) squared, the fraction as the damping ratio (the Apple Sheet's Motion
+    /// row: glide 341.51, settle 438.65).
+    const fn swift(response: f32, damping: f32) -> Self {
+        let w = std::f32::consts::TAU / response;
+        Self::Spring { stiffness: w * w, damping }
     }
 }
 
-/// Moves, growth, slides, panels: default-spatial.
-pub const SPATIAL: Motion = Motion::spring(380.0, 0.8);
-/// The hover pill and other quick follows: fast-spatial.
-pub const SPATIAL_FAST: Motion = Motion::spring(800.0, 0.6);
-/// The long one: slow-spatial. Also the workspace pill's trailing end, so the end going
-/// away catches up behind the end leading (Caelestia's `activeTrail` idea, on Material's
-/// own spring: his pick 2026-11-30).
-pub const SLOW: Motion = Motion::spring(200.0, 0.8);
-/// Fades: default-effects.
-pub const EFFECTS: Motion = Motion::spring(1600.0, 1.0);
-/// A quick fade: fast-effects.
-pub const EFFECTS_FAST: Motion = Motion::spring(3800.0, 1.0);
-/// A slow fade: slow-effects (a bar menu's new insides coming in).
-pub const EFFECTS_SLOW: Motion = Motion::spring(800.0, 1.0);
+/// Search's glide, `.spring(response: 0.34, dampingFraction: 0.82)`.
+const GLIDE: Motion = Motion::swift(0.34, 0.82);
+/// Search's settle, `.spring(response: 0.3, dampingFraction: 0.86)`.
+const SETTLE: Motion = Motion::swift(0.3, 0.86);
+/// Search's quick, `.easeOut(duration: 0.14)`: Core Animation's ease-out curve.
+const QUICK: Motion = Motion::new(140, [0.0, 0.0, 0.58, 1.0]);
+
+/// Moves, growth, slides, panels: glide. The names are Material's, kept so no app
+/// changed (his pick 2026-12-09: every app at once, same names).
+pub const SPATIAL: Motion = GLIDE;
+/// The hover pill and other quick follows: settle.
+pub const SPATIAL_FAST: Motion = SETTLE;
+/// The long one: glide too (Search has two springs). Also the workspace pill's trailing
+/// end, so the end going away catches up behind the end leading (Caelestia's
+/// `activeTrail` idea: his pick 2026-11-30), now as fast as its lead.
+pub const SLOW: Motion = GLIDE;
+/// Fades: quick.
+pub const EFFECTS: Motion = QUICK;
+/// A quick fade: quick.
+pub const EFFECTS_FAST: Motion = QUICK;
+/// A slow fade (a bar menu's new insides coming in): quick.
+pub const EFFECTS_SLOW: Motion = QUICK;
 
 impl Motion {
     /// How long a move from rest takes: what a part that moves by its own rule (a slowing
@@ -88,8 +101,8 @@ impl Motion {
 
     /// Seconds till that move is at rest: from then on it stays within a thousandth of its
     /// size of its end, and within half a dot on a long move (Compose's
-    /// `PxVisibilityThreshold`), so the last step onto the end never shows. A thousandth
-    /// puts the six at about Caelestia's times (476 / 420 / 656 ms, 231 / 150 / 326).
+    /// `PxVisibilityThreshold`), so the last step onto the end never shows: glide rests
+    /// after 492 ms, settle 420 (the Apple Sheet's Motion row, worked out by this rule).
     fn rest(self, gap: f32, speed: f32) -> f32 {
         match self {
             _ if gap == 0.0 && speed == 0.0 => 0.0,
@@ -239,15 +252,17 @@ mod tests {
             assert!((t.value(end - MS) - 1.0).abs() < 2e-3, "{m:?} is near its end by then");
             assert_eq!(t.value(end + MS), 1.0);
         }
-        // About Caelestia's times (its curves stood in for these springs).
+        // The Apple Sheet's Motion row: glide 492, settle 420; quick 140.
         let ms = ALL.map(|m| m.duration().as_millis());
-        assert_eq!(ms, [475, 420, 655, 230, 149, 326], "{ms:?}");
+        assert_eq!(ms, [492, 420, 492, 140, 140, 140], "{ms:?}");
+        assert!(matches!(GLIDE, Motion::Spring { stiffness, .. } if (stiffness - 341.51).abs() < 0.01));
+        assert!(matches!(SETTLE, Motion::Spring { stiffness, .. } if (stiffness - 438.65).abs() < 0.01));
     }
 
     #[test]
     fn spatial_overshoots_by_its_damping_effects_never() {
         // A spring of damping ratio z first swings past its end by e^(-z pi / sqrt(1 - z^2)).
-        for (m, z) in [(SPATIAL, 0.8_f32), (SPATIAL_FAST, 0.6), (SLOW, 0.8)] {
+        for (m, z) in [(SPATIAL, 0.82_f32), (SPATIAL_FAST, 0.86), (SLOW, 0.82)] {
             let top = 1.0 + (-z * std::f32::consts::PI / (1.0 - z * z).sqrt()).exp();
             assert!((peak(m) - top).abs() < 1e-4, "{m:?} peaks at {} not {top}", peak(m));
         }
@@ -269,8 +284,8 @@ mod tests {
         assert!((100.0 + gap - (-50.0 + gap2)).abs() < 1e-3 && (speed - speed2).abs() < 1e-3);
         // Still heading on the old way a moment later, turning.
         assert!(t.value(now + MS) > t.value(now));
-        // Another motion keeps them too.
-        t.go_with(0.0, now, EFFECTS);
+        // Another spring keeps them too.
+        t.go_with(0.0, now, SPATIAL_FAST);
         assert!((t.state(now).1 - speed).abs() < 1e-3);
     }
 

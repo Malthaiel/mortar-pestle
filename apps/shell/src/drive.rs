@@ -15,7 +15,7 @@ use iced::{Subscription, Task};
 
 use crate::{Message, Pop, Shell, calendar, right};
 
-/// Room for the slowest motion (`motion::SLOW` 650 ms, a full-size grow) to settle.
+/// Room for the slowest motion (`motion::SLOW` 492 ms, a full-size grow) to settle.
 const PACE: Duration = Duration::from_millis(1200);
 
 /// Each screen's steps, in order (named in the log as written here).

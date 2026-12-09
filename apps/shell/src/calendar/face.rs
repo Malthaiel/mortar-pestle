@@ -7,7 +7,7 @@
 //! opens the clock's menu (`mod.rs`). It draws itself, as the month does (`menu::Body`).
 //!
 //! - Digits: the time left, minutes over seconds ("24" over "13"); past an hour, hours
-//!   over minutes; counting up, the time gone. Rubik Medium (the picture's is Google
+//!   over minutes; counting up, the time gone. Onest Regular (the picture's is Google
 //!   Sans), `DIGITS` of the bumps' reach tall, every digit centred in a slot as wide as
 //!   the widest, `on_primary` at `SOFT`, paused or not (his ask 2026-12-08 dropped pick
 //!   18's fade while paused: only the hands stopping show it).
@@ -81,13 +81,13 @@ const FIVE: i64 = 5 * 60_000;
 /// The cookie's bumps' reach from its square's middle, of the square.
 static REACH: LazyLock<f32> = LazyLock::new(|| MELT.at(0.0).map(|(x, y)| (x - 0.5).hypot(y - 0.5)).fold(0.0, f32::max));
 
-/// Rubik Medium's digits, of their font size: ink height, the blank over the ink on a
+/// Onest Regular's digits, of their font size: ink height, the blank over the ink on a
 /// 1.5 line, the widest digit's width. Read once drawn (the fonts load with the surface).
 fn digits() -> [f32; 3] {
     static KEPT: OnceLock<[f32; 3]> = OnceLock::new();
     *KEPT.get_or_init(|| {
-        let [_, top, _, bottom] = mp_ui::words::blank("0", 100.0, 150.0, mp_ui::MEDIUM);
-        let slot = (0..10).map(|d| mp_ui::words::width_in(&d.to_string(), 100.0, mp_ui::MEDIUM)).fold(0.0, f32::max);
+        let [_, top, _, bottom] = mp_ui::words::blank("0", 100.0, 150.0, mp_ui::REGULAR);
+        let slot = (0..10).map(|d| mp_ui::words::width_in(&d.to_string(), 100.0, mp_ui::REGULAR)).fold(0.0, f32::max);
         [(150.0 - top - bottom) / 100.0, top / 100.0, slot / 100.0]
     })
 }
@@ -257,7 +257,7 @@ impl Body for Face {
                             bounds: Size::new(slot * size, 1.5 * size),
                             size: Pixels(size),
                             line_height: text::LineHeight::Absolute(Pixels(1.5 * size)),
-                            font: mp_ui::MEDIUM,
+                            font: mp_ui::REGULAR,
                             align_x: text::Alignment::Center,
                             align_y: Vertical::Top,
                             shaping: text::Shaping::Basic,

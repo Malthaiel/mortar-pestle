@@ -37,7 +37,7 @@ use mp_ui::icon::Pair;
 use mp_ui::measured::measured;
 use mp_ui::pic;
 use mp_ui::style::{BODY, CORNER_MEDIUM, ICON_LG, ICON_SM, SECTION_CORNER, SECTION_GAP, SMALL, SPACE_50, SPACE_100};
-use mp_ui::{FONT_TTF, MEDIUM};
+use mp_ui::{FONT_TTF, REGULAR};
 use mp_ui::{ask, drawer, face, rail, scroll, search, see, words};
 use tabs::{Tab, Tabs};
 
@@ -78,7 +78,7 @@ fn main() -> iced::Result {
         .title(Browser::title)
         .subscription(Browser::subscription)
         .style(|s: &Browser, _| iced::theme::Style { background_color: Color::TRANSPARENT, text_color: s.colours.on_surface })
-        .settings(iced::Settings { fonts: vec![FONT_TTF.into()], default_font: MEDIUM, default_text_size: BODY.into(), ..Default::default() })
+        .settings(iced::Settings { fonts: vec![FONT_TTF.into()], default_font: REGULAR, default_text_size: BODY.into(), ..Default::default() })
         .run();
     engine::stop();
     done

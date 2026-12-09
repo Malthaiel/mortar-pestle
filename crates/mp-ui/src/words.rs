@@ -7,10 +7,10 @@ use iced::advanced::text::{self, Paragraph as _};
 use iced::alignment::Vertical;
 use iced::{Font, Pixels, Renderer, Size};
 
-use crate::MEDIUM;
+use crate::REGULAR;
 use crate::style::{LINE, LINE_TIGHT};
 
-/// Words to draw or measure: `content` at `size` in `MEDIUM`, `width` wide; one line
+/// Words to draw or measure: `content` at `size` in `REGULAR`, `width` wide; one line
 /// (`LINE_TIGHT`, centred on its spot) or wrapped (`LINE`, from its top).
 pub fn text(content: &str, size: f32, width: f32, wrap: bool) -> text::Text<&str> {
     text::Text {
@@ -18,7 +18,7 @@ pub fn text(content: &str, size: f32, width: f32, wrap: bool) -> text::Text<&str
         bounds: Size::new(width, f32::INFINITY),
         size: Pixels(size),
         line_height: if wrap { LINE } else { LINE_TIGHT }.into(),
-        font: MEDIUM,
+        font: REGULAR,
         align_x: text::Alignment::Left,
         align_y: if wrap { Vertical::Top } else { Vertical::Center },
         shaping: text::Shaping::Basic,
@@ -37,17 +37,17 @@ pub fn width_in(s: &str, size: f32, font: Font) -> f32 {
     <Renderer as text::Renderer>::Paragraph::with_text(text::Text { font, ..text(s, size, f32::INFINITY, false) }).min_width()
 }
 
-/// One line's width at `size` in `MEDIUM`.
+/// One line's width at `size` in `REGULAR`.
 pub fn width(s: &str, size: f32) -> f32 {
-    width_in(s, size, MEDIUM)
+    width_in(s, size, REGULAR)
 }
 
-/// One line's width in `MEDIUM`, shaped as `shaping`: as it is drawn (a text
+/// One line's width in `REGULAR`, shaped as `shaping`: as it is drawn (a text
 /// widget's `Auto`, a text box's `Advanced`: kerning made "Search" a few pixels wider
 /// than `Basic` measured it, and cut its last letter). A drop menu's names, a tile's,
 /// the music box's times.
 pub fn shaped(s: &str, size: f32, shaping: text::Shaping) -> f32 {
-    shaped_in(s, size, MEDIUM, shaping)
+    shaped_in(s, size, REGULAR, shaping)
 }
 
 /// `shaped` in `font` (a type role's: `style::Role::font`).
@@ -117,40 +117,44 @@ mod tests {
         assert_eq!(fit("Speakers", 0.0, w), "\u{2026}");
     }
 
-    /// Material Look step 2's text patches (`patches/iced_core`, `iced_graphics`,
-    /// `cosmic-text`), measured through iced as every app's text is, on both shaping
-    /// paths: a font's letter spacing widens a word by a spacing a letter, and Medium
-    /// text is Rubik's own Medium at its real widths (fontTools on the font file:
-    /// Hamburgefonstiv is 8.475 ems at 500, 8.151 at 400; Rubik's default is 300, 7.872,
-    /// which the basic path used, and a 500 fallback face took Medium text before).
+    /// The text patches (`patches/iced_core`, `iced_graphics`, `cosmic-text`), measured
+    /// through iced as every app's text is, on both shaping paths: a font's letter
+    /// spacing widens a word by a spacing a letter (Material Look step 2); Regular text
+    /// is Onest drawn at 454 and Bold at 700, at their real widths (HarfBuzz on the font
+    /// file: Hamburgefonstiv is 8.058 ems at 454, 8.241 at 700, and 8.017 at the file's
+    /// default 400, which `to_weight` must never hand on; kerned, as the advanced path
+    /// draws it, 8.018 / 8.201 / 7.977; Apple Look step 2); and a slanted word is the same
+    /// Onest, tilted, as wide.
     #[test]
     fn letter_spacing_and_weight_reach_the_shaper() {
         iced::advanced::graphics::text::font_system().write().expect("font system").load_font(std::borrow::Cow::Borrowed(crate::FONT_TTF));
         let word = "Hamburgefonstiv";
         let letters = word.chars().count() as f32;
-        let plain = Font { letter_spacing: 0.0, ..MEDIUM };
+        let plain = Font { letter_spacing: 0.0, ..REGULAR };
         for shaping in [text::Shaping::Basic, text::Shaping::Advanced] {
             let w = |font: Font| <Renderer as text::Renderer>::Paragraph::with_text(text::Text { font, shaping, ..text(word, 14.0, f32::INFINITY, false) }).min_width();
             let spaced = w(Font { letter_spacing: 0.5, ..plain }) - w(plain);
             assert!((spaced - letters * 0.5).abs() < 0.01, "{shaping:?}: spacing added {spaced}");
-            // Advanced shaping also kerns.
-            let near = if shaping == text::Shaping::Basic { 0.002 } else { 0.03 };
-            for (weight, ems) in [(iced::font::Weight::Medium, 8.475), (iced::font::Weight::Normal, 8.151)] {
+            // Advanced shaping also kerns (Onest's pairs here take 0.040 ems off).
+            let kern = if shaping == text::Shaping::Basic { 0.0 } else { 0.040 };
+            for (weight, ems) in [(iced::font::Weight::Normal, 8.058), (iced::font::Weight::Bold, 8.241)] {
                 let got = w(Font { weight, ..plain }) / 14.0;
-                assert!((got - ems).abs() < near, "{shaping:?}: {weight:?} is {got} ems");
+                assert!((got - (ems - kern)).abs() < 0.005, "{shaping:?}: {weight:?} is {got} ems");
             }
+            let slanted = w(Font { style: iced::font::Style::Italic, ..plain });
+            assert!((slanted - w(plain)).abs() < 0.01, "{shaping:?}: slanted is {slanted}, not Onest's {}", w(plain));
         }
     }
 
-    /// The top bar's time: Rubik's digits and capitals are 0.7 of the size tall (fontTools
-    /// on the font file: OS/2 cap height 700 of 1000), its 0 and M stand about 1 in from
+    /// The top bar's time: Onest's digits and capitals are 0.7 of the size tall (fontTools
+    /// on the font file: OS/2 cap height 707 of 1000), its 0 and M stand about 1 in from
     /// their room's sides, and an empty line has no ink.
     #[test]
     fn the_blank_round_a_line_is_its_letters_side_room_and_its_room_over_and_under() {
         iced::advanced::graphics::text::font_system().write().expect("font system").load_font(std::borrow::Cow::Borrowed(crate::FONT_TTF));
-        let [left, top, right, bottom] = blank("07:50PM", 14.0, 20.0, MEDIUM);
+        let [left, top, right, bottom] = blank("07:50PM", 14.0, 20.0, REGULAR);
         assert!((20.0 - top - bottom - 0.7 * 14.0).abs() <= 1.5, "ink {} tall", 20.0 - top - bottom);
         assert!((0.0..2.5).contains(&left) && (0.0..2.5).contains(&right), "sides {left} / {right}");
-        assert_eq!(blank("", 14.0, 20.0, MEDIUM), [0.0; 4]);
+        assert_eq!(blank("", 14.0, 20.0, REGULAR), [0.0; 4]);
     }
 }

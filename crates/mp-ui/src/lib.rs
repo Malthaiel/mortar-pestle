@@ -4,7 +4,7 @@
 //! and the top box that holds widgets, pages that slide, the tab row, the on / off switch, text turned sideways,
 //! the menu that melts out of the frame (`blob`), the desktop's shortcuts (`keys`) and their key boxes,
 //! the typing line (`field`) and the search field, blocking work off the window's thread (`off`), a markdown page drawn
-//! as Obsidian's reading view (`page`: Notes' page and the left panel's Notes tab), and the font (Rubik).
+//! as Obsidian's reading view (`page`: Notes' page and the left panel's Notes tab), and the font (Onest).
 
 // The raw pieces the shared parts wrap (the root clippy.toml) are used here, and only
 // here: every app takes the part instead (Default Components plan).
@@ -66,15 +66,16 @@ pub mod words;
 
 use iced::Font;
 
-/// Rubik, the one font (Search Look, his pick 2026-11-20; kept over Material's Roboto
-/// Flex, his call 2026-11-30): one variable file holds every weight
-/// (`assets/README.md`), and every measure reads it.
-pub const FONT_TTF: &[u8] = include_bytes!("../assets/Rubik.ttf");
-pub const FONT: Font = Font::with_name("Rubik");
-/// What every text draws with until its part takes its exact Material role: label
-/// large's face (Medium, 0.1 of letter spacing), the weight all text had before.
-pub const MEDIUM: Font = style::LABEL_LARGE.font();
-pub const BOLD: Font = Font { weight: style::MENU_WEIGHT, ..MEDIUM };
+/// Onest, the one font (Apple Look step 2, his pick 2026-12-09: Apple's SF Pro is Apple's
+/// alone): one variable file holds every weight (`assets/README.md`), and every measure
+/// reads it. It has no slanted letters: a slanted font is its upright one tilted
+/// (`patches/iced_graphics` `to_style`).
+pub const FONT_TTF: &[u8] = include_bytes!("../assets/Onest.ttf");
+pub const FONT: Font = Font::with_name("Onest");
+/// What every text draws with until its part takes Apple's text style: Regular, drawn at
+/// weight 454 (`style::WEIGHT`), with label large's 0.1 of letter spacing.
+pub const REGULAR: Font = style::LABEL_LARGE.font();
+pub const BOLD: Font = Font { weight: style::MENU_WEIGHT, ..REGULAR };
 
 /// Blocking work (a picture read, the Open window waited for) on a thread of its own,
 /// its answer handed back as a message, `None` if the thread died: the window's thread

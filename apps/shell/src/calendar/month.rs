@@ -256,7 +256,7 @@ impl Calendar {
         match spot {
             Spot::Prev => arrow(2.0),
             Spot::Next => arrow(1.0),
-            Spot::Title => Rectangle { x: 0.0, y: 0.0, width: width_in(&name(s.shown, self.small), style::LABEL_LARGE.size, mp_ui::MEDIUM) + 2.0 * self.name_in(), height: g.header },
+            Spot::Title => Rectangle { x: 0.0, y: 0.0, width: width_in(&name(s.shown, self.small), style::LABEL_LARGE.size, mp_ui::REGULAR) + 2.0 * self.name_in(), height: g.header },
             Spot::Day(i) => {
                 let x = column(s.width, cell, i % 7) + (cell - g.day) / 2.0;
                 let y = g.header + g.row + (i / 7) as f32 * g.row + (g.row - g.day) / 2.0;
@@ -437,7 +437,7 @@ impl Body for Calendar {
         let shown_alpha = alpha * s.fade.value(now).clamp(0.0, 1.0);
         let title = at(self.spot(s, Spot::Title)) + dx;
         let words_at = Rectangle { x: title.x + self.name_in(), width: title.width - 2.0 * self.name_in(), ..title };
-        let label = words(name(s.shown, self.small), style::LABEL_LARGE.size, mp_ui::MEDIUM, words_at.size(), text::Alignment::Left);
+        let label = words(name(s.shown, self.small), style::LABEL_LARGE.size, mp_ui::REGULAR, words_at.size(), text::Alignment::Left);
         let ink = if self.small { colours.on_surface } else { colours.on_surface_variant };
         renderer.fill_text(label, Point::new(words_at.x, words_at.center_y()), shade(ink, shown_alpha), title);
 

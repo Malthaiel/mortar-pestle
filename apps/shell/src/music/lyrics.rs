@@ -33,7 +33,7 @@ fn words_text<T>(content: T, width: f32) -> text::Text<T> {
         bounds: Size::new((width - 2.0 * PAD.width).max(1.0), f32::INFINITY),
         size: Pixels(BODY),
         line_height: LINE.into(),
-        font: mp_ui::MEDIUM,
+        font: mp_ui::REGULAR,
         align_x: text::Alignment::Left,
         align_y: Vertical::Top,
         shaping: text::Shaping::Advanced,

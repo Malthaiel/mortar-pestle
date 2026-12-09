@@ -51,7 +51,7 @@ use crate::colours::Colours;
 use iced::time::Instant;
 use mp_ui::press::{self, Corners};
 use mp_ui::style::{BODY, CONTROL_LG, CORNER_EXTRA_LARGE, CORNER_EXTRA_SMALL, CORNER_FULL, CORNER_LARGE, CORNER_MEDIUM, CORNER_SMALL, HOVER, LINE_TIGHT, SMALL, SPACE_25, SPACE_50, SPACE_100, SPACE_150, STROKE};
-use mp_ui::{BOLD, MEDIUM};
+use mp_ui::{BOLD, REGULAR};
 
 /// An hour's least height: the rulebook's large control, so a 15-minute step is 11,
 /// whole dots. Where the box has more room, the hours share it (`view`).
@@ -216,7 +216,7 @@ fn lines(height: f32) -> (f32, bool) {
 }
 
 fn words(content: String, size: f32, bounds: Size, align_x: text::Alignment) -> text::Text<String> {
-    text::Text { content, bounds, size: Pixels(size), line_height: LINE_TIGHT.into(), font: MEDIUM, align_x, align_y: Vertical::Center, shaping: text::Shaping::Basic, wrapping: text::Wrapping::None }
+    text::Text { content, bounds, size: Pixels(size), line_height: LINE_TIGHT.into(), font: REGULAR, align_x, align_y: Vertical::Center, shaping: text::Shaping::Basic, wrapping: text::Wrapping::None }
 }
 
 /// What a press holds: nothing (a new event), a block to move, its bottom (its end) or
@@ -721,7 +721,7 @@ pub fn view<'a>(days: Vec<(Day, Vec<Item>)>, picked: Day, now: (Day, u32), new: 
     let room = |n: usize| day_room(width, gutter, n, 0);
     let pills = |items: &[Item], day: Day, room: f32| -> Vec<Element<'a, Act>> {
         let pills = items.iter().filter(|i| !i.task && i.start.is_some_and(|s| s.min.is_none())).map(|i| {
-            let words = iced::widget::text(mp_ui::words::cut(&i.name, SMALL, room - 2.0 * SPACE_150)).size(SMALL).font(MEDIUM).line_height(LINE_TIGHT).color(c.on_primary);
+            let words = iced::widget::text(mp_ui::words::cut(&i.name, SMALL, room - 2.0 * SPACE_150)).size(SMALL).font(REGULAR).line_height(LINE_TIGHT).color(c.on_primary);
             let pill = container(words).padding([SPACE_50, SPACE_150]).style(move |_| container::Style { background: Some(c.primary.into()), border: border::rounded(CORNER_FULL), ..Default::default() });
             mouse_area(pill).on_press(Act::Open(i.at, day)).on_right_press(Act::Menu(i.at, day)).interaction(iced::mouse::Interaction::Pointer).into()
         });

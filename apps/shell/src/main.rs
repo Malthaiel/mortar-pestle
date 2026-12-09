@@ -72,7 +72,7 @@ use menu::MenuEvent;
 use mp_ui::measured::measured;
 use mp_ui::paint::mix;
 use mp_ui::pic;
-use mp_ui::{BOLD, FONT_TTF, MEDIUM, colours, icon, motion, style};
+use mp_ui::{BOLD, FONT_TTF, REGULAR, colours, icon, motion, style};
 use serde_json::json;
 use workspaces::Workspaces;
 
@@ -613,7 +613,7 @@ fn main() -> Result<(), iced_exwlshell::Error> {
         .style(|shell: &Shell, _: &Theme| theme::Style { background_color: Color::TRANSPARENT, text_color: shell.colours.on_surface })
         .wl_settings(ExWlSettings { layer_settings: LayerShellSettings { start_mode: StartMode::Background, ..Default::default() }, shell_broadcast, ..Default::default() })
         .font(FONT_TTF)
-        .default_font(MEDIUM)
+        .default_font(REGULAR)
         // The music box's text (the strip's own sets its size).
         .default_text_size(style::BODY)
         .run()
@@ -1803,7 +1803,7 @@ impl Shell {
 
     /// The right panel, opened from its band on screen `name`: its page read, on its
     /// screen's sheet (made now when the bar's menu has none); the page's fonts loaded
-    /// on its first open (356 KB, `page::FONTS`).
+    /// on its first open (245 KB, `page::FONTS`).
     fn open_right(&mut self, name: String) -> Task<Message> {
         let bar = self.bar_over.is_some_and(|b| self.screens.values().any(|s| s.strip == b && s.output() == name));
         let menu = self.screens.values().any(|s| s.output() == name && s.menu_over);

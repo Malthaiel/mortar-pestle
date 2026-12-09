@@ -39,7 +39,7 @@ use mp_ui::icon::{self, Pair};
 use mp_ui::measured::measured;
 use mp_ui::press::{self, Look, Width};
 use mp_ui::style::{BODY, CONTROL, CORNER_FULL, CORNER_MEDIUM, CORNER_SMALL, ICON, ICON_LG, LINE_TIGHT, SECTION_GAP, SMALL, SPACE_50, SPACE_100, SPACE_150};
-use mp_ui::{MEDIUM, card, pic, scroll};
+use mp_ui::{REGULAR, card, pic, scroll};
 
 use crate::capture::{self, Shot};
 use crate::colours::Colours;
@@ -261,7 +261,7 @@ fn full<'a>(t: &Tools<'a>) -> Element<'a, Tool> {
 /// right, its accent resting on it while the list shows.
 fn head<'a>(t: &Tools<'a>, picture: &image::Handle, title: &'a str, state: Option<String>, l: usize) -> Element<'a, Tool> {
     let c = t.colours;
-    let line = |words: String, size: f32, colour: Color| text(words).size(size).font(MEDIUM).line_height(LINE_TIGHT).color(colour);
+    let line = |words: String, size: f32, colour: Color| text(words).size(size).font(REGULAR).line_height(LINE_TIGHT).color(colour);
     let words = column![line(title.to_string(), BODY, c.on_surface)].push(state.map(|s| line(s, SMALL, c.on_surface_variant)));
     let swatch = &t.pictures.swatch;
     let swatch = Bar::new(vec![bar::picture(swatch, Some(Tool::Swatch(l)))], t.shown[l].then_some(0), &c).across();
@@ -274,7 +274,7 @@ fn head<'a>(t: &Tools<'a>, picture: &image::Handle, title: &'a str, state: Optio
 /// rows' room, `mp_ui::empty`).
 fn list<'a>(t: &Tools<'a>, l: usize) -> Element<'a, Tool> {
     let (c, p) = (t.colours, t.pictures);
-    let small = |words: &'a str, colour: Color| text(words).size(SMALL).font(MEDIUM).line_height(LINE_TIGHT).color(colour);
+    let small = |words: &'a str, colour: Color| text(words).size(SMALL).font(REGULAR).line_height(LINE_TIGHT).color(colour);
     let saved = &t.saved[l];
     let rows: Element<'a, Tool> = if saved.is_empty() {
         let empty = ["No recordings found", "No screenshots found"][l];

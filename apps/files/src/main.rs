@@ -30,7 +30,7 @@ use mp_ui::paint::mix;
 use mp_ui::pic;
 use mp_ui::seam::{self, Seam};
 use mp_ui::style::{BODY, CONTROL, CORNER_LARGE, FADED, HOVER, ICON, LINE_TIGHT, MENU_PAD, SECTION_CORNER, SMALL, SPACE_50, SPACE_100, SPACE_150};
-use mp_ui::{FONT_TTF, MEDIUM, card, see};
+use mp_ui::{FONT_TTF, REGULAR, card, see};
 
 use folder::{Entry, Sort};
 use kind::{KINDS, Kind};
@@ -82,7 +82,7 @@ fn main() -> iced::Result {
         .title(Files::title)
         .subscription(Files::subscription)
         .style(|s: &Files, _| iced::theme::Style { background_color: s.colours.surface, text_color: s.colours.on_surface })
-        .settings(iced::Settings { fonts: vec![FONT_TTF.into()], default_font: MEDIUM, default_text_size: BODY.into(), ..Default::default() })
+        .settings(iced::Settings { fonts: vec![FONT_TTF.into()], default_font: REGULAR, default_text_size: BODY.into(), ..Default::default() })
         .run()
 }
 

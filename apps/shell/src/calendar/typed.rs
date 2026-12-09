@@ -29,7 +29,7 @@ use super::month::{self, CELL, Calendar, Pick};
 use crate::colours::Colours;
 use mp_ui::field::{TIME_TALL, TIME_WIDE};
 use mp_ui::style::{BODY_SMALL, CORNER_SMALL, DISPLAY_LARGE, HEADLINE_LARGE, LABEL_MEDIUM, SPACE_100, STROKE, TITLE_MEDIUM};
-use mp_ui::{MEDIUM, ask, field, press};
+use mp_ui::{REGULAR, ask, field, press};
 
 /// The ":" between the fields (`DisplaySeparatorWidth`).
 const SEPARATOR: f32 = 24.0;
@@ -156,7 +156,7 @@ pub fn view<'a>(t: &'a Typed, start: u32, c: Colours) -> Element<'a, Act> {
     let words = |s: &'static str, colour: Color| text(s).size(LABEL_MEDIUM.size).font(LABEL_MEDIUM.font()).line_height(Pixels(LABEL_MEDIUM.line)).color(colour);
     let rule = |s: &'static str, wrong: bool| {
         let colour = if wrong { c.error } else { c.on_surface_variant };
-        text(s).size(BODY_SMALL.size).font(MEDIUM).line_height(Pixels(BODY_SMALL.line)).color(colour).width(TIME_WIDE).height(2.0 * BODY_SMALL.line)
+        text(s).size(BODY_SMALL.size).font(REGULAR).line_height(Pixels(BODY_SMALL.line)).color(colour).width(TIME_WIDE).height(2.0 * BODY_SMALL.line)
     };
     let (hour_wrong, minute_wrong) = (Typed::wrong(&t.hour, t.hours()), Typed::wrong(&t.minute, (0, 59)));
     let hour_rule = match (hour_wrong, t.h24) {
@@ -167,7 +167,7 @@ pub fn view<'a>(t: &'a Typed, start: u32, c: Colours) -> Element<'a, Act> {
     let hour = column![field::time(&t.hour, hour_wrong, &c).id(hour_id()).on_input(Act::Hour).on_submit(Act::HourDone), space().height(RULE_TOP), rule(hour_rule, hour_wrong)];
     let minute = field::time(&t.minute, minute_wrong, &c).id(minute_id()).on_input(Act::Minute).on_submit_maybe(ok.clone());
     let minute = column![minute, space().height(RULE_TOP), rule(if minute_wrong { "Minute must be 0–59" } else { "Minute" }, minute_wrong)];
-    let colon = text(":").size(DISPLAY_LARGE.size).font(MEDIUM).line_height(Pixels(DISPLAY_LARGE.line)).color(c.on_surface);
+    let colon = text(":").size(DISPLAY_LARGE.size).font(REGULAR).line_height(Pixels(DISPLAY_LARGE.line)).color(c.on_surface);
     let mut fields = row![hour, container(colon).center_x(SEPARATOR).center_y(TIME_TALL), minute];
     let mut wide = 2.0 * TIME_WIDE + SEPARATOR;
     if !t.h24 {
@@ -205,7 +205,7 @@ pub fn view<'a>(t: &'a Typed, start: u32, c: Colours) -> Element<'a, Act> {
 /// turned sent to the panel), Cancel / OK; every word the desktop's Medium.
 pub fn date(day: Day, shown: (i32, u32), today: Day, c: Colours, [prev, next]: &[image::Handle; 2]) -> Element<'static, Act> {
     let words = text("Select Date").size(LABEL_MEDIUM.size).font(LABEL_MEDIUM.font()).line_height(Pixels(LABEL_MEDIUM.line)).color(c.on_surface_variant);
-    let headline = text(named(day)).size(HEADLINE_LARGE.size).font(MEDIUM).line_height(Pixels(HEADLINE_LARGE.line)).color(c.on_surface);
+    let headline = text(named(day)).size(HEADLINE_LARGE.size).font(REGULAR).line_height(Pixels(HEADLINE_LARGE.line)).color(c.on_surface);
     let grid = Calendar { today, picked: Some(day), month: Some(shown), width: None, marks: None, small: false, days: true, colours: c, prev: prev.clone(), next: next.clone() };
     let grid = crate::menu::embed(grid, |i| match month::pick(i) {
         Pick::Day(d) => Act::DateDay(d),

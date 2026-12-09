@@ -47,7 +47,7 @@ use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Them
 use mp_ui::motion::{EFFECTS, Motion, SPATIAL, SPATIAL_FAST, Tween};
 use mp_ui::style::{HEADER, ICON, ICON_XL, LINE_TIGHT, SMALL, SPACE_50, SPACE_100, TITLE};
 use mp_ui::turned::{self, Flat};
-use mp_ui::{MEDIUM, pic, scroll};
+use mp_ui::{REGULAR, pic, scroll};
 use tiny_skia::{IntSize, PathBuilder, Pixmap, PixmapPaint, Transform};
 
 use mp_ui::solid::{P, Plane, Pose, Prism, V, add, circle, fill, hash, inside, mul, picture, pixels, raster, rimmed, rounded, stroke, times};
@@ -745,8 +745,8 @@ fn screen(screen: &Screen, mode: usize, s: f32, art: &Art, accent: Color) -> Opt
     let mut flat = Flat::new(Size::new(w, h));
     let line = |size: f32| (size * LINE_TIGHT).round();
     let mut write = |words: &str, size: f32, x: Option<f32>, y: f32| {
-        let x = x.unwrap_or_else(|| ((w - turned::width(words, size, MEDIUM)) / 2.0).round());
-        flat.write(words, size, line(size), MEDIUM, accent, Point::new(x, y));
+        let x = x.unwrap_or_else(|| ((w - turned::width(words, size, REGULAR)) / 2.0).round());
+        flat.write(words, size, line(size), REGULAR, accent, Point::new(x, y));
     };
     let mut pictures = Vec::new();
     let mut dot = None;
@@ -761,7 +761,7 @@ fn screen(screen: &Screen, mode: usize, s: f32, art: &Art, accent: Color) -> Opt
         Screen::Live { time, paused } => {
             let mark = ICON as f32;
             let top = ((h - (line(HEADER) + SPACE_50 + line(SMALL))) / 2.0).round();
-            let left = ((w - (mark + SPACE_100 + turned::width(time, HEADER, MEDIUM))) / 2.0).round();
+            let left = ((w - (mark + SPACE_100 + turned::width(time, HEADER, REGULAR))) / 2.0).round();
             let y = top + ((line(HEADER) - mark) / 2.0).round();
             if *paused {
                 pictures.push((&art.icons[PAUSE], left, y));

@@ -45,7 +45,7 @@ use mp_ui::measured::measured;
 use mp_ui::paint::mix;
 use mp_ui::pic;
 use mp_ui::style::{BODY, CONTROL, CORNER_FULL, FOCUS, ICON, ICON_LG, ICON_SM, LINE_TIGHT, SPACE_50, SPACE_100, SPACE_150};
-use mp_ui::{MEDIUM, cover, turned};
+use mp_ui::{REGULAR, cover, turned};
 
 use crate::hold::Hold;
 use library::{Album, Playlist};
@@ -2736,10 +2736,10 @@ impl Library {
         let c = self.colours;
         let words = if self.query.is_empty() { "Search" } else { self.query.as_str() };
         let line = (BODY * LINE_TIGHT).round();
-        let long = turned::width(words, BODY, MEDIUM).ceil();
+        let long = turned::width(words, BODY, REGULAR).ceil();
         let shown = long.min(room);
         let mut flat = turned::Flat::new(iced::Size::new(shown, line));
-        flat.write(words, BODY, line, MEDIUM, c.on_surface, Point::new(shown - long, 0.0));
+        flat.write(words, BODY, line, REGULAR, c.on_surface, Point::new(shown - long, 0.0));
         self.words_pic = Some((flat.turned(), iced::Size::new(line, shown), key));
     }
 

@@ -205,6 +205,13 @@ codegen-units = 16
 #   passes no coords); the weight set as normalized coords, outlines too (0.19's
 #   stale-axes fix; outlines drew every weight Light). Test: `mp_ui::words`
 #   `letter_spacing_and_weight_reach_the_shaper`.
+# Apple Look step 2 (2026-12-09, his picks): Onest as the font, Regular drawn at 454.
+# - iced_graphics: `to_weight` hands `Weight::Normal` on as 454 (iced's weights are named
+#   steps; 454 is the weight whose strokes match Apple's Regular), and `to_style` draws a
+#   slanted font as the upright face tilted (cosmic-text's `FAKE_ITALIC`): Onest has no
+#   slanted face, and cosmic-text matches a face only in its own style. KEEP both: they
+#   are our look, not a maker's bug. Tests: `mp_ui::words`
+#   `letter_spacing_and_weight_reach_the_shaper`, `mp_ui::page` `code_letters_stay_one_wide`.
 # M&P Notes selecting (2026-12-05, his pick "Drag selects, click types"):
 # - iced_graphics: `hit_test` gives the byte in the whole text (0.14 gave it within its
 #   line only, so a hit after a line break pointed into the first line). GOES at the

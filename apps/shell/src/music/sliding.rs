@@ -119,7 +119,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Sliding {
             bounds: Size::new(f32::INFINITY, self.tall()),
             size: Pixels(self.size),
             line_height: LINE_TIGHT.into(),
-            font: mp_ui::MEDIUM,
+            font: mp_ui::REGULAR,
             align_x: text::Alignment::Left,
             align_y: Vertical::Center,
             shaping: text::Shaping::Advanced,

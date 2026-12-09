@@ -244,8 +244,8 @@ pub fn scopes(one: bool, task: bool) -> Vec<drop::Item<'static, Act>> {
 
 /// The page (Material Look app step 4, his pick 2026-12-04 off a compare page: Google's
 /// segmented list, `press::segmented`): Back, the name (title large) and Delete along the
-/// top, Material's standard icon buttons (40, a 24 picture, no face); every word Rubik
-/// Medium, as the desktop's (his call; `field::bare` / `area` draw Medium); 12 under them the
+/// top, Material's standard icon buttons (40, a 24 picture, no face); every word Onest
+/// Regular, as the desktop's (Apple Look step 2; `field::bare` / `area` draw Regular); 12 under them the
 /// rows, each a 56 face of its own (`surface_container_high`, as the hour boxes), the value
 /// at its end (`press::value`) or a switch, a click anywhere on a row its act; the notes 16
 /// under, body large, filling the rest.

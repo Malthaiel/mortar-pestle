@@ -42,7 +42,7 @@ use iced::widget::canvas::{Fill, Frame, Path, Stroke, Text, fill::Rule, stroke::
 use iced::{Color, Element, Event, Font, Length, Pixels, Point, Radians, Rectangle, Renderer, Size, Theme, Vector, window};
 use tiny_skia::{Pixmap, Transform};
 
-/// Rubik Medium with no added letter room, as the test page draws it.
+/// Onest Regular with no added letter room, as the test page draws it.
 const FONT: Font = Font { weight: crate::style::WEIGHT, ..crate::FONT };
 
 /// His asks 2026-12-08: the edge arcs, their words and icons 25% over the watch's (`OUTER`),
@@ -273,7 +273,7 @@ fn measure(s: &str) -> Arc<Measure> {
     m
 }
 
-/// Rubik's cap height per dot of size, and from a line's top to the capitals' top.
+/// Onest's cap height per dot of size, and from a line's top to the capitals' top.
 fn cap() -> (f32, f32) {
     static CAP: OnceLock<(f32, f32)> = OnceLock::new();
     *CAP.get_or_init(|| {
@@ -641,7 +641,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Face<M> {
     }
 }
 
-/// The widest of `all` by advance (Rubik Medium): one size for every value a slot shows.
+/// The widest of `all` by advance (Onest Regular): one size for every value a slot shows.
 pub fn widest(all: impl Iterator<Item = String>) -> String {
     all.max_by(|a, b| words::width_in(a, 100.0, FONT).total_cmp(&words::width_in(b, 100.0, FONT))).unwrap_or_default()
 }

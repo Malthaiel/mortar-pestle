@@ -14,7 +14,7 @@ use iced::widget::text::LineHeight;
 use iced::widget::{TextEditor, TextInput, column, container, stack, text, text_editor, text_input};
 use iced::{Border, Color, Element, Padding, border};
 
-use crate::MEDIUM;
+use crate::REGULAR;
 use crate::colours::Colours;
 use crate::style::{BODY, BODY_LARGE, BODY_SMALL, CORNER_EXTRA_SMALL, CORNER_SMALL, DISPLAY_MEDIUM, FADED, LINE, LINE_TIGHT, SELECTION, SPACE_50, SPACE_200};
 
@@ -28,7 +28,7 @@ pub fn bare<'a, Message: Clone + 'a>(placeholder: &str, value: &str, c: &Colours
 /// adds `on_action`, `height` and an `id`.
 pub fn area<'a, Message: Clone + 'a>(placeholder: &'a str, content: &'a text_editor::Content, c: &Colours) -> TextEditor<'a, PlainText, Message> {
     let (hint, words, accent) = (c.on_surface_variant, c.on_surface, c.primary);
-    text_editor(content).placeholder(placeholder).size(BODY).font(MEDIUM).line_height(LINE).padding(0).style(move |_, _| text_editor::Style {
+    text_editor(content).placeholder(placeholder).size(BODY).font(REGULAR).line_height(LINE).padding(0).style(move |_, _| text_editor::Style {
         background: Color::TRANSPARENT.into(),
         border: border::rounded(0),
         placeholder: hint,
@@ -64,7 +64,7 @@ pub fn boxed<'a, Message: Clone + 'a>(label: &'a str, line: TextInput<'a, Messag
     let seen = Rc::new(Cell::new(text_input::Status::Active));
     let told = seen.clone();
     // Material's sizes, the desktop's Medium over the role's regular weight (his call 2026-12-04).
-    let line = line.size(BODY_LARGE.size).font(MEDIUM).line_height(LineHeight::Absolute(BODY_LARGE.line.into())).padding([(OUTLINED - BODY_LARGE.line) / 2.0, SPACE_200]).style(move |_, status| {
+    let line = line.size(BODY_LARGE.size).font(REGULAR).line_height(LineHeight::Absolute(BODY_LARGE.line.into())).padding([(OUTLINED - BODY_LARGE.line) / 2.0, SPACE_200]).style(move |_, status| {
         told.set(status);
         let (edge, width, _) = outlined(status, error, &c);
         text_input::Style {
@@ -77,7 +77,7 @@ pub fn boxed<'a, Message: Clone + 'a>(label: &'a str, line: TextInput<'a, Messag
             cursor: if error { c.error } else { c.primary },
         }
     });
-    let small = |words: String| text(words).size(BODY_SMALL.size).font(MEDIUM).line_height(LineHeight::Absolute(BODY_SMALL.line.into()));
+    let small = |words: String| text(words).size(BODY_SMALL.size).font(REGULAR).line_height(LineHeight::Absolute(BODY_SMALL.line.into()));
     let tag = container(small(label.to_string()).style(move |_| text::Style { color: Some(outlined(seen.get(), error, &c).2) })).padding([0.0, SPACE_50]).style(move |_| container::background(ground));
     let half = BODY_SMALL.line / 2.0;
     let field = stack![container(line).padding(Padding { top: half, ..Padding::ZERO }), container(tag).padding(Padding { left: SPACE_200 - SPACE_50, ..Padding::ZERO })];
@@ -102,7 +102,7 @@ pub fn time<'a, Message: Clone + 'a>(value: &str, error: bool, c: &Colours) -> T
     text_input("", value)
         .size(DISPLAY_MEDIUM.size)
         // The desktop's Medium over the role's regular weight (his call 2026-12-04).
-        .font(MEDIUM)
+        .font(REGULAR)
         .line_height(LineHeight::Absolute(DISPLAY_MEDIUM.line.into()))
         .align_x(iced::alignment::Horizontal::Center)
         .width(TIME_WIDE)
@@ -152,7 +152,7 @@ const DISABLED_OUTLINE: f32 = 0.12;
 /// `accent` draws the cursor, and the picked words at `SELECTION` (Compose's
 /// `TextSelectionColors`: the accent at 0.4).
 fn line<'a, Message: Clone + 'a>(placeholder: &str, value: &str, hint: Color, words: Color, accent: Color) -> TextInput<'a, Message> {
-    text_input(placeholder, value).size(BODY).font(MEDIUM).line_height(LINE_TIGHT).padding(0).style(move |_, _| text_input::Style {
+    text_input(placeholder, value).size(BODY).font(REGULAR).line_height(LINE_TIGHT).padding(0).style(move |_, _| text_input::Style {
         background: Color::TRANSPARENT.into(),
         border: border::rounded(0),
         icon: Color::TRANSPARENT,

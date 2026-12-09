@@ -14,7 +14,7 @@
 use iced::widget::{column, container, float, mouse_area, opaque, row, space, stack, text};
 use iced::{Alignment, Color, Element, Length, Padding, Pixels, Point, Vector};
 
-use crate::MEDIUM;
+use crate::REGULAR;
 use crate::colours::Colours;
 use crate::style::{BODY_MEDIUM, CORNER_EXTRA_LARGE, CORNER_FULL, CORNER_SMALL, HEADLINE_SMALL, LABEL_LARGE, SCRIM, SPACE_50, SPACE_100, SPACE_150, SPACE_200, SPACE_300};
 use crate::{elevation, press};
@@ -96,8 +96,8 @@ pub fn card<'a, Message: Clone + 'a>(title: impl text::IntoFragment<'a>, words: 
     // Material's narrowest, holding no height.
     let mut head: Vec<Element<'a, Message>> = vec![space().width(LEAST - 2.0 * PAD).into()];
     // Material's sizes, the desktop's Medium over the role's regular weight (his call 2026-12-04).
-    head.push(text(title).size(HEADLINE_SMALL.size).font(MEDIUM).line_height(Pixels(HEADLINE_SMALL.line)).color(c.on_surface).into());
-    let words = words.map(|w| text(w).size(BODY_MEDIUM.size).font(MEDIUM).line_height(Pixels(BODY_MEDIUM.line)).color(c.on_surface_variant).into());
+    head.push(text(title).size(HEADLINE_SMALL.size).font(REGULAR).line_height(Pixels(HEADLINE_SMALL.line)).color(c.on_surface).into());
+    let words = words.map(|w| text(w).size(BODY_MEDIUM.size).font(REGULAR).line_height(Pixels(BODY_MEDIUM.line)).color(c.on_surface_variant).into());
     for part in words.into_iter().chain(inside) {
         head.push(space().height(PARTS_GAP).into());
         head.push(part);

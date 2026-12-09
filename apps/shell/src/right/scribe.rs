@@ -46,7 +46,7 @@ use mp_ui::colours::Colours;
 use mp_ui::icon::Pair;
 use mp_ui::press::{self, Look, Width};
 use mp_ui::style::{BODY_MEDIUM, BODY_SMALL, CORNER_FULL, CORNER_MEDIUM, CORNER_SMALL, ICON_LG, Role, SECTION_GAP, SPACE_100, SPACE_150};
-use mp_ui::{MEDIUM, ask, card, field, grow, progress, scroll};
+use mp_ui::{REGULAR, ask, card, field, grow, progress, scroll};
 
 use super::{CARD_PAD, Msg, Panel};
 use crate::record::{self, Live};
@@ -154,8 +154,8 @@ fn length(file: &Path) -> Option<u64> {
 /// file; `starting`: one asked for, not yet seen.
 pub fn view<'a>(p: &'a Panel, live: Option<(Live, &'a Path)>, starting: bool, c: Colours) -> Element<'a, Msg> {
     let pictures = &p.pictures;
-    // Material's roles in Rubik Medium (his call 2026-12-04), as the calendar's details.
-    let words = |w: String, r: Role, colour| text(w).size(r.size).font(MEDIUM).line_height(Pixels(r.line)).color(colour);
+    // Material's roles in Onest Regular (Apple Look step 2), as the calendar's details.
+    let words = |w: String, r: Role, colour| text(w).size(r.size).font(REGULAR).line_height(Pixels(r.line)).color(colour);
 
     // A quick toggle: lit while `on`, greyed with no message.
     let button = |picture: &Pair, on: bool, msg: Option<Msg>| {
@@ -257,7 +257,7 @@ pub fn view<'a>(p: &'a Panel, live: Option<(Live, &'a Path)>, starting: bool, c:
 /// words, Play and the name button; Someone Else's text field under the one being typed.
 fn naming<'a>(p: &'a Panel, recording: &'a Path, voices: &'a [job::Voice], all: bool, c: Colours) -> Element<'a, Msg> {
     let pictures = &p.pictures;
-    let words = |w: &'a str, r: Role, colour| text(w).size(r.size).font(MEDIUM).line_height(Pixels(r.line)).color(colour);
+    let words = |w: &'a str, r: Role, colour| text(w).size(r.size).font(REGULAR).line_height(Pixels(r.line)).color(colour);
     let mut shown: Vec<&job::Voice> = Vec::new();
     for v in voices {
         if !shown.iter().any(|s| s.shown == v.shown) && (all || voices.iter().any(|o| o.shown == v.shown && o.open)) {

@@ -18,7 +18,7 @@ use super::ics::Day;
 use super::store::{Item, Store};
 use super::timer::Timed;
 use crate::colours::Colours;
-use mp_ui::MEDIUM;
+use mp_ui::REGULAR;
 use mp_ui::icon::Pair;
 use mp_ui::press;
 use mp_ui::style::{BODY, CONTROL, CORNER_MEDIUM, SMALL, SPACE_50, SPACE_100};
@@ -90,13 +90,13 @@ pub fn view<'a>(rows: Vec<Row>, draft: &'a str, typing: bool, plus: &Pair, check
         let mark = timed.as_ref().filter(|(t, _)| t.is(r.at, r.day, &r.name)).map(|(_, p)| container(iced::widget::image(p.clone())).padding(iced::Padding { right: SPACE_100 - ROOM, ..iced::Padding::ZERO }));
         let marked = mark.as_ref().map_or(0.0, |_| SPACE_100 + mp_ui::style::ICON as f32 + SPACE_100 - ROOM);
         let taken = mp_ui::switch::TICK + SPACE_100 + r.when.as_deref().map_or(0.0, |w| SPACE_100 + mp_ui::words::width(w, SMALL)) + marked;
-        let when = r.when.map(|w| text(w).size(SMALL).font(MEDIUM).color(c.on_surface_variant));
+        let when = r.when.map(|w| text(w).size(SMALL).font(REGULAR).color(c.on_surface_variant));
         let name = mp_ui::words::cut(&r.name, BODY, width - taken);
         let name: Element<'a, Act> = if r.done {
             let struck: [Span<'a>; 1] = [Span::new(name).strikethrough(true)];
-            Rich::with_spans(struck).size(BODY).font(MEDIUM).color(c.outline).into()
+            Rich::with_spans(struck).size(BODY).font(REGULAR).color(c.outline).into()
         } else {
-            text(name).size(BODY).font(MEDIUM).color(c.on_surface).into()
+            text(name).size(BODY).font(REGULAR).color(c.on_surface).into()
         };
         let ticker = mp_ui::switch::tick(r.done, check, Some(Act::Tick(r.at, r.day, !r.done)), &c);
         let line = row![ticker, name, space::horizontal()].push(when).push(mark).spacing(SPACE_100).align_y(Alignment::Center);

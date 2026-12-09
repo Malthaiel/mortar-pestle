@@ -7,7 +7,7 @@
 //! text, a missing link at 0.7. Colours the theme's (his picks 2026-11-22): links,
 //! footnote numbers and tags `accent` (tags on the accent at 10%), highlights `on_accent`
 //! on `accent`, code on `raised` (Obsidian's faint step) in the terminal's letters (Noto Sans Mono), slanted
-//! words Rubik's own italic, ticks `mp_ui::switch::tick`, ticked lines `muted` struck
+//! words Onest tilted, ticks `mp_ui::switch::tick`, ticked lines `muted` struck
 //! through (Obsidian's), lines `hairline`.
 //!
 //! Material Look step 18 (2026-12-03, his call: "keep everything the same as today
@@ -24,7 +24,7 @@ use crate::colours::Colours;
 use crate::icon::Pair;
 use crate::measured::measured;
 use crate::style::{BODY, CORNER_EXTRA_SMALL, CORNER_FULL, ICON, ICON_SM, LINE_TIGHT, SELECTION, SPACE_50, SPACE_100, SPACE_150, SPACE_200, STROKE, TITLE};
-use crate::{BOLD, MEDIUM};
+use crate::{BOLD, REGULAR};
 use iced::advanced::text::Paragraph as _;
 use iced::font::{Family, Style, Weight};
 use iced::widget::text::{Span, Wrapping};
@@ -42,11 +42,10 @@ pub mod props;
 pub mod reading;
 pub mod vault;
 
-/// Rubik's own slanted letters, trimmed to the Latin ones (`assets/README.md`).
-pub const ITALIC_TTF: &[u8] = include_bytes!("../../assets/RubikItalic.ttf");
-/// The fonts a page needs past Rubik, for an app to load before it draws one (iced
-/// copies each into the heap: 356 KB).
-pub const FONTS: [&[u8]; 2] = [ITALIC_TTF, icons::FONT_TTF];
+/// The fonts a page needs past Onest, for an app to load before it draws one (iced
+/// copies each into the heap). Slanted words are Onest tilted (his pick 2026-12-09,
+/// Apple Look step 2: Onest has no slanted letters; Rubik's own before).
+pub const FONTS: [&[u8]; 1] = [icons::FONT_TTF];
 
 /// What a file in a vault is, by its end (Notes' side list, a link's page).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,9 +69,8 @@ pub fn kind(path: &Path) -> Option<Kind> {
 }
 
 /// The terminal's letters (`fc-match monospace` on this PC), linked into the apps' font
-/// folder by dots' `install.sh`; Regular, so it never stands in for Rubik's 500 / 700.
+/// folder by dots' `install.sh`; a 400 face, so it never stands in for Onest's 454 / 700.
 pub const MONO: Font = Font { family: Family::Name("Noto Sans Mono"), weight: Weight::Normal, ..Font::DEFAULT };
-const ITALIC: Font = Font { style: Style::Italic, ..MEDIUM };
 /// Obsidian's readable line width (`--file-line-width`).
 pub const LINE_WIDTH: f32 = 700.0;
 /// The page's line height: Obsidian's (`--line-height-normal`), its lines 24 apart at
@@ -97,7 +95,7 @@ const END_ROOM: f32 = 96.0;
 /// A missing link's strength (`--link-unresolved-opacity`).
 const MISSING: f32 = 0.7;
 /// Obsidian's step in for a list (`li` margin 3ch: three of its Inter noughts, its
-/// words 30 in at 16 on a photo here; Rubik's noughts are 31, 2026-11-23), and for a
+/// words 30 in at 16 on a photo here; Rubik's noughts were 31, 2026-11-23), and for a
 /// list inside a list of its own kind (`--list-indent`: 0.5625em x 4; `ul ul > li`,
 /// `ol ol > li`). Footnote numbers stand in the first.
 const STEP: f32 = 1.875;
@@ -542,7 +540,7 @@ impl Page {
     fn block<'a>(&'a self, b: &'a Block, room: f32, l: &Look<'a>, done: bool, inside: Inside) -> Element<'a, Act> {
         let c = l.c;
         match b {
-            Block::Para(line) => self.line(line, MEDIUM, (TITLE, high(TITLE, WORDS)), room, done, l),
+            Block::Para(line) => self.line(line, REGULAR, (TITLE, high(TITLE, WORDS)), room, done, l),
             Block::Heading { level, line, at } => {
                 let at = *at;
                 let step = (*level as usize).clamp(1, 6) - 1;
@@ -676,13 +674,13 @@ impl Page {
                     let pills = lines.iter().map(|line| {
                         let (face, ink) = if tag { (Color { a: TAG_TINT, ..c.primary }, c.primary) } else { (c.surface_container_high, c.on_surface) };
                         let side = (BODY * TAG_SIDE).round();
-                        let inside = if tag { self.tinted(line, MEDIUM, (BODY, PILL_LINE), words, false, Some(ink), l) } else { self.line(line, MEDIUM, (BODY, PILL_LINE), words - 2.0 * side, false, l) };
+                        let inside = if tag { self.tinted(line, REGULAR, (BODY, PILL_LINE), words, false, Some(ink), l) } else { self.line(line, REGULAR, (BODY, PILL_LINE), words - 2.0 * side, false, l) };
                         container(inside).padding([PILL_ROOM, side]).style(move |_| container::Style { background: Some(face.into()), border: border::rounded(CORNER_FULL), ..Default::default() }).into()
                     });
                     pad(iced::widget::Row::with_children(pills).spacing(SPACE_50).wrap().into(), (DETAILS_ROW - PILL_LINE - 2.0 * PILL_ROOM) / 2.0)
                 }
                 // Obsidian's long words stop at three lines.
-                _ => pad(container(Column::with_children(lines.iter().map(|line| self.line(line, MEDIUM, (BODY, DETAILS_LINE), words, false, l)))).max_height(3.0 * DETAILS_LINE).clip(true).into(), SPACE_50),
+                _ => pad(container(Column::with_children(lines.iter().map(|line| self.line(line, REGULAR, (BODY, DETAILS_LINE), words, false, l)))).max_height(3.0 * DETAILS_LINE).clip(true).into(), SPACE_50),
             },
         }
     }
@@ -761,7 +759,6 @@ impl Page {
         let mut f = if m.bold { BOLD } else { font };
         if m.italic {
             f.style = Style::Italic;
-            f = Font { weight: f.weight, ..ITALIC };
         }
         let small = (size * SMALLER).round();
         let mut s = Span::new(r.text.as_str()).font(f).color(ink).strikethrough(m.strike || done);
@@ -886,7 +883,7 @@ impl Page {
             .entry(at)
             .or_insert_with(|| {
                 (0..head.len())
-                    .map(|i| std::iter::once(self.natural(&head[i], BOLD, &c)).chain(rows.iter().filter_map(|r| r.get(i)).map(|cell| self.natural(cell, MEDIUM, &c))).fold((0.0f32, 0.0f32), |(a, b), (x, y)| (a.max(x), b.max(y))))
+                    .map(|i| std::iter::once(self.natural(&head[i], BOLD, &c)).chain(rows.iter().filter_map(|r| r.get(i)).map(|cell| self.natural(cell, REGULAR, &c))).fold((0.0f32, 0.0f32), |(a, b), (x, y)| (a.max(x), b.max(y))))
                     .collect()
             })
             .clone();
@@ -929,7 +926,7 @@ impl Page {
         };
         let mut grid = column![line(Length::Fill, Length::Fixed(STROKE)), row_of(head, BOLD, high(TITLE, LINE_TIGHT)), line(Length::Fill, Length::Fixed(STROKE))];
         for r in rows {
-            grid = grid.push(row_of(r, MEDIUM, high(TITLE, WORDS))).push(line(Length::Fill, Length::Fixed(STROKE)));
+            grid = grid.push(row_of(r, REGULAR, high(TITLE, WORDS))).push(line(Length::Fill, Length::Fixed(STROKE)));
         }
         grid.width(Length::Shrink).into()
     }
@@ -1054,7 +1051,7 @@ fn item_at(k: usize) -> f32 {
 fn foot(b: &Block) -> f32 {
     let under = |size: f32, line: f32, font: Font| crate::words::blank("H", size, line, font)[3];
     match b {
-        Block::Para(_) => under(TITLE, high(TITLE, WORDS), MEDIUM),
+        Block::Para(_) => under(TITLE, high(TITLE, WORDS), REGULAR),
         Block::Heading { level, .. } => {
             let step = (*level as usize).clamp(1, 6) - 1;
             under(size(step), high(size(step), LADDER_LINE[step]), BOLD)
@@ -1088,8 +1085,8 @@ fn place<'a>(spans: &mut Vec<Span<'a, usize>>, (s, side): (Span<'a, usize>, f32)
 /// Room `wide` across beside code or a tag. A span's padding only paints (iced 0.14
 /// `Span::padding`: "it only affects the bounds of the highlight"), so the room is
 /// letters: two no-break spaces in the code letters (each of its spaces is one letter
-/// wide; Rubik has no narrow ones), together `wide`. Two, not one: the code letters
-/// reach higher over their foot than Rubik's, and a tag's room as one space (0.95 of
+/// wide; Rubik, the font then, had no narrow ones), together `wide`. Two, not one: the code
+/// letters reach higher over their foot than Rubik's did, and a tag's room as one space (0.95 of
 /// the words' size) lifted the line's highest letter, so each line holding a tag sat
 /// its words 1 lower than the lines round it (2026-11-23, his find: the gaps over and
 /// under a tag's line differed). Half that never reaches the words' height.
@@ -1190,6 +1187,15 @@ fn walk(blocks: &[Block], f: &mut impl FnMut(&[Inline])) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Code letters stay the terminal's though every `Normal` font is asked at 454
+    /// (`patches/iced_graphics` `to_weight`), which the 400-only Noto Sans Mono lacks:
+    /// an i is as wide as an M (Onest's i is a third of its M).
+    #[test]
+    fn code_letters_stay_one_wide() {
+        let w = |s: &str| crate::words::width_in(s, 16.0, MONO);
+        assert!((w("iiii") - w("MMMM")).abs() < 0.01, "i {} M {}", w("iiii"), w("MMMM"));
+    }
 
     #[test]
     fn a_hit_counts_bytes_in_the_whole_text() {
