@@ -73,7 +73,8 @@ use iced::Font;
 pub const FONT_TTF: &[u8] = include_bytes!("../assets/Onest.ttf");
 pub const FONT: Font = Font::with_name("Onest");
 /// What every text draws with until its part takes Apple's text style: Regular, drawn at
-/// weight 454 (`style::WEIGHT`), with label large's 0.1 of letter spacing.
+/// Medium, 583 (`style::WEIGHT`: no word thinner, his call 2026-12-09), with label large's
+/// 0.1 of letter spacing.
 pub const REGULAR: Font = style::LABEL_LARGE.font();
 pub const BOLD: Font = Font { weight: style::MENU_WEIGHT, ..REGULAR };
 

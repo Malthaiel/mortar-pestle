@@ -19,7 +19,7 @@ pub fn mix(a: Color, b: Color, t: f32) -> Color {
 
 /// Whether `p` is on the box at `bounds` with corners `radius` (top left, top right,
 /// bottom right, bottom left) as drawn: the cut-away of a round corner is off it. The
-/// pointer tests of parts whose look shows hover (`press`, `elevation::raised_hover`): a
+/// pointer tests of parts whose look shows hover (`press`): a
 /// menu opens with its corner at the pointer, and a square test lit what the pointer
 /// had only nudged next to (his reports 2026-12-01).
 pub fn on(p: Point, bounds: Rectangle, radius: [f32; 4]) -> bool {

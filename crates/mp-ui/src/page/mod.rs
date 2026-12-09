@@ -74,7 +74,7 @@ pub fn kind(path: &Path) -> Option<Kind> {
 }
 
 /// The terminal's letters (`fc-match monospace` on this PC), linked into the apps' font
-/// folder by dots' `install.sh`; a 400 face, so it never stands in for Onest's 454 / 700.
+/// folder by dots' `install.sh`; a 400 face, so it never stands in for Onest's 583 / 804.
 pub const MONO: Font = Font { family: Family::Name("Noto Sans Mono"), weight: Weight::Normal, ..Font::DEFAULT };
 /// Obsidian's readable line width (`--file-line-width`).
 pub const LINE_WIDTH: f32 = 700.0;
@@ -1213,7 +1213,7 @@ fn walk(blocks: &[Block], f: &mut impl FnMut(&[Inline])) {
 mod tests {
     use super::*;
 
-    /// Code letters stay the terminal's though every `Normal` font is asked at 454
+    /// Code letters stay the terminal's though every `Normal` font is asked at 583
     /// (`patches/iced_graphics` `to_weight`), which the 400-only Noto Sans Mono lacks:
     /// an i is as wide as an M (Onest's i is a third of its M).
     #[test]

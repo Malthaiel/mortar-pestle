@@ -287,16 +287,14 @@ fn to_family(family: font::Family) -> cosmic_text::Family<'static> {
 }
 
 /// Patched by Mortar & Pestle: Apple's weights drawn as the weights of Onest whose
-/// strokes match them (Apple Look, `mp_ui::style::WEIGHT`): `Normal` at 454, Apple's
-/// Regular; `Medium`, `Semibold` and `Bold` each as much thicker as Apple's are than its
-/// Regular; `ExtraBold` (Apple's Heavy) at Onest's heaviest, 900, as thick as it goes.
+/// strokes match them (Apple Look, `mp_ui::style::WEIGHT`): `Medium`, `Semibold` and
+/// `Bold` each as much thicker than 454 (Apple's Regular) as Apple's are than its Regular;
+/// `ExtraBold` (Apple's Heavy) at Onest's heaviest, 900, as thick as it goes. Nothing is
+/// drawn thinner than Medium: `Normal` and lighter at 583 too (his call 2026-12-09).
 fn to_weight(weight: font::Weight) -> cosmic_text::Weight {
     match weight {
-        font::Weight::Thin => cosmic_text::Weight::THIN,
-        font::Weight::ExtraLight => cosmic_text::Weight::EXTRA_LIGHT,
-        font::Weight::Light => cosmic_text::Weight::LIGHT,
-        font::Weight::Normal => cosmic_text::Weight(454),
-        font::Weight::Medium => cosmic_text::Weight(583),
+        // His call 2026-12-09: no word thinner than Medium ("the text is too thin").
+        font::Weight::Thin | font::Weight::ExtraLight | font::Weight::Light | font::Weight::Normal | font::Weight::Medium => cosmic_text::Weight(583),
         font::Weight::Semibold => cosmic_text::Weight(676),
         font::Weight::Bold => cosmic_text::Weight(804),
         font::Weight::ExtraBold => cosmic_text::Weight(900),

@@ -1,78 +1,86 @@
 //! The in-window drop-down and right-click menu (approved 2026-10-31, chat 28: Windows'
-//! `CandySelect` menu, which IS its right-click menu, `ContextMenuRoot`), drawn as
-//! Material 3 Expressive's menu since Material Look step 3 (his picks 2026-12-01; the
-//! Material Sheet's Menus rows, `MenuTokens`, `SegmentedMenuTokens` and
-//! `StandardMenuTokens`; where they leave a number out, Compose's own `Menu.kt` and
-//! `MenuDefaults.kt` at the sheet's pinned androidx commit).
+//! `CandySelect` menu, which IS its right-click menu, `ContextMenuRoot`), drawn as Apple's
+//! macOS 15 menu since the Apple Look menus step (2026-12-09, his picks; the Apple Sheet's
+//! `Menu` rows: `Menu/x/Menu Backing`, `Menu/Menu Item/*`, `Menu/Menu Item/Separator`).
 //!
-//! Its rows come in sections (Compose's `DropdownMenuGroup`): each a card of its own on
-//! `surface_container_low`, raised to the menu level (`elevation::MENU`), 2 apart,
-//! corners 16 at the menu's ends and 8 where two meet; a section after the first starts
-//! at a `Header`, its name (`DropdownMenuGroupLabel`). A row is Material's menu item on
-//! the shared button (`press::button`): 44 tall, a picture 20, its name in body large,
-//! 16 in from both sides and 12 from its pictures, 4 in from its card's sides and ends
-//! (his pick 2026-12-01, even all round; Compose's group ends are 2); Material's
-//! hover and press layers on it in place; corners 12 at its section's ends and 4 between
-//! (4 all round when alone); a picked row `primary`, its words and pictures `on_primary`
-//! (Material's `tertiary_container` / `on_tertiary_container`; his call 2026-12-01: "i
-//! dont want this light pink anywhere"), corners 12 (one with no picture takes the check as its
-//! picture, Compose's `selectedLeadingIcon`). It acts on the release, as Material's.
-//! A section's corners are 8 all round while the pointer is off it and ease to its own
-//! (16 at the menu's ends) while the pointer is in it (`elevation::raised_hover`, on
-//! fast-spatial). Compose starts at its own and takes 8 only once the pointer has been in
-//! and left (`MenuGroupShapes.inactiveShape`); ours starts at 8 so a menu opened beside
-//! the pointer moves as the pointer comes in (his pick 2026-12-01).
+//! One card on the page card's face (`surface_container`, his pick: Apple's menu is frosted
+//! glass), corners 8, a 0.5 line of the words at 6% round it and Apple's two shadows
+//! (`elevation::MENU`), its rows 5 in. A row is 22 tall, its name in Apple's Body drawn
+//! Medium (the kit's menu label), 10 in from its start; a picked row has Apple's tick 3 in
+//! and then every name in the menu starts 18 in (`Label + Checkmark`). Rows keep their
+//! pictures (his pick over Apple's words-only menus), in the side row's box before the
+//! name (`rail::BOX`, `rail::GAP`). The row under the pointer is Apple's accent bar
+//! (`primary`, corners 5, `rail::CORNER`) with its words and pictures `on_primary`, at
+//! once, as a Mac does; a row's keys (`Item::keys`) at its end in Apple's tertiary grey
+//! (the kit's `Right Accessory/Shortcut`, his pick to show them). A new section is a thin
+//! line (`Separator`: 9 tall, 1 line of the words at 10%, 7 in from the rows' sides); a
+//! named one adds its name under the line in the side list's section title look
+//! (`rail::title_ink`, Subheadline Emphasized; his pick, Apple's kit has none). It acts
+//! on the release.
 //!
 //! It opens where its caller puts it (under its button, or at the pointer for a
-//! right-click, Windows' `openContextMenu`), whole at once, and shuts at once: not
-//! Compose's grow from 80% and fade in (his call 2026-12-01, after seeing it: "just make
-//! it appear instantly"). A click anywhere off it closes it (`layer`). A list of values
-//! (the calendar's times, Calendar Panel step 5) has rows with no picture (`Plain`); a
-//! row's picture can be a letter of a picture font (`Letter`: Notes' Boxicons, Notes
-//! Icons plan step 2); a menu longer than `MOST` rows, or than its window, scrolls (the
-//! shared list's bar and glide), and `show` opens it at its picked row. `header` is a
-//! section's name, for another list of choices too (Notes' picture picker). A section may
-//! start unnamed (`Section`), and a row out of reach is greyed (`Greyed`: Material's
-//! disabled item, `Colours::greyed`, no hover, no pick): the left panel's timer menus,
-//! Calendar Timer plan, 2026-12-08.
+//! right-click, Windows' `openContextMenu`), whole at once, and shuts at once (his call
+//! 2026-12-01). A click anywhere off it closes it (`layer`). A list of values (the
+//! calendar's times) has rows with no picture (`Plain`); a row's picture can be a letter
+//! of a picture font (`Letter`: Notes' Boxicons); a menu longer than `MOST` rows, or than
+//! its window, scrolls (the shared list's bar and glide), and `show` opens it at its
+//! picked row. `header` is a section's name, for another list of choices too (Notes'
+//! picture picker). A row out of reach is greyed (`Greyed`: `Colours::greyed`, no hover,
+//! no pick): the left panel's timer menus.
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use iced::widget::scrollable::AbsoluteOffset;
-use iced::widget::{Id, Row as Across, column, container, image, mouse_area, opaque, operation, pin, space, text as label};
-use iced::{Alignment, Color, Element, Font, Length, Padding, Pixels, Point, Size, Task, border};
+use iced::widget::{Id, Row as Across, column, container, hover, image, mouse_area, opaque, operation, pin, space, text as label};
+use iced::{Alignment, Color, Element, Font, Length, Padding, Pixels, Point, Size, Task, border, font};
 
-use crate::colours::Colours;
+use crate::colours::{Colours, apple as apple_grey};
 use crate::elevation;
+use crate::keycap;
 use crate::press::{self, Look};
+use crate::rail;
 use crate::scroll;
-use crate::style::{BODY_LARGE, CORNER_EXTRA_SMALL, CORNER_LARGE, CORNER_MEDIUM, CORNER_SMALL, ICON_LG, LABEL_LARGE, Role, SPACE_25, SPACE_50, SPACE_150, SPACE_200};
+use crate::style::apple::{BODY, SUBHEADLINE_EMPHASIZED};
 use crate::words;
 
 pub use crate::icon::Pair;
 
-/// A row's height (`SegmentedMenuTokens.Item`).
-const ROW: f32 = 44.0;
-/// Its words in from its sides (`ItemLeadingSpace`, `ItemTrailingSpace`).
-const ROW_IN: f32 = SPACE_200;
-/// Between its pictures and its words (`ItemBetweenSpace`).
-const ROW_GAP: f32 = SPACE_150;
-/// Its pictures (`ItemLeadingIconSize`, `ItemTrailingIconSize`).
-const PICTURE: u32 = ICON_LG;
-/// Its words (`ItemLabelTextFont`).
-const NAME: Role = BODY_LARGE;
-/// The rows in from their card's sides and ends: Compose's
-/// `DropdownMenuSelectableItemPadding` 4 at the sides, and at the ends too (his pick
-/// 2026-12-01: even all round, so a row's corner 12 sits evenly in the card's 16; Compose's
-/// `DropdownMenuGroupVerticalPadding` is 2).
-const SIDE: f32 = SPACE_50;
-/// Sections apart (`SegmentedGap`).
-const GAP: f32 = SPACE_25;
-/// A row at least and at most this wide (Compose's `DropdownMenuItemDefaultMinWidth`,
-/// `DropdownMenuItemDefaultMaxWidth`); a longer name is cut.
-const NARROWEST: f32 = 112.0;
+/// A row (`Menu/Menu Item/Enabled`: 194 x 22).
+const ROW: f32 = 22.0;
+/// The rows in from the card's sides and ends (the `Group` at 5, 5 in `Menu Backing`).
+const PAD: f32 = 5.0;
+/// The card's corners (`Menu Backing`).
+const CORNER: f32 = 8.0;
+/// Its edge: a 0.5 line (outside, in the kit) of the words at 6%. The kit's inner white
+/// highlight is left out (plain drawing).
+const EDGE: f32 = 0.5;
+const EDGE_STRENGTH: f32 = 0.06;
+/// A name's start in its row (`Left Accessory/Default/Label`: 10), and in a menu with a
+/// tick (`Label + Checkmark`: 18, the tick at 3).
+const LEAD: f32 = 10.0;
+const TICK_LEAD: f32 = 18.0;
+const TICK_IN: f32 = 3.0;
+/// The tick's drawing: Boxicons' check is 0.73 of its box wide, so at 12 its ink is the
+/// width of Apple's 9 Bold checkmark.
+const TICK: u32 = 12;
+/// The keys' end from the row's end (the `Shortcut` accessory's last letter ends 10 from
+/// its box's end), and their least gap after the name (its first letter 16 into the box).
+const TRAIL: f32 = 10.0;
+const KEYS_GAP: f32 = 16.0;
+/// A section's line (`Menu Item/Separator`: 9 tall, a 1 line 4 down, 7 in, black 10%).
+const RULE: f32 = 9.0;
+const RULE_DOWN: f32 = 4.0;
+const RULE_IN: f32 = 7.0;
+const RULE_STRENGTH: f32 = 0.10;
+/// A section name's words in its 22: 5 over, 3 under (sitting on its rows).
+const TITLE_TOP: f32 = 5.0;
+/// A menu's rows at least this wide (the kit's menus are 204, rows 194; his pick); ours
+/// cuts a name past `WIDEST` (Apple sets none).
+const NARROWEST: f32 = 194.0;
 const WIDEST: f32 = 280.0;
+/// The words: Apple's Body, drawn Medium as the kit's menu labels are (his pick).
+const NAME: Font = Font { weight: font::Weight::Medium, ..BODY.font() };
 
 /// Where the pointer is, kept by the event listener with no message: a right-click's
 /// menu opens there (iced hands a right press no place, and a message a move would
@@ -118,17 +126,6 @@ pub fn at_pointer<M>(items: &[Item<'_, M>], at: Point, window: Size) -> Point {
     Point::new(at.x, if at.y + high > window.height { at.y - high } else { at.y })
 }
 
-/// The menu at `at`, kept inside the window, over a layer the size of it: a click
-/// anywhere off the menu sends `close`.
-pub fn layer<'a, M: Clone + 'a>(items: Vec<Item<'a, M>>, check: Option<&Pair>, c: Colours, at: Point, window: Size, close: M) -> Element<'a, M> {
-    let wide = width(&items);
-    let (whole, tall) = (full(&items), height(&items).min(window.height));
-    let x = at.x.clamp(0.0, (window.width - wide).max(0.0)).round();
-    let y = at.y.clamp(0.0, (window.height - tall).max(0.0)).round();
-    let shown = opaque(sections(items, check, c, wide, (whole > tall).then_some(tall)));
-    mouse_area(pin(shown).x(x).y(y).width(Length::Fill).height(Length::Fill)).on_press(close.clone()).on_right_press(close).into()
-}
-
 pub struct Row<'a, M> {
     pub icon: Pair,
     /// Its name: a fixed word, or one of yours (a playlist's).
@@ -157,29 +154,86 @@ pub struct Letter<'a, M> {
 #[allow(clippy::large_enum_variant)] // a handful, made per frame only while open
 pub enum Item<'a, M> {
     Header(&'static str),
-    /// The rows after it start a section with no name (Compose's group with no label).
+    /// The rows after it start a section with no name (a line only).
     Section,
     Row(Row<'a, M>),
+    /// A `Row` with its keys shown at its end (`keys`).
+    Keyed(Row<'a, M>, &'a [&'a str]),
     /// A row out of reach: its picture and name greyed, its pick never sent.
     Greyed(Row<'a, M>),
     Plain(Plain<'a, M>),
     Letter(Letter<'a, M>),
 }
 
+impl<'a, M> Item<'a, M> {
+    /// The row's keyboard keys shown at its end, `Ctrl + V` (`&["Ctrl", "V"]`; Apple's
+    /// shortcut column, his pick 2026-12-09). Only a `Row` takes them; any other item, or
+    /// no keys, is handed back as it is.
+    pub fn keys(self, keys: &'a [&'a str]) -> Self {
+        match self {
+            Item::Row(r) if !keys.is_empty() => Item::Keyed(r, keys),
+            other => other,
+        }
+    }
+
+    fn picked(&self) -> bool {
+        matches!(self, Item::Row(Row { picked: true, .. }) | Item::Keyed(Row { picked: true, .. }, _) | Item::Plain(Plain { picked: true, .. }))
+    }
+}
+
 /// A row's picture: drawn, or a font's letter.
+#[derive(Clone)]
 enum Picture {
     Drawn(Pair),
     Letter(char, Font),
 }
 
-/// A row as drawn: a `Row`'s, a `Plain`'s or a `Letter`'s.
+/// A row as drawn.
 struct Line<'a, M> {
     icon: Option<Picture>,
     label: &'a str,
     after: Option<Pair>,
+    keys: Option<String>,
     picked: bool,
     /// None: greyed.
     pick: Option<M>,
+}
+
+/// What a menu shows, top to bottom.
+enum Piece<'a, M> {
+    Line(Line<'a, M>),
+    Rule,
+    Title(&'static str),
+}
+
+/// The items as drawn: a line before each section after the first, a name under it.
+fn pieces<'a, M>(items: Vec<Item<'a, M>>) -> Vec<Piece<'a, M>> {
+    let mut out: Vec<Piece<'a, M>> = Vec::new();
+    let line = |r: Row<'a, M>, keys: Option<String>, pick: bool| Line { icon: Some(Picture::Drawn(r.icon)), label: r.label, after: r.after, keys, picked: pick && r.picked, pick: pick.then_some(r.pick) };
+    for item in items {
+        match item {
+            Item::Header(h) => {
+                if !out.is_empty() && !matches!(out.last(), Some(Piece::Rule)) {
+                    out.push(Piece::Rule);
+                }
+                out.push(Piece::Title(h));
+            }
+            Item::Section => {
+                if !out.is_empty() && !matches!(out.last(), Some(Piece::Rule)) {
+                    out.push(Piece::Rule);
+                }
+            }
+            Item::Row(r) => out.push(Piece::Line(line(r, None, true))),
+            Item::Keyed(r, keys) => out.push(Piece::Line(line(r, Some(keys.join(keycap::JOIN)), true))),
+            Item::Greyed(r) => out.push(Piece::Line(line(r, None, false))),
+            Item::Plain(p) => out.push(Piece::Line(Line { icon: None, label: p.label, after: None, keys: None, picked: p.picked, pick: Some(p.pick) })),
+            Item::Letter(l) => out.push(Piece::Line(Line { icon: Some(Picture::Letter(l.letter, l.font)), label: l.label, after: None, keys: None, picked: false, pick: Some(l.pick) })),
+        }
+    }
+    if matches!(out.last(), Some(Piece::Rule)) {
+        out.pop();
+    }
+    out
 }
 
 /// The most rows a menu shows at once; a longer one scrolls.
@@ -187,43 +241,67 @@ pub const MOST: usize = 12;
 
 /// A name's width as drawn.
 fn name_width(s: &str) -> f32 {
-    words::width_in(s, NAME.size, NAME.font())
+    words::width_in(s, BODY.size, NAME)
 }
 
-/// A row's pictures and the gaps beside them: at its start, and at its end.
-fn pictures(start: bool, end: bool) -> f32 {
-    (start as u8 + end as u8) as f32 * (PICTURE as f32 + ROW_GAP)
+/// A name's start: after the tick's room when any row is picked.
+fn lead(ticks: bool) -> f32 {
+    if ticks { TICK_LEAD } else { LEAD }
 }
 
-/// The menu's width as `layer` shows it: its widest row or header, each within
-/// `NARROWEST`..`WIDEST`, and the cards' sides.
+/// A row's room besides its name: its start, its picture, its end picture and keys, its end.
+fn around<M>(line: &Line<'_, M>, ticks: bool) -> f32 {
+    let picture = if line.icon.is_some() { rail::BOX + rail::GAP } else { 0.0 };
+    let after = if line.after.is_some() { KEYS_GAP + rail::PICTURE as f32 } else { 0.0 };
+    let keys = line.keys.as_deref().map_or(0.0, |k| KEYS_GAP + name_width(k));
+    lead(ticks) + picture + after + keys + TRAIL
+}
+
+/// The menu's width as `layer` shows it: its widest row or name, within
+/// `NARROWEST`..`WIDEST`, and the card's sides.
 pub fn width<M>(items: &[Item<'_, M>]) -> f32 {
+    let ticks = items.iter().any(Item::picked);
     let widest = items
         .iter()
         .map(|item| match item {
-            Item::Row(r) | Item::Greyed(r) => 2.0 * ROW_IN + pictures(true, r.after.is_some()) + name_width(r.label),
-            Item::Letter(r) => 2.0 * ROW_IN + pictures(true, false) + name_width(r.label),
-            Item::Plain(p) => 2.0 * ROW_IN + pictures(p.picked, false) + name_width(p.label),
-            Item::Header(h) => SPACE_150 + words::width_in(h, LABEL_LARGE.size, LABEL_LARGE.font()) + SPACE_50 - 2.0 * SIDE,
+            Item::Row(r) | Item::Greyed(r) => around(&Line::<()> { icon: Some(Picture::Drawn(r.icon.clone())), label: "", after: r.after.clone(), keys: None, picked: false, pick: None }, ticks) + name_width(r.label),
+            Item::Keyed(r, k) => around(&Line::<()> { icon: Some(Picture::Drawn(r.icon.clone())), label: "", after: r.after.clone(), keys: Some(k.join(keycap::JOIN)), picked: false, pick: None }, ticks) + name_width(r.label),
+            Item::Letter(r) => lead(ticks) + rail::BOX + rail::GAP + name_width(r.label) + TRAIL,
+            Item::Plain(p) => lead(ticks) + name_width(p.label) + TRAIL,
+            Item::Header(h) => lead(ticks) + words::width_in(h, SUBHEADLINE_EMPHASIZED.size, SUBHEADLINE_EMPHASIZED.font()) + TRAIL,
             Item::Section => 0.0,
         })
         .fold(0.0, f32::max);
-    (2.0 * SIDE + widest.clamp(NARROWEST, WIDEST)).ceil()
+    (2.0 * PAD + widest.clamp(NARROWEST, WIDEST)).ceil()
 }
 
-/// The menu's height as `layer` shows it: every section's ends, headers and rows, and
-/// the gaps between sections; at most `MOST` rows.
+/// The menu's height as `layer` shows it: its rows, lines and names; at most `MOST` rows.
 pub fn height<M>(items: &[Item<'_, M>]) -> f32 {
-    full(items).min(2.0 * SIDE + MOST as f32 * ROW)
+    full(items).min(2.0 * PAD + MOST as f32 * ROW)
 }
 
 /// The menu's height with every row shown.
 fn full<M>(items: &[Item<'_, M>]) -> f32 {
-    let headers = items.iter().filter(|i| matches!(i, Item::Header(_))).count();
-    let unnamed = items.iter().filter(|i| matches!(i, Item::Section)).count();
-    let sections = 1 + items.iter().skip(1).filter(|i| matches!(i, Item::Header(_) | Item::Section)).count();
-    let rows = items.len() - headers - unnamed;
-    sections as f32 * 2.0 * SIDE + (sections - 1) as f32 * GAP + headers as f32 * HEADER + rows as f32 * ROW
+    let (mut tall, mut any, mut ruled) = (2.0 * PAD, false, false);
+    for item in items {
+        match item {
+            Item::Header(_) | Item::Section => {
+                if any && !ruled {
+                    tall += RULE;
+                    ruled = true;
+                }
+                if matches!(item, Item::Header(_)) {
+                    tall += HEADER;
+                    any = true;
+                }
+            }
+            _ => {
+                tall += ROW;
+                (any, ruled) = (true, false);
+            }
+        }
+    }
+    if ruled { tall - RULE } else { tall }
 }
 
 /// A long menu's scrolling rows: one menu shows at a time, so one name.
@@ -238,102 +316,104 @@ pub fn show<T>(i: usize) -> Task<T> {
     operation::scroll_to(list_id(), AbsoluteOffset { x: None, y: Some(y) })
 }
 
-/// The menu's sections, each a card `wide` across, 2 apart; scrolled within `most` when
-/// it is longer (one section's rows inside its card, several sections whole).
-fn sections<'a, M: Clone + 'a>(items: Vec<Item<'a, M>>, check: Option<&Pair>, c: Colours, wide: f32, most: Option<f32>) -> Element<'a, M> {
-    // Each section: its name, if it has one, and its rows.
-    let mut groups: Vec<(Option<&'static str>, Vec<Line<'a, M>>)> = vec![(None, Vec::new())];
-    for item in items {
-        let line = match item {
-            Item::Header(h) => {
-                let last = groups.last_mut().expect("a section");
-                if last.0.is_none() && last.1.is_empty() {
-                    last.0 = Some(h);
-                } else {
-                    groups.push((Some(h), Vec::new()));
-                }
-                continue;
-            }
-            Item::Section => {
-                if !groups.last().is_some_and(|g| g.0.is_none() && g.1.is_empty()) {
-                    groups.push((None, Vec::new()));
-                }
-                continue;
-            }
-            Item::Row(r) => Line { icon: Some(Picture::Drawn(r.icon)), label: r.label, after: r.after, picked: r.picked, pick: Some(r.pick) },
-            Item::Greyed(r) => Line { icon: Some(Picture::Drawn(r.icon)), label: r.label, after: r.after, picked: false, pick: None },
-            Item::Plain(p) => Line { icon: None, label: p.label, after: None, picked: p.picked, pick: Some(p.pick) },
-            Item::Letter(l) => Line { icon: Some(Picture::Letter(l.letter, l.font)), label: l.label, after: None, picked: false, pick: Some(l.pick) },
-        };
-        groups.last_mut().expect("a section").1.push(line);
-    }
-    let n = groups.len();
-    let cards: Vec<Element<'a, M>> = groups
+/// The menu at `at`, kept inside the window, over a layer the size of it: a click
+/// anywhere off the menu sends `close`. `check` is the tick a picked row shows.
+pub fn layer<'a, M: Clone + 'a>(items: Vec<Item<'a, M>>, check: Option<&Pair>, c: Colours, at: Point, window: Size, close: M) -> Element<'a, M> {
+    let wide = width(&items);
+    let (whole, tall) = (full(&items), height(&items).min(window.height));
+    let x = at.x.clamp(0.0, (window.width - wide).max(0.0)).round();
+    let y = at.y.clamp(0.0, (window.height - tall).max(0.0)).round();
+    let shown = opaque(card(items, check, c, wide, (whole > tall).then_some(tall)));
+    mouse_area(pin(shown).x(x).y(y).width(Length::Fill).height(Length::Fill)).on_press(close.clone()).on_right_press(close).into()
+}
+
+/// The card `wide` across, its rows scrolled within `most` when it is longer.
+fn card<'a, M: Clone + 'a>(items: Vec<Item<'a, M>>, check: Option<&Pair>, c: Colours, wide: f32, most: Option<f32>) -> Element<'a, M> {
+    let ticks = items.iter().any(Item::picked);
+    let shown: Vec<Element<'a, M>> = pieces(items)
         .into_iter()
-        .enumerate()
-        .map(|(g, (name, lines))| {
-            let count = lines.len();
-            let rows: Element<'a, M> = column(lines.into_iter().enumerate().map(|(i, line)| row(line, i, count, check, &c))).padding([0.0, SIDE]).into();
-            let rows = match most {
-                Some(most) if n == 1 => scroll::smooth(scroll::list(rows, c).id(list_id()).height(most - 2.0 * SIDE - if name.is_some() { HEADER } else { 0.0 })),
-                _ => rows,
-            };
-            let inside = column![name.map(|h| header(h, &c)), rows].padding([SIDE, 0.0]).width(wide);
-            let [top_left, top_right, bottom_right, bottom_left] = press::joined_ends(g, n, CORNER_LARGE, CORNER_SMALL);
-            // Pointer off it: `SegmentedMenuTokens.InactiveContainerShape`.
-            elevation::raised_hover(inside, c.surface_container_low, border::Radius { top_left, top_right, bottom_right, bottom_left }, CORNER_SMALL, elevation::MENU)
+        .map(|piece| match piece {
+            Piece::Line(line) => row(line, ticks, check, &c),
+            Piece::Rule => rule(&c),
+            Piece::Title(h) => title(h, lead(ticks), &c),
         })
         .collect();
-    let all = column(cards).spacing(GAP);
-    match most {
-        Some(most) if n > 1 => scroll::smooth(scroll::list(all, c).id(list_id()).height(most)),
-        _ => all.into(),
-    }
+    let rows: Element<'a, M> = column(shown).into();
+    let rows = match most {
+        Some(most) => scroll::smooth(scroll::list(rows, c).id(list_id()).height(most - 2.0 * PAD)),
+        None => rows,
+    };
+    let edge = c.grey(EDGE_STRENGTH);
+    let inside = container(rows).padding(PAD).width(wide).style(move |_| container::Style { border: border::rounded(CORNER).width(EDGE).color(edge), ..Default::default() });
+    elevation::raised(inside, c.surface_container, CORNER, elevation::MENU)
 }
 
-/// Row `i` of its section's `n`.
-fn row<'a, M: Clone + 'a>(line: Line<'a, M>, i: usize, n: usize, check: Option<&Pair>, c: &Colours) -> Element<'a, M> {
-    let (words, ink) = match (line.picked, &line.pick) {
-        (true, _) => (c.on_primary, c.on_primary),
-        (false, None) => (c.greyed().1, c.greyed().1),
-        (false, Some(_)) => (c.on_surface, c.on_surface_variant),
-    };
-    // A picked row with no picture takes the check as one (`selectedLeadingIcon`).
-    let icon = match (line.icon, line.picked, check) {
-        (None, true, Some(check)) => Some(Picture::Drawn(check.clone())),
-        (icon, ..) => icon,
-    };
-    let room = WIDEST - 2.0 * ROW_IN - pictures(icon.is_some(), line.after.is_some());
-    let picture = icon.map(|icon| -> Element<'a, M> {
-        match icon {
-            Picture::Drawn(p) => image(p.tinted(PICTURE, ink)).width(PICTURE as f32).height(PICTURE as f32).into(),
-            Picture::Letter(l, font) => label(l.to_string()).font(font).size(PICTURE as f32).line_height(Pixels(PICTURE as f32)).color(ink).width(PICTURE as f32).wrapping(label::Wrapping::None).into(),
+/// A section's line.
+fn rule<'a, M: 'a>(c: &Colours) -> Element<'a, M> {
+    let ink = c.grey(RULE_STRENGTH);
+    let line = container(space()).width(Length::Fill).height(1.0).style(move |_| container::Style { background: Some(ink.into()), ..Default::default() });
+    container(line).padding(Padding { top: RULE_DOWN, left: RULE_IN, right: RULE_IN, bottom: RULE - RULE_DOWN - 1.0 }).into()
+}
+
+/// A row: `ticks` whether its menu keeps the tick's room. Under the pointer the accent bar
+/// shows over it (iced's `hover`: the bar takes no clicks, the row under it does).
+fn row<'a, M: Clone + 'a>(line: Line<'a, M>, ticks: bool, check: Option<&Pair>, c: &Colours) -> Element<'a, M> {
+    let room = WIDEST - around(&line, ticks);
+    let name = words::fit(line.label, room, name_width);
+    let tick = (ticks && line.picked).then(|| check.cloned()).flatten();
+    let draw = |ink: Color, keys: Color| -> Element<'a, M> {
+        let start: Element<'a, M> = match &tick {
+            Some(t) => container(image(t.tinted(TICK, ink)).width(TICK as f32).height(TICK as f32)).padding(Padding { left: TICK_IN, ..Padding::ZERO }).width(lead(ticks)).center_y(ROW).into(),
+            None => space().width(lead(ticks)).into(),
+        };
+        let picture = line.icon.clone().map(|icon| -> Element<'a, M> {
+            let size = rail::PICTURE;
+            let drawn: Element<'a, M> = match icon {
+                Picture::Drawn(p) => image(p.tinted(size, ink)).width(size as f32).height(size as f32).into(),
+                Picture::Letter(l, font) => label(l.to_string()).font(font).size(size as f32).line_height(Pixels(size as f32)).color(ink).wrapping(label::Wrapping::None).into(),
+            };
+            iced::widget::row![container(drawn).center(rail::BOX), space().width(rail::GAP)].into()
+        });
+        let words = label(name.clone()).size(BODY.size).font(NAME).line_height(Pixels(BODY.line)).color(ink).wrapping(label::Wrapping::None);
+        let mut across = Across::new().push(start).push(picture).push(words).push(space::horizontal()).align_y(Alignment::Center).height(ROW).padding(Padding { right: TRAIL, ..Padding::ZERO });
+        if let Some(after) = &line.after {
+            across = across.push(space().width(KEYS_GAP)).push(image(after.tinted(rail::PICTURE, ink)).width(rail::PICTURE as f32).height(rail::PICTURE as f32));
         }
-    });
-    let name = label(words::fit(line.label, room, name_width)).size(NAME.size).font(NAME.font()).line_height(Pixels(NAME.line)).color(words).wrapping(label::Wrapping::None);
-    let mut across = Across::new().push(picture).push(name).spacing(ROW_GAP).align_y(Alignment::Center).width(Length::Fill);
-    if let Some(after) = &line.after {
-        across = across.push(space::horizontal()).push(image(after.tinted(PICTURE, ink)).width(PICTURE as f32).height(PICTURE as f32));
-    }
-    let rest = match (line.picked, n) {
-        (true, _) => [CORNER_MEDIUM; 4],
-        (false, 1) => [CORNER_EXTRA_SMALL; 4],
-        (false, _) => press::joined_ends(i, n, CORNER_MEDIUM, CORNER_EXTRA_SMALL),
+        if let Some(k) = &line.keys {
+            across = across.push(space().width(KEYS_GAP)).push(label(k.clone()).size(BODY.size).font(NAME).line_height(Pixels(BODY.line)).color(keys).wrapping(label::Wrapping::None));
+        }
+        across.into()
     };
-    // At rest the face is the picked colour see-through, so it fades in only by its alpha.
-    let face = if line.picked { c.primary } else { Color { a: 0.0, ..c.primary } };
-    press::button(across, Look { face, words, rest, held: None }, line.pick).padding([0.0, ROW_IN]).height(ROW).into()
+    let rest = [rail::CORNER; 4];
+    let quiet = Look { face: Color::TRANSPARENT, words: Color::TRANSPARENT, rest, held: None };
+    match line.pick {
+        Some(pick) => {
+            let plain = press::button(draw(c.grey(apple_grey::LABEL), c.grey(apple_grey::TERTIARY_LABEL)), quiet, Some(pick)).height(ROW);
+            let lit = c.primary;
+            let bar = container(draw(c.on_primary, c.on_primary)).width(Length::Fill).height(ROW).style(move |_| container::Style { background: Some(lit.into()), border: border::rounded(rail::CORNER), ..Default::default() });
+            hover(plain, bar)
+        }
+        None => {
+            let grey = c.greyed().1;
+            press::button(draw(grey, grey), quiet, None).height(ROW).into()
+        }
+    }
 }
 
-/// A `header`'s height (Compose's `DropdownMenuGroupDefaultMinHeight`).
-pub const HEADER: f32 = 32.0;
+/// A `header`'s height: a row's.
+pub const HEADER: f32 = ROW;
 
-/// A section's name (Compose's `DropdownMenuGroupLabel`): label large in `on_surface`,
-/// `HEADER` high, 12 in from its card's side (a menu's, or a list of choices' such as
-/// Notes' picture picker).
+/// A section's name in a menu, its words `lead` in (in line with the rows' names).
+fn title<'a, M: 'a>(words: &'a str, lead: f32, c: &Colours) -> Element<'a, M> {
+    let role = SUBHEADLINE_EMPHASIZED;
+    let name = label(words).size(role.size).font(role.font()).line_height(Pixels(role.line)).color(rail::title_ink(c)).wrapping(label::Wrapping::None);
+    container(name).padding(Padding { top: TITLE_TOP, left: lead, right: TRAIL, bottom: 0.0 }).height(HEADER).into()
+}
+
+/// A section's name, `HEADER` high, 10 in (a menu's, or a list of choices' such as Notes'
+/// picture picker): the side list's section title look.
 pub fn header<'a, M: 'a>(words: &'a str, c: &Colours) -> Element<'a, M> {
-    let name = label(words).size(LABEL_LARGE.size).font(LABEL_LARGE.font()).line_height(Pixels(LABEL_LARGE.line)).color(c.on_surface).wrapping(label::Wrapping::None);
-    container(name).padding(Padding { left: SPACE_150, right: SPACE_50, ..Padding::ZERO }).height(HEADER).align_y(Alignment::Center).into()
+    title(words, LEAD, c)
 }
 
 #[cfg(test)]
@@ -341,16 +421,32 @@ mod tests {
     use super::*;
 
     #[test]
-    fn height_counts_sections_headers_and_rows() {
+    fn height_counts_rows_lines_and_names() {
         let plain = |label| Item::Plain(Plain { label, picked: false, pick: () });
-        let edge = 2.0 * SIDE;
+        let edge = 2.0 * PAD;
         assert_eq!(height::<()>(&[]), edge);
-        // A first header names the first section; each later one starts a section.
+        // A first header names the first section, no line over it; a later one adds a line.
         assert_eq!(height(&[Item::Header("a"), plain("x")]), edge + HEADER + ROW);
-        assert_eq!(height(&[plain("x"), Item::Header("b"), plain("y"), Item::Header("c"), plain("z")]), 3.0 * edge + 2.0 * GAP + 2.0 * HEADER + 3.0 * ROW);
-        // An unnamed section: a gap and its card's ends, no header.
-        assert_eq!(height(&[plain("x"), Item::Section, plain("y")]), 2.0 * edge + GAP + 2.0 * ROW);
+        assert_eq!(height(&[plain("x"), Item::Header("b"), plain("y"), Item::Header("c"), plain("z")]), edge + 2.0 * (RULE + HEADER) + 3.0 * ROW);
+        // An unnamed section: a line. One at the end, or two in a row, draw none / one.
+        assert_eq!(height(&[plain("x"), Item::Section, plain("y")]), edge + RULE + 2.0 * ROW);
+        assert_eq!(height(&[plain("x"), Item::Section, Item::Section, plain("y"), Item::Section]), edge + RULE + 2.0 * ROW);
         let long: Vec<Item<'_, ()>> = (0..40).map(|_| plain("x")).collect();
         assert_eq!(height(&long), edge + MOST as f32 * ROW, "a long one shows MOST rows");
+    }
+
+    #[test]
+    fn height_matches_the_pieces_drawn() {
+        let plain = |label| Item::Plain(Plain { label, picked: false, pick: () });
+        let make = || vec![Item::Section, plain("x"), Item::Section, Item::Header("b"), plain("y"), Item::Section];
+        let drawn: f32 = pieces(make())
+            .iter()
+            .map(|p| match p {
+                Piece::Line(_) => ROW,
+                Piece::Rule => RULE,
+                Piece::Title(_) => HEADER,
+            })
+            .sum();
+        assert_eq!(height(&make()), 2.0 * PAD + drawn);
     }
 }

@@ -9,9 +9,12 @@ use iced::{Color, Element};
 use crate::colours::Colours;
 use crate::style::apple::BODY;
 
-/// The keys (`keys::Combo::caps`), `+` between.
+/// Between a shortcut's keys: `Super + Shift + T` (Settings' rows, a menu row's keys).
+pub const JOIN: &str = " + ";
+
+/// The keys (`keys::Combo::caps`), `JOIN` between.
 pub fn caps<'a, Message: 'a>(caps: &[String], c: &Colours) -> Element<'a, Message> {
-    words(caps.join(" + "), c.secondary_label())
+    words(caps.join(JOIN), c.secondary_label())
 }
 
 /// Words where the keys go (`No key`, `Press the new keys`).
