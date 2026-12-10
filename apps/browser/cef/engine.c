@@ -45,6 +45,7 @@ extern void mp_open(int from, const char *url, int shown);
 extern void mp_logo(int id, const void *rgba, int width, int height);
 extern void mp_sound(int id, const char *frame, int on);
 extern void mp_loading(int id, double share);
+extern void mp_ran(int id, const char *text);
 
 // Our objects live as long as the program: reference counts are not kept.
 static void CEF_CALLBACK add_ref(cef_base_ref_counted_t *self) { (void)self; }
@@ -188,7 +189,9 @@ static void CEF_CALLBACK logo(cef_download_image_callback_t *self, const cef_str
     bits->base.release(&bits->base);  // ours: a value the call made
 }
 // Our page add-on's word from each frame (`addon/sound.js`), "mp-sound <frame> <0|1>":
-// whether it plays sound, so a tab playing sound never sleeps. Kept out of the console.
+// whether it plays sound, so a tab playing sound never sleeps; and a script's answer from
+// `engine_run`, "mp-ran <text>" (the app heeds it only from the page it ran in). Both kept
+// out of the console.
 static int CEF_CALLBACK console(cef_display_handler_t *self, cef_browser_t *b, cef_log_severity_t level,
                                 const cef_string_t *message, const cef_string_t *source, int line) {
     (void)self; (void)level; (void)source; (void)line;
@@ -198,6 +201,10 @@ static int CEF_CALLBACK console(cef_display_handler_t *self, cef_browser_t *b, c
     int on = 0;
     int ours = m.str && sscanf(m.str, "mp-sound %31s %d", frame, &on) == 2;
     if (ours) mp_sound(id_of(b), frame, on);
+    else if (m.str && !strncmp(m.str, "mp-ran ", 7)) {
+        ours = 1;
+        mp_ran(id_of(b), m.str + 7);
+    }
     let_go(b);
     cef_string_utf8_clear(&m);
     return ours;
@@ -575,6 +582,19 @@ void engine_show(int id) {
     p->host->was_resized(p->host);
     p->host->invalidate(p->host, PET_VIEW);
     measure();
+}
+// Runs `js` in page `id`'s main frame, in the page's own world: on an add-on's own page,
+// the add-on's, with its rights (the ad blockers' switch, src/engine/addons.rs). A script
+// answers with console.log("mp-ran ...") (`console`).
+void engine_run(int id, const char *js) {
+    page_t *p = page_of(id);
+    cef_frame_t *f = p ? p->browser->get_main_frame(p->browser) : NULL;
+    if (!f) return;
+    cef_string_t code = {0}, from = {0};
+    set(&code, js);
+    f->execute_java_script(f, &code, &from, 0);
+    let_go(f);
+    cef_string_clear(&code);
 }
 // The page ends (`closing` tells the app, `mp_closed`).
 void engine_close(int id) {

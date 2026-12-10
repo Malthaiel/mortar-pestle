@@ -2,7 +2,10 @@
   "manifest_version": 3,
   "name": "mp-browser page",
   "version": "1",
-  "description": "Hides a page's main scroll bar (mp-browser draws its own) and tells mp-browser when a frame plays sound.",
+  "description": "Hides a page's main scroll bar (mp-browser draws its own), tells mp-browser when a frame plays sound, and turns Purple off or on for the ad blockers' button (blank.html).",
+  "permissions": [
+    "management"
+  ],
   "content_scripts": [
     {
       "matches": [

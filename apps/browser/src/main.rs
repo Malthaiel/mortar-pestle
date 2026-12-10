@@ -190,6 +190,9 @@ struct Pictures {
     sleep: Pair,
     close: Pair,
     plus: Pair,
+    /// The ad blockers' button: on, off on the shown site.
+    shield: Pair,
+    unshielded: Pair,
 }
 
 impl Pictures {
@@ -206,6 +209,8 @@ impl Pictures {
             sleep: p(pic!("bx-moon")),
             close: p(pic!("bx-x")),
             plus: p(pic!("bx-plus")),
+            shield: p(pic!("bx-shield")),
+            unshielded: p(pic!("bx-x-shield")),
         }
     }
 }
@@ -243,6 +248,8 @@ enum Message {
     Mute(usize),
     Zoom(usize, bool),
     Copy(usize),
+    /// The ad blockers' button pressed on the shown tab's site.
+    Blockers(String),
 }
 
 impl Browser {
@@ -457,6 +464,12 @@ impl Browser {
                     self.tabs.list[i].loading = share;
                 }
             }
+            // The switch shows on the shown page at once if it is on that site (Search's).
+            E::Flipped(host) => {
+                if tabs::host(&self.tabs.shown().address).as_deref() == Some(host.as_str()) {
+                    engine::reload();
+                }
+            }
             E::Cursor(c) => self.cursor = c,
             E::Scrolled { y, full } => {
                 let tab = self.tabs.shown_mut();
@@ -559,6 +572,7 @@ impl Browser {
                     return iced::clipboard::write(tab.address.clone());
                 }
             }
+            Message::Blockers(host) => engine::flip_blocking(&host),
             Message::Lifted => {}
             Message::Moved(from, to) => {
                 let pins = self.tabs.pins();
@@ -874,6 +888,16 @@ impl Browser {
         let plus = image(self.pictures.plus.tinted(rail::PICTURE, rail::faint(&c))).width(rail::PICTURE as f32).height(rail::PICTURE as f32);
         let new_tab = rail::item(plus, rail::label("New tab", rail::faint(&c)), None, false, Some(Message::NewTab), &c);
         parts = parts.push(scroll::list(column![list, new_tab].spacing(rail::APART), c).height(Length::Fill));
+        // The column's foot (Search's `SideFoot`, `Side.swift`: its buttons at the column's
+        // side, 10 from the window's foot): the ad blockers' button (his ask 2026-12-09), on
+        // both blockers at once for the shown tab's site; Apple's picture button. A shield
+        // while they work there, crossed while off; greyed with no site, or till uBlock has
+        // answered (or when it no longer does, see `engine/addons.rs`).
+        let host = tabs::host(&self.tabs.shown().address);
+        let on = host.as_deref().and_then(engine::blocking);
+        let shield = if on == Some(false) { &self.pictures.unshielded } else { &self.pictures.shield };
+        let foot = mp_ui::toolbar::button(shield, host.filter(|_| on.is_some()).map(Message::Blockers), &c);
+        parts = parts.push(container(foot).padding(iced::Padding { bottom: rail::SIDE_PAD - rail::CARD_GAP, ..iced::Padding::ZERO }));
         // Straight on the window's frame, no card (his ask 2026-12-08, every app's side list).
         container(parts).width(SIDE).height(Length::Fill).into()
     }

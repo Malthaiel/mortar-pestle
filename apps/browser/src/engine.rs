@@ -39,6 +39,7 @@ unsafe extern "C" {
     safe fn engine_mute(id: c_int, on: c_int);
     safe fn engine_zoom(id: c_int, bigger: c_int);
     safe fn engine_can_zoom(id: c_int, bigger: c_int) -> c_int;
+    fn engine_run(id: c_int, js: *const c_char);
 }
 
 /// The engine's modifier bits (CEF's `cef_event_flags_t`).
@@ -99,6 +100,9 @@ pub enum Event {
         y: f32,
         full: f32,
     },
+    /// The ad blockers were switched on site `host` ([`flip_blocking`]): its page loads
+    /// again to show it.
+    Flipped(String),
 }
 
 /// The pointer shapes a page asks for, cut to what the window can show.
@@ -121,6 +125,8 @@ pub enum Cursor {
 
 thread_local! {
     static EVENTS: RefCell<Vec<Event>> = const { RefCell::new(Vec::new()) };
+    /// Scripts' answers ([`run`]): the page and its words, for `addons` alone.
+    static RAN: RefCell<Vec<(Id, String)>> = const { RefCell::new(Vec::new()) };
     /// The page's size in the window and the screen's scale, read by the engine.
     static VIEW: Cell<(i32, i32, f32)> = const { Cell::new((1, 1, 1.0)) };
 }
@@ -169,7 +175,27 @@ pub fn start(folder: &str, fps: u32, dark: bool, ground: iced::Color) -> bool {
 /// One turn of the engine's own loop (its pump asked for it); then what the page said.
 pub fn work() -> Vec<Event> {
     engine_work();
-    EVENTS.with_borrow_mut(std::mem::take)
+    let mut events = EVENTS.with_borrow_mut(std::mem::take);
+    addons::heard(&mut events, RAN.with_borrow_mut(std::mem::take));
+    events
+}
+
+/// Whether the ad blockers work on site `host` (a web page's host, [`crate::tabs::host`]);
+/// `None` before uBlock has answered, or when it did not.
+pub fn blocking(host: &str) -> Option<bool> {
+    addons::blocking(host)
+}
+
+/// The ad blockers off on site `host`, or on again ([`Event::Flipped`] follows).
+pub fn flip_blocking(host: &str) {
+    addons::flip(host);
+}
+
+/// Runs `js` in page `id`, which answers through `console.log("mp-ran ...")`.
+fn run(id: Id, js: &str) {
+    let Ok(js) = CString::new(js) else { return };
+    // SAFETY: a plain string the C side copies.
+    unsafe { engine_run(id, js.as_ptr()) };
 }
 
 pub fn stop() {
@@ -391,6 +417,13 @@ extern "C" fn mp_logo(id: c_int, rgba: *const c_void, width: c_int, height: c_in
 extern "C" fn mp_sound(id: c_int, frame: *const c_char, on: c_int) {
     if let Some(frame) = words(frame) {
         said(Event::Sound { id, frame, on: on != 0 });
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mp_ran(id: c_int, text: *const c_char) {
+    if let Some(text) = words(text) {
+        RAN.with_borrow_mut(|ran| ran.push((id, text)));
     }
 }
 

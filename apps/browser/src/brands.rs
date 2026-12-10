@@ -26,7 +26,7 @@ fn get(key: &str) -> Option<&'static [u8]> {
 
 /// The logo for a page at `address`, if either pack has it.
 pub fn find(address: &str) -> Option<&'static [u8]> {
-    let host = address.split("://").nth(1)?.split(['/', '?', '#', ':']).next()?.to_lowercase();
+    let host = crate::tabs::host(address)?;
     let host = ["www.", "m.", "mobile."].iter().find_map(|p| host.strip_prefix(p)).unwrap_or(&host);
     if let Some((_, key)) = ODD.iter().find(|(h, _)| *h == host) {
         return get(key);

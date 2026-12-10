@@ -63,6 +63,14 @@ impl Tab {
     }
 }
 
+/// The site in a web page's `address` (`http` / `https` only), in lower case: its logo
+/// (`brands`) and the ad blockers' switch go by it.
+pub fn host(address: &str) -> Option<String> {
+    let (scheme, rest) = address.split_once("://")?;
+    let host = rest.split(['/', '?', '#', ':']).next()?.to_lowercase();
+    (matches!(scheme, "http" | "https") && !host.is_empty()).then_some(host)
+}
+
 pub struct Tabs {
     pub list: Vec<Tab>,
     pub shown: usize,
