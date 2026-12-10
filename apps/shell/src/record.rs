@@ -696,7 +696,7 @@ pub fn save() {
 /// niri's default.
 pub fn shots_folder() -> PathBuf {
     let home = mp_ui::desktop::home();
-    let config = std::env::var_os("NIRI_CONFIG").map(PathBuf::from).unwrap_or_else(|| mp_ui::desktop::xdg("XDG_CONFIG_HOME", ".config").join("niri/config.kdl"));
+    let config = std::env::var_os("NIRI_CONFIG").map(PathBuf::from).unwrap_or_else(|| mp_ui::desktop::xdg("XDG_CONFIG_HOME", ".config").join("mp-canvas/config.kdl"));
     let set = fs::read_to_string(config).ok().and_then(|text| text.lines().map(str::trim).find_map(|l| l.strip_prefix("screenshot-path")).and_then(|v| v.trim().strip_prefix('"')?.split('"').next().map(String::from)));
     let path = set.map_or_else(|| home.join("Pictures/Screenshots/x"), |p| p.strip_prefix("~/").map_or_else(|| PathBuf::from(&p), |rest| home.join(rest)));
     path.parent().map_or(path.clone(), Path::to_path_buf)

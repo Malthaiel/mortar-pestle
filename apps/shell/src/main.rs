@@ -1,8 +1,8 @@
 //! mp-shell: the desktop's always-on parts (M&P Shell plan,
 //! `Knowledge/Mortar & Pestle/Plans/M&P Shell.md`). So far: a bar across the top of
 //! every screen (Noctalia Look step 2, 2026-11-08: hooxoo's Noctalia picture) holding,
-//! left, Caelestia's workspaces, a pill each (`workspaces.rs`); in the middle the
-//! shortcuts button (niri's own list), the clock's box (the clock, the weather) and
+//! left, nothing (Caelestia's workspace pills went with the workspaces: mp-canvas, one
+//! endless desktop, M&P Canvas step 3, 2026-12-09); in the middle the shortcuts button (niri's own list), the clock's box (the clock, the weather) and
 //! Settings' cog; right, a box of the bell (its notices list), network, Bluetooth, the
 //! speaker and power (his asks 2026-11-22; the Dashboard / Performance page buttons are
 //! off the bar till he brings them back). The pointer resting on the empty bar as wide as
@@ -50,7 +50,6 @@ mod side;
 mod sound;
 mod start;
 mod weather;
-mod workspaces;
 
 use std::collections::{HashMap, HashSet};
 
@@ -74,7 +73,6 @@ use mp_ui::paint::mix;
 use mp_ui::pic;
 use mp_ui::{BOLD, FONT_TTF, REGULAR, colours, icon, motion, style};
 use serde_json::json;
-use workspaces::Workspaces;
 
 /// The top drawer's panels, left to right as the drawer lays them (Top Strip plan step
 /// 3), by name (saved for the one picked last). Their tab row went 2026-11-08 (his ask:
@@ -223,8 +221,8 @@ struct Shell {
     sharing: Option<Sharing>,
     /// Bar menus' click catchers to close (`pop_shut`; `update` closes them).
     ungrab: Vec<Id>,
-    /// Each open program's picture on the bar's workspaces, by its niri `app_id`: where
-    /// it sits in `Pictures::programs` (`category.rs`), found once while it is open.
+    /// Each open program's picture (the window list's), by its niri `app_id`: which of
+    /// `category::pictures` it is (`category.rs`), found once while it is open.
     programs: HashMap<String, usize>,
     /// The self-drive's next step while it plays the motions (`drive.rs`).
     drive: Option<usize>,
@@ -317,10 +315,6 @@ struct Pictures {
     arrows: [image::Handle; 2],
     /// The left panel's own (its tasks and their menu).
     calendar: calendar::Pictures,
-    /// Each kind of program's picture on the bar's workspaces (`category::pictures`),
-    /// `muted`, `on_accent` on the current workspace's pill (Caelestia's
-    /// `onSurfaceVariant`, `onPrimary`).
-    programs: Vec<icon::Pair>,
     /// The notice cards' arrows, X and bell.
     notices: popups::Pictures,
 }
@@ -351,7 +345,6 @@ impl Pictures {
             power_buttons,
             arrows,
             calendar: calendar::Pictures::new(colours),
-            programs: category::pictures().iter().map(|(_, svg)| icon::Pair::new(svg, style::BAR_ICON, colours.on_surface_variant, colours.on_primary)).collect(),
             notices: popups::Pictures::new(colours),
         }
     }
@@ -394,14 +387,18 @@ enum Spot {
     Cog,
 }
 
-/// The bar's three groups, left to right: the workspaces, the middle (the shortcuts, the
-/// clock's box, the cog), the right box. The empty bar between them is the music zone.
+/// The bar's two groups, left to right: the middle (the shortcuts, the clock's box, the
+/// cog), the right box. The empty bar before and between them is the music zone.
 #[derive(Debug, Clone, Copy)]
 enum Group {
-    Left = 0,
-    Middle = 1,
-    Right = 2,
+    Middle = 0,
+    Right = 1,
 }
+
+/// What the bar leaves above and below its boxes (his ask 2026-11-22, between the old
+/// workspace pills): the middle's bare pictures keep it from the clock's box, the right box
+/// from the screen's side.
+const GAP: f32 = (style::BAR - style::BAR_BOX) / 2.0;
 
 struct Screen {
     info: ExWlOutputInfo,
@@ -417,10 +414,10 @@ struct Screen {
     pinned: bool,
     /// The bar button with no panel under the pointer.
     spot_over: Option<Spot>,
-    /// Where the bar's three groups were laid out (`Group`), so the empty bar between them
+    /// Where the bar's two groups were laid out (`Group`), so the empty bar before and between them
     /// under the music box is its zone (a click there opens the box, Apple Look step 11),
     /// and whether the box was opened so here: it holds the click catcher (`grab`).
-    groups: [Rectangle; 3],
+    groups: [Rectangle; 2],
     music: bool,
     /// The sheet the bar's menu and the side panel are drawn on, while either shows or
     /// closes (`popout.rs`), its width as last asked, and the pointer on the menu.
@@ -550,8 +547,6 @@ enum Message {
     Volume(f32),
     /// A middle-click on the speaker: mute or unmute.
     Mute,
-    /// A workspace dot clicked (its id).
-    Workspace(u64),
     /// niri's Mod+D: the Start menu opens, or closes when open.
     Start,
     /// mp-theme wrote new colours (Super+Shift+L flips dark / light).
@@ -827,8 +822,8 @@ impl Shell {
         Task::batch([task, shut])
     }
 
-    /// niri changed: each newly open program's picture for the bar's workspaces (its
-    /// desktop entry read once, `category.rs`); a closed one's forgotten.
+    /// niri changed: each newly open program's picture for the window list (its desktop
+    /// entry read once, `category.rs`); a closed one's forgotten.
     fn programs(&mut self) {
         let d = niri::desktop();
         let open: HashSet<&str> = d.windows.iter().map(|w| w.app_id.as_str()).filter(|id| !id.is_empty()).collect();
@@ -908,7 +903,7 @@ impl Shell {
                     buttons: [Pop::Clock, Pop::Power, Pop::Bluetooth, Pop::Sound, Pop::Bell].map(|pop| (pop, Button::default())).into(),
                     pinned: false,
                     spot_over: None,
-                    groups: [Rectangle::default(); 3],
+                    groups: [Rectangle::default(); 2],
                     music: false,
                     menu: None,
                     sheet_width: 0.0,
@@ -1115,10 +1110,6 @@ impl Shell {
             }
             Message::Volume(by) if by != 0.0 => sound::step(by),
             Message::Mute => sound::mute(!sound::sound().muted),
-            Message::Workspace(ws) => {
-                niri::act(json!({ "FocusWorkspace": { "reference": { "Id": ws } } }));
-                return self.shut_all();
-            }
             Message::Niri => self.programs(),
             _ => {}
         }
@@ -2072,7 +2063,6 @@ impl Shell {
             return Space::new().into();
         };
         let c = &self.colours;
-        let d = niri::desktop();
         let sound = sound::sound();
         let net = net::net();
         let bt = bluetooth::bluetooth();
@@ -2159,19 +2149,6 @@ impl Shell {
         let raised = c.surface_container;
         let boxed = move |_: &Theme| container::Style { background: Some(raised.into()), border: border::rounded(style::CORNER_FULL), ..Default::default() };
 
-        // Left: Caelestia's workspaces, this screen's in niri's order, each with its
-        // windows' pictures (in opening order: niri's ids only grow).
-        let slots = d
-            .workspaces
-            .iter()
-            .filter(|w| w.output == s.output())
-            .map(|w| {
-                let windows = d.windows.iter().filter(|x| x.workspace == Some(w.id)).filter_map(|x| Some((x.id, &p.programs[*self.programs.get(&x.app_id)?]))).collect();
-                workspaces::Slot { id: w.id, current: w.active, windows }
-            })
-            .collect();
-        let left = Workspaces { slots, colours: *c, on_click: Box::new(Message::Workspace) };
-
         let half = pad / 2.0;
         // A patch's height, and its room from its box's top and bottom; a box's end leaves
         // the same room past a patch there (his ask 2026-12-03: "more space to the
@@ -2190,8 +2167,8 @@ impl Shell {
         // A picture's room, its patch: the picture and half a `pad` each side, round.
         let room = style::BAR_ICON as f32 + pad;
         // From the clock's box to a bare picture's drawing, its room counted: the gap
-        // between the workspaces' pills (his ask 2026-11-22; `BAR_SPACE` before).
-        let space = |blank: f32| Space::new().width(workspaces::GAP - half - blank);
+        // between the old workspace pills (his ask 2026-11-22; `BAR_SPACE` before).
+        let space = |blank: f32| Space::new().width(GAP - half - blank);
 
         // Middle: the shortcuts button (niri's own list; his ask 2026-11-09), the clock's
         // box, Settings' cog (Settings Window plan step 3): the shortcuts left of the clock
@@ -2259,23 +2236,22 @@ impl Shell {
         // The end boxes as far from the screen's sides as the bar leaves above and below
         // them (his ask 2026-11-22; `BAR_GAP` from the frame's inner line, level with the
         // windows, before).
-        let right = row![status, Space::new().width(workspaces::GAP)].align_y(Center);
+        let right = row![status, Space::new().width(GAP)].align_y(Center);
 
         // The clock box centred on the bar on whole pixels once both are measured.
-        let at = ((s.strip_at.width - s.middle) / 2.0).floor() - (room + workspaces::GAP - half - keys_blank);
-        // Left: the workspaces' pills, as far from the screen's side as the right box.
-        let left = row![Space::new().width(workspaces::GAP), measured(left, move |at| Message::GroupAt(id, Group::Left, at))].align_y(Center);
-        let left = container(left).width(if s.middle > 0.0 && at > 0.0 { Length::Fixed(at) } else { Length::Fill });
+        let at = ((s.strip_at.width - s.middle) / 2.0).floor() - (room + GAP - half - keys_blank);
+        // Left: bare bar up to the middle.
+        let left = Space::new().width(if s.middle > 0.0 && at > 0.0 { Length::Fixed(at) } else { Length::Fill });
         let bar = row![left, middle, Space::new().width(Fill), right].align_y(Center);
         let (frame, fg) = (c.surface, c.on_surface);
         let bar = container(bar).width(Fill).height(Fill).align_y(Center).style(move |_| container::Style { background: Some(frame.into()), text_color: Some(fg), ..Default::default() });
-        // The music zone: the empty bar under the music box, between the workspaces and
-        // the middle and between the middle and the right box (his ask and pick 2026-11-22:
-        // "the width of the music panel (empty space)", only the open stretches, not the
-        // gaps inside the middle), once all three are laid out.
+        // The music zone: the empty bar under the music box, before the middle and between
+        // the middle and the right box (his ask and pick 2026-11-22: "the width of the music
+        // panel (empty space)", only the open stretches, not the gaps inside the middle),
+        // once both are laid out.
         let span = mp_ui::drawer::rest(s.strip_at.width, music::size());
-        let [l, m, r] = s.groups;
-        let zones = [(l.x + l.width, m.x), (m.x + m.width, r.x)].map(|(from, to)| {
+        let [m, r] = s.groups;
+        let zones = [(0.0, m.x), (m.x + m.width, r.x)].map(|(from, to)| {
             let (from, to) = (from.max(span.x), to.min(span.x + span.width));
             Rectangle { x: from, width: (to - from).max(0.0), ..Rectangle::default() }
         });

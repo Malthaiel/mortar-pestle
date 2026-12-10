@@ -1,6 +1,6 @@
 // The desktop's shortcuts as they come (Keybinds plan step 2): `mp_ui::keys` reads this
 // list, lays his changes (`~/.config/mp-ui/keys`) over it and writes niri's
-// `~/.config/mp-ui/binds.kdl`, which `~/.config/niri/config.kdl` includes. Settings >
+// `~/.config/mp-ui/binds.kdl`, which `~/.config/mp-canvas/config.kdl` includes. Settings >
 // Keybinds shows one row per line, named by its `hotkey-overlay-title` (niri's own list
 // shows the same names), under the last `// Group:` heading. One shortcut a line; a lone
 // modifier (`Mod`) is written there inside niri's `release { }` (anything pressed in
@@ -48,82 +48,31 @@ XF86AudioNext allow-when-locked=true hotkey-overlay-title="Next song" { spawn "b
 XF86AudioPrev allow-when-locked=true hotkey-overlay-title="Previous song" { spawn "busctl" "--user" "--auto-start=no" "call" "org.mpris.MediaPlayer2.mp_player" "/org/mpris/MediaPlayer2" "org.mpris.MediaPlayer2.Player" "Previous"; }
 
 // Group: Windows
+// mp-canvas: every window sits free on one endless desktop, each screen a view of it. Sliding
+// the view (Super + drag, a drag on the bare wallpaper, Super + wheel, Shift for sideways) and
+// moving or sizing one window (Super+Shift + drag, Super + right-drag) are built in, not rows here.
 Mod+Q repeat=false hotkey-overlay-title="Close window" { close-window; }
 Mod+F hotkey-overlay-title="Full screen" { fullscreen-window; }
-Mod+Alt+F hotkey-overlay-title="Full width" { maximize-column; }
-Mod+Alt+Space hotkey-overlay-title="Float or tile" { toggle-window-floating; }
-Ctrl+Mod+Backslash hotkey-overlay-title="Centre the column" { center-column; }
-Mod+O repeat=false hotkey-overlay-title="Overview" { toggle-overview; }
-Mod+Left hotkey-overlay-title="Look left" { focus-column-or-monitor-left; }
-Mod+Right hotkey-overlay-title="Look right" { focus-column-or-monitor-right; }
-Mod+Up hotkey-overlay-title="Look up" { focus-window-or-monitor-up; }
-Mod+Down hotkey-overlay-title="Look down" { focus-window-or-monitor-down; }
-Mod+Shift+Left hotkey-overlay-title="Move column left" { move-column-left-or-to-monitor-left; }
-Mod+Shift+Right hotkey-overlay-title="Move column right" { move-column-right-or-to-monitor-right; }
-Mod+Shift+Up hotkey-overlay-title="Move window to the screen above" { move-window-to-monitor-up; }
-Mod+Shift+Down hotkey-overlay-title="Move window to the screen below" { move-window-to-monitor-down; }
-Mod+Minus hotkey-overlay-title="Narrower column" { set-column-width "-10%"; }
-Mod+Equal hotkey-overlay-title="Wider column" { set-column-width "+10%"; }
-Mod+Alt+Left hotkey-overlay-title="Narrower column (arrows)" { set-column-width "-10%"; }
-Mod+Alt+Right hotkey-overlay-title="Wider column (arrows)" { set-column-width "+10%"; }
+Mod+Alt+F hotkey-overlay-title="Fill the screen" { maximize-column; }
+Ctrl+Mod+Backslash hotkey-overlay-title="Centre the window" { center-window; }
+Mod+O repeat=false hotkey-overlay-title="Bird's-eye view" { toggle-overview; }
+// The nearest window that way; when none is, the other screen.
+Mod+Left hotkey-overlay-title="Window to the left" { focus-column-or-monitor-left; }
+Mod+Right hotkey-overlay-title="Window to the right" { focus-column-or-monitor-right; }
+Mod+Up hotkey-overlay-title="Window above" { focus-window-or-monitor-up; }
+Mod+Down hotkey-overlay-title="Window below" { focus-window-or-monitor-down; }
+Ctrl+Mod+Up hotkey-overlay-title="Send the window to the screen above" { move-window-to-monitor-up; }
+Ctrl+Mod+Down hotkey-overlay-title="Send the window to the screen below" { move-window-to-monitor-down; }
+Mod+Minus hotkey-overlay-title="Narrower window" { set-column-width "-10%"; }
+Mod+Equal hotkey-overlay-title="Wider window" { set-column-width "+10%"; }
+Mod+Alt+Left hotkey-overlay-title="Narrower window (arrows)" { set-column-width "-10%"; }
+Mod+Alt+Right hotkey-overlay-title="Wider window (arrows)" { set-column-width "+10%"; }
 Mod+Shift+Minus hotkey-overlay-title="Shorter window" { set-window-height "-10%"; }
 Mod+Shift+Equal hotkey-overlay-title="Taller window" { set-window-height "+10%"; }
 Mod+Alt+Up hotkey-overlay-title="Shorter window (arrows)" { set-window-height "-10%"; }
 Mod+Alt+Down hotkey-overlay-title="Taller window (arrows)" { set-window-height "+10%"; }
-// niri's own: cycle widths 35/50/65/100%, stack a window into the next column or take it out.
-Mod+R hotkey-overlay-title="Next column width" { switch-preset-column-width; }
-Mod+BracketLeft hotkey-overlay-title="Join or leave the left column" { consume-or-expel-window-left; }
-Mod+BracketRight hotkey-overlay-title="Join or leave the right column" { consume-or-expel-window-right; }
-// Left / right inside the workspace (niri's default config, his pick 2026-11-01).
-Mod+Shift+WheelScrollDown hotkey-overlay-title="Look right (wheel)" { focus-column-right; }
-Mod+Shift+WheelScrollUp hotkey-overlay-title="Look left (wheel)" { focus-column-left; }
-Mod+Ctrl+Shift+WheelScrollDown hotkey-overlay-title="Move column right (wheel)" { move-column-right; }
-Mod+Ctrl+Shift+WheelScrollUp hotkey-overlay-title="Move column left (wheel)" { move-column-left; }
-
-// Group: Workspaces
-// niri stacks them top to bottom, so Caelestia's "next" is down.
-Mod+1 hotkey-overlay-title="Workspace 1" { focus-workspace 1; }
-Mod+2 hotkey-overlay-title="Workspace 2" { focus-workspace 2; }
-Mod+3 hotkey-overlay-title="Workspace 3" { focus-workspace 3; }
-Mod+4 hotkey-overlay-title="Workspace 4" { focus-workspace 4; }
-Mod+5 hotkey-overlay-title="Workspace 5" { focus-workspace 5; }
-Mod+6 hotkey-overlay-title="Workspace 6" { focus-workspace 6; }
-Mod+7 hotkey-overlay-title="Workspace 7" { focus-workspace 7; }
-Mod+8 hotkey-overlay-title="Workspace 8" { focus-workspace 8; }
-Mod+9 hotkey-overlay-title="Workspace 9" { focus-workspace 9; }
-Mod+0 hotkey-overlay-title="Workspace 10" { focus-workspace 10; }
-Mod+Alt+1 hotkey-overlay-title="Move column to workspace 1" { move-column-to-workspace 1; }
-Mod+Alt+2 hotkey-overlay-title="Move column to workspace 2" { move-column-to-workspace 2; }
-Mod+Alt+3 hotkey-overlay-title="Move column to workspace 3" { move-column-to-workspace 3; }
-Mod+Alt+4 hotkey-overlay-title="Move column to workspace 4" { move-column-to-workspace 4; }
-Mod+Alt+5 hotkey-overlay-title="Move column to workspace 5" { move-column-to-workspace 5; }
-Mod+Alt+6 hotkey-overlay-title="Move column to workspace 6" { move-column-to-workspace 6; }
-Mod+Alt+7 hotkey-overlay-title="Move column to workspace 7" { move-column-to-workspace 7; }
-Mod+Alt+8 hotkey-overlay-title="Move column to workspace 8" { move-column-to-workspace 8; }
-Mod+Alt+9 hotkey-overlay-title="Move column to workspace 9" { move-column-to-workspace 9; }
-Mod+Alt+0 hotkey-overlay-title="Move column to workspace 10" { move-column-to-workspace 10; }
-Mod+Shift+1 hotkey-overlay-title="Send column to workspace 1" { move-column-to-workspace 1 focus=false; }
-Mod+Shift+2 hotkey-overlay-title="Send column to workspace 2" { move-column-to-workspace 2 focus=false; }
-Mod+Shift+3 hotkey-overlay-title="Send column to workspace 3" { move-column-to-workspace 3 focus=false; }
-Mod+Shift+4 hotkey-overlay-title="Send column to workspace 4" { move-column-to-workspace 4 focus=false; }
-Mod+Shift+5 hotkey-overlay-title="Send column to workspace 5" { move-column-to-workspace 5 focus=false; }
-Mod+Shift+6 hotkey-overlay-title="Send column to workspace 6" { move-column-to-workspace 6 focus=false; }
-Mod+Shift+7 hotkey-overlay-title="Send column to workspace 7" { move-column-to-workspace 7 focus=false; }
-Mod+Shift+8 hotkey-overlay-title="Send column to workspace 8" { move-column-to-workspace 8 focus=false; }
-Mod+Shift+9 hotkey-overlay-title="Send column to workspace 9" { move-column-to-workspace 9 focus=false; }
-Mod+Shift+0 hotkey-overlay-title="Send column to workspace 10" { move-column-to-workspace 10 focus=false; }
-Mod+Page_Down hotkey-overlay-title="Next workspace" { focus-workspace-down; }
-Mod+Page_Up hotkey-overlay-title="Previous workspace" { focus-workspace-up; }
-Ctrl+Mod+Right hotkey-overlay-title="Next workspace (arrows)" { focus-workspace-down; }
-Ctrl+Mod+Left hotkey-overlay-title="Previous workspace (arrows)" { focus-workspace-up; }
-Mod+WheelScrollDown cooldown-ms=150 hotkey-overlay-title="Next workspace (wheel)" { focus-workspace-down; }
-Mod+WheelScrollUp cooldown-ms=150 hotkey-overlay-title="Previous workspace (wheel)" { focus-workspace-up; }
-Mod+Alt+Page_Down hotkey-overlay-title="Move column to the next workspace" { move-column-to-workspace-down; }
-Mod+Alt+Page_Up hotkey-overlay-title="Move column to the previous workspace" { move-column-to-workspace-up; }
-Ctrl+Mod+Shift+Right hotkey-overlay-title="Move column to the next workspace (arrows)" { move-column-to-workspace-down; }
-Ctrl+Mod+Shift+Left hotkey-overlay-title="Move column to the previous workspace (arrows)" { move-column-to-workspace-up; }
-Mod+Alt+WheelScrollDown cooldown-ms=150 hotkey-overlay-title="Move column to the next workspace (wheel)" { move-column-to-workspace-down; }
-Mod+Alt+WheelScrollUp cooldown-ms=150 hotkey-overlay-title="Move column to the previous workspace (wheel)" { move-column-to-workspace-up; }
+// Cycles the window's width: 35/50/65/100% of the screen.
+Mod+R hotkey-overlay-title="Next window width" { switch-preset-column-width; }
 
 // Group: Screenshots
 Print hotkey-overlay-title="Whole screen" { screenshot-screen; }
@@ -134,6 +83,6 @@ Alt+Print hotkey-overlay-title="One window" { screenshot-window; }
 Mod+Alt+R hotkey-overlay-title="Save replay clip" { spawn "pkill" "-RTMIN+5" "-x" "mp-shell"; }
 
 // Group: System
-Mod+Shift+Slash hotkey-overlay-title="niri's shortcut list" { show-hotkey-overlay; }
+Mod+Shift+Slash hotkey-overlay-title="Shortcut list" { show-hotkey-overlay; }
 Ctrl+Alt+Delete hotkey-overlay-title="Leave the desktop" { quit; }
 Mod+Shift+P hotkey-overlay-title="Screens off" { power-off-monitors; }
