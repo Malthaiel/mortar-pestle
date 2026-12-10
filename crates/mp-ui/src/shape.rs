@@ -41,9 +41,8 @@ pub(crate) fn smin(a: f32, b: f32, k: f32) -> f32 {
     k.max(a.min(b)) - (k - a).max(0.0).hypot((k - b).max(0.0))
 }
 
-/// The window manager's config: mp-canvas, niri's format (M&P Canvas step 3).
 fn niri_config() -> String {
-    std::fs::read_to_string(crate::colours::config_dir().join("mp-canvas/config.kdl")).unwrap_or_default()
+    std::fs::read_to_string(crate::colours::config_dir().join("niri/config.kdl")).unwrap_or_default()
 }
 
 /// niri's `struts`: the room it keeps windows out of at each screen edge, where

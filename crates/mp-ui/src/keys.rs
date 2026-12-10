@@ -347,7 +347,7 @@ fn changes_file() -> PathBuf {
     crate::colours::config_dir().join("mp-ui/keys")
 }
 
-/// mp-canvas's file, included by `~/.config/mp-canvas/config.kdl`.
+/// niri's file, included by `~/.config/niri/config.kdl`.
 pub fn binds_file() -> PathBuf {
     crate::colours::config_dir().join("mp-ui/binds.kdl")
 }
@@ -426,9 +426,8 @@ mod tests {
         // left panel's Super+C (Calendar Panel step 2), Notes' Super+N (M&P Notes step 1),
         // Voice typing's Super+V (Voice Notes step 2) and the left panel's Super+A,
         // Super+Alt+C and Super+Shift+A (Left Panel Full Size step 1), and the instant
-        // replay's Super+Alt+R (2026-11-26, its pop-up gone); less the 42 workspace rows and
-        // 9 column rows mp-canvas has no use for (M&P Canvas step 3, 2026-12-09).
-        assert_eq!(binds.len(), 51);
+        // replay's Super+Alt+R (2026-11-26, its pop-up gone).
+        assert_eq!(binds.len(), 102);
         assert!(binds.iter().all(|b| b.default.is_some() && !b.group.is_empty()));
         let mut names: Vec<&str> = binds.iter().map(|b| b.name.as_str()).collect();
         names.sort_unstable();
@@ -472,10 +471,10 @@ mod tests {
         let niri = niri_file(&defaults(DESKTOP), |_| true);
         assert!(niri.contains("    Mod hotkey-overlay-title=\"Start menu\" { release { spawn \"pkill\" \"-USR1\" \"-x\" \"mp-shell\"; }; }\n"));
         let mut binds = defaults(DESKTOP);
-        apply(&mut binds, "Start menu = Mod+D\nBird's-eye view = Alt\n");
+        apply(&mut binds, "Start menu = Mod+D\nOverview = Alt\n");
         let niri = niri_file(&binds, |_| true);
         assert!(niri.contains("    Mod+D hotkey-overlay-title=\"Start menu\" { spawn"));
-        assert!(niri.contains("    Alt repeat=false hotkey-overlay-title=\"Bird's-eye view\" { release { toggle-overview; }; }\n"));
+        assert!(niri.contains("    Alt repeat=false hotkey-overlay-title=\"Overview\" { release { toggle-overview; }; }\n"));
     }
 
     #[test]
