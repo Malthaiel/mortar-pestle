@@ -28,6 +28,19 @@ pub fn zone_letters(tm: &libc::tm) -> Option<String> {
     (!tm.tm_zone.is_null()).then(|| unsafe { std::ffi::CStr::from_ptr(tm.tm_zone) }.to_string_lossy().into_owned())
 }
 
+/// Months and weekdays as a short date writes them (the recorder's names, Files' dates,
+/// the calendar, the top bar): one list for every app (Apple Look step 13; five hand
+/// copies before). Weekdays from Monday, as the calendar's grid.
+pub const MONTHS_SHORT: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+pub const WEEKDAYS_SHORT: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+/// The day as a Mac's menu bar writes it before the time (`Tue Dec 9`, the Apple Sheet's
+/// `Menu Bar/x/Date`).
+pub fn short_day(tm: &libc::tm) -> String {
+    let weekday = WEEKDAYS_SHORT[(tm.tm_wday + 6).rem_euclid(7) as usize];
+    format!("{weekday} {} {}", MONTHS_SHORT[tm.tm_mon.clamp(0, 11) as usize], tm.tm_mday)
+}
+
 /// The hour on a 12-hour clock, and its half of the day.
 pub fn twelve(tm: &libc::tm) -> (i32, &'static str) {
     let h = match tm.tm_hour % 12 {
@@ -86,6 +99,11 @@ mod tests {
         assert_eq!(super::bar(&tm, true), "07:05");
         assert_eq!(super::spoken(&tm, false), "7:05 AM");
         assert_eq!(super::spoken(&tm, true), "07:05");
+        // 2026-12-09 was a Wednesday (tm_wday 3, Sunday 0); December is tm_mon 11.
+        (tm.tm_wday, tm.tm_mon, tm.tm_mday) = (3, 11, 9);
+        assert_eq!(super::short_day(&tm), "Wed Dec 9");
+        tm.tm_wday = 0;
+        assert_eq!(super::short_day(&tm), "Sun Dec 9");
         tm.tm_hour = 21;
         assert_eq!(super::spoken(&tm, false), "9:05 PM");
         assert_eq!(super::spoken(&tm, true), "21:05");

@@ -1,17 +1,15 @@
 //! mp-shell: the desktop's always-on parts (M&P Shell plan,
 //! `Knowledge/Mortar & Pestle/Plans/M&P Shell.md`). So far: a bar across the top of
-//! every screen (Noctalia Look step 2, 2026-11-08: hooxoo's Noctalia picture) holding,
-//! left, Caelestia's workspaces, a pill each (`workspaces.rs`); in the middle the
-//! shortcuts button (niri's own list), the clock's box (the clock, the weather) and
-//! Settings' cog; right, a box of the bell (its notices list), network, Bluetooth, the
-//! speaker and power (his asks 2026-11-22; the Dashboard / Performance page buttons are
-//! off the bar till he brings them back). The pointer resting on the empty bar as wide as
-//! the music box grows the music box out of it (Caelestia Menus step 2; Music's button
-//! before, his ask 2026-11-22); resting on the clock, power, Bluetooth or the speaker grows Caelestia's bar
-//! menu down out of the bar (`popout.rs`: a month calendar, the power buttons, the
-//! Bluetooth box, the sound box), gliding between them; the pointer elsewhere on the bar,
-//! off bar and menu, or Esc shuts it (Caelestia Menus step 1). The tools grow up out of
-//! the frame's bottom-right corner on the same sheet (Right Panel Split step 2).
+//! every screen as a Mac's menu bar (Apple Look step 13, 2026-12-09: 24 tall, no boxes)
+//! holding, left, the workspaces, a cell each (`workspaces.rs`); right, the shortcuts
+//! button (niri's own list), the weather, Settings' cog, the bell (its notices list),
+//! network, Bluetooth, the speaker, power and the date and time (the Dashboard /
+//! Performance page buttons are off the bar till he brings them back). A click on the
+//! empty bar as wide as the music box slides the music box down; a click on the clock,
+//! power, Bluetooth, the speaker or the bell opens its menu card under it (`popout.rs`:
+//! a month calendar, the power buttons, the Bluetooth box, the sound box; Apple Look step
+//! 11), shut by a click off it or Esc. The tools grow up out of the frame's bottom-right
+//! corner on the same sheet (Right Panel Split step 2).
 //! niri's Mod+D opens the Start menu (`start.rs`) at the bottom of the mouse's screen;
 //! Mod+Shift+D opens the top drawer on Music, its three panels side by side (Dashboard,
 //! Music, Performance), sliding to the one picked last (`music/`). Only Music has
@@ -70,7 +68,6 @@ use iced_wayland_subscriber::{ExWlOutputInfo, OutputId};
 use colours::Colours;
 use menu::MenuEvent;
 use mp_ui::measured::measured;
-use mp_ui::paint::mix;
 use mp_ui::pic;
 use mp_ui::{BOLD, FONT_TTF, REGULAR, colours, icon, motion, style};
 use serde_json::json;
@@ -290,26 +287,28 @@ impl Tools {
     }
 }
 
+/// The date to the time on the bar: Apple's picture of its menu bar, 21 dots at 2x
+/// between "Jul 17" and "9:41" (HIG `menu-bar-extras`, Dec 2024).
+const DATE_GAP: f32 = 10.0;
+
 /// The bar's own pictures, painted in the colours: drawn on start and again when
 /// mp-theme changes them.
 struct Pictures {
-    /// The bar's, at the bar's `BAR_ICON` (Caelestia's 20 since 2026-11-21), Search's
-    /// toolbar symbols (Search Look step 2): `muted`,
-    /// lit `ink` while hovered or picked (`icon::Pair`): power, Settings' cog, the
-    /// shortcuts' keyboard, the bell, then Bluetooth's and the speaker's. hooxoo's grip,
-    /// the network's and the weather's never light (no press, no hover): `muted` only.
-    power: icon::Pair,
-    cog: icon::Pair,
-    keys: icon::Pair,
-    bell: icon::Pair,
-    grip: image::Handle,
+    /// The bar's, at the bar's `BAR_ICON`, all in Apple's label grey (a Mac's menu bar:
+    /// one colour, no hover look; Apple Look step 13, his pick 2026-12-09; `muted`, lit
+    /// while hovered or open, before): power, Settings' cog, the shortcuts' keyboard, the
+    /// bell, the network's, Bluetooth's, the speaker's, the weather's.
+    power: image::Handle,
+    cog: image::Handle,
+    keys: image::Handle,
+    bell: image::Handle,
     network: Vec<image::Handle>,
-    bluetooth: Vec<icon::Pair>,
-    speaker: Vec<icon::Pair>,
+    bluetooth: Vec<image::Handle>,
+    speaker: Vec<image::Handle>,
     weather: Vec<image::Handle>,
     /// A connected device's picture after the Bluetooth one (`bluetooth_menu::devices`,
-    /// the Bluetooth box's), lit with it.
-    bt_devices: Vec<icon::Pair>,
+    /// the Bluetooth box's).
+    bt_devices: Vec<image::Handle>,
     /// The Bluetooth box's own.
     bt_menu: bluetooth_menu::Pictures,
     power_buttons: Vec<image::Handle>,
@@ -317,31 +316,27 @@ struct Pictures {
     arrows: [image::Handle; 2],
     /// The left panel's own (its tasks and their menu).
     calendar: calendar::Pictures,
-    /// Each kind of program's picture on the bar's workspaces (`category::pictures`),
-    /// `muted`, `on_accent` on the current workspace's pill (Caelestia's
-    /// `onSurfaceVariant`, `onPrimary`).
-    programs: Vec<icon::Pair>,
+    /// Each kind of program's picture on the bar's workspaces (`category::pictures`), in
+    /// the bar's grey.
+    programs: Vec<image::Handle>,
     /// The notice cards' arrows, X and bell.
     notices: popups::Pictures,
 }
 
 impl Pictures {
     fn new(colours: &Colours) -> Self {
-        let bare = |svg: &[u8]| icon::svg(svg, style::BAR_ICON, colours.on_surface_variant);
-        let pair = |svg: &'static [u8]| icon::Pair::new(svg, style::BAR_ICON, colours.on_surface_variant, colours.on_surface);
+        let bare = |svg: &[u8]| icon::svg(svg, style::BAR_ICON, colours.grey(mp_ui::colours::apple::LABEL));
         let power_buttons = power_pictures().iter().map(|svg| icon::svg(svg, style::ICON_XL, colours.on_surface)).collect();
         let plain = |svgs: &[&[u8]]| svgs.iter().map(|svg| bare(svg)).collect();
-        let pairs = |svgs: &[&'static [u8]]| svgs.iter().map(|svg| pair(svg)).collect();
-        let (network, bluetooth, speaker, weather, bt_devices) = (plain(&network_pictures()), pairs(&bluetooth_pictures()), pairs(&speaker_pictures()), plain(&weather_pictures()), pairs(&bluetooth_menu::devices()));
+        let (network, bluetooth, speaker, weather, bt_devices) = (plain(&network_pictures()), plain(&bluetooth_pictures()), plain(&speaker_pictures()), plain(&weather_pictures()), plain(&bluetooth_menu::devices()));
         // Material's icon button picture (24, `on_surface_variant`), Material Look app step 4.
         let arrows = [pic!("bx-chevron-left"), pic!("bx-chevron-right")].map(|svg| icon::svg(svg, mp_ui::bar::PICTURE, colours.on_surface_variant));
         let bt_menu = bluetooth_menu::Pictures::new(colours);
         Self {
-            power: pair(pic!("bx-power")),
-            cog: pair(pic!("bx-cog")),
-            keys: pair(pic!("bx-keyboard")),
-            bell: pair(pic!("bx-bell")),
-            grip: bare(pic!("bx-dots-vertical-rounded")),
+            power: bare(pic!("bx-power")),
+            cog: bare(pic!("bx-cog")),
+            keys: bare(pic!("bx-keyboard")),
+            bell: bare(pic!("bx-bell")),
             network,
             bluetooth,
             speaker,
@@ -351,7 +346,7 @@ impl Pictures {
             power_buttons,
             arrows,
             calendar: calendar::Pictures::new(colours),
-            programs: category::pictures().iter().map(|(_, svg)| icon::Pair::new(svg, style::BAR_ICON, colours.on_surface_variant, colours.on_primary)).collect(),
+            programs: category::pictures().iter().map(|(_, svg)| bare(svg)).collect(),
             notices: popups::Pictures::new(colours),
         }
     }
@@ -387,20 +382,13 @@ enum Pop {
     Bell,
 }
 
-/// A bar button with no panel of its own: the shortcuts, the cog.
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Spot {
-    Keys,
-    Cog,
-}
-
-/// The bar's three groups, left to right: the workspaces, the middle (the shortcuts, the
-/// clock's box, the cog), the right box. The empty bar between them is the music zone.
+/// The bar's two groups, left to right: the workspaces, the right items (the shortcuts to
+/// the clock, a Mac's menu bar extras; Apple Look step 13). The empty bar between them is
+/// the music zone.
 #[derive(Debug, Clone, Copy)]
 enum Group {
     Left = 0,
-    Middle = 1,
-    Right = 2,
+    Right = 1,
 }
 
 struct Screen {
@@ -408,19 +396,15 @@ struct Screen {
     strip: Id,
     /// Where the bar was laid out.
     strip_at: Rectangle,
-    /// The clock box's width, so it is centred on whole pixels.
-    middle: f32,
     /// The buttons, each with where it was laid out.
     buttons: Vec<(Pop, Button)>,
     /// The bell's list keeps its menu out, pinned (`notices_list::PIN`), till the pin is
     /// pressed again or Esc shuts it (Malthaiel's ask 2026-11-04, the side panel's pin).
     pinned: bool,
-    /// The bar button with no panel under the pointer.
-    spot_over: Option<Spot>,
-    /// Where the bar's three groups were laid out (`Group`), so the empty bar between them
+    /// Where the bar's two groups were laid out (`Group`), so the empty bar between them
     /// under the music box is its zone (a click there opens the box, Apple Look step 11),
     /// and whether the box was opened so here: it holds the click catcher (`grab`).
-    groups: [Rectangle; 3],
+    groups: [Rectangle; 2],
     music: bool,
     /// The sheet the bar's menu and the side panel are drawn on, while either shows or
     /// closes (`popout.rs`), its width as last asked, and the pointer on the menu.
@@ -503,10 +487,6 @@ enum Message {
     BarPress,
     /// Esc on a surface: on a sheet, the bar's menu and the side panel there shut.
     PopShut(Id),
-    /// The bar's clock box laid out.
-    MiddleAt(Id, Rectangle),
-    /// The pointer onto or off a bar button with no panel.
-    SpotHover(Id, Spot, bool),
     /// The keyboard button: niri's own list of its shortcuts.
     Keys,
     /// Settings' cog on the bar: `mp-settings` starts (or comes forward).
@@ -904,11 +884,9 @@ impl Shell {
                     info: info.clone(),
                     strip: id,
                     strip_at: Rectangle::default(),
-                    middle: 0.0,
                     buttons: [Pop::Clock, Pop::Power, Pop::Bluetooth, Pop::Sound, Pop::Bell].map(|pop| (pop, Button::default())).into(),
                     pinned: false,
-                    spot_over: None,
-                    groups: [Rectangle::default(); 3],
+                    groups: [Rectangle::default(); 2],
                     music: false,
                     menu: None,
                     sheet_width: 0.0,
@@ -940,20 +918,6 @@ impl Shell {
                     });
                     let strips = [s.strip, s.side_zone, s.corner_zone].into_iter().chain(self.calendar_on.then_some(s.calendar_zone));
                     return Task::batch(strips.chain(s.menu).chain(left).map(iced::window::close));
-                }
-            }
-            Message::MiddleAt(id, at) => {
-                if let Some(s) = self.screen(id) {
-                    s.middle = at.width;
-                }
-            }
-            Message::SpotHover(id, spot, on) => {
-                if let Some(s) = self.screen(id) {
-                    if on {
-                        s.spot_over = Some(spot);
-                    } else if s.spot_over == Some(spot) {
-                        s.spot_over = None;
-                    }
                 }
             }
             Message::Keys => {
@@ -2144,23 +2108,18 @@ impl Shell {
             };
             measured(area, move |at| Message::ButtonAt(id, pop, at))
         };
-        // Lit while hovered, and while its panel shows.
-        let over = |pop: Pop| s.buttons.iter().any(|(p, b)| *p == pop && b.over) || (s.opened && s.menu.is_some() && s.shown == pop);
+        // A Mac's menu bar (Apple Look step 13, his picks 2026-12-09): no boxes, every item
+        // bare on the bar, `BAR_IN` past what it holds, centred top to bottom; pictures
+        // and words in Apple's label grey, no hover look; a patch behind the item whose
+        // menu shows (`patch` below).
         let p = &self.pictures;
-        let pad = style::BAR_PAD;
         let pic = |h: &image::Handle| image(h.clone()).width(style::BAR_ICON).height(style::BAR_ICON);
-        // Material's hover layer over a box (Search Look step 2's place): a patch over what
-        // the pointer is on, fully round as its box (Caelestia's bar, `style::CORNER_FULL`).
-        let patch = mix(c.surface_container, c.on_surface, style::HOVER);
-        let lit = move |on: bool| move |_: &Theme| container::Style { background: on.then(|| patch.into()), border: border::rounded(style::CORNER_FULL), ..Default::default() };
-        // A box: `ground`, the grey of Search's page under "Enter a web address" (his pick
-        // 2026-11-20; Search's sidebar squares before), fully round, no line
-        // round it (his ask 2026-11-09, late: the line went).
-        let raised = c.surface_container;
-        let boxed = move |_: &Theme| container::Style { background: Some(raised.into()), border: border::rounded(style::CORNER_FULL), ..Default::default() };
+        let item = |content: Element<'static, Message>| -> Element<'static, Message> { container(content).padding([0.0, style::BAR_IN]).center_y(style::BAR).into() };
+        let ink = c.grey(mp_ui::colours::apple::LABEL);
+        let words = move |s: String| text(s).size(style::BAR_TEXT.size).line_height(iced::Pixels(style::BAR_TEXT.line)).font(style::BAR_TEXT.font()).color(ink);
 
-        // Left: Caelestia's workspaces, this screen's in niri's order, each with its
-        // windows' pictures (in opening order: niri's ids only grow).
+        // Left: the workspaces, this screen's in niri's order, each with its windows'
+        // pictures (in opening order: niri's ids only grow).
         let slots = d
             .workspaces
             .iter()
@@ -2171,111 +2130,58 @@ impl Shell {
             })
             .collect();
         let left = Workspaces { slots, colours: *c, on_click: Box::new(Message::Workspace) };
+        // Its patch's room (`BAR_PATCH_OUT`, inside the widget) `BAR_END` from the screen's side.
+        let left = row![Space::new().width(style::BAR_END), measured(left, move |at| Message::GroupAt(id, Group::Left, at))].align_y(Center);
 
-        let half = pad / 2.0;
-        // A patch's height, and its room from its box's top and bottom; a box's end leaves
-        // the same room past a patch there (his ask 2026-12-03: "more space to the
-        // left/right compared to above/bellow - make the pill smaller horizontally").
-        let (tall, inset) = (style::BAR_BOX - 2.0 * style::BAR_INSET, style::BAR_INSET);
-        let end = inset + half;
-        // A shared box's member: its room reaches half way to the next and to the box's end.
-        // Its patch (`on`) is its own face, half a `pad` past what it holds and `BAR_INSET`
-        // short of the box's top and bottom, round: a face under the picture, never a layer
-        // over it (iced's `stack` paints each child after its first in a layer of its own,
-        // so a patch stacked on the box hid the picture or the time under it, 2026-12-03).
-        let cell = move |content: Element<'static, Message>, left: f32, right: f32, on: bool| -> Element<'static, Message> {
-            let face = container(content).padding([0.0, half]).center_y(tall).style(lit(on));
-            container(face).padding(iced::Padding { left: left - half, right: right - half, ..iced::Padding::ZERO }).center_y(style::BAR_BOX).into()
-        };
-        // A picture's room, its patch: the picture and half a `pad` each side, round.
-        let room = style::BAR_ICON as f32 + pad;
-        // From the clock's box to a bare picture's drawing, its room counted: the gap
-        // between the workspaces' pills (his ask 2026-11-22; `BAR_SPACE` before).
-        let space = |blank: f32| Space::new().width(workspaces::GAP - half - blank);
-
-        // Middle: the shortcuts button (niri's own list; his ask 2026-11-09), the clock's
-        // box, Settings' cog (Settings Window plan step 3): the shortcuts left of the clock
-        // and the cog right of the weather since 2026-11-22 (his ask; Music's page button
-        // was left of the clock, the cog by power). The clock's box holds the clock,
-        // hooxoo's grip (a picture only, his pick) and the weather (`weather.rs`: its sky
-        // picture, `SPACE_50` (Noctalia's `spaceXs`), the °F), `pad` apart and `end` from the
-        // box's ends; the grip and the weather do nothing (his pick). A patch reaches half
-        // a `pad` past what it covers: the clock's as it hovers and drops its menu.
-        // A bare picture's room (the shortcuts, the cog): the patch while the pointer is on
-        // it, the picture lit with it.
-        let bare = |spot: Spot, picture: &icon::Pair, on: Message| -> Element<'static, Message> {
-            let over = s.spot_over == Some(spot);
-            let room = container(pic(&picture.get(over))).center_x(room).center_y(room).style(lit(over));
-            mouse_area(room).on_press(on).on_enter(Message::SpotHover(id, spot, true)).on_exit(Message::SpotHover(id, spot, false)).interaction(mouse::Interaction::Pointer).into()
-        };
-        // The time's patch reaches as far past its letters' ink on each side as over and
-        // under them (his ask 2026-12-03: "uneven gap to the left/right compared to above
-        // and bellow"), read off the drawn letters (`words::blank`); the box's start leaves
-        // `inset` past it, and the weather's end as far from its ink as the time's start.
-        let (role, line) = (style::BAR_TEXT, style::BAR_TEXT.line);
-        let words = move |s: String| text(s).size(role.size).line_height(iced::Pixels(line)).font(role.font());
-        let blank = |s: &str| mp_ui::words::blank(s, role.size, line, role.font());
-        let time = self.now.time();
-        let [l, t, r, b] = blank(&time);
-        let even = (tall - (line - t - b)) / 2.0;
-        let face = container(words(time)).padding(iced::Padding { top: (even - t).max(0.0), right: (even - r).max(0.0), bottom: 0.0, left: (even - l).max(0.0) }).height(tall).style(lit(over(Pop::Clock)));
-        let clock = button(container(face).padding(iced::Padding { left: inset, ..iced::Padding::ZERO }).center_y(style::BAR_BOX).into(), Pop::Clock);
-        let (sky, said) = self.weather.shown();
-        let weather_end = inset + even - blank(&said)[2];
-        let weather = row![pic(&p.weather[sky as usize]), words(said)].spacing(style::SPACE_50).align_y(Center);
-        // No station file: the clock alone, the box ending `inset` past its patch.
-        let members = if self.weather.set() { row![clock, cell(pic(&p.grip).into(), half, half, false), cell(weather.into(), half, weather_end, false)] } else { row![clock, Space::new().width(inset)] };
-        let clock = container(members).style(boxed);
-        // `space` from the box to each one's drawing.
-        let keys_blank = icon::side_blank(&p.keys.get(false)).1;
-        let keys = bare(Spot::Keys, &p.keys, Message::Keys);
-        let cog_blank = icon::side_blank(&p.cog.get(false)).0;
-        let cog = bare(Spot::Cog, &p.cog, Message::Settings);
-        let middle = row![keys, space(keys_blank), measured(clock, move |at| Message::MiddleAt(id, at)), space(cog_blank), cog].align_y(Center);
-        let middle = measured(middle, move |at| Message::GroupAt(id, Group::Middle, at));
-
-        // Right: one box of the bell, network, Bluetooth and the speaker, `pad` apart and
-        // `end` from its ends (Caelestia's status icons); each takes the room half way to
-        // the next and the box's end, and its patch (Noctalia's per-member hover in a shared
-        // box) reaches half a `pad` past its picture, `BAR_INSET` short of the box's top
-        // and bottom (round). Power in it since 2026-11-22 (his ask; a room of its own
-        // after the box before, the cog between them).
-        // Bluetooth, then a picture for each device connected or being (dis)connected,
-        // blinking while a call to it waits (Caelestia's `BluetoothStatus`): one button.
+        // Right, a Mac's menu bar extras in today's order (his pick): the shortcuts
+        // (niri's own list), the weather (`weather.rs`: its sky picture, `SPACE_50`, the
+        // °F; none with no station file; a picture only, no press), Settings' cog, the
+        // bell (its notices list), the network, Bluetooth (a picture after it for each
+        // device connected or being (dis)connected, blinking while a call to it waits,
+        // Caelestia's `BluetoothStatus`), the speaker, power, then the date and time (a
+        // Mac's clock at the bar's end; it drops the clock menu).
         let now = iced::time::Instant::now();
-        let devices: Vec<Element<'static, Message>> =
-            bt.devices().filter(|(_, d)| d.connected || d.busy.is_some()).map(|(_, d)| pic(&p.bt_devices[bluetooth_menu::kind(&d.icon)].get(over(Pop::Bluetooth))).opacity(blink(d, now).unwrap_or(1.0)).into()).collect();
-        let blue = row(std::iter::once(pic(&p.bluetooth[bluetooth(&bt)].get(over(Pop::Bluetooth))).into()).chain(devices)).spacing(pad);
-        let bell = button(cell(pic(&p.bell.get(over(Pop::Bell))).into(), end, half, over(Pop::Bell)), Pop::Bell);
-        let members = row![
-            bell,
-            cell(pic(&p.network[network(net)]).into(), half, half, false),
-            button(cell(blue.into(), half, half, over(Pop::Bluetooth)), Pop::Bluetooth),
-            button(cell(pic(&p.speaker[speaker(sound.volume.into(), sound.muted)].get(over(Pop::Sound))).into(), half, half, over(Pop::Sound)), Pop::Sound),
-            button(cell(pic(&p.power.get(over(Pop::Power))).into(), half, end, over(Pop::Power)), Pop::Power),
-        ];
-        let status = container(members).style(boxed);
-        let status = measured(status, move |at| Message::GroupAt(id, Group::Right, at));
-        // The end boxes as far from the screen's sides as the bar leaves above and below
-        // them (his ask 2026-11-22; `BAR_GAP` from the frame's inner line, level with the
-        // windows, before).
-        let right = row![status, Space::new().width(workspaces::GAP)].align_y(Center);
+        let devices: Vec<Element<'static, Message>> = bt.devices().filter(|(_, d)| d.connected || d.busy.is_some()).map(|(_, d)| pic(&p.bt_devices[bluetooth_menu::kind(&d.icon)]).opacity(blink(d, now).unwrap_or(1.0)).into()).collect();
+        let blue = row(std::iter::once(pic(&p.bluetooth[bluetooth(&bt)]).into()).chain(devices)).spacing(style::BAR_PAD).align_y(Center);
+        let press = |content: Element<'static, Message>, on: Message| -> Element<'static, Message> { mouse_area(item(content)).on_press(on).interaction(mouse::Interaction::Pointer).into() };
+        let (sky, said) = self.weather.shown();
+        let weather = self.weather.set().then(|| item(row![pic(&p.weather[sky as usize]), words(said)].spacing(style::SPACE_50).align_y(Center).into()));
+        let clock = row![words(self.now.day()), words(self.now.time())].spacing(DATE_GAP).align_y(Center);
+        let right = row![press(pic(&p.keys).into(), Message::Keys)]
+            .push(weather)
+            .push(press(pic(&p.cog).into(), Message::Settings))
+            .push(button(item(pic(&p.bell).into()), Pop::Bell))
+            .push(item(pic(&p.network[network(net)]).into()))
+            .push(button(item(blue.into()), Pop::Bluetooth))
+            .push(button(item(pic(&p.speaker[speaker(sound.volume.into(), sound.muted)]).into()), Pop::Sound))
+            .push(button(item(pic(&p.power).into()), Pop::Power))
+            .push(button(item(clock.into()), Pop::Clock))
+            .align_y(Center);
+        let right = measured(right, move |at| Message::GroupAt(id, Group::Right, at));
+        let right = row![right, Space::new().width(style::BAR_END + style::BAR_PATCH_OUT)].align_y(Center);
+        let items = row![left, Space::new().width(Fill), right].height(Fill).align_y(Center);
 
-        // The clock box centred on the bar on whole pixels once both are measured.
-        let at = ((s.strip_at.width - s.middle) / 2.0).floor() - (room + workspaces::GAP - half - keys_blank);
-        // Left: the workspaces' pills, as far from the screen's side as the right box.
-        let left = row![Space::new().width(workspaces::GAP), measured(left, move |at| Message::GroupAt(id, Group::Left, at))].align_y(Center);
-        let left = container(left).width(if s.middle > 0.0 && at > 0.0 { Length::Fixed(at) } else { Length::Fill });
-        let bar = row![left, middle, Space::new().width(Fill), right].align_y(Center);
+        // The open item's patch, under the items (iced paints a later stack child on top,
+        // so a patch over them would hide them): its button and `BAR_PATCH_OUT` past each
+        // side, the bar's whole height (Apple's picture of an open item).
+        let open = s.buttons.iter().find(|(pop, _)| s.opened && s.menu.is_some() && s.shown == *pop).map(|(_, b)| b.at);
+        let patch: Element<'_, Message> = match open {
+            Some(at) => {
+                let face = mp_ui::rail::patch(c);
+                let block =
+                    container(Space::new()).width(at.width + 2.0 * style::BAR_PATCH_OUT).height(Fill).style(move |_| container::Style { background: Some(face.into()), border: border::rounded(style::BAR_CORNER), ..Default::default() });
+                row![Space::new().width((at.x - style::BAR_PATCH_OUT).max(0.0)), block].into()
+            }
+            None => Space::new().into(),
+        };
         let (frame, fg) = (c.surface, c.on_surface);
-        let bar = container(bar).width(Fill).height(Fill).align_y(Center).style(move |_| container::Style { background: Some(frame.into()), text_color: Some(fg), ..Default::default() });
-        // The music zone: the empty bar under the music box, between the workspaces and
-        // the middle and between the middle and the right box (his ask and pick 2026-11-22:
-        // "the width of the music panel (empty space)", only the open stretches, not the
-        // gaps inside the middle), once all three are laid out.
+
+        // The music zone: the empty bar under the music box, between the workspaces and the
+        // right items (his ask 2026-11-22, "the width of the music panel (empty space)";
+        // the middle is empty since Apple Look step 13), once both are laid out.
         let span = mp_ui::drawer::rest(s.strip_at.width, music::size());
-        let [l, m, r] = s.groups;
-        let zones = [(l.x + l.width, m.x), (m.x + m.width, r.x)].map(|(from, to)| {
+        let [l, r] = s.groups;
+        let zones = [(l.x + l.width, r.x)].map(|(from, to)| {
             let (from, to) = (from.max(span.x), to.min(span.x + span.width));
             Rectangle { x: from, width: (to - from).max(0.0), ..Rectangle::default() }
         });
@@ -2301,7 +2207,8 @@ impl Shell {
         }
         // A click on the bar no button took shuts an open menu (iced's `mouse_area` hears
         // only a press no part under it took).
-        let strip = mouse_area(stack![bar, row(columns)]).on_press(Message::BarPress);
+        let bar = container(stack![patch, items, row(columns)]).width(Fill).height(Fill).style(move |_| container::Style { background: Some(frame.into()), text_color: Some(fg), ..Default::default() });
+        let strip = mouse_area(bar).on_press(Message::BarPress);
         measured(strip, move |at| Message::StripAt(id, at)).into()
     }
 }

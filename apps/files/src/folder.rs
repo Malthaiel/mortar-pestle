@@ -118,8 +118,7 @@ pub fn size(d: &Details, dir: bool) -> String {
 pub fn date(secs: i64) -> String {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or(Duration::ZERO).as_secs() as i64;
     let (then, today) = (local(secs), local(now));
-    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    let month = MONTHS[then.tm_mon.clamp(0, 11) as usize];
+    let month = mp_ui::time::MONTHS_SHORT[then.tm_mon.clamp(0, 11) as usize];
     if then.tm_year == today.tm_year && then.tm_yday == today.tm_yday {
         mp_ui::time::hm(&then)
     } else if local(now - 86_400).tm_yday == then.tm_yday && local(now - 86_400).tm_year == then.tm_year {

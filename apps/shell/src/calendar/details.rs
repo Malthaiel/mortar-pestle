@@ -32,7 +32,7 @@ const REPEATS: [(&str, Option<&str>); 6] =
 const TIMED: [(&str, Option<i64>); 6] = [("None", None), ("At the Start", Some(0)), ("10 Minutes Before", Some(-10)), ("30 Minutes Before", Some(-30)), ("1 Hour Before", Some(-60)), ("1 Day Before", Some(-1440))];
 /// Reminders of an all-day item, or a task with no time: from its midnight.
 const DAYLONG: [(&str, Option<i64>); 3] = [("None", None), ("On the Day at 9 AM", Some(9 * 60)), ("The Day Before at 9 AM", Some(-15 * 60))];
-const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+use mp_ui::time::WEEKDAYS_SHORT as WEEKDAYS;
 
 /// A details row's list.
 #[derive(Debug, Clone, Copy, PartialEq)]

@@ -18,9 +18,15 @@ pub fn now() -> Now {
 }
 
 impl Now {
-    /// The top bar's clock (`07:33PM`): `mp_ui::time::clock`, which voice lines share.
+    /// The top bar's time as a Mac's menu bar writes it (`7:33 PM`, the Apple Sheet's
+    /// `Menu Bar/x/Time`; Apple Look step 13): `mp_ui::time::hm`. `07:33PM` before.
     pub fn time(&self) -> String {
-        mp_ui::time::clock(&self.0)
+        mp_ui::time::hm(&self.0)
+    }
+
+    /// The day before it (`Tue Dec 9`, `Menu Bar/x/Date`).
+    pub fn day(&self) -> String {
+        mp_ui::time::short_day(&self.0)
     }
 
     /// Today as (year, month 0-11, day 1-31).
@@ -57,9 +63,9 @@ mod tests {
         // SAFETY: a tm is plain numbers (and a name pointer nothing here reads).
         let at = |hour, min| Now(libc::tm { tm_hour: hour, tm_min: min, ..unsafe { std::mem::zeroed() } });
         mp_ui::time::region::hold_hours24(false);
-        assert_eq!(at(0, 5).time(), "12:05AM");
-        assert_eq!(at(9, 45).time(), "09:45AM");
-        assert_eq!(at(12, 0).time(), "12:00PM");
-        assert_eq!(at(19, 33).time(), "07:33PM");
+        assert_eq!(at(0, 5).time(), "12:05 AM");
+        assert_eq!(at(9, 45).time(), "9:45 AM");
+        assert_eq!(at(12, 0).time(), "12:00 PM");
+        assert_eq!(at(19, 33).time(), "7:33 PM");
     }
 }

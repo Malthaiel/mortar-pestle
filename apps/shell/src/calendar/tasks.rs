@@ -23,7 +23,7 @@ use mp_ui::icon::Pair;
 use mp_ui::press;
 use mp_ui::style::{BODY, CONTROL, CORNER_MEDIUM, SMALL, SPACE_50, SPACE_100};
 
-pub(super) const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+pub(super) use mp_ui::time::MONTHS_SHORT as MONTHS;
 
 /// A task as its row shows it.
 pub struct Row {

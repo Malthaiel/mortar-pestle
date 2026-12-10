@@ -163,11 +163,10 @@ pub const SMALL: f32 = BODY_SMALL.size;
 pub const BODY: f32 = BODY_MEDIUM.size;
 pub const TITLE: f32 = TITLE_MEDIUM.size;
 pub const HEADER: f32 = TITLE_LARGE.size;
-/// The top bar's words (the clock, the weather): Material's title medium, 16
-/// (Material Look app step 1, 2026-12-03: label large, the words of Material's 32-tall
-/// button, first, then his call "time and weather numbers look small compared to the
-/// icons"; 15 off the Noctalia picture before).
-pub const BAR_TEXT: Role = TITLE_MEDIUM;
+/// The top bar's words (the date and time, the weather): Apple's menu bar words, SF Pro
+/// Medium 13.5 with kerning -0.2 on a 16 line (the Apple Sheet's `Menu Bar/x/Time` and
+/// `Date`; Apple Look step 13, his pick 2026-12-09; Material's title medium 16 before).
+pub const BAR_TEXT: Role = Role::new(13.5, 16.0, Weight::Medium, -0.2);
 /// Regular everywhere (Apple Look step 2, his pick 2026-12-09), drawn at 583, Medium (his
 /// call 2026-12-09, "the text is too thin": no word thinner than Medium; 454 before, the
 /// weight whose strokes match Apple's Regular: Apple's 9.7% of the letter size, Onest's 400
@@ -262,35 +261,35 @@ pub const FADED: f32 = 0.4;
 /// Picked words in a typing field: the cursor's colour at this (Compose's
 /// `TextSelectionBackgroundOpacity`, Material Look step 10).
 pub const SELECTION: f32 = 0.4;
-/// The top bar at Caelestia's sizes (his ask 2026-11-21: "the top strip, the pills
-/// inside it, and icons inside it the same size as caelestia"; caelestia-dots/shell
-/// `modules/bar/BarWrapper.qml` + `Config/tokens.hpp` at 0e6da61, measured 60 / 40 / 20
-/// on its photo: 60 / 40 / 20): the bar its `innerWidth` 40 + its padding 10 each side,
-/// its boxes `innerWidth` tall in its middle, fully round, pictures its `font.icon.small`
-/// (15 pt = 20 px; its Material Symbols and our Boxicons both draw about 16 of 20). Then
-/// "make it smaller than it is now (between the smaller and size its at now)" (his ask,
-/// the same night): half way between those and the 38 / 24 / 16 before, on whole dots.
-pub const BAR: f32 = 48.0;
-pub const BAR_BOX: f32 = 32.0;
-/// The bar's pictures 20: Material's smallest icon button's, 32 tall as the bar's boxes
-/// (`IconButtonXSmallTokens`; Material Look app step 1, his pick 2026-12-03; 18 before).
-pub const BAR_ICON: u32 = 20;
-/// Inside a shared box: the pictures apart (`spacing.medium / 2`). Its ends: as far
-/// past the pictures as over and under them (`BAR_INSET`; Material Look app steps 1-2,
-/// his picks 2026-12-03; `BAR_END`, Caelestia's `padding.medium` 12, before).
+/// The top bar as a Mac's menu bar (Apple Look step 13, his picks 2026-12-09): Apple's 24
+/// (the Apple Sheet's `Menu Bar`, 1440 x 24; the HIG: "The menu bar's height is 24 pt"),
+/// no boxes, its items bare on it. 48 with 32 round boxes before (Caelestia's sizes
+/// halved, his ask 2026-11-21).
+pub const BAR: f32 = 24.0;
+/// The bar's pictures: Apple's symbol box, 18 x 16 in a 32 item (`Menu Bar/x/Item Icon`);
+/// Boxicons at 18 draw about 14.4 of it, SF's symbols about 15 on Apple's picture (HIG
+/// `menu-bar-extras`, pre-macOS-26). 20 before (Material's smallest icon button).
+pub const BAR_ICON: u32 = 18;
+/// An item's room past what it holds, each side: Apple's 7 (`Menu Bar/x/Item`'s label and
+/// `Item Icon`'s symbol both 7 in), so a picture item is 32 wide.
+pub const BAR_IN: f32 = 7.0;
+/// Pictures inside one item (a workspace's windows, Bluetooth's devices) apart: ours (his
+/// ask 2026-11-21, "cramped"), Apple has no item of several pictures.
 pub const BAR_PAD: f32 = 6.0;
-/// Between boxes and bare pictures, to what they draw (`spacing.medium`, between the
-/// bar's entries).
-pub const BAR_SPACE: f32 = 12.0;
+/// The patch behind an open item (and the current workspace): its item and 2 past each
+/// side, the bar's whole height, corner 4, measured on Apple's picture of an open menu
+/// bar item (HIG `menu-bar-extras~dark@2x`, Dec 2024: 36 x 24 for a 32 item, its curve
+/// r = 8 dots at 2x).
+pub const BAR_PATCH_OUT: f32 = 2.0;
+pub const BAR_CORNER: f32 = 4.0;
+/// From the screen's sides to the end items' patches: Apple's Apple-menu patch at x 10
+/// (`Menu Bar/x/Apple Logo`'s `Selection Background`).
+pub const BAR_END: f32 = 10.0;
 /// From the frame's inner line to the bar's end boxes, and every pop-up from the bar
 /// and the screen's edges: niri's `gaps`, so they line up with the windows (his picks
 /// 2026-11-09 and 2026-11-20). It was also the blank over and under the bar's boxes
 /// while the bar was 38 with 24 boxes.
 pub const BAR_GAP: f32 = 7.0;
-/// A hover patch over one picture in a shared box: the picture and half `BAR_PAD` each
-/// side, as tall as it is wide (round), so it stops this short of the box's top and
-/// bottom.
-pub const BAR_INSET: f32 = (BAR_BOX - BAR_ICON as f32 - BAR_PAD) / 2.0;
 /// The old strip's pill, 40 (Caelestia's, his call 2026-10-30): now only a button
 /// bar's track (`bar::Bar`), not yet redone (Noctalia Look step 7).
 pub const STRIP_PILL: f32 = 40.0;

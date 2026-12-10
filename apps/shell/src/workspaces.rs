@@ -1,28 +1,20 @@
-//! The top bar's left end: Caelestia's workspaces (`modules/bar/components/workspaces`
-//! @0e6da61; his ask 2026-11-21, "caelestia's workspaces (icons for each program)"),
-//! split into a pill per workspace since 2026-11-22 (his asks: "one per workspace - no
-//! longer a pill inside of a pill", then the gap between them "the same as top and
-//! bottom"): each pill `BAR_BOX` tall, `ground` (Caelestia's `surfaceContainer`), fully
-//! round, as far apart as the bar's height leaves above and below them, one per niri
-//! workspace on the screen in niri's order. Each pill holds a picture for each of its
-//! windows by what its program is (Caelestia's `getAppCategoryIcon`, `category.rs`), up
-//! to `MAX_PICTURES`, `BAR_PAD` apart as in the bar's other boxes and as far from its
-//! ends as from its top and bottom (`INSIDE`); with one window it is a circle, the
-//! picture centred (his ask 2026-11-22: "a perfect circle rather than a pill"). A new picture fades in, a closed one fades where
-//! it was, the rest glide, and the pill grows or shrinks (`motion::SPATIAL`). No mark
-//! before the pictures (his asks 2026-11-21: Caelestia's shapes, then leaves, then "just
-//! remove the leaves"); an empty workspace is a circle holding Caelestia's small dot
-//! (`MARK_EMPTY`), fading out as its first window comes and in as its last goes. The current workspace's whole pill is
-//! `accent` (his ask 2026-11-22), what it covers `on_accent` (Caelestia's `Colouriser`),
-//! and under the pointer Material's hover layer of `on_primary` (Material Look app step
-//! 2, his pick 2026-12-03, as every other pill answers the pointer);
-//! the accent slides to the next current pill across the gaps (his pick "Slides over"
-//! 2026-11-22), its leading end on `motion::SPATIAL` and its trailing end on
-//! `motion::SLOW` (`activeTrail`); both Search's glide since Apple Look step 2, so it
-//! slides whole without stretching (his pick 2026-12-09, "plain slide"). The pill under the pointer turns Material's hover layer of `on_surface`
-//! (`style::HOVER`); each pill takes the room half way across the gaps to its
-//! neighbours, for hover and click alike; a press goes to its workspace (on press, not
-//! on release as Material's buttons: his pick 2026-12-03, the quickest jump).
+//! The top bar's left end: a cell per niri workspace on the screen, in niri's order, as a
+//! Mac's menu bar items (Apple Look step 13, his picks 2026-12-09): no boxes, the cells
+//! touching, each `BAR_IN` past what it holds (Apple's items, 7). A cell holds a picture
+//! for each of its windows by what its program is (Caelestia's `getAppCategoryIcon`,
+//! `category.rs`; his ask 2026-11-21), up to `MAX_PICTURES`, `BAR_PAD` apart; an empty
+//! workspace holds Caelestia's small dot (`MARK_EMPTY`), fading out as its first window
+//! comes and in as its last goes. A new picture fades in, a closed one fades where it
+//! was, the rest glide, and the cell grows or shrinks (`motion::SPATIAL`). Pictures and
+//! dot in Apple's label greys. The current workspace sits on the quiet patch behind an
+//! open menu bar item (`style::BAR_PATCH_OUT` past its cell, `BAR_CORNER`, the side
+//! lists' `rail::patch`; his pick over the whole accent pill of 2026-11-22), which slides
+//! to the next current cell, both ends on Search's glide (his pick "plain slide"
+//! 2026-12-09). No hover look (a Mac's bar has none, his pick). Each cell is its own
+//! click room; a press goes to its workspace (on press, his pick 2026-12-03, the
+//! quickest jump). The widget leaves `BAR_PATCH_OUT` past the cells at both ends, so the
+//! patch stays inside it. Before step 13: Caelestia's pills, one per workspace, round
+//! grey boxes 8 apart, the current one whole `accent`.
 
 use iced::advanced::image::{self, Renderer as _};
 use iced::advanced::layout::{self, Layout};
@@ -30,41 +22,35 @@ use iced::advanced::widget::{Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
 use iced::time::Instant;
 use iced::{Color, Element, Event, Length, Rectangle, Renderer, Size, Theme, border, window};
-use mp_ui::icon;
-use mp_ui::paint::mix;
+use mp_ui::colours::apple;
 
 use crate::colours::Colours;
 use crate::motion::{self, Tween};
 use crate::style;
 
-/// A pill, the bar's box: as tall as the accent on it.
-const TRACK: f32 = style::BAR_BOX;
-/// Between pills: what the bar leaves above and below them (his ask 2026-11-22); the
-/// middle's bare pictures keep it from the clock's box, and the end boxes from the
-/// screen's sides, too (`main.rs`).
-pub const GAP: f32 = (style::BAR - style::BAR_BOX) / 2.0;
+/// A cell: the bar's height.
+const TRACK: f32 = style::BAR;
+/// The patch past a cell's sides, and the room the widget leaves past its cells.
+const OUT: f32 = style::BAR_PATCH_OUT;
 /// A window's picture, the bar's.
 const PICTURE: f32 = style::BAR_ICON as f32;
-/// The pictures as in the bar's other boxes: `BAR_PAD` apart (his ask 2026-11-21: "i
-/// dont like how cramped the workspaces icons are"; Caelestia packs them), and as far
-/// from the pill's ends as from its top and bottom, so a pill of one is the circle
-/// (Material Look app step 2, his pick 2026-12-03, the right box's rule since app step
-/// 1; 12 before).
+/// The pictures `BAR_PAD` apart (his ask 2026-11-21: "i dont like how cramped the
+/// workspaces icons are"; Caelestia packs them), `BAR_IN` from the cell's ends (Apple's
+/// item).
 const APART: f32 = style::BAR_PAD;
-const INSIDE: f32 = (TRACK - PICTURE) / 2.0;
+const INSIDE: f32 = style::BAR_IN;
 /// Caelestia's `maxWindowIcons`.
 const MAX_PICTURES: usize = 5;
-/// An empty workspace's dot: a quarter of Caelestia's mark room (`innerWidth -
-/// padding.small`), on whole dots of its evenness so it sits centred in its round pill.
-const MARK_ROOM: f32 = TRACK - 2.0 * style::SPACE_50;
-const MARK_EMPTY: f32 = 2.0 * ((MARK_ROOM / 8.0 + 0.5) as u32) as f32;
+/// An empty workspace's dot: a third of a picture, even so it sits centred on whole dots
+/// (6, the size it had in the 32 pills).
+const MARK_EMPTY: f32 = 2.0 * ((PICTURE / 6.0) as u32) as f32;
 
-/// One pill: its workspace's id, whether it is the current one, and its windows (each
-/// one's id and picture, plain and on the accent).
+/// One cell: its workspace's id, whether it is the current one, and its windows (each
+/// one's id and picture).
 pub struct Slot<'a> {
     pub id: u64,
     pub current: bool,
-    pub windows: Vec<(u64, &'a icon::Pair)>,
+    pub windows: Vec<(u64, &'a image::Handle)>,
 }
 
 impl Slot<'_> {
@@ -84,7 +70,7 @@ pub struct Workspaces<'a, Message> {
 /// once its window closed (it fades out where it was).
 struct Picture {
     id: u64,
-    pictures: [image::Handle; 2],
+    picture: image::Handle,
     x: Tween,
     fade: Tween,
     gone: bool,
@@ -101,41 +87,38 @@ struct Drawn {
 
 #[derive(Default)]
 struct State {
-    /// The accent's two ends, and where they go.
+    /// The patch's two ends, and where they go.
     pill: Option<(Tween, Tween, (f32, f32))>,
     slots: Vec<Drawn>,
-    /// The workspace whose pill is under the pointer.
-    over: Option<u64>,
     now: Option<Instant>,
 }
 
-/// A pill's width: its pictures and `INSIDE` at each end (one: the circle), a circle
-/// when empty.
+/// A cell's width: its pictures and `INSIDE` at each end; empty, as wide as one picture's
+/// (Apple's 32 item).
 fn slot_width(windows: usize) -> f32 {
     match windows.min(MAX_PICTURES) {
-        0 => TRACK,
+        0 => PICTURE + 2.0 * INSIDE,
         n => 2.0 * INSIDE + n as f32 * (PICTURE + APART) - APART,
     }
 }
 
-/// Each pill's left edge and width, from their widths, `GAP` apart.
+/// Each cell's left edge and width, touching, from `OUT` in.
 fn stack(widths: impl Iterator<Item = f32>) -> Vec<(f32, f32)> {
-    let mut x = 0.0;
+    let mut x = OUT;
     widths
         .map(|w| {
-            x += w + GAP;
-            (x - w - GAP, w)
+            x += w;
+            (x - w, w)
         })
         .collect()
 }
 
-/// The pill whose room holds `x`: each reaches half way across the gaps, the ends to the
-/// widget's edges.
+/// The cell whose room holds `x`: its own, the ends reaching to the widget's edges.
 fn hit(spots: &[(f32, f32)], width: f32, x: f32) -> Option<usize> {
     let last = spots.len().saturating_sub(1);
     spots.iter().enumerate().position(|(i, &(at, w))| {
-        let from = if i == 0 { 0.0 } else { at - GAP / 2.0 };
-        let to = if i == last { width } else { at + w + GAP / 2.0 };
+        let from = if i == 0 { 0.0 } else { at };
+        let to = if i == last { width } else { at + w };
         (from..to).contains(&x)
     })
 }
@@ -155,25 +138,25 @@ impl<Message> Workspaces<'_, Message> {
     }
 
     fn width(&self, s: &State) -> f32 {
-        self.drawn(s).last().map_or(0.0, |(x, w)| x + w)
+        self.drawn(s).last().map_or(0.0, |(x, w)| x + w + OUT)
     }
 
-    /// The dots and window pictures, plain or in the accent's colours.
-    fn draw_marks(&self, renderer: &mut Renderer, s: &State, now: Instant, b: Rectangle, lit: bool) {
+    /// The dots and window pictures.
+    fn draw_marks(&self, renderer: &mut Renderer, s: &State, now: Instant, b: Rectangle) {
         let c = &self.colours;
         for ((x, _), slot) in self.drawn(s).into_iter().zip(&self.slots) {
             let Some(d) = s.slots.iter().find(|d| d.id == slot.id) else { continue };
             let opacity = d.dot.value(now).clamp(0.0, 1.0);
             if opacity > 0.0 {
-                let spot = Rectangle { x: b.x + x + (TRACK - MARK_EMPTY) / 2.0, y: b.y + (TRACK - MARK_EMPTY) / 2.0, width: MARK_EMPTY, height: MARK_EMPTY };
-                let colour = if lit { c.on_primary } else { c.outline_variant };
+                let spot = Rectangle { x: b.x + x + (slot_width(0) - MARK_EMPTY) / 2.0, y: b.y + (TRACK - MARK_EMPTY) / 2.0, width: MARK_EMPTY, height: MARK_EMPTY };
+                let colour = c.grey(apple::TERTIARY_LABEL);
                 renderer.fill_quad(renderer::Quad { bounds: spot, border: border::rounded(MARK_EMPTY / 2.0), ..Default::default() }, Color { a: colour.a * opacity, ..colour });
             }
             for p in &d.pictures {
                 let opacity = p.fade.value(now).clamp(0.0, 1.0);
                 if opacity > 0.0 {
                     let spot = Rectangle { x: (b.x + x + p.x.value(now)).round(), y: b.y + (TRACK - PICTURE) / 2.0, width: PICTURE, height: PICTURE };
-                    renderer.draw_image(image::Image { opacity, ..image::Image::new(p.pictures[lit as usize].clone()) }, spot, b);
+                    renderer.draw_image(image::Image { opacity, ..image::Image::new(p.picture.clone()) }, spot, b);
                 }
             }
         }
@@ -182,24 +165,24 @@ impl<Message> Workspaces<'_, Message> {
 
 /// A pill's pictures brought up to its windows: new ones fade in, closed ones fade out
 /// where they were, the rest glide to their places.
-fn follow(d: &mut Drawn, windows: &[(u64, &icon::Pair)], now: Instant) {
+fn follow(d: &mut Drawn, windows: &[(u64, &image::Handle)], now: Instant) {
     for p in d.pictures.iter_mut().filter(|p| !p.gone && !windows.iter().any(|(id, _)| *id == p.id)) {
         p.gone = true;
         p.fade.go(0.0, now);
     }
     d.pictures.retain(|p| !p.gone || p.fade.moving(now));
-    for (i, (id, pair)) in windows.iter().enumerate() {
+    for (i, (id, picture)) in windows.iter().enumerate() {
         let x = INSIDE + i as f32 * (PICTURE + APART);
-        let pictures = [pair.get(false), pair.get(true)];
+        let picture = (*picture).clone();
         match d.pictures.iter_mut().find(|p| !p.gone && p.id == *id) {
             Some(p) => {
                 p.x.go(x, now);
-                p.pictures = pictures;
+                p.picture = picture;
             }
             None => {
                 let mut fade = Tween::new(0.0, motion::EFFECTS);
                 fade.go(1.0, now);
-                d.pictures.push(Picture { id: *id, pictures, x: Tween::new(x, motion::SPATIAL), fade, gone: false });
+                d.pictures.push(Picture { id: *id, picture, x: Tween::new(x, motion::SPATIAL), fade, gone: false });
             }
         }
     }
@@ -254,10 +237,10 @@ impl<Message> Widget<Message, Theme, Renderer> for Workspaces<'_, Message> {
                 }
             })
             .collect();
-        // The accent to the current pill: the end leading the way on default-spatial, the
-        // other trailing (`runAnim`). No workspace yet (a screen just plugged in): none.
+        // The patch to the current cell, `OUT` past its sides, both ends on the glide. No
+        // workspace yet (a screen just plugged in): none.
         if let Some(&(x, w)) = self.slots.iter().position(|slot| slot.current).and_then(|i| self.slots().get(i).copied()).as_ref() {
-            let to = (x, x + w);
+            let to = (x - OUT, x + w + OUT);
             let (start, end, aim) = s.pill.get_or_insert_with(|| (Tween::new(to.0, motion::SPATIAL), Tween::new(to.1, motion::SPATIAL), to));
             if *aim != to {
                 let back = to.0 < start.value(now);
@@ -280,11 +263,6 @@ impl<Message> Widget<Message, Theme, Renderer> for Workspaces<'_, Message> {
         let b = layout.bounds();
         let spots = self.drawn(s);
         let under = cursor.position_in(b).and_then(|p| hit(&spots, b.width, p.x));
-        let over = under.map(|i| self.slots[i].id);
-        if over != s.over {
-            s.over = over;
-            shell.request_redraw();
-        }
         if let (Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)), Some(i)) = (event, under) {
             shell.publish((self.on_click)(self.slots[i].id));
             shell.capture_event();
@@ -294,24 +272,15 @@ impl<Message> Widget<Message, Theme, Renderer> for Workspaces<'_, Message> {
     fn draw(&self, tree: &Tree, renderer: &mut Renderer, _theme: &Theme, _style: &renderer::Style, layout: Layout<'_>, _cursor: mouse::Cursor, _viewport: &Rectangle) {
         let s = tree.state.downcast_ref::<State>();
         let b = layout.bounds();
-        let c = &self.colours;
-        for ((x, w), slot) in self.drawn(s).into_iter().zip(&self.slots) {
-            let bounds = Rectangle { x: b.x + x, width: w, ..b };
-            let fill = if s.over == Some(slot.id) { mix(c.surface_container, c.on_surface, style::HOVER) } else { c.surface_container };
-            renderer.fill_quad(renderer::Quad { bounds, border: border::rounded(style::CORNER_FULL), ..Default::default() }, fill);
-        }
         let Some(now) = s.now else { return };
-        self.draw_marks(renderer, s, now, b, false);
-        let Some((start, end, _)) = &s.pill else { return };
-        // Whole pixels: the CPU renderer redraws a shape's exact bounds.
-        let (x0, x1) = ((b.x + start.value(now)).round(), (b.x + end.value(now)).round());
-        let pill = Rectangle { x: x0, y: b.y, width: (x1 - x0).max(0.0), height: TRACK };
-        renderer.with_layer(pill, |renderer| {
-            let on = self.slots.iter().find(|slot| slot.current).is_some_and(|slot| s.over == Some(slot.id));
-            let face = if on { mix(c.primary, c.on_primary, style::HOVER) } else { c.primary };
-            renderer.fill_quad(renderer::Quad { bounds: pill, border: border::rounded(style::CORNER_FULL), ..Default::default() }, face);
-            self.draw_marks(renderer, s, now, b, true);
-        });
+        // The patch under the pictures, on whole pixels (the CPU renderer redraws a
+        // shape's exact bounds).
+        if let Some((start, end, _)) = &s.pill {
+            let (x0, x1) = ((b.x + start.value(now)).round(), (b.x + end.value(now)).round());
+            let patch = Rectangle { x: x0, y: b.y, width: (x1 - x0).max(0.0), height: TRACK };
+            renderer.fill_quad(renderer::Quad { bounds: patch, border: border::rounded(style::BAR_CORNER), ..Default::default() }, mp_ui::rail::patch(&self.colours));
+        }
+        self.draw_marks(renderer, s, now, b);
     }
 
     fn mouse_interaction(&self, _tree: &Tree, layout: Layout<'_>, cursor: mouse::Cursor, _viewport: &Rectangle, _renderer: &Renderer) -> mouse::Interaction {
@@ -330,18 +299,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn pills_sit_apart_and_rooms_meet_half_way() {
-        // Empty or one window: a circle, the picture centred; two: `INSIDE` each side, as
-        // far as over and under the pictures.
-        assert_eq!((slot_width(0), slot_width(1)), (TRACK, TRACK));
-        assert_eq!(2.0 * INSIDE + PICTURE, TRACK);
+    fn cells_touch_and_rooms_are_their_own() {
+        // Empty or one window: Apple's 32 item, the picture or dot centred.
+        assert_eq!((slot_width(0), slot_width(1)), (32.0, 32.0));
         assert_eq!(slot_width(2), 2.0 * INSIDE + 2.0 * PICTURE + APART);
         let spots = stack([slot_width(2), slot_width(0)].into_iter());
-        assert_eq!(spots, vec![(0.0, slot_width(2)), (slot_width(2) + GAP, TRACK)]);
-        let width = spots[1].0 + spots[1].1;
-        // The gap's left half goes to the first pill, its right half to the second.
-        assert_eq!(hit(&spots, width, slot_width(2) + GAP / 2.0 - 0.5), Some(0));
-        assert_eq!(hit(&spots, width, slot_width(2) + GAP / 2.0 + 0.5), Some(1));
+        assert_eq!(spots, vec![(OUT, slot_width(2)), (OUT + slot_width(2), slot_width(0))]);
+        let width = spots[1].0 + spots[1].1 + OUT;
+        // Touching cells: the line between them belongs to the second; the ends reach the
+        // widget's edges, where the patch's room is.
+        assert_eq!(hit(&spots, width, OUT + slot_width(2) - 0.5), Some(0));
+        assert_eq!(hit(&spots, width, OUT + slot_width(2)), Some(1));
+        assert_eq!(hit(&spots, width, 0.0), Some(0));
         assert_eq!(hit(&spots, width, width), None);
+        // The dot even, so it sits on whole dots.
+        assert_eq!(MARK_EMPTY % 2.0, 0.0);
     }
 }

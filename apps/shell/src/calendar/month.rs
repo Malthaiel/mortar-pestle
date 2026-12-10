@@ -88,7 +88,7 @@ const PICKER: Grid = Grid { header: CONTROL, row: CELL, day: DAY, rest: CORNER_M
 const COMPACT: Grid = Grid { header: ROW, row: ROW, day: 18.0, rest: 6.0, held: CORNER_EXTRA_SMALL, number: SMALL };
 
 const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-pub(super) const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+pub(super) use mp_ui::time::WEEKDAYS_SHORT as WEEKDAYS;
 
 pub struct Calendar {
     /// Today: year, month 0-11, day.
