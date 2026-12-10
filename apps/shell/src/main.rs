@@ -2206,8 +2206,11 @@ impl Shell {
             x = at.x + at.width;
         }
         // A click on the bar no button took shuts an open menu (iced's `mouse_area` hears
-        // only a press no part under it took).
-        let bar = container(stack![patch, items, row(columns)]).width(Fill).height(Fill).style(move |_| container::Style { background: Some(frame.into()), text_color: Some(fg), ..Default::default() });
+        // only a press no part under it took). The items are the stack's base: a stack takes
+        // its size from its base layer alone and lays every other layer inside it, so the
+        // patch goes under with `push_under` (as the first child, an empty patch sized the
+        // whole bar 0 x 0 and nothing on it showed, 2026-12-10).
+        let bar = container(stack![items, row(columns)].push_under(patch)).width(Fill).height(Fill).style(move |_| container::Style { background: Some(frame.into()), text_color: Some(fg), ..Default::default() });
         let strip = mouse_area(bar).on_press(Message::BarPress);
         measured(strip, move |at| Message::StripAt(id, at)).into()
     }
