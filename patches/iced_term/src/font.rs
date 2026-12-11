@@ -13,24 +13,31 @@ pub struct TermFont {
     pub(crate) font_type: Font,
     pub(crate) scale_factor: f32,
     pub(crate) measure: Size<f32>,
+    /// Patched by Mortar & Pestle: the font's reach over and under its baseline at this
+    /// size, read off the laid-out letter, for Zed's underline and strike-through.
+    pub(crate) ascent: f32,
+    pub(crate) descent: f32,
 }
 
 impl TermFont {
     pub fn new(settings: FontSettings) -> Self {
+        let (measure, ascent, descent) = font_measure(
+            settings.size,
+            settings.scale_factor,
+            settings.font_type,
+        );
         Self {
             size: settings.size,
             font_type: settings.font_type,
             scale_factor: settings.scale_factor,
-            measure: font_measure(
-                settings.size,
-                settings.scale_factor,
-                settings.font_type,
-            ),
+            measure,
+            ascent,
+            descent,
         }
     }
 
     pub fn sync(&mut self) {
-        self.measure =
+        (self.measure, self.ascent, self.descent) =
             font_measure(self.size, self.scale_factor, self.font_type)
     }
 }
@@ -39,7 +46,7 @@ fn font_measure(
     font_size: f32,
     scale_factor: f32,
     font_type: Font,
-) -> Size<f32> {
+) -> (Size<f32>, f32, f32) {
     let paragraph = paragraph::Paragraph::with_text(Text {
         content: "m",
         font: font_type,
@@ -52,5 +59,7 @@ fn font_measure(
         wrapping: iced_core::text::Wrapping::Glyph,
     });
 
-    paragraph.min_bounds()
+    let line = paragraph.buffer().lines.first().and_then(|l| l.layout_opt()).and_then(|l| l.first());
+    let (ascent, descent) = line.map_or((font_size, 0.0), |l| (l.max_ascent, l.max_descent));
+    (paragraph.min_bounds(), ascent, descent)
 }

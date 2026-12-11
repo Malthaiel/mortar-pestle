@@ -29,6 +29,17 @@ pub fn solid() -> u8 {
     read(&std::fs::read_to_string(file()).unwrap_or_default())
 }
 
+/// How solid the terminals' background is, a whole percent (See-Through Windows plan step
+/// 2): Settings' Terminal slider writes it, mp-theme reads it into foot's colours and M&P
+/// Terminal into its ground. None = 100, foot's own: solid.
+pub fn terminal_file() -> PathBuf {
+    crate::colours::config_dir().join("mp-ui/terminal-opacity")
+}
+
+pub fn terminal_solid() -> u8 {
+    std::fs::read_to_string(terminal_file()).ok().and_then(|s| s.trim().parse().ok()).map_or(100, |n: u8| n.min(100))
+}
+
 /// `c` with its grounds (Material's `surface` roles) as solid as windows are now: an app
 /// window's colours, so its words, pictures and buttons stay whole. A card on the window's
 /// ground shows a little more solid than it (two see-through layers).

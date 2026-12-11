@@ -128,7 +128,7 @@
      fn hit_span(&self, point: Point) -> Option<usize> {
 --- a/src/text.rs
 +++ b/src/text.rs
-@@ -255,13 +255,24 @@
+@@ -255,13 +255,29 @@
      min_bounds
  }
  
@@ -138,12 +138,18 @@
 +/// Returns the attributes of the given [`Font`] at the given size.
 +///
 +/// Patched by Mortar & Pestle: the font's letter spacing (logical pixels) goes to
-+/// cosmic-text, which counts it in ems; a slanted font is the upright one tilted.
++/// cosmic-text, which counts it in ems; the apps' font (Onest, and the general families
++/// that stand for it) takes Apple's weights and its slant tilted (`to_weight`,
++/// `to_style`); a font named for itself (the terminal's Lilex, the picture fonts) draws
++/// its own faces at the weights asked, as its maker made them (M&P Terminal, 2026-12-11).
 +pub fn to_attributes(font: Font, size: f32) -> cosmic_text::Attrs<'static> {
-+    let (style, flags) = to_style(font.style);
++    // `mp_ui::FONT`'s name: the one font the weight and slant matching below is for.
++    let ours = !matches!(font.family, font::Family::Name(name) if name != "Onest");
++    let (style, flags) = if ours { to_style(font.style) } else { (own_style(font.style), cosmic_text::CacheKeyFlags::empty()) };
 +    let attrs = cosmic_text::Attrs::new()
          .family(to_family(font.family))
-         .weight(to_weight(font.weight))
+-        .weight(to_weight(font.weight))
++        .weight(if ours { to_weight(font.weight) } else { own_weight(font.weight) })
          .stretch(to_stretch(font.stretch))
 -        .style(to_style(font.style))
 +        .style(style)
@@ -157,7 +163,7 @@
  }
  
  fn to_family(family: font::Family) -> cosmic_text::Family<'static> {
-@@ -275,16 +286,18 @@
+@@ -275,16 +291,18 @@
      }
  }
  
@@ -184,7 +190,7 @@
          font::Weight::Black => cosmic_text::Weight::BLACK,
      }
  }
-@@ -303,11 +316,15 @@
+@@ -303,7 +321,34 @@
      }
  }
  
@@ -192,15 +198,31 @@
 +/// Patched by Mortar & Pestle: the apps' font (Onest) has no slanted face, and a face
 +/// is matched only in its own style, so a slanted font is the upright face tilted
 +/// (cosmic-text's fake italic, 14 degrees), as a browser does for a font without one.
-+/// shortcut: every slant is a tilt; an app that carries a real slanted face needs the
-+/// style handed on again.
++/// A font named for itself gets its own slanted faces (`own_style`).
 +fn to_style(style: font::Style) -> (cosmic_text::Style, cosmic_text::CacheKeyFlags) {
-     match style {
--        font::Style::Normal => cosmic_text::Style::Normal,
--        font::Style::Italic => cosmic_text::Style::Italic,
--        font::Style::Oblique => cosmic_text::Style::Oblique,
++    match style {
 +        font::Style::Normal => (cosmic_text::Style::Normal, cosmic_text::CacheKeyFlags::empty()),
 +        font::Style::Italic | font::Style::Oblique => (cosmic_text::Style::Normal, cosmic_text::CacheKeyFlags::FAKE_ITALIC),
-     }
- }
- 
++    }
++}
++
++/// A font's own weights, as iced's own `to_weight` hands them on.
++fn own_weight(weight: font::Weight) -> cosmic_text::Weight {
++    match weight {
++        font::Weight::Thin => cosmic_text::Weight::THIN,
++        font::Weight::ExtraLight => cosmic_text::Weight::EXTRA_LIGHT,
++        font::Weight::Light => cosmic_text::Weight::LIGHT,
++        font::Weight::Normal => cosmic_text::Weight::NORMAL,
++        font::Weight::Medium => cosmic_text::Weight::MEDIUM,
++        font::Weight::Semibold => cosmic_text::Weight::SEMIBOLD,
++        font::Weight::Bold => cosmic_text::Weight::BOLD,
++        font::Weight::ExtraBold => cosmic_text::Weight::EXTRA_BOLD,
++        font::Weight::Black => cosmic_text::Weight::BLACK,
++    }
++}
++
++/// A font's own style, as iced's own `to_style` hands it on.
++fn own_style(style: font::Style) -> cosmic_text::Style {
+     match style {
+         font::Style::Normal => cosmic_text::Style::Normal,
+         font::Style::Italic => cosmic_text::Style::Italic,

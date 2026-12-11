@@ -20,8 +20,9 @@
 //!
 //! The terminals' background is as solid as the whole percent in ~/.config/mp-ui/
 //! terminal-opacity (Settings' Appearance page, See-Through Windows plan step 2): foot.ini's
-//! `alpha` and the open ones' OSC 11. `terminal` is Settings' live drag: foot.ini and the
-//! open terminals only, no app told (a drag sends many).
+//! `alpha` and the open ones' OSC 11. `terminal` is Settings' live drag: foot.ini, the
+//! open foot terminals and M&P Terminal (which reads it itself) only, no other app told (a
+//! drag sends many). The terminals' sixteen go into colours.toml too (`terminal-0..15`).
 use std::{
     collections::HashMap,
     env,
@@ -270,6 +271,10 @@ fn colours_toml(mode: &str, dark: &Colours, light: &Colours) -> String {
         for (key, rgb) in c.named().iter() {
             let _ = writeln!(s, "{key} = \"#{}\"", rgb.as_hex());
         }
+        // The terminals' sixteen, the same foot.ini gets: M&P Terminal reads them here.
+        for (i, rgb) in c.terminal().iter().enumerate() {
+            let _ = writeln!(s, "terminal-{i} = \"#{}\"", rgb.as_hex());
+        }
     }
     s
 }
@@ -339,9 +344,11 @@ fn recolour_open_foot_windows(c: &Colours, solid: u8, procs: &HashMap<String, (S
 /// that don't listen (mp-player) aren't ended by it. A program's own helpers (a child
 /// under its name: the browser's Chromium processes re-run mp-browser) are skipped:
 /// they catch the signal for their own ends, and a Chromium page worker ends on it.
-fn recolour_m_and_p_apps(procs: &HashMap<String, (String, String)>) {
+/// `only`: just the programs of that name (a see-through drag taps M&P Terminal alone).
+fn recolour_m_and_p_apps(procs: &HashMap<String, (String, String)>, only: Option<&str>) {
     for (pid, (name, ppid)) in procs {
         if name.starts_with("mp-")
+            && only.is_none_or(|only| name == only)
             && procs.get(ppid).is_none_or(|(parent, _)| parent != name)
             && holds_usr2(pid)
             && let Ok(pid) = pid.parse()
@@ -364,7 +371,7 @@ fn main() {
     // `tap`: only the tap, the colours left as they are (`mp-settings` after it saves a
     // pick, Settings Window plan).
     if env::args().nth(1).as_deref() == Some("tap") {
-        recolour_m_and_p_apps(&processes());
+        recolour_m_and_p_apps(&processes(), None);
         return;
     }
     let xdg = |name: &str, or: &str| env::var(name).unwrap_or(format!("{}/{or}", home())) + "/mp-theme";
@@ -406,10 +413,12 @@ fn main() {
     let procs = processes();
     recolour_open_foot_windows(now, solid, &procs);
     if only_terminals {
+        // M&P Terminal reads its ground's see-through on the tap, as the apps their colours.
+        recolour_m_and_p_apps(&procs, Some("mp-terminal"));
         return;
     }
     write(Path::new(&list), &colours_toml(&mode, &dark, &light));
-    recolour_m_and_p_apps(&procs);
+    recolour_m_and_p_apps(&procs, None);
     println!("mp-theme: {mode}");
 }
 

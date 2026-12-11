@@ -70,6 +70,8 @@ use iced::Font;
 /// reads it. It has no slanted letters: a slanted font is its upright one tilted
 /// (`patches/iced_graphics` `to_style`).
 pub const FONT_TTF: &[u8] = include_bytes!("../assets/Onest.ttf");
+/// Its name is also in `patches/iced_graphics` `to_attributes`, the one font given Apple's
+/// weights and the tilt: rename both together.
 pub const FONT: Font = Font::with_name("Onest");
 /// What every text draws with until its part takes Apple's text style: Regular, drawn at
 /// Medium, 583 (`style::WEIGHT`: no word thinner, his call 2026-12-09), with label large's

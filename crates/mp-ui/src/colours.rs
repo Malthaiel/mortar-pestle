@@ -33,6 +33,10 @@ macro_rules! colours {
             pub shadow_blur: f32,
             /// The dark set is on (colours.toml's `mode`): read, never guessed from a colour.
             pub dark: bool,
+            /// The terminals' sixteen (black, red, green, yellow, blue, magenta, cyan, white,
+            /// then their bright twins), each readable on `surface_container`, the terminals'
+            /// ground: mp-theme's `terminal-0` .. `terminal-15`, the same it gives foot.
+            pub terminal: [Color; 16],
         }
 
         impl Colours {
@@ -43,6 +47,7 @@ macro_rules! colours {
                     shadow: number("shadow"),
                     shadow_blur: number("shadow-blur"),
                     dark,
+                    terminal: std::array::from_fn(|i| get(&format!("terminal-{i}"))),
                 }
             }
         }

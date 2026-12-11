@@ -225,16 +225,6 @@ fn knot_tiktok() -> bool {
     std::fs::read_to_string(knot_file()).is_ok_and(|s| s.trim() == "tiktok")
 }
 
-/// How solid the terminals' background is, a whole percent (See-Through Windows plan step
-/// 2): mp-theme reads it into foot's colours. None = 100, foot's own: solid.
-fn terminal_file() -> PathBuf {
-    colours::config_dir().join("mp-ui/terminal-opacity")
-}
-
-fn terminal_solid() -> u8 {
-    std::fs::read_to_string(terminal_file()).ok().and_then(|s| s.trim().parse().ok()).map_or(100, |n: u8| n.min(100))
-}
-
 /// The Background sliders' range, his pick 2026-12-03: below half, niri fades other
 /// programs' words past reading. A slider's 0..1 as a whole percent and back.
 const LEAST_SOLID: u8 = 50;
@@ -406,7 +396,7 @@ impl Settings {
             right: parts::on(parts::RIGHT),
             wall: wallpaper::Page::default(),
             knot: knot_tiktok(),
-            terminal: terminal_solid(),
+            terminal: see::terminal_solid(),
             windows: see::solid(),
             voice: parts::on(parts::VOICE),
             models: None,
@@ -455,7 +445,7 @@ impl Settings {
             Message::Knot(_) => {}
             // Live while held (his pick): saved and shown at each new whole percent, so a
             // drag end to end runs mp-theme at most 51 times.
-            Message::Terminal(share) if solid_at(share) != self.terminal => match mp_save::save(terminal_file(), format!("{}\n", solid_at(share))) {
+            Message::Terminal(share) if solid_at(share) != self.terminal => match mp_save::save(see::terminal_file(), format!("{}\n", solid_at(share))) {
                 Ok(()) => {
                     self.terminal = solid_at(share);
                     theme("terminal");
@@ -535,7 +525,7 @@ impl Settings {
                 }
                 if tab == Tab::Appearance {
                     self.knot = knot_tiktok();
-                    (self.terminal, self.windows) = (terminal_solid(), see::solid());
+                    (self.terminal, self.windows) = (see::terminal_solid(), see::solid());
                     return self.wall.open(this_screen());
                 }
             }

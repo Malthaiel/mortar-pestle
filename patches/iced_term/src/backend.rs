@@ -12,6 +12,7 @@ use alacritty_terminal::term::search::{Match, RegexIter, RegexSearch};
 use alacritty_terminal::term::{
     self, cell::Cell, test::TermSize, viewport_to_point, Term, TermMode,
 };
+use alacritty_terminal::vte::ansi::CursorShape;
 use alacritty_terminal::{tty, Grid};
 use iced::keyboard::Modifiers;
 use iced_core::Size;
@@ -169,6 +170,7 @@ impl Backend {
             terminal_size,
             cursor: cursor.clone(),
             hovered_hyperlink: None,
+            ..RenderableContent::default()
         };
 
         let term = Arc::new(FairMutex::new(term));
@@ -431,7 +433,9 @@ impl Backend {
         };
 
         if let Some(size) = font_measure {
-            self.size.cell_height = size.height as u16;
+            // Patched by Mortar & Pestle: Zed rounds the line height to whole pixels
+            // (`terminal_element.rs`), where `as` would cut 19.5 to 19.
+            self.size.cell_height = size.height.round() as u16;
             self.size.cell_width = size.width as u16;
         }
 
@@ -508,6 +512,11 @@ impl Backend {
         self.last_content.cursor = cursor.clone();
         self.last_content.terminal_mode = *terminal.mode();
         self.last_content.terminal_size = self.size;
+        self.last_content.cursor_shape = terminal.renderable_content().cursor.shape;
+        let bottom = Line(terminal.screen_lines() as i32 - 1);
+        let grid = terminal.grid();
+        self.last_content.bottom_row_occupied = grid.cursor.point.line >= bottom
+            || (0..grid.columns()).any(|c| grid[bottom][Column(c)].c != ' ');
     }
 
     pub fn renderable_content(&self) -> &RenderableContent {
@@ -554,6 +563,11 @@ pub struct RenderableContent {
     pub cursor: Cell,
     pub terminal_mode: TermMode,
     pub terminal_size: TerminalSize,
+    /// Patched by Mortar & Pestle: the cursor's shape as the program set it (`Hidden`
+    /// while it hides it), and whether the bottom row holds the cursor or any letter
+    /// (Zed's `bottom_row_occupied`, `crates/terminal/src/alacritty.rs`), for Zed's look.
+    pub cursor_shape: CursorShape,
+    pub bottom_row_occupied: bool,
 }
 
 impl Default for RenderableContent {
@@ -565,6 +579,8 @@ impl Default for RenderableContent {
             cursor: Cell::default(),
             terminal_mode: TermMode::empty(),
             terminal_size: TerminalSize::default(),
+            cursor_shape: CursorShape::Block,
+            bottom_row_occupied: false,
         }
     }
 }

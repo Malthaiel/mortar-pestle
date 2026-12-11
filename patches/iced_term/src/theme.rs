@@ -37,6 +37,9 @@ pub struct ColorPalette {
     pub dim_magenta: String,
     pub dim_cyan: String,
     pub dim_white: String,
+    /// Patched by Mortar & Pestle: picked words lie on this (Zed's selection shape), in
+    /// their own colours.
+    pub selection: String,
 }
 
 impl Default for ColorPalette {
@@ -70,6 +73,7 @@ impl Default for ColorPalette {
             dim_magenta: String::from("#704d68"),
             dim_cyan: String::from("#4d7770"),
             dim_white: String::from("#8e8e8e"),
+            selection: String::from("#3b3b3b"),
         }
     }
 }
@@ -95,6 +99,11 @@ impl Theme {
             palette: settings.color_pallete,
             ansi256_colors: build_ansi256_colors(),
         }
+    }
+
+    /// Patched by Mortar & Pestle: the colour picked words lie on.
+    pub fn selection(&self) -> Color {
+        hex_to_color(&self.palette.selection).unwrap_or(Color::BLACK)
     }
 
     pub fn get_color(&self, c: ansi::Color) -> Color {
@@ -209,16 +218,19 @@ fn build_ansi256_colors() -> HashMap<u8, Color> {
     ansi256_colors
 }
 
+/// Patched by Mortar & Pestle: `#rrggbbaa` too, so the background can be see-through
+/// (only where a cell has it: foot's `alpha-mode=matching`).
 fn hex_to_color(hex: &str) -> anyhow::Result<Color> {
-    if hex.len() != 7 {
+    if hex.len() != 7 && hex.len() != 9 {
         return Err(anyhow::format_err!("input string is in non valid format"));
     }
 
     let r = u8::from_str_radix(&hex[1..3], 16)?;
     let g = u8::from_str_radix(&hex[3..5], 16)?;
     let b = u8::from_str_radix(&hex[5..7], 16)?;
+    let a = if hex.len() == 9 { u8::from_str_radix(&hex[7..9], 16)? } else { 255 };
 
-    Ok(Color::from_rgb8(r, g, b))
+    Ok(Color::from_rgba8(r, g, b, f32::from(a) / 255.0))
 }
 
 impl TerminalStyle for Theme {

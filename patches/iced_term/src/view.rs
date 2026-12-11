@@ -4,14 +4,15 @@ use crate::backend::{
 use crate::bindings::{BindingAction, BindingsLayout, InputKind};
 use crate::terminal::{Event, Terminal};
 use crate::theme::TerminalStyle;
+use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::Point as TerminalGridPoint;
 use alacritty_terminal::selection::SelectionType;
 use alacritty_terminal::term::{cell, TermMode};
-use alacritty_terminal::vte::ansi::{self as ansi, NamedColor};
+use alacritty_terminal::vte::ansi::{self as ansi, CursorShape, NamedColor};
 use iced::alignment::Vertical;
 use iced::font::{Style as FontStyle, Weight as FontWeight};
 use iced::mouse::{Cursor, ScrollDelta};
-use iced::widget::canvas::{Path, Text};
+use iced::widget::canvas::{Frame, Path, Text};
 use iced::widget::container;
 use iced::{Color, Element, Length, Point, Rectangle, Size, Theme};
 use iced_core::clipboard::Kind as ClipboardKind;
@@ -21,7 +22,6 @@ use iced_core::text::{Alignment, LineHeight, Shaping};
 use iced_core::widget::operation::{self, Focusable};
 use iced_graphics::core::widget::{tree, Tree};
 use iced_graphics::core::Widget;
-use iced_graphics::geometry::Stroke;
 
 pub struct TerminalView<'a> {
     term: &'a Terminal,
@@ -79,10 +79,14 @@ impl<'a> TerminalView<'a> {
         let layout_size = layout.bounds().size();
         if state.size != layout_size {
             state.size = layout_size;
-            let cmd = Command::Resize(
-                Some(layout_size),
-                Some(self.term.font.measure),
+            // Patched by Mortar & Pestle: Zed's gutter, the grid a cell narrower.
+            // shortcut: a later font change (ChangeFont) keeps the old gutter until the
+            // next resize; text size keys (M&P Terminal step 3) must send a Resize too.
+            let grid = Size::new(
+                layout_size.width - self.term.font.measure.width,
+                layout_size.height,
             );
+            let cmd = Command::Resize(Some(grid), Some(self.term.font.measure));
             shell.publish(Event::BackendCall(self.term.id, cmd));
         }
     }
@@ -98,6 +102,72 @@ impl<'a> TerminalView<'a> {
 
         if let Mouse(ButtonPressed(Left)) = event {
             state.focus = is_cursor_in_layout;
+        }
+    }
+
+    /// Patched by Mortar & Pestle (Zed's `terminal_element.rs`): where the grid's first
+    /// cell starts in `bounds`: one cell's width in from the left (Zed's gutter), and the
+    /// whole rows' spare height over them once the text reaches the bottom (a full-screen
+    /// program, or the last row in use with nothing scrolled back), under them before; on
+    /// whole pixels.
+    fn origin(&self, bounds: Rectangle) -> Point {
+        let content = self.term.backend.renderable_content();
+        let size = content.terminal_size;
+        let rows = size.screen_lines() as f32 * size.cell_height as f32;
+        let low = content.terminal_mode.contains(TermMode::ALT_SCREEN)
+            || (content.grid.display_offset() == 0
+                && content.bottom_row_occupied);
+        let spare = if low { (bounds.height - rows).max(0.0) } else { 0.0 };
+        Point::new(
+            (bounds.x + self.term.font.measure.width).floor(),
+            (bounds.y + spare).floor(),
+        )
+    }
+
+    /// Patched by Mortar & Pestle: a cell's words and ground colours, Zed's way: swapped
+    /// when inverse (then both solid: the ground may be see-through), dim words at 0.7.
+    fn cell_colours(&self, cell: &cell::Cell) -> (Color, Color) {
+        let mut fg = self.term.theme.get_color(cell.fg);
+        let mut bg = self.term.theme.get_color(cell.bg);
+        if cell.flags.contains(cell::Flags::INVERSE) {
+            std::mem::swap(&mut fg, &mut bg);
+            fg.a = 1.0;
+        }
+        // `DIM_BOLD` is the two flags together: `intersects` with it matched every bold
+        // cell as dim and every dim one as bold (iced_term's own test did).
+        if cell.flags.contains(cell::Flags::DIM) {
+            fg.a *= 0.7;
+        }
+        (fg, bg)
+    }
+
+    /// Patched by Mortar & Pestle: the font's own bold and italic faces (Zed's 700).
+    fn cell_font(&self, flags: cell::Flags) -> iced::Font {
+        let mut font = self.term.font.font_type;
+        if flags.contains(cell::Flags::BOLD) {
+            font.weight = FontWeight::Bold;
+        }
+        if flags.contains(cell::Flags::ITALIC) {
+            font.style = FontStyle::Italic;
+        }
+        font
+    }
+
+    /// Patched by Mortar & Pestle: a letter from its cell's top-left, on a line the cell's
+    /// height, so cosmic-text centres its reach in it as gpui does.
+    fn cell_text(&self, c: char, at: Point, font: iced::Font, color: Color) -> Text {
+        let height = self.term.backend.renderable_content().terminal_size.cell_height;
+        Text {
+            content: c.to_string(),
+            position: at,
+            font,
+            size: iced_core::Pixels(self.term.font.size),
+            color,
+            align_x: Alignment::Left,
+            align_y: Vertical::Top,
+            shaping: Shaping::Advanced,
+            line_height: LineHeight::Absolute(iced_core::Pixels(f32::from(height))),
+            ..Default::default()
         }
     }
 
@@ -422,6 +492,14 @@ impl Widget<Event, Theme, iced::Renderer> for TerminalView<'_> {
         operation.focusable(Some(wid), layout.bounds(), state);
     }
 
+    /// Patched by Mortar & Pestle (M&P Terminal, his pick 2026-12-11: Zed's look, our
+    /// colours): drawn as Zed 1.32.0 draws its terminal (`crates/terminal_view/src/
+    /// terminal_element.rs`, `crates/editor/src/element.rs` `CursorLayout` and
+    /// `HighlightedRange`, `crates/gpui/src/text_system`; numbers read there, no code
+    /// copied): each letter from its cell's left on the line's top, the cells' colours
+    /// first, the picked words' shape over them, the words over that; underline and
+    /// strike-through 1 thick where gpui draws them; the cursor drawn apart, every
+    /// picture, so a focus change shows at once.
     fn draw(
         &self,
         tree: &Tree,
@@ -437,17 +515,19 @@ impl Widget<Event, Theme, iced::Renderer> for TerminalView<'_> {
         let term_size = content.terminal_size;
         let cell_width = term_size.cell_width as f32;
         let cell_height = term_size.cell_height as f32;
-        let font_size = self.term.font.size;
-        let font_scale_factor = self.term.font.scale_factor;
-        let layout_offset_x = layout.position().x;
-        let layout_offset_y = layout.position().y;
+        let origin = self.origin(layout.bounds());
+        let display_offset = content.grid.display_offset() as f32;
+        let font = &self.term.font;
+        // gpui's line: the font's reach centred in the line (cosmic-text's own baseline),
+        // the underline 0.618 of the reach under it down, the strike-through half way
+        // between the baseline and the letters' half height (`underline_y_offset`, `line.rs`).
+        let padding_top = (cell_height - font.ascent - font.descent) / 2.0;
+        let underline_y = padding_top + font.ascent + font.descent * 0.618;
+        let strike_y = (font.ascent * 0.5 + padding_top + font.ascent) * 0.5;
+        let cursor_point = content.grid.cursor.point;
 
         let geom = self.term.cache.draw(renderer, viewport.size(), |frame| {
-            // Precompute constants used in the inner loop
-            let display_offset = content.grid.display_offset() as f32;
             let cell_size = Size::new(cell_width, cell_height);
-            let half_w = cell_width * 0.5;
-            let half_h = cell_height * 0.5;
             // We use the background pallete color as a default
             // because the widget global background color must be the same
             let default_bg = self
@@ -464,15 +544,11 @@ impl Widget<Event, Theme, iced::Renderer> for TerminalView<'_> {
                 let col = indexed.point.column.0 as f32;
 
                 // Resolve position point for this cell
-                let x = layout_offset_x + (col * cell_width);
-                let y = layout_offset_y
-                    + (((line as f32) + display_offset) * cell_height);
-                let cell_center_y = y + half_h;
-                let cell_center_x = x + half_w;
+                let x = origin.x + (col * cell_width);
+                let y =
+                    origin.y + (((line as f32) + display_offset) * cell_height);
 
-                // Resolve colors for this cell
-                let mut fg = self.term.theme.get_color(indexed.fg);
-                let mut bg = self.term.theme.get_color(indexed.bg);
+                let (fg, bg) = self.cell_colours(&indexed.cell);
 
                 // If the new line was detected,
                 // need to flush pending background rect and init the new one
@@ -489,23 +565,7 @@ impl Widget<Event, Theme, iced::Renderer> for TerminalView<'_> {
                     bg_batch_rect = BackgroundRect::default()
                         .with_cell_height(cell_height)
                         .with_display_offset(display_offset)
-                        .with_layout_offset_y(layout_offset_y);
-                }
-
-                // Handle dim, inverse, and selected text
-                if indexed
-                    .cell
-                    .flags
-                    .intersects(cell::Flags::DIM | cell::Flags::DIM_BOLD)
-                {
-                    fg.a *= 0.7;
-                }
-                if indexed.cell.flags.contains(cell::Flags::INVERSE)
-                    || content
-                        .selectable_range
-                        .is_some_and(|r| r.contains(indexed.point))
-                {
-                    std::mem::swap(&mut fg, &mut bg);
+                        .with_layout_offset_y(origin.y);
                 }
 
                 // Batch draw backgrounds: skip default background (container already paints it)
@@ -526,7 +586,7 @@ impl Widget<Event, Theme, iced::Renderer> for TerminalView<'_> {
                         bg_batch_rect = BackgroundRect::default()
                             .with_cell_height(cell_height)
                             .with_display_offset(display_offset)
-                            .with_layout_offset_y(layout_offset_y)
+                            .with_layout_offset_y(origin.y)
                             .activate()
                             .with_color(bg)
                             .with_start_x(x)
@@ -539,71 +599,40 @@ impl Widget<Event, Theme, iced::Renderer> for TerminalView<'_> {
                     bg_batch_rect = BackgroundRect::default()
                         .with_cell_height(cell_height)
                         .with_display_offset(display_offset)
-                        .with_layout_offset_y(layout_offset_y);
+                        .with_layout_offset_y(origin.y);
                 }
 
-                // Draw hovered hyperlink underline (rare; keep per-cell for correctness)
+                // Underlines (a hovered link's too) and strike-through: Zed's, 1 thick.
                 if content.hovered_hyperlink.as_ref().is_some_and(|range| {
                     range.contains(&indexed.point)
                         && range.contains(&state.mouse_position_on_grid)
-                }) || indexed.cell.flags.contains(cell::Flags::UNDERLINE)
+                }) || indexed.cell.flags.intersects(cell::Flags::ALL_UNDERLINES)
                 {
-                    let underline_height = y + cell_size.height;
-                    let underline = Path::line(
-                        Point::new(x, underline_height),
-                        Point::new(x + cell_size.width, underline_height),
+                    frame.fill_rectangle(
+                        Point::new(x, y + underline_y),
+                        Size::new(cell_size.width, 1.0),
+                        fg,
                     );
-                    frame.stroke(
-                        &underline,
-                        Stroke::default()
-                            .with_width(font_size * 0.15)
-                            .with_color(fg),
+                }
+                if indexed.cell.flags.contains(cell::Flags::STRIKEOUT) {
+                    frame.fill_rectangle(
+                        Point::new(x, y + strike_y),
+                        Size::new(cell_size.width, 1.0),
+                        fg,
                     );
                 }
 
-                // Handle cursor rendering
-                if content.grid.cursor.point == indexed.point
-                    && content.terminal_mode.contains(TermMode::SHOW_CURSOR)
+                // The cursor's cell is drawn with the cursor, below.
+                if indexed.c != ' '
+                    && indexed.c != '\t'
+                    && indexed.point != cursor_point
                 {
-                    let cursor_color =
-                        self.term.theme.get_color(content.cursor.fg);
-                    let cursor_rect =
-                        Path::rectangle(Point::new(x, y), cell_size);
-                    frame.fill(&cursor_rect, cursor_color);
-                }
-
-                // Draw text
-                if indexed.c != ' ' && indexed.c != '\t' {
-                    if content.grid.cursor.point == indexed.point
-                        && content.terminal_mode.contains(TermMode::APP_CURSOR)
-                    {
-                        fg = bg;
-                    }
-                    // Resolve font style (bold/italic) from cell flags
-                    let mut font = self.term.font.font_type;
-                    if indexed
-                        .cell
-                        .flags
-                        .intersects(cell::Flags::BOLD | cell::Flags::DIM_BOLD)
-                    {
-                        font.weight = FontWeight::Bold;
-                    }
-                    if indexed.cell.flags.contains(cell::Flags::ITALIC) {
-                        font.style = FontStyle::Italic;
-                    }
-                    let text = Text {
-                        content: indexed.cell.c.to_string(),
-                        position: Point::new(cell_center_x, cell_center_y),
-                        font,
-                        size: iced_core::Pixels(font_size),
-                        color: fg,
-                        align_x: Alignment::Center,
-                        align_y: Vertical::Center,
-                        shaping: Shaping::Advanced,
-                        line_height: LineHeight::Relative(font_scale_factor),
-                        ..Default::default()
-                    };
-                    frame.fill_text(text);
+                    frame.fill_text(self.cell_text(
+                        indexed.cell.c,
+                        Point::new(x, y),
+                        self.cell_font(indexed.cell.flags),
+                        fg,
+                    ));
                 }
             }
 
@@ -614,10 +643,85 @@ impl Widget<Event, Theme, iced::Renderer> for TerminalView<'_> {
                     bg_batch_rect.color,
                 );
             }
+
+            if let Some(range) = &content.selectable_range {
+                let rows = term_size.screen_lines() as i32;
+                let cols = term_size.columns();
+                let (first, last) = (
+                    range.start.line.0 + display_offset as i32,
+                    range.end.line.0 + display_offset as i32,
+                );
+                if last >= 0 && first < rows {
+                    let lines: Vec<(f32, f32)> = (first.max(0)..=last.min(rows - 1))
+                        .map(|row| {
+                            let start = if row == first { range.start.column.0 } else { 0 };
+                            let end = if row == last { range.end.column.0 + 1 } else { cols };
+                            (origin.x + start as f32 * cell_width, origin.x + end as f32 * cell_width)
+                        })
+                        .collect();
+                    let top = origin.y + first.max(0) as f32 * cell_height;
+                    for (top, lines) in selection_pieces(top, cell_height, &lines) {
+                        frame.fill(
+                            &selection_shape(top, cell_height, lines),
+                            self.term.theme.selection(),
+                        );
+                    }
+                }
+            }
         });
 
         use iced::advanced::graphics::geometry::Renderer as _;
         renderer.draw_geometry(geom);
+
+        // The cursor (`CursorLayout`): a block, 2-wide bar or 2-thick underline in the
+        // words' colour, its letter in the background's over a block; any shape a 1 line
+        // round the cell (hollow) while another part has the keys; as wide as its letter.
+        let row = cursor_point.line.0 + display_offset as i32;
+        if row < 0 || row >= term_size.screen_lines() as i32 {
+            return;
+        }
+        let mut frame = Frame::new(renderer, viewport.size());
+        let cell = &content.grid[cursor_point];
+        let x = origin.x + cursor_point.column.0 as f32 * cell_width;
+        let y = origin.y + row as f32 * cell_height;
+        let wide = if cell.flags.contains(cell::Flags::WIDE_CHAR) { 2.0 } else { 1.0 };
+        let (w, h) = (cell_width * wide, cell_height);
+        let ink = self.term.theme.get_color(ansi::Color::Named(NamedColor::Foreground));
+        let (mut fg, _) = self.cell_colours(cell);
+        let mut font = self.cell_font(cell.flags);
+        match content.cursor_shape {
+            CursorShape::Hidden => {},
+            CursorShape::Block if state.focus => {
+                frame.fill_rectangle(Point::new(x, y), Size::new(w, h), ink);
+                fg = Color {
+                    a: 1.0,
+                    ..self.term.theme.get_color(ansi::Color::Named(NamedColor::Background))
+                };
+                font = self.term.font.font_type;
+            },
+            CursorShape::Beam if state.focus => {
+                frame.fill_rectangle(Point::new(x, y), Size::new(2.0, h), ink)
+            },
+            CursorShape::Underline if state.focus => frame.fill_rectangle(
+                Point::new(x, y + h - 2.0),
+                Size::new(w, 2.0),
+                ink,
+            ),
+            _ => {
+                for (at, size) in [
+                    (Point::new(x, y), Size::new(w, 1.0)),
+                    (Point::new(x, y + h - 1.0), Size::new(w, 1.0)),
+                    (Point::new(x, y), Size::new(1.0, h)),
+                    (Point::new(x + w - 1.0, y), Size::new(1.0, h)),
+                ] {
+                    frame.fill_rectangle(at, size, ink);
+                }
+            },
+        }
+        if cell.c != ' ' && cell.c != '\t' {
+            frame.fill_text(self.cell_text(cell.c, Point::new(x, y), font, fg));
+        }
+        renderer.draw_geometry(frame.into_geometry());
     }
 
     fn update(
@@ -641,7 +745,7 @@ impl Widget<Event, Theme, iced::Renderer> for TerminalView<'_> {
             iced::Event::Mouse(mouse_event) if is_cursor_in_layout => self
                 .handle_mouse_event(
                     state,
-                    layout.position(),
+                    self.origin(layout.bounds()),
                     cursor.position().unwrap(),
                     mouse_event,
                 ),
@@ -1261,4 +1365,67 @@ mod tests {
             assert_eq!(state.scroll_pixels, 5.4000034);
         }
     }
+}
+
+/// Patched by Mortar & Pestle: Zed's `HighlightedRange::paint` split: a first line lying
+/// wholly right of the second's end is a shape of its own.
+fn selection_pieces(
+    top: f32,
+    height: f32,
+    lines: &[(f32, f32)],
+) -> Vec<(f32, &[(f32, f32)])> {
+    if lines.len() >= 2 && lines[0].0 > lines[1].1 {
+        vec![(top, &lines[..1]), (top + height, &lines[1..])]
+    } else {
+        vec![(top, lines)]
+    }
+}
+
+/// Patched by Mortar & Pestle: Zed's selection shape (`HighlightedRange`, its numbers, our
+/// own drawing): one outline round the picked lines, each `(left, right)` and a line
+/// tall from `top`, every corner rounded 0.15 of a line (Zed's `rounded_selection`), at
+/// most half the edges beside it.
+fn selection_shape(top: f32, height: f32, lines: &[(f32, f32)]) -> Path {
+    let y = |i: usize| top + i as f32 * height;
+    let mut points = Vec::with_capacity(lines.len() * 4);
+    for (i, &(_, right)) in lines.iter().enumerate() {
+        points.push(Point::new(right, y(i)));
+        points.push(Point::new(right, y(i + 1)));
+    }
+    for (i, &(left, _)) in lines.iter().enumerate().rev() {
+        points.push(Point::new(left, y(i + 1)));
+        points.push(Point::new(left, y(i)));
+    }
+    points.dedup();
+    let n = points.len();
+    let around = |v: &[Point], i: usize| {
+        let m = v.len();
+        (v[(i + m - 1) % m], v[i], v[(i + 1) % m])
+    };
+    // Only the true corners: a point on a straight edge goes.
+    let corners: Vec<Point> = (0..n)
+        .map(|i| around(&points, i))
+        .filter(|(p, c, q)| {
+            !((p.x == c.x && c.x == q.x) || (p.y == c.y && c.y == q.y))
+        })
+        .map(|(_, c, _)| c)
+        .collect();
+    let radius = 0.15 * height;
+    Path::new(|b| {
+        for i in 0..corners.len() {
+            let (p, c, q) = around(&corners, i);
+            let toward = |to: Point| {
+                let d = c.distance(to);
+                let k = if d > 0.0 { radius.min(d / 2.0) / d } else { 0.0 };
+                Point::new(c.x + (to.x - c.x) * k, c.y + (to.y - c.y) * k)
+            };
+            if i == 0 {
+                b.move_to(toward(p));
+            } else {
+                b.line_to(toward(p));
+            }
+            b.quadratic_curve_to(c, toward(q));
+        }
+        b.close();
+    })
 }
