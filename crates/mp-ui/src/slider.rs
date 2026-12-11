@@ -18,10 +18,13 @@ use iced::{Element, Event, Length, Point, Rectangle, Renderer, Size, Theme};
 
 use crate::colours::{Colours, apple};
 use crate::paint;
+use crate::style::apple::size;
 
-/// The slider's height, the knob's side (`Linear/.Enabled` 100 x 20, `Knob/Circle` 20).
-pub const TALL: f32 = 20.0;
-const KNOB: f32 = 20.0;
+/// The slider's height and its knob: the macOS 27 kit's Medium slider (Apple Look step 15:
+/// 24 tall, a 20 x 16 knob, round-ended; macOS 15's 20 and a round 20 before).
+pub const TALL: f32 = size::HEIGHT;
+const KNOB: f32 = size::SLIDER_KNOB_WIDE;
+const KNOB_TALL: f32 = size::SLIDER_KNOB_TALL;
 /// The track's height and corners (`Group / Track` 4, corner 2).
 const TRACK: f32 = 4.0;
 const TRACK_CORNER: f32 = 2.0;
@@ -69,7 +72,7 @@ fn pieces(b: Rectangle, value: f32) -> Pieces {
     let y = (b.center_y() - TRACK / 2.0).round();
     let track = Rectangle::new(Point::new(b.x, y), Size::new(b.width, TRACK));
     let played = (middle > b.x).then(|| Rectangle::new(Point::new(b.x, y), Size::new(middle - b.x, TRACK)));
-    let knob = Rectangle::new(Point::new(middle - KNOB / 2.0, (b.center_y() - KNOB / 2.0).round()), Size::new(KNOB, KNOB));
+    let knob = Rectangle::new(Point::new(middle - KNOB / 2.0, (b.center_y() - KNOB_TALL / 2.0).round()), Size::new(KNOB, KNOB_TALL));
     Pieces { track, played, knob }
 }
 
@@ -136,9 +139,9 @@ mod tests {
     fn the_knob_stays_inside_and_the_played_part_reaches_its_middle() {
         // The knob's middle runs 10..230; at a half it is at 120.
         let p = pieces(B, 0.5);
-        assert_eq!(p.knob, Rectangle::new(Point::new(110.0, 0.0), Size::new(KNOB, KNOB)));
-        assert_eq!(p.track, Rectangle::new(Point::new(0.0, 8.0), Size::new(240.0, TRACK)));
-        assert_eq!(p.played, Some(Rectangle::new(Point::new(0.0, 8.0), Size::new(120.0, TRACK))));
+        assert_eq!(p.knob, Rectangle::new(Point::new(110.0, (TALL - KNOB_TALL) / 2.0), Size::new(KNOB, KNOB_TALL)));
+        assert_eq!(p.track, Rectangle::new(Point::new(0.0, (TALL - TRACK) / 2.0), Size::new(240.0, TRACK)));
+        assert_eq!(p.played, Some(Rectangle::new(Point::new(0.0, (TALL - TRACK) / 2.0), Size::new(120.0, TRACK))));
         assert_eq!((pieces(B, 0.0).knob.x, pieces(B, 1.0).knob.x + KNOB), (0.0, 240.0));
         assert_eq!(value_at(B, -5.0), 0.0);
         assert_eq!(value_at(B, 120.0), 0.5);

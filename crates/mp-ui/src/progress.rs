@@ -17,8 +17,8 @@ use iced::{Element, Length, Rectangle, Renderer, Size, Theme};
 use crate::colours::{Colours, apple};
 use crate::paint;
 
-/// `bar`'s height: the kit's large bar.
-pub const THICK: f32 = 6.0;
+/// `bar`'s height: the macOS 27 kit's bar at Medium, 10 (Apple Look step 15; macOS 15's 6 before).
+pub const THICK: f32 = 10.0;
 
 /// A bar's faces with their corners: the whole track, the part done over its start, and
 /// the part not yet done (uncovered track: where words on the bar take the track's ink).

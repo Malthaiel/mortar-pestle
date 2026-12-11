@@ -334,8 +334,8 @@ impl GlyphCache {
             match image.content {
                 cosmic_text::SwashContent::Mask => {
                     let mut i = 0;
-
-                    // TODO: Blend alpha
+                    // M&P: the edge greys corrected (`edge`, below).
+                    let edge = edge::for_colour(r, g, b);
 
                     for _y in 0..image.placement.height {
                         for _x in 0..image.placement.width {
@@ -344,7 +344,7 @@ impl GlyphCache {
                                     b,
                                     g,
                                     r,
-                                    image.data[i],
+                                    edge[image.data[i] as usize],
                                 )
                                 .premultiply(),
                             );
@@ -403,6 +403,79 @@ impl GlyphCache {
             self.trim_count = 0;
         } else {
             self.trim_count += 1;
+        }
+    }
+}
+
+/// M&P: a letter's edge greys corrected as Skia corrects them (`SkMaskGamma`,
+/// `src/core/SkMaskGamma.cpp`, read 2026-12-11): its coverage mixed in linear light
+/// against the colour opposite the text's, then turned back into the plain mix the
+/// painter does. Skia's own defaults (`SkTypes.h`: the sRGB curve, contrast 0.5);
+/// on light text over dark they draw as Chromium's Mac setting (contrast has no
+/// effect there), which copies the Mac's own text. The plain mix drew light letters
+/// on dark thin and fuzzy at our screens' 92 and 109 dots an inch (his MacBook
+/// beside them, 2026-12-11). One table per grey level (Skia's 3 bits for grey
+/// letters), made once; the glyph cache keys on the colour, so each letter shape
+/// runs through it once, never per picture.
+mod edge {
+    use std::sync::OnceLock;
+
+    const CONTRAST: f32 = 0.5;
+    const LEVELS: usize = 8;
+
+    fn to_linear(v: f32) -> f32 {
+        if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+    }
+
+    fn from_linear(v: f32) -> f32 {
+        if v <= 0.003_130_8 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 }
+    }
+
+    /// Skia's `build_power_table` for text of grey `src` (0 to 1).
+    fn table(src: f32) -> [u8; 256] {
+        let dst = 1.0 - src;
+        let (lin_src, lin_dst) = (to_linear(src), to_linear(dst));
+        let contrast = CONTRAST * lin_dst;
+        std::array::from_fn(|i| {
+            let raw = i as f32 / 255.0;
+            let a = raw + (1.0 - raw) * contrast * raw;
+            let out = if (src - dst).abs() < 1.0 / 256.0 {
+                a
+            } else {
+                (from_linear(lin_src * a + (1.0 - a) * lin_dst) - dst) / (src - dst)
+            };
+            (out * 255.0).round().clamp(0.0, 255.0) as u8
+        })
+    }
+
+    /// Skia's `sk_t_scale255<3>`: a 3-bit level back to 0 to 255.
+    fn level_grey(level: usize) -> f32 {
+        let l = level as u32;
+        ((l << 5) | (l << 2) | (l >> 1)) as f32 / 255.0
+    }
+
+    /// The table for letters drawn in `r g b`: Skia's `SkComputeLuminance` grey, its top 3 bits.
+    pub(super) fn for_colour(r: u8, g: u8, b: u8) -> &'static [u8; 256] {
+        static TABLES: OnceLock<[[u8; 256]; LEVELS]> = OnceLock::new();
+        let tables = TABLES.get_or_init(|| std::array::from_fn(|l| table(level_grey(l))));
+        let grey = (u32::from(r) * 54 + u32::from(g) * 183 + u32::from(b) * 19) >> 8;
+        &tables[(grey >> 5) as usize]
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn edges_keep_their_ends_and_order_and_lean_the_right_way() {
+            for level in 0..LEVELS {
+                let t = table(level_grey(level));
+                assert_eq!((t[0], t[255]), (0, 255), "level {level}");
+                assert!(t.windows(2).all(|w| w[0] <= w[1]), "level {level}: rising");
+            }
+            // Light letters on dark get fuller edges, dark letters on light thinner ones.
+            assert!(for_colour(255, 255, 255)[128] > 128);
+            assert!(for_colour(0, 0, 0)[128] < 128);
         }
     }
 }

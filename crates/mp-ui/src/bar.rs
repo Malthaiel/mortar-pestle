@@ -37,6 +37,7 @@ use crate::colours::{Colours, apple};
 use crate::icon::Pair;
 use crate::motion::{self, Tween};
 use crate::press::{self, Look, Width};
+use crate::style::apple::size;
 use crate::style::{CORNER_EXTRA_SMALL, CORNER_FULL, CORNER_SMALL, ICON, LABEL_LARGE, SPACE_25, SPACE_50, SPACE_100, SPACE_200, STRIP_PILL};
 
 /// A bar's thickness, every button's: `ContainerHeight`.
@@ -290,14 +291,16 @@ impl<'a, Message: Clone + 'a> From<Bar<'a, Message>> for Element<'a, Message> {
 /// No hover or press look (the kit has none); the pick sent on a release over the item
 /// pressed. Items keep their own widths (AppKit's fit), not the kit's equal ones: a long
 /// screen name would widen every item.
-const WELL: f32 = 22.0;
-const WELL_CORNER: f32 = 6.0;
+// The macOS 27 kit's Segmented Control at Medium (Apple Look step 15): the shared size list
+// (macOS 15's 22 / 6 / 8 / 12 before).
+const WELL: f32 = size::HEIGHT;
+const WELL_CORNER: f32 = size::RADIUS;
 const WELL_IN: f32 = 1.0;
-const SEGMENT_PAD: f32 = 8.0;
+const SEGMENT_PAD: f32 = size::SEGMENT_PAD;
 const SLIP_CORNER: f32 = 5.0;
-const SEPARATOR: f32 = 12.0;
-/// The separator's top in the well (the kit's 6, not centred).
-const SEPARATOR_TOP: f32 = 6.0;
+const SEPARATOR: f32 = size::SEGMENT_LINE;
+/// The separator's top in the well: centred (macOS 15's kit had it 6 down, not centred).
+const SEPARATOR_TOP: f32 = (WELL - SEPARATOR) / 2.0;
 
 struct Segments<'a, M> {
     /// Each item's words and message (none: greyed).

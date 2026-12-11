@@ -94,6 +94,40 @@ pub mod apple {
     pub const CAPTION_1_EMPHASIZED: Role = Role::new(10.0, 13.0, Weight::Medium, 0.12);
     pub const CAPTION_2: Role = Role::new(10.0, 13.0, Weight::Medium, 0.12);
     pub const CAPTION_2_EMPHASIZED: Role = Role::new(10.0, 13.0, Weight::Semibold, 0.12);
+    /// The macOS 27 kit's side list `Section Header` words: Bold 11 on 14 (`rail::title`).
+    pub const SECTION_HEADER: Role = Role::new(11.0, 14.0, Weight::Bold, 0.06);
+
+    /// Apple's shared size list (Apple Look step 15, his pick 2026-12-11): the kit's
+    /// variables every control reads by name (the Apple Sheet's "Sizes (the kit)"
+    /// table), at the Medium step, for every app. A part's own numbers (a row's height,
+    /// a box's corner) stay beside the part. Each `kit:` line names the variable:
+    /// `apple_sheet.py` fails its run when a number here differs from the sheet.
+    pub mod size {
+        /// kit: Global/Height
+        pub const HEIGHT: f32 = 24.0;
+        /// kit: Global/Radius
+        pub const RADIUS: f32 = 6.0;
+        /// kit: Button/Padding - Horizontal
+        pub const BUTTON_PAD: f32 = 16.0;
+        /// kit: Fields/Inset - Left
+        pub const FIELD_INSET: f32 = 8.0;
+        /// kit: Menu/Height
+        pub const MENU_HEIGHT: f32 = 24.0;
+        /// kit: Menu/Width - Symbol
+        pub const MENU_SYMBOL: f32 = 12.0;
+        /// kit: Segmented Control/Margins
+        pub const SEGMENT_PAD: f32 = 10.0;
+        /// kit: Segmented Control/Height - Separator
+        pub const SEGMENT_LINE: f32 = 14.0;
+        /// kit: Checkboxes/Width
+        pub const CHECK: f32 = 16.0;
+        /// kit: Checkboxes/Radius
+        pub const CHECK_RADIUS: f32 = 5.5;
+        /// kit: Slider/Knob - Non-ticked Slider/Width
+        pub const SLIDER_KNOB_WIDE: f32 = 20.0;
+        /// kit: Slider/Knob - Non-ticked Slider/Height
+        pub const SLIDER_KNOB_TALL: f32 = 16.0;
+    }
 
     #[cfg(test)]
     mod tests {
@@ -307,6 +341,6 @@ pub const SECTION_GAP: f32 = SPACE_150;
 /// 2026-12-09, over his even-gap rule: inside the strip's 28 panels the gap round a box's
 /// corner no longer runs even). Before: the panel's 28 less the gap from its edge
 /// (`drawer::PAD`), 12.
-pub const SECTION_CORNER: f32 = 6.0;
+pub const SECTION_CORNER: f32 = 12.0;
 /// A line round a box or a menu: Noctalia's `borderWidth`.
 pub const STROKE: f32 = 1.0;

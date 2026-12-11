@@ -19,9 +19,9 @@ use crate::paint::mix;
 use crate::press::{self, Look, Press};
 use crate::style::{HOVER, apple};
 
-/// Apple's side row's height (`Item with Icon/Default/Level 0`: 28; the Finder sheet's rows
-/// 28 apart, so touching).
-pub const ITEM: f32 = 28.0;
+/// Apple's side row's height (the macOS 27 kit's Sidebars `Item`, Size=Medium: 32, Apple Look
+/// step 15; macOS 15's 28 before).
+pub const ITEM: f32 = 32.0;
 /// Between two rows (Search's `SideBar.gap`, `Side.swift`): a list's `spacing`, a drag
 /// list's too, and above a list's last "New" row.
 pub const APART: f32 = 2.0;
@@ -30,18 +30,20 @@ pub const APART: f32 = 2.0;
 pub const SIDE_PAD: f32 = 10.0;
 /// The page card from the window's other edges (Search's `Metrics.cardGap`).
 pub const CARD_GAP: f32 = 8.0;
-/// The picture's box (the row's `Symbol`, 20 x 20), in from the row's start (6).
-pub const BOX: f32 = 20.0;
+/// The picture's box (the kit's `_Leading` Size=Medium symbol, 24 wide), in from the row's
+/// start (6, Search's).
+pub const BOX: f32 = 24.0;
 const LEAD: f32 = 6.0;
-/// The box's end (26) to the name (31).
-pub const GAP: f32 = 5.0;
+/// The box's end to the name (the `_Leading` row's gap, 4).
+pub const GAP: f32 = 4.0;
 /// The end piece's box (the `Number` badge, 18) to the row's end (77 + 18 of 100).
 const END: f32 = 5.0;
 /// The drawn picture: the symbol's own box is 15 tall (`Symbols/Active` `Tint`; Search's
 /// tab mark is 15 too).
 pub const PICTURE: u32 = 15;
-/// The patch's corners (`Platters/Selected + Unfocused`).
-pub const CORNER: f32 = 5.0;
+/// The patch's corners (the kit's `Selection`, 8; the toolbar's buttons and the menus'
+/// pointer bar borrow it).
+pub const CORNER: f32 = 8.0;
 /// Apple's greys are the text colour at a set strength over the ground (the sheet's Fills
 /// and Text): the pick's patch Fills Primary, the pointer's Fills Tertiary, faint words
 /// Text Tertiary.
@@ -73,25 +75,24 @@ pub fn label<'a>(words: impl text::IntoFragment<'a>, ink: Color) -> Text<'a> {
     text(words).size(apple::BODY.size).line_height(Pixels(apple::BODY.line)).font(apple::BODY.font()).color(ink).wrapping(text::Wrapping::None)
 }
 
-/// The section title's height and its words' top (`Section Title`: 32 tall, the words 13 down).
-const TITLE: f32 = 32.0;
-const TITLE_TOP: f32 = 13.0;
-/// The title layer's own opacity over Apple's secondary words (the kit's 74.9%).
-const TITLE_OPACITY: f32 = 0.749;
+/// The section title's height (the kit's `Section Header`, Size=Medium: 22, its words 14 on
+/// top and 8 under; macOS 15's 32 before).
+const TITLE: f32 = 22.0;
 
-/// The section title's grey (`title`'s words; a menu's group names too, `drop::header`).
+/// The section title's grey (`title`'s words; a menu's group names too, `drop::header`):
+/// Apple's secondary label (macOS 15's layer at 74.9% over it before).
 pub fn title_ink(c: &Colours) -> Color {
-    c.secondary_label().scale_alpha(TITLE_OPACITY)
+    c.secondary_label()
 }
 
 /// Apple's section title over a group of side rows (`Lists/Sidebar List/Section Title`,
-/// Apple Look step 5, his pick 2026-12-09: Finder's "Favorites"): Subheadline Emphasized
-/// in the secondary grey, its start in line with the rows' pictures (16 in = a row's 10 +
-/// `LEAD`).
+/// Apple Look step 5, his pick 2026-12-09: Finder's "Favorites"; macOS 27's at step 15):
+/// `apple::SECTION_HEADER` in the secondary grey, its start in line with the rows' pictures (16 in = a
+/// row's 10 + `LEAD`).
 pub fn title<'a, M: 'a>(words: impl text::IntoFragment<'a>, c: &Colours) -> Element<'a, M> {
-    let role = apple::SUBHEADLINE_EMPHASIZED;
+    let role = apple::SECTION_HEADER;
     let words = text(words).size(role.size).line_height(Pixels(role.line)).font(role.font()).color(title_ink(c)).wrapping(text::Wrapping::None);
-    container(words).padding(Padding { top: TITLE_TOP, left: LEAD, ..Padding::ZERO }).height(TITLE).into()
+    container(words).padding(Padding { left: LEAD, ..Padding::ZERO }).height(TITLE).into()
 }
 
 /// Apple's side row: `picture` in its box, then `name`, then `end` (a tab's speaker) at the

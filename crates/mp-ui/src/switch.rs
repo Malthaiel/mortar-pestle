@@ -25,6 +25,7 @@ use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Shadow, Si
 use crate::colours::{Colours, apple};
 use crate::icon::Pair;
 use crate::motion::{self, Tween};
+use crate::style::apple::size;
 
 /// The track (`Controls/Switch/On`: 26 x 15).
 pub fn size() -> Size {
@@ -100,10 +101,10 @@ impl Switch {
     }
 }
 
-/// The tick box's side (`CheckboxTokens.ContainerSize`).
-pub const TICK: f32 = 18.0;
-/// Its corners (`CheckboxTokens.ContainerShape`).
-const TICK_CORNER: f32 = 2.0;
+/// The tick box's side and corners: the macOS 27 kit's `Checkboxes/Width` and `Radius`
+/// (Apple Look step 15; Material's 18 and 2 before), its colours still Material's.
+pub const TICK: f32 = size::CHECK;
+const TICK_CORNER: f32 = size::CHECK_RADIUS;
 /// Its line while not ticked (`UnselectedOutlineWidth`).
 const TICK_LINE: f32 = 2.0;
 

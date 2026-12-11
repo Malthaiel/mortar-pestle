@@ -20,6 +20,7 @@ use iced::{Alignment, Color, Element, Length, Padding, Pixels, Point, Rectangle,
 
 use crate::REGULAR;
 use crate::colours::{Colours, apple};
+use crate::style::apple::size;
 use crate::style::{BODY_MEDIUM, CORNER_EXTRA_LARGE, CORNER_FULL, CORNER_SMALL, HEADLINE_SMALL, SCRIM, SPACE_50, SPACE_100, SPACE_150, SPACE_200, SPACE_300};
 use crate::{elevation, press};
 
@@ -34,11 +35,12 @@ pub const BARE_PAD: f32 = SPACE_150;
 /// A picture button's height (`press`; the calendar's details, Scribe's record row):
 /// Material's small button (`ButtonSmallTokens.ContainerHeight`).
 pub const BUTTON: f32 = 40.0;
-/// A choice: Apple's push button (`Controls/Push Button/As Button`): `PUSH` tall, corners
-/// `PUSH_CORNER`, its words Apple's Body `PUSH_IN` in from each end.
-pub const PUSH: f32 = 22.0;
-const PUSH_CORNER: f32 = 5.0;
-pub const PUSH_IN: f32 = 7.0;
+/// A choice: Apple's push button (the macOS 27 kit's `Buttons`, Apple Look step 15): `PUSH`
+/// tall, corners `PUSH_CORNER`, its words Apple's Body `PUSH_IN` in from each end, all the
+/// shared size list's (macOS 15's 22 / 5 / 7 before).
+pub const PUSH: f32 = size::HEIGHT;
+const PUSH_CORNER: f32 = size::RADIUS;
+pub const PUSH_IN: f32 = size::BUTTON_PAD;
 /// Under the headline, and between the words and what the box is about (`TitlePadding`).
 const PARTS_GAP: f32 = SPACE_200;
 /// Over the choices (`textPadding`, with a finger; 16 with a mouse).

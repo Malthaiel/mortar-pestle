@@ -143,6 +143,13 @@ codegen-units = 16
 # the mask to the layer first, as a text before it may have left its cut there.
 # KEEP: iced master has no tiny-skia painter folder to compare (2026-12-05).
 #
+# And a letter's edge greys are corrected as Skia corrects them (2026-12-11, ours,
+# text.rs `edge`, Apple Look step 15): each coverage byte goes through Skia's
+# `SkMaskGamma` table for the text's grey (sRGB curve, contrast 0.5, Skia's own
+# defaults) before the plain mix, made once per letter shape in the glyph cache.
+# The plain mix drew light letters on dark thin and fuzzy beside his MacBook's.
+# KEEP: 0.14's glyph cache mixes plainly (its own `TODO: Blend alpha`).
+#
 # And two pieces of our own, not fixes (2026-11-21, Caelestia Menus step 1 piece 4,
 # src/stretch.rs): `Renderer::with_stretch` draws the layers made inside it onto a
 # scratch picture, then onto the window through a 2 x 2 stretch about a centre,

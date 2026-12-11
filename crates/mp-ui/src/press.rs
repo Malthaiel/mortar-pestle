@@ -544,10 +544,12 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Picture<M> {
 /// Apple's quinary fill with a 1 line inside at 4% (`Row Position` `Background Style`),
 /// and a 1 line at 4% between rows (the rows' own edges, which overlap there; the kit's
 /// inset 2% separator on top is left out: plain drawing).
-pub const FORM_ROW: f32 = 36.0;
+/// macOS 27's `Form Row` is 42 with a 1 line of Labels/Quinary (5%) (Apple Look step 15;
+/// macOS 15's 36 and 4% before).
+pub const FORM_ROW: f32 = 42.0;
 const FORM_IN: f32 = 10.0;
 const FORM_CORNER: f32 = 6.0;
-const FORM_EDGE: f32 = 0.04;
+const FORM_EDGE: f32 = 0.05;
 /// Over and under what a row holds: a title over a subtitle (16 + 2 + 14) centred in 50.
 /// Apple's sits 10 over and 8 under; centred is 9 each.
 const FORM_PAD: f32 = 9.0;

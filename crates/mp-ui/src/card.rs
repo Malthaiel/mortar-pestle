@@ -38,6 +38,10 @@ use crate::colours::{Colours, apple};
 use crate::style::{CORNER_MEDIUM, SECTION_CORNER, SPACE_50, SPACE_100, SPACE_150, STROKE};
 
 /// `inside` (sized and padded by the caller) on the box.
+/// The macOS 27 kit's `Group Box`: Fills - Opaque/Quaternary at 50% opacity, corner 12, no
+/// line (Apple Look step 15, his pick 2026-12-11; macOS 15's 3% fill + 3% line, corner 6, before).
+const BOX_OPACITY: f32 = 0.5;
+
 pub fn section<'a, Message: 'a>(inside: Container<'a, Message>, c: &Colours) -> Container<'a, Message> {
     let (q, face) = quad(Rectangle::default(), 1.0, c);
     inside.style(move |_| container::Style { background: Some(face.into()), border: q.border, ..Default::default() })
@@ -46,15 +50,15 @@ pub fn section<'a, Message: 'a>(inside: Container<'a, Message>, c: &Colours) -> 
 /// The box at `bounds` as a painted quad and its face, both faded by `alpha`: for parts
 /// that paint by hand (the strip's pop-up notices, the bar menu's card).
 pub fn quad(bounds: Rectangle, alpha: f32, c: &Colours) -> (renderer::Quad, Color) {
-    let grey = c.grey(apple::FILL_QUATERNARY).scale_alpha(alpha);
-    (renderer::Quad { bounds, border: border::rounded(SECTION_CORNER).width(STROKE).color(grey), ..Default::default() }, grey)
+    let grey = c.grey(apple::FILL_QUATERNARY * BOX_OPACITY).scale_alpha(alpha);
+    (renderer::Quad { bounds, border: border::rounded(SECTION_CORNER), ..Default::default() }, grey)
 }
 
 /// The box's face as it shows on the frame (`surface`), solid: for a part that must match
 /// it exactly over the box (a fade over a list's ends, a text box's label gap). Only true
 /// for a box on the frame.
 pub fn seen(c: &Colours) -> Color {
-    crate::paint::mix(c.surface, c.on_surface, apple::FILL_QUATERNARY)
+    crate::paint::mix(c.surface, c.on_surface, apple::FILL_QUATERNARY * BOX_OPACITY)
 }
 
 /// A window's page card (Search's settings panel, Apple Look step 4, his OK 2026-12-09:

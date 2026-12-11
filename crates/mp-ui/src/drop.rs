@@ -9,8 +9,8 @@
 //! Medium (the kit's menu label), 10 in from its start; a picked row has Apple's tick 3 in
 //! and then every name in the menu starts 18 in (`Label + Checkmark`). Rows keep their
 //! pictures (his pick over Apple's words-only menus), in the side row's box before the
-//! name (`rail::BOX`, `rail::GAP`). The row under the pointer is Apple's accent bar
-//! (`primary`, corners 5, `rail::CORNER`) with its words and pictures `on_primary`, at
+//! name (`PICTURE_BOX`, `PICTURE_GAP`). The row under the pointer is Apple's accent bar
+//! (`primary`, corners 8, `rail::CORNER`) with its words and pictures `on_primary`, at
 //! once, as a Mac does; a row's keys (`Item::keys`) at its end in Apple's tertiary grey
 //! (the kit's `Right Accessory/Shortcut`, his pick to show them). A new section is a thin
 //! line (`Separator`: 9 tall, 1 line of the words at 10%, 7 in from the rows' sides); a
@@ -41,13 +41,20 @@ use crate::keycap;
 use crate::press::{self, Look};
 use crate::rail;
 use crate::scroll;
-use crate::style::apple::{BODY, SUBHEADLINE_EMPHASIZED};
+use crate::style::apple::{BODY, SUBHEADLINE_EMPHASIZED, size};
 use crate::words;
 
 pub use crate::icon::Pair;
 
-/// A row (`Menu/Menu Item/Enabled`: 194 x 22).
-const ROW: f32 = 22.0;
+/// A row (the macOS 27 kit's `Menu Items`: 24 tall, `Menu/Height`, Apple Look step 15;
+/// macOS 15's 22 before).
+const ROW: f32 = size::MENU_HEIGHT;
+/// A picture's box and its gap to the name: macOS 15's menu column (its side rows' 20 and
+/// 5), kept when those rows grew at step 15. shortcut: the 27 kit's menu column is 12 + 8
+/// (`Menu/Width - Symbol`) with its lead and tick places moved too; take them at the menus'
+/// own macOS 27 pass.
+const PICTURE_BOX: f32 = 20.0;
+const PICTURE_GAP: f32 = 5.0;
 /// The rows in from the card's sides and ends (the `Group` at 5, 5 in `Menu Backing`).
 const PAD: f32 = 5.0;
 /// The card's corners (`Menu Backing`).
@@ -251,7 +258,7 @@ fn lead(ticks: bool) -> f32 {
 
 /// A row's room besides its name: its start, its picture, its end picture and keys, its end.
 fn around<M>(line: &Line<'_, M>, ticks: bool) -> f32 {
-    let picture = if line.icon.is_some() { rail::BOX + rail::GAP } else { 0.0 };
+    let picture = if line.icon.is_some() { PICTURE_BOX + PICTURE_GAP } else { 0.0 };
     let after = if line.after.is_some() { KEYS_GAP + rail::PICTURE as f32 } else { 0.0 };
     let keys = line.keys.as_deref().map_or(0.0, |k| KEYS_GAP + name_width(k));
     lead(ticks) + picture + after + keys + TRAIL
@@ -266,7 +273,7 @@ pub fn width<M>(items: &[Item<'_, M>]) -> f32 {
         .map(|item| match item {
             Item::Row(r) | Item::Greyed(r) => around(&Line::<()> { icon: Some(Picture::Drawn(r.icon.clone())), label: "", after: r.after.clone(), keys: None, picked: false, pick: None }, ticks) + name_width(r.label),
             Item::Keyed(r, k) => around(&Line::<()> { icon: Some(Picture::Drawn(r.icon.clone())), label: "", after: r.after.clone(), keys: Some(k.join(keycap::JOIN)), picked: false, pick: None }, ticks) + name_width(r.label),
-            Item::Letter(r) => lead(ticks) + rail::BOX + rail::GAP + name_width(r.label) + TRAIL,
+            Item::Letter(r) => lead(ticks) + PICTURE_BOX + PICTURE_GAP + name_width(r.label) + TRAIL,
             Item::Plain(p) => lead(ticks) + name_width(p.label) + TRAIL,
             Item::Header(h) => lead(ticks) + words::width_in(h, SUBHEADLINE_EMPHASIZED.size, SUBHEADLINE_EMPHASIZED.font()) + TRAIL,
             Item::Section => 0.0,
@@ -446,7 +453,7 @@ fn row<'a, M: Clone + 'a>(line: Line<'a, M>, ticks: bool, check: Option<&Pair>, 
                 Picture::Drawn(p) => image(p.tinted(size, ink)).width(size as f32).height(size as f32).into(),
                 Picture::Letter(l, font) => label(l.to_string()).font(font).size(size as f32).line_height(Pixels(size as f32)).color(ink).wrapping(label::Wrapping::None).into(),
             };
-            iced::widget::row![container(drawn).center(rail::BOX), space().width(rail::GAP)].into()
+            iced::widget::row![container(drawn).center(PICTURE_BOX), space().width(PICTURE_GAP)].into()
         });
         let words = label(name.clone()).size(BODY.size).font(NAME).line_height(Pixels(BODY.line)).color(ink).wrapping(label::Wrapping::None);
         let mut across = Across::new().push(start).push(picture).push(words).push(space::horizontal()).align_y(Alignment::Center).height(ROW).padding(Padding { right: TRAIL, ..Padding::ZERO });

@@ -21,20 +21,22 @@ use crate::field;
 use crate::icon::Pair;
 use crate::pic;
 use crate::press;
+use crate::style::apple::size;
 use crate::style::{SPACE_25, apple as text_style};
 
-/// The field's height and corners (`Group / base` 28, corner 6).
-pub const TALL: f32 = 28.0;
-const CORNER: f32 = 6.0;
-/// The glass's box and where it starts (`Symbol` 20 wide at 7), where the words start
-/// (`Search Label` at 33): the picture sits in the middle of its box.
-const GLASS_AT: f32 = 7.0;
-const GLASS_BOX: f32 = 20.0;
-const WORDS_AT: f32 = 33.0;
+/// The field's height and corners: the macOS 27 kit's `Search Field` (Apple Look step 15),
+/// the shared size list's (macOS 15's toolbar field 28 / 6 before).
+pub const TALL: f32 = size::HEIGHT;
+const CORNER: f32 = size::RADIUS;
+/// The glass's box and where it starts (`Magnifying Glass` 16 wide at the field's 8 in),
+/// where the words start (`Search` at 26, 2 after the glass).
+const GLASS_AT: f32 = size::FIELD_INSET;
+const GLASS_BOX: f32 = PICTURE as f32;
+const WORDS_AT: f32 = 26.0;
 /// The glass and the clear button: the kit's symbols are 16 tall.
 pub const PICTURE: u32 = 16;
-/// The clear button's room from the end (`Clear Button` at 187 in 206, 16 wide).
-const CLEAR_IN: f32 = 3.0;
+/// The clear button's room from the end (`Clear`, 16 wide, the field's 8 in).
+const CLEAR_IN: f32 = size::FIELD_INSET;
 /// The glass's ink, #4D4D4D (Apple's vibrant label over white): black at this strength.
 const GLASS_INK: f32 = 1.0 - 0x4D as f32 / 255.0;
 /// The clear button's ink, #E6E6E6 (Apple's vibrant secondary fill): black at this strength.
