@@ -230,6 +230,11 @@ codegen-units = 16
 # (`text_input::CURSOR_WIDTH`, Compose's `DefaultCursorThickness`; iced's is 1), so the
 # fields draw Material's `primary` caret (`mp_ui::field`). KEEP: iced master still
 # draws a 1-wide cursor in `style.value` (widget/src/text_input.rs at 280cd8f, 2026-12-01).
+# iced_term (2026-12-11, M&P Terminal step 1): its Cargo.toml takes iced with iced's
+#   default features, which would bring wgpu, x11 and theme detection into every app built
+#   with it (one workspace build unifies features), and tokio "full" where it uses only
+#   tokio::sync. Ours: iced without defaults (the app names its own) and tokio "sync".
+#   KEEP until the maker's release sets `default-features = false` on iced.
 [patch.crates-io]
 softbuffer = { path = "patches/softbuffer" }
 iced_tiny_skia = { path = "patches/iced_tiny_skia" }
@@ -239,3 +244,4 @@ iced_core = { path = "patches/iced_core" }
 iced_graphics = { path = "patches/iced_graphics" }
 cosmic-text = { path = "patches/cosmic-text" }
 iced_widget = { path = "patches/iced_widget" }
+iced_term = { path = "patches/iced_term" }

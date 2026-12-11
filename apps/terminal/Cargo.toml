@@ -1,0 +1,20 @@
+[package]
+name = "mp-terminal"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+# M&P Terminal (M&P Terminal plan): our own terminal, one window of tabs, started on
+# demand. The File Explorer's iced features plus `canvas`, which iced_term draws with.
+[dependencies]
+mp-ui = { path = "../../crates/mp-ui" }
+iced = { workspace = true, features = ["tiny-skia", "wayland", "thread-pool", "crisp", "advanced", "canvas"] }
+# The terminal itself: alacritty's engine (`alacritty_terminal`, Zed's too) in an iced
+# widget, the one new part his plan approved (2026-12-11). Our copy in patches/iced_term
+# keeps iced's default features (wgpu, x11) out of every app's build.
+iced_term = "0.8.0"
+
+[lints]
+workspace = true

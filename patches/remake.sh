@@ -9,7 +9,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 extras='Cargo.toml.orig .cargo_vcs_info.json .cargo-ok Cargo.lock .cargo .github .gitignore CHANGELOG.md examples benches tests'
 # What a release ships that no build reads, left out of its copy too (cosmic-text's
 # test fonts, sample texts, screenshots and its makers' scripts).
-unused() { case $1 in cosmic-text) echo 'fonts sample screenshots deny.toml ci.sh editor.sh editor-test.sh multiview.sh redoxer.sh rich-text.sh terminal.sh test.sh' ;; esac; }
+unused() { case $1 in cosmic-text) echo 'fonts sample screenshots deny.toml ci.sh editor.sh editor-test.sh multiview.sh redoxer.sh rich-text.sh terminal.sh test.sh' ;; iced_term) echo 'docs clippy.toml rustfmt.toml' ;; esac; }
 original() { ls -d "$HOME"/.cargo/registry/src/*/"$1-$2" 2>/dev/null | head -1; }
 # Without the release in the registry, --diff would write an empty diff over ours.
 if [ "$1" = --diff ]; then name=$2 version=$3; else name=$1 version=$2; fi
