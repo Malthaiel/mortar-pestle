@@ -425,7 +425,7 @@ fn add(app: String, replaces: u32, app_icon: String, summary: String, body: Stri
     let time = match timeout {
         0 => None,
         t if t > 0 => Some(Duration::from_millis(t as u64)),
-        _ if crate::niri::fullscreen() => Some(FULLSCREEN_TIME),
+        _ if crate::niri::fullscreen(None) => Some(FULLSCREEN_TIME),
         _ => Some(TIME),
     };
     let notice = Notice {

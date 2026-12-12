@@ -68,11 +68,12 @@ fn app(id: String, file: PathBuf, keys: &HashMap<&str, &str>, icons: &Icons, sid
     Some(App { id, name: entry.name, about, command, picture })
 }
 
-/// Each window program's `Categories` (`System;TerminalEmulator;`), by its niri `app_id`,
+/// Each window program's `Categories` (`System;TerminalEmulator;`) and `Name` (the bar's
+/// name item), by its niri `app_id`,
 /// found as Caelestia finds it (Quickshell's `heuristicLookup`): the entry named
 /// `<app_id>.desktop`, then that name in any case, then one whose `StartupWMClass` is
 /// the `app_id`, then that in any case; "" when none. One read for them all.
-pub fn categories(ids: &[&str]) -> Vec<(String, String)> {
+pub fn categories(ids: &[&str]) -> Vec<(String, String, String)> {
     let files = read_entries();
     let entries: Vec<(&str, HashMap<&str, &str>)> = files.iter().map(|(id, _, text)| (id.strip_suffix(".desktop").unwrap_or(id), desktop::group(text, "Desktop Entry"))).collect();
     let find = |app_id: &str| {
@@ -87,9 +88,15 @@ pub fn categories(ids: &[&str]) -> Vec<(String, String)> {
             }
         };
         let found = entries.iter().filter_map(|(stem, keys)| Some((rank(stem, keys)?, keys))).min_by_key(|f| f.0);
-        found.and_then(|(_, keys)| keys.get("Categories")).map(|c| desktop::unescape(c)).unwrap_or_default()
+        let get = |key| found.and_then(|(_, keys)| keys.get(key)).map(|c| desktop::unescape(c)).unwrap_or_default();
+        (get("Categories"), get("Name"))
     };
-    ids.iter().map(|&id| (id.to_string(), if id.is_empty() { String::new() } else { find(id) })).collect()
+    ids.iter()
+        .map(|&id| {
+            let (categories, name) = if id.is_empty() { Default::default() } else { find(id) };
+            (id.to_string(), categories, name)
+        })
+        .collect()
 }
 
 /// `TryExec`: a path, or a name found on `$PATH`.

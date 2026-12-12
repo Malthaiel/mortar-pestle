@@ -17,6 +17,7 @@ pub struct Window {
     pub id: u64,
     pub workspace: Option<u64>,
     pub app_id: String,
+    pub floating: bool,
 }
 
 /// A workspace as niri reports it.
@@ -26,6 +27,8 @@ pub struct Workspace {
     pub idx: u64,
     pub output: String,
     pub active: bool,
+    /// niri's focused workspace (one on all screens).
+    pub focused: bool,
 }
 
 /// niri's windows (in opening order: niri's ids only grow) and workspaces.
@@ -33,10 +36,16 @@ pub struct Workspace {
 pub struct Desktop {
     pub windows: Vec<Window>,
     pub workspaces: Vec<Workspace>,
+    /// The front window, a Mac's front app (the bar's name item, Apple Look step 19):
+    /// niri's focused window, kept while a surface of ours holds the keys. niri reports no
+    /// window focused then (`niri.rs` `update_keyboard_focus`: a layer surface's focus
+    /// unfocuses the window), and the name would go the moment its own menu opened; it
+    /// goes once the window closes or its workspace loses the focus.
+    pub focused: Option<u64>,
 }
 
 /// The latest `Desktop`, kept by the reader thread; the strip reads it when it draws.
-pub static DESKTOP: Mutex<Desktop> = Mutex::new(Desktop { windows: Vec::new(), workspaces: Vec::new() });
+pub static DESKTOP: Mutex<Desktop> = Mutex::new(Desktop { windows: Vec::new(), workspaces: Vec::new(), focused: None });
 
 pub fn desktop() -> Desktop {
     DESKTOP.lock().unwrap().clone()
@@ -71,11 +80,17 @@ pub fn events() -> Subscription<()> {
 }
 
 fn window(w: &Value) -> Window {
-    Window { id: w["id"].as_u64().unwrap_or(0), workspace: w["workspace_id"].as_u64(), app_id: w["app_id"].as_str().unwrap_or("").into() }
+    Window { id: w["id"].as_u64().unwrap_or(0), workspace: w["workspace_id"].as_u64(), app_id: w["app_id"].as_str().unwrap_or("").into(), floating: w["is_floating"].as_bool().unwrap_or(false) }
 }
 
 fn workspace(w: &Value) -> Workspace {
-    Workspace { id: w["id"].as_u64().unwrap_or(0), idx: w["idx"].as_u64().unwrap_or(0), output: w["output"].as_str().unwrap_or("").into(), active: w["is_active"].as_bool().unwrap_or(false) }
+    Workspace {
+        id: w["id"].as_u64().unwrap_or(0),
+        idx: w["idx"].as_u64().unwrap_or(0),
+        output: w["output"].as_str().unwrap_or("").into(),
+        active: w["is_active"].as_bool().unwrap_or(false),
+        focused: w["is_focused"].as_bool().unwrap_or(false),
+    }
 }
 
 /// Folds one event in; events the strip doesn't use are skipped, so a newer
@@ -95,12 +110,24 @@ fn apply(d: &mut Desktop, event: &Value) {
                     w.active = Some(w.id) == id;
                 }
             }
+            if e["focused"].as_bool() == Some(true) {
+                for w in &mut d.workspaces {
+                    w.focused = Some(w.id) == id;
+                }
+            }
         }
         "WindowsChanged" => {
-            d.windows = list(&e["windows"]).iter().map(window).collect();
+            let windows = list(&e["windows"]);
+            if let Some(w) = windows.iter().find(|w| w["is_focused"].as_bool() == Some(true)) {
+                d.focused = w["id"].as_u64();
+            }
+            d.windows = windows.iter().map(window).collect();
             d.windows.sort_by_key(|w| w.id);
         }
         "WindowOpenedOrChanged" => {
+            if e["window"]["is_focused"].as_bool() == Some(true) {
+                d.focused = e["window"]["id"].as_u64();
+            }
             let w = window(&e["window"]);
             match d.windows.binary_search_by_key(&w.id, |o| o.id) {
                 Ok(i) => d.windows[i] = w,
@@ -108,18 +135,30 @@ fn apply(d: &mut Desktop, event: &Value) {
             }
         }
         "WindowClosed" => d.windows.retain(|w| Some(w.id) != e["id"].as_u64()),
+        // `None` (a layer surface took the keys, or no window to focus) keeps the front
+        // window till the check below lets it go.
+        "WindowFocusChanged" => {
+            if let Some(id) = e["id"].as_u64() {
+                d.focused = Some(id);
+            }
+        }
         _ => {}
+    }
+    let front = d.focused.and_then(|id| d.windows.iter().find(|w| w.id == id)).and_then(|w| w.workspace);
+    if !front.is_some_and(|ws| d.workspaces.iter().any(|w| w.id == ws && w.focused)) {
+        d.focused = None;
     }
 }
 
 /// Whether a screen's current workspace shows a full-screen window (Caelestia's
 /// `Notifs.hasFullscreen`, a notice's shorter time). niri 26.04 reports no
 /// full-screen flag, so: a window exactly its screen's size. Asked on demand, on the
-/// caller's thread (two requests on a connection of their own).
-pub fn fullscreen() -> bool {
+/// caller's thread (two requests on a connection of their own). `window`: only that one
+/// (the bar's window menu, Enter / Exit Full Screen).
+pub fn fullscreen(window: Option<u64>) -> bool {
     let (Some(outputs), Some(windows)) = (ask("Outputs"), ask("Windows")) else { return false };
     let d = desktop();
-    windows.as_array().into_iter().flatten().any(|w| {
+    windows.as_array().into_iter().flatten().filter(|w| window.is_none_or(|id| w["id"].as_u64() == Some(id))).any(|w| {
         let Some(ws) = d.workspaces.iter().find(|ws| ws.active && Some(ws.id) == w["workspace_id"].as_u64()) else { return false };
         let (screen, size) = (&outputs[&ws.output]["logical"], &w["layout"]["window_size"]);
         size[0].as_u64().is_some_and(|x| Some(x) == screen["width"].as_u64()) && size[1].as_u64().is_some_and(|y| Some(y) == screen["height"].as_u64())
@@ -241,5 +280,26 @@ mod tests {
         apply(&mut d, &json!({ "WindowClosed": { "id": 2 } }));
         apply(&mut d, &json!({ "SomethingNewer": { "id": 2 } }));
         assert_eq!(d.windows.iter().map(|w| w.id).collect::<Vec<_>>(), [3, 4]);
+    }
+
+    /// The front window stays while a surface of ours holds the keys (niri: no window
+    /// focused), goes with its workspace's focus or its closing.
+    #[test]
+    fn the_front_window_outlasts_our_own_keys() {
+        let mut d = Desktop::default();
+        apply(&mut d, &json!({ "WorkspacesChanged": { "workspaces": [{ "id": 5, "idx": 1, "output": "DP-1", "is_active": true, "is_focused": true }, { "id": 6, "idx": 2, "output": "DP-1", "is_active": false, "is_focused": false }] } }));
+        apply(&mut d, &json!({ "WindowsChanged": { "windows": [{ "id": 2, "workspace_id": 5, "is_focused": false }, { "id": 3, "workspace_id": 5, "is_focused": true, "is_floating": true }] } }));
+        assert_eq!(d.focused, Some(3));
+        assert!(d.windows[1].floating);
+        apply(&mut d, &json!({ "WindowFocusChanged": { "id": 2 } }));
+        apply(&mut d, &json!({ "WindowFocusChanged": { "id": null } }));
+        assert_eq!(d.focused, Some(2));
+        // To the empty workspace: nothing in front.
+        apply(&mut d, &json!({ "WorkspaceActivated": { "id": 6, "focused": true } }));
+        assert_eq!(d.focused, None);
+        apply(&mut d, &json!({ "WorkspaceActivated": { "id": 5, "focused": true } }));
+        apply(&mut d, &json!({ "WindowFocusChanged": { "id": 3 } }));
+        apply(&mut d, &json!({ "WindowClosed": { "id": 3 } }));
+        assert_eq!(d.focused, None);
     }
 }

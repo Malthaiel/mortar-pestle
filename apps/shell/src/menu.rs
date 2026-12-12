@@ -55,6 +55,37 @@ pub trait Body {
     fn wake(&self, _state: &Self::State, _now: Instant) -> Option<Instant> {
         None
     }
+    /// Drawn by someone else: the sheet paints no card or box for it (`Bare`).
+    fn bare(&self) -> bool {
+        false
+    }
+}
+
+/// A page of a size only, its card and rows `mp_ui::drop::layer`'s on the sheet's top
+/// layer (`Popout::over`): the bar's window menu (Apple Look step 19), `drop`'s real rows
+/// in a bar menu's place, the size the card `drop` paints less the sheet's inset, so the
+/// sheet's room, hit region and click-off match it.
+pub struct Bare(pub Size);
+
+impl Body for Bare {
+    type State = ();
+    fn state(&self) {}
+    fn size(&self, _: &mut ()) -> Size {
+        self.0
+    }
+    fn update(&self, _: &mut (), _: &Event, _: Option<Point>, _: Instant) -> Reply {
+        Reply::None
+    }
+    fn draw(&self, _: &(), _: &mut Renderer, _: Rectangle, _: f32, _: Instant) {}
+    fn moving(&self, _: &(), _: Instant) -> bool {
+        false
+    }
+    fn clickable(&self, _: &()) -> bool {
+        false
+    }
+    fn bare(&self) -> bool {
+        true
+    }
 }
 
 /// What a body did with an event.
@@ -82,6 +113,7 @@ pub trait Page {
     fn clickable(&self, state: &dyn Any) -> bool;
     fn busy(&self, state: &dyn Any) -> bool;
     fn wake(&self, state: &dyn Any, now: Instant) -> Option<Instant>;
+    fn bare(&self) -> bool;
 }
 
 impl<B: Body> Page for B {
@@ -111,6 +143,9 @@ impl<B: Body> Page for B {
     }
     fn wake(&self, s: &dyn Any, now: Instant) -> Option<Instant> {
         Body::wake(self, s.downcast_ref().unwrap(), now)
+    }
+    fn bare(&self) -> bool {
+        Body::bare(self)
     }
 }
 

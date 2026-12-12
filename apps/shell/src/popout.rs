@@ -165,7 +165,7 @@ impl<'a, Message: 'a> Popout<'a, Message> {
 /// left edge on its button's, pushed back in at the room's edge less `BAR_GAP` (his pick
 /// 7; the side panel's right edge, so a right-side menu lines up with it), `BAR_GAP` under
 /// the bar, level with the windows' tops (pick 5). Whole dots.
-fn menu_card(frame: &Frame, left: f32, size: Size) -> Rectangle {
+pub(crate) fn menu_card(frame: &Frame, left: f32, size: Size) -> Rectangle {
     let room = frame.room;
     let most = room.x + room.width - style::BAR_GAP - size.width;
     Rectangle { x: left.min(most).max(room.x + style::BAR_GAP).round(), y: room.y + style::BAR_GAP, width: size.width, height: size.height }
@@ -677,8 +677,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Popout<'_, Message> {
             let rest = child.bounds();
             renderer.with_sheet(TOOLS, rest, placed(rest, l.shown + o, Vector::new(0.0, l.slide)), |r| self.tools_view.as_widget().draw(&tree.children[1], r, theme, style, child, cursor, &rest));
         }
-        // The menu: its card, its box, its page, at rest.
-        if let Some((card, page)) = s.card {
+        // The menu: its card, its box, its page, at rest (a bare page's are on `over`).
+        if let Some((card, page)) = s.card.filter(|&(_, page)| !self.pages[page].1.bare()) {
             let rest = card_room(card) + o;
             if let Some(shown) = rest.intersection(&all) {
                 let card = card + o;

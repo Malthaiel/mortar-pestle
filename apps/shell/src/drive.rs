@@ -23,8 +23,6 @@ const PACE: Duration = Duration::from_millis(1200);
 enum Step {
     Clock,
     Power,
-    Sound,
-    Bell,
     ClockAgain,
     MenuShut,
     Music,
@@ -32,8 +30,8 @@ enum Step {
     Right,
     RightTab,
     RightTabBack,
-    SoundOverRight,
-    SoundOverRightOff,
+    ClockOverRight,
+    ClockOverRightOff,
     RightShut,
     Camera,
     CameraShut,
@@ -51,11 +49,9 @@ enum Step {
 
 use Step::*;
 
-const STEPS: [Step; 26] = [
+const STEPS: [Step; 24] = [
     Clock,
     Power,
-    Sound,
-    Bell,
     ClockAgain,
     MenuShut,
     Music,
@@ -63,8 +59,8 @@ const STEPS: [Step; 26] = [
     Right,
     RightTab,
     RightTabBack,
-    SoundOverRight,
-    SoundOverRightOff,
+    ClockOverRight,
+    ClockOverRightOff,
     RightShut,
     Camera,
     CameraShut,
@@ -116,11 +112,9 @@ impl Shell {
         // to the day it was opened from).
         let page = self.calendar.as_ref().and_then(|p| (0..60).flat_map(|n| [n, -n]).map(|n| calendar::plus(p.picked, n)).find_map(|day| self.calendar_file.on(day).first().map(|i| Message::Cal(calendar::Act::Open(i.at, day)))));
         let messages = match step {
-            Clock | ClockAgain => return self.drive_menu(strip, Some(Pop::Clock)),
+            Clock | ClockAgain | ClockOverRight => return self.drive_menu(strip, Some(Pop::Clock)),
             Power => return self.drive_menu(strip, Some(Pop::Power)),
-            Sound | SoundOverRight => return self.drive_menu(strip, Some(Pop::Sound)),
-            Bell => return self.drive_menu(strip, Some(Pop::Bell)),
-            MenuShut | SoundOverRightOff => return self.drive_menu(strip, None),
+            MenuShut | ClockOverRightOff => return self.drive_menu(strip, None),
             Music | MusicShut => vec![Message::MusicPress(strip)],
             Right => vec![Message::Zone(side, true)],
             RightTab | RightTabBack => tab.into_iter().collect(),

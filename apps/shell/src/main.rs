@@ -1,14 +1,13 @@
 //! mp-shell: the desktop's always-on parts (M&P Shell plan,
 //! `Knowledge/Mortar & Pestle/Plans/M&P Shell.md`). So far: a bar across the top of
 //! every screen as a Mac's menu bar (Apple Look step 13, 2026-12-09: 24 tall, no boxes)
-//! holding, left, the workspaces, a cell each (`workspaces.rs`); right, the shortcuts
-//! button (niri's own list), the weather, Settings' cog, the bell (its notices list),
-//! network, Bluetooth, the speaker, power and the date and time (the Dashboard /
-//! Performance page buttons are off the bar till he brings them back). A click on the
-//! empty bar as wide as the music box slides the music box down; a click on the clock,
-//! power, Bluetooth, the speaker or the bell opens its menu card under it (`popout.rs`:
-//! a month calendar, the power buttons, the Bluetooth box, the sound box; Apple Look step
-//! 11), shut by a click off it or Esc. The tools grow up out of the frame's bottom-right
+//! holding, left, CachyOS's logo and the workspaces, a cell each (`workspaces.rs`);
+//! right, only what a Mac's bar shows (Apple Look step 19, his pick 2026-12-11): the
+//! weather, the wifi (none on a cable) and the date and time (the Dashboard / Performance page buttons are
+//! off the bar till he brings them back). A click on the empty bar as wide as the music
+//! box slides the music box down; a click on the logo or the clock opens its menu card
+//! under it (`popout.rs`: the power buttons, a month calendar; Apple Look step 11), shut
+//! by a click off it or Esc. The tools grow up out of the frame's bottom-right
 //! corner on the same sheet (Right Panel Split step 2).
 //! niri's Mod+D opens the Start menu (`start.rs`) at the bottom of the mouse's screen;
 //! Mod+Shift+D opens the top drawer on Music, its three panels side by side (Dashboard,
@@ -16,10 +15,15 @@
 //! content yet. The tools record, save the instant replay's clip
 //! and take screenshots (`recorder.rs`, `capture.rs`). CPU drawing; nothing runs on a timer except the clock, once a minute
 //! (it also asks the weather every 30 minutes, `weather.rs`), the wifi's signal read every 6 s while it is joined (`net.rs`), a recording's clock
-//! once a second while one runs (`capture.rs`), and motion while it moves; niri's, the
-//! sound server's, BlueZ's and the kernel's link events wake it.
+//! once a second while one runs (`capture.rs`), and motion while it moves; niri's and the
+//! kernel's link events wake it.
 
 mod apps;
+// The sound box and its reader left the bar with the speaker (Apple Look step 19, his
+// pick 2026-12-11: only what a Mac's bar shows); kept for the Control Center, as
+// Bluetooth is. `audio::WIDTH` and `audio::WHEEL` are still read (menu widths, the music
+// box's wheel).
+#[allow(dead_code, reason = "kept for the Control Center to come")]
 mod audio;
 // Bluetooth left the bar (Apple Look step 19, his pick 2026-12-11: Apple's font has no
 // Bluetooth symbol; a Mac keeps it in Control Center): its reader and box are kept for
@@ -50,6 +54,7 @@ mod right;
 use mp_ui::shapes;
 mod share;
 mod side;
+#[allow(dead_code, reason = "kept for the Control Center to come")]
 mod sound;
 mod start;
 mod weather;
@@ -99,14 +104,16 @@ fn power_pictures() -> [&'static [u8]; 4] {
     [pic!("bx-lock-keyhole"), pic!("bx-moon-stars"), pic!("bx-refresh-cw"), pic!("bx-power")]
 }
 
-/// The network's Apple symbol, as Noctalia's `network_display.cpp` picks it: a cable in,
-/// no network, else the wifi. One wifi for every signal band: Apple's font holds one
-/// wifi glyph (a Mac greys its weaker arcs, which one ink can't draw; Apple Look step 19).
-fn network(n: net::Net) -> char {
+/// The network's Apple symbol, as Noctalia's `network_display.cpp` picks it, less the
+/// cable's: none for a cable in (a Mac's bar shows none; Apple's cable symbol drew as a
+/// drive, his pick 2026-12-11), no network, else the wifi. One wifi for every signal band:
+/// Apple's font holds one wifi glyph (a Mac greys its weaker arcs, which one ink can't
+/// draw; Apple Look step 19).
+fn network(n: net::Net) -> Option<char> {
     match n {
-        net::Net::Cable => symbol::WIRED,
-        net::Net::Off => symbol::WIFI_SLASH,
-        net::Net::Wifi(_) => symbol::WIFI,
+        net::Net::Cable => None,
+        net::Net::Off => Some(symbol::WIFI_SLASH),
+        net::Net::Wifi(_) => Some(symbol::WIFI),
     }
 }
 
@@ -119,9 +126,6 @@ fn speaker_pictures() -> [&'static [u8]; 3] {
 /// The weather's sky, in `weather::Sky`'s order: the Apple symbol nearest each of
 /// Noctalia's weather glyphs (a cloudy night `cloud.moon.fill`).
 const SKY: [char; 9] = [symbol::SUN, symbol::MOON, symbol::CLOUD_SUN, symbol::CLOUD_MOON, symbol::CLOUD, symbol::FOG, symbol::RAIN, symbol::SNOW, symbol::BOLT];
-
-/// The speaker's Apple symbol in `speaker_pictures`' order (the music box keeps those).
-const SPEAKER: [char; 3] = [symbol::SPEAKER_SLASH, symbol::SPEAKER_WAVE_1, symbol::SPEAKER_WAVE_3];
 
 /// Which `speaker_pictures` picture a volume (1.0 = 100%) shows.
 fn speaker(volume: f64, muted: bool) -> usize {
@@ -206,8 +210,12 @@ struct Shell {
     /// Bar menus' click catchers to close (`pop_shut`; `update` closes them).
     ungrab: Vec<Id>,
     /// Each open program's picture on the bar's workspaces, by its niri `app_id`: where
-    /// it sits in `Pictures::programs` (`category.rs`), found once while it is open.
-    programs: HashMap<String, usize>,
+    /// it sits in `Pictures::programs` (`category.rs`), and its desktop entry's `Name`
+    /// (the bar's name item), found once while it is open.
+    programs: HashMap<String, (usize, String)>,
+    /// Whether the front window was full screen when its menu opened (Enter or Exit Full
+    /// Screen; niri tells no full-screen state, `niri::fullscreen` asks).
+    front_full: bool,
     /// The self-drive's next step while it plays the motions (`drive.rs`).
     drive: Option<usize>,
 }
@@ -332,6 +340,28 @@ struct Pictures {
 /// item 33 = 9 + 15 + 9).
 const LOGO: u32 = 15;
 
+/// The front window's program name: Apple's `App Name` (the Apple Sheet's `Menu Bar`:
+/// SF Pro Heavy 13 / 16, 11 in on its left, 9 on its right; Apple Look step 19).
+const NAME: style::Role = style::Role { weight: iced::font::Weight::ExtraBold, ..style::BAR_TEXT };
+const NAME_IN: [f32; 2] = [11.0, 9.0];
+
+/// The window menu's rows, in `window_rows`' order.
+const CLOSE: usize = 0;
+const FULL_SCREEN: usize = 1;
+const FLOAT: usize = 2;
+const FULL_WIDTH: usize = 3;
+
+/// The window menu's picks on window `id` (niri's actions by id; Full Width acts on the
+/// focused column: the front window's, as it is on the focused workspace, `niri::Desktop`).
+fn window_act(id: u64, row: usize) {
+    niri::act(match row {
+        CLOSE => json!({ "CloseWindow": { "id": id } }),
+        FULL_SCREEN => json!({ "FullscreenWindow": { "id": id } }),
+        FLOAT => json!({ "ToggleWindowFloating": { "id": id } }),
+        _ => json!({ "MaximizeColumn": {} }),
+    });
+}
+
 impl Pictures {
     fn new(colours: &Colours) -> Self {
         let power_buttons = power_pictures().iter().map(|svg| icon::svg(svg, style::ICON_XL, colours.on_surface)).collect();
@@ -359,19 +389,21 @@ struct Start {
     keys: bool,
 }
 
-/// A bar button that opens a floating panel: the clock, power (the logo), the speaker,
-/// the bell (its notices list since Right Panel Split step 1, his pick 2: a bar menu as
-/// the other four, its click doing nothing).
+/// A bar button that opens a floating panel: the clock, power (the logo) and the front
+/// window's menu (its name); the bell's notices list (since Right Panel Split step 1)
+/// waits off the bar.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Pop {
     Clock,
     Power,
-    Sound,
+    Window,
+    /// The notices list: off the bar since Apple Look step 19 (his pick 2026-12-11), kept
+    /// till it moves (a Mac opens its notices from the clock).
     Bell,
 }
 
-/// The bar's two groups, left to right: the workspaces, the right items (the shortcuts to
-/// the clock, a Mac's menu bar extras; Apple Look step 13). The empty bar between them is
+/// The bar's two groups, left to right: the workspaces, the right items (the weather to
+/// the clock, a Mac's menu bar extras; Apple Look step 19). The empty bar between them is
 /// the music zone.
 #[derive(Debug, Clone, Copy)]
 enum Group {
@@ -480,10 +512,6 @@ enum Message {
     BarPress,
     /// Esc on a surface: on a sheet, the bar's menu and the side panel there shut.
     PopShut(Id),
-    /// The keyboard button: niri's own list of its shortcuts.
-    Keys,
-    /// Settings' cog on the bar: `mp-settings` starts (or comes forward).
-    Settings,
     Menu(Id, MenuEvent),
     /// The tools' own (on their screen's sheet, `Popout::tools`): hover, closed; and a
     /// press in them.
@@ -511,8 +539,6 @@ enum Message {
     CalendarKey(bool),
     /// niri's windows or workspaces changed.
     Niri,
-    /// The sound server's state changed.
-    Sound,
     /// A cable went in or out, the wifi joined or left, or its signal changed.
     Net,
     /// The wheel on the speaker: the volume up or down by this much.
@@ -636,6 +662,7 @@ impl Shell {
             sharing: None,
             ungrab: Vec::new(),
             programs: HashMap::new(),
+            front_full: false,
             drive: None,
         }
     }
@@ -699,7 +726,6 @@ impl Shell {
             clock::minutes().map(|()| Message::Tick),
             self.timer.wait().map(|()| Message::TimerEnd),
             niri::events().map(|()| Message::Niri),
-            sound::events().map(|()| Message::Sound),
             net::events().map(|()| Message::Net),
             notices::events().map(|()| Message::Notices),
             share::events().map(|()| Message::Share),
@@ -794,15 +820,36 @@ impl Shell {
 
     /// niri changed: each newly open program's picture for the bar's workspaces (its
     /// desktop entry read once, `category.rs`); a closed one's forgotten.
+    /// The front window (`niri::Desktop::focused`) and its program's name: its desktop
+    /// entry's `Name`, else its niri `app_id`; none with no window in front or no name.
+    fn front<'a>(&self, d: &'a niri::Desktop) -> Option<(&'a niri::Window, String)> {
+        let w = d.windows.iter().find(|w| Some(w.id) == d.focused)?;
+        let name = self.programs.get(&w.app_id).map(|p| p.1.as_str()).filter(|n| !n.is_empty()).unwrap_or(&w.app_id);
+        (!name.is_empty()).then(|| (w, name.to_string()))
+    }
+
+    /// The window menu's rows for the front window (none with none in front): Close
+    /// Window, Enter or Exit Full Screen, Float or Tile Window, and Full Width while it
+    /// tiles (niri widens only a column).
+    fn window_rows(&self, d: &niri::Desktop, id: Id) -> Vec<mp_ui::drop::Item<'static, Message>> {
+        let Some((w, _)) = self.front(d) else { return Vec::new() };
+        let row = |label, i| mp_ui::drop::Item::Plain(mp_ui::drop::Plain { label, picked: false, pick: Message::Menu(id, MenuEvent::Pick(i)) });
+        let mut rows = vec![row("Close Window", CLOSE), row(if self.front_full { "Exit Full Screen" } else { "Enter Full Screen" }, FULL_SCREEN), row(if w.floating { "Tile Window" } else { "Float Window" }, FLOAT)];
+        if !w.floating {
+            rows.push(row("Full Width", FULL_WIDTH));
+        }
+        rows
+    }
+
     fn programs(&mut self) {
         let d = niri::desktop();
         let open: HashSet<&str> = d.windows.iter().map(|w| w.app_id.as_str()).filter(|id| !id.is_empty()).collect();
         self.programs.retain(|id, _| open.contains(id.as_str()));
         let new: Vec<&str> = open.into_iter().filter(|id| !self.programs.contains_key(*id)).collect();
         if !new.is_empty() {
-            self.programs.extend(apps::categories(&new).into_iter().map(|(id, categories)| {
+            self.programs.extend(apps::categories(&new).into_iter().map(|(id, categories, name)| {
                 let at = category::index(category::pick(&id, &categories));
-                (id, at)
+                (id, (at, name))
             }));
         }
     }
@@ -870,7 +917,7 @@ impl Shell {
                     strip: id,
                     dark: true,
                     strip_at: Rectangle::default(),
-                    buttons: [Pop::Clock, Pop::Power, Pop::Sound, Pop::Bell].map(|pop| (pop, Button::default())).into(),
+                    buttons: [Pop::Clock, Pop::Power, Pop::Window].map(|pop| (pop, Button::default())).into(),
                     pinned: false,
                     groups: [Rectangle::default(); 2],
                     cut: false,
@@ -907,14 +954,6 @@ impl Shell {
                     let strips = [s.strip, s.side_zone, s.corner_zone].into_iter().chain(self.calendar_on.then_some(s.calendar_zone));
                     return Task::batch(strips.chain(s.menu).chain(left).map(iced::window::close));
                 }
-            }
-            Message::Keys => {
-                niri::act(json!({ "ShowHotkeyOverlay": {} }));
-                return self.shut_all();
-            }
-            Message::Settings => {
-                open_settings();
-                return self.shut_all();
             }
             Message::StripAt(id, at) => {
                 if let Some(s) = self.screen(id) {
@@ -1073,8 +1112,6 @@ impl Shell {
                 let weather = if self.weather.moved() { self.ask_weather() } else { Task::none() };
                 return Task::batch([switched, music, weather]);
             }
-            Message::Volume(by) if by != 0.0 => sound::step(by),
-            Message::Mute => sound::mute(!sound::sound().muted),
             Message::Workspace(ws) => {
                 niri::act(json!({ "FocusWorkspace": { "reference": { "Id": ws } } }));
                 return self.shut_all();
@@ -1165,6 +1202,9 @@ impl Shell {
     /// catcher (`grab`) so a click off every part of ours shuts it; pressed again it shuts
     /// (a pinned bell list lets go of its pin). One menu at a time: the music box shuts.
     fn press(&mut self, id: Id, pop: Pop) -> Task<Message> {
+        if pop == Pop::Window {
+            self.front_full = niri::desktop().focused.is_some_and(|w| niri::fullscreen(Some(w)));
+        }
         let Some(s) = self.screen(id) else { return Task::none() };
         if s.opened && s.shown == pop {
             (s.opened, s.pinned) = (false, false);
@@ -1266,6 +1306,11 @@ impl Shell {
             MenuEvent::Pick(row) => {
                 // A clock day: the left panel opens on it (Calendar Panel step 2).
                 let clock = (s.shown == Pop::Clock).then(|| s.output().to_string());
+                if s.shown == Pop::Window
+                    && let Some(front) = niri::desktop().focused
+                {
+                    window_act(front, row);
+                }
                 if s.shown == Pop::Power {
                     self.run(row);
                 }
@@ -1919,7 +1964,7 @@ impl Shell {
             .into_iter()
             .filter_map(|(id, workspace, app_id, title)| {
                 let w = d.workspaces.iter().find(|w| Some(w.id) == workspace)?;
-                let picture = self.programs.get(&app_id).copied().unwrap_or_else(|| category::index(category::pick(&app_id, "")));
+                let picture = self.programs.get(&app_id).map(|p| p.0).unwrap_or_else(|| category::index(category::pick(&app_id, "")));
                 // Leading picture signs off (Claude Code's spinner, as niri's title strips did).
                 let title = title.trim_start_matches(|c: char| !(c.is_alphanumeric() || c.is_ascii_punctuation())).to_string();
                 let name = if title.is_empty() { app_id } else { title };
@@ -2027,19 +2072,19 @@ impl Shell {
         };
         let c = &self.colours;
         let d = niri::desktop();
-        let sound = sound::sound();
         let net = net::net();
         if s.menu == Some(id) {
             // Every button's page, so the menu fades one out as the next comes in.
             let [prev, next] = &self.pictures.arrows;
+            let window_rows = self.window_rows(&d, id);
             let pages = s
                 .buttons
                 .iter()
                 .map(|(pop, b)| {
                     let body: Box<dyn menu::Page> = match pop {
                         Pop::Clock => Box::new(calendar::Calendar { today: self.now.date(), picked: None, month: None, width: None, marks: None, small: false, days: self.calendar_on, colours: *c, prev: prev.clone(), next: next.clone() }),
-                        Pop::Sound => Box::new(audio::Audio { sound: sound.clone(), colours: *c }),
                         Pop::Power => Box::new(menu::Buttons { pictures: self.pictures.power_buttons.clone(), colours: *c }),
+                        Pop::Window => Box::new(menu::Bare(Size::new(mp_ui::drop::width(&window_rows) - 2.0 * popout::INSET, mp_ui::drop::height(&window_rows) - 2.0 * popout::INSET))),
                         Pop::Bell => Box::new(notices_list::List { data: self.bell.as_ref(), pinned: s.pinned, tall: s.size().height / 2.0, colours: *c, cards: &self.pictures.notices, kept: &self.bell_kept }),
                     };
                     (b.at.x, body)
@@ -2050,6 +2095,17 @@ impl Shell {
             // (Caelestia Menus step 4).
             let cards = popups::Popups { cards: &self.popups, colours: *c, pictures: &self.pictures.notices };
             let popout = popout::Popout::new(pages, current, s.opened, s.size(), *c, move |e| Message::Menu(id, e)).notices(Box::new(cards), move |e| Message::NoticeBox(id, e));
+            // The window menu: `drop`'s rows on the sheet's top layer in its bare page's
+            // place (`menu::Bare`), the sheet's left edge and the bar its origin.
+            let popout = match s.buttons.iter().find(|(p, _)| *p == Pop::Window && s.opened && s.shown == *p) {
+                Some((_, b)) if !window_rows.is_empty() => {
+                    let size = Size::new(mp_ui::drop::width(&window_rows), mp_ui::drop::height(&window_rows));
+                    let card = popout::menu_card(&mp_ui::shape::Frame::read(s.size()), b.at.x, size);
+                    let at = iced::Point::new(card.x - (s.size().width - s.sheet_width), card.y - style::BAR);
+                    popout.over(mp_ui::drop::layer(window_rows, None, *c, at, Size::new(s.sheet_width, s.hole()), Message::Menu(id, MenuEvent::Dismiss)))
+                }
+                _ => popout,
+            };
             // The right panel on its screen's sheet, out of the frame's right side between
             // the bell's menu and the tools (Right Panel Split step 3).
             let popout = match self.right.as_ref().filter(|p| p.output == s.output()) {
@@ -2086,16 +2142,7 @@ impl Shell {
             };
         }
         // A button whose menu shows while the pointer is on its column (`columns`).
-        let button = |content: Element<'static, Message>, pop: Pop| {
-            let area = mouse_area(content);
-            let area = match pop {
-                // His picks 2026-10-30: the wheel turns the volume (Caelestia's bar),
-                // a middle-click mutes.
-                Pop::Sound => area.on_scroll(|delta| Message::Volume(audio::WHEEL * mp_ui::scroll::notches(delta))).on_middle_press(Message::Mute),
-                _ => area,
-            };
-            measured(area, move |at| Message::ButtonAt(id, pop, at))
-        };
+        let button = |content: Element<'static, Message>, pop: Pop| measured(mouse_area(content), move |at| Message::ButtonAt(id, pop, at));
         // A Mac's menu bar (Apple Look step 13, his picks 2026-12-09): no boxes, every item
         // bare on the bar, `BAR_IN` past what it holds, centred top to bottom; pictures
         // and words in the bar's ink (`bar_ink`), no hover look; a patch behind the item
@@ -2114,7 +2161,7 @@ impl Shell {
             .iter()
             .filter(|w| w.output == s.output())
             .map(|w| {
-                let windows = d.windows.iter().filter(|x| x.workspace == Some(w.id)).filter_map(|x| Some((x.id, category::pictures()[*self.programs.get(&x.app_id)?].2))).collect();
+                let windows = d.windows.iter().filter(|x| x.workspace == Some(w.id)).filter_map(|x| Some((x.id, category::pictures()[self.programs.get(&x.app_id)?.0].2))).collect();
                 workspaces::Slot { id: w.id, current: w.active, windows }
             })
             .collect();
@@ -2122,28 +2169,26 @@ impl Shell {
         // CachyOS's logo first, in the Apple logo's place: it opens the power menu (Apple
         // Look step 19, his pick); then the workspaces.
         let logo: Element<'static, Message> = button(item(image(p.logo[usize::from(!s.dark)].clone()).width(LOGO as f32).height(LOGO as f32).into()), Pop::Power).into();
+        // The front window's program name after it, a Mac's front app (its menu: Close,
+        // Full Screen, Float or Tile, Full Width); none with no window in front.
+        let name = self.front(&d).map(|(_, name)| {
+            let words = text(name).size(NAME.size).line_height(iced::Pixels(NAME.line)).font(NAME.font()).color(ink).wrapping(text::Wrapping::None);
+            button(container(words).padding(iced::Padding { left: NAME_IN[0], right: NAME_IN[1], ..Default::default() }).center_y(style::BAR).into(), Pop::Window)
+        });
         // The logo's patch `BAR_END` from the screen's side (Apple's Apple-menu patch).
-        let left = row![Space::new().width(style::BAR_END - style::BAR_PATCH_OUT), measured(row![logo, left].align_y(Center), move |at| Message::GroupAt(id, Group::Left, at))].align_y(Center);
+        let left = row![Space::new().width(style::BAR_END - style::BAR_PATCH_OUT), measured(row![logo].push(name).push(left).align_y(Center), move |at| Message::GroupAt(id, Group::Left, at))].align_y(Center);
 
-        // Right, a Mac's menu bar extras in today's order (his pick): the shortcuts
-        // (niri's own list), the weather (`weather.rs`: its sky picture, `SPACE_50`, the
-        // °F; none with no station file; a picture only, no press), Settings' cog, the
-        // bell (its notices list), the network, Bluetooth (a picture after it for each
-        // device connected or being (dis)connected, blinking while a call to it waits,
-        // Caelestia's `BluetoothStatus`), the speaker, power, then the date and time (a
-        // Mac's clock at the bar's end; it drops the clock menu).
-        let press = |content: Element<'static, Message>, on: Message| -> Element<'static, Message> { mouse_area(item(content)).on_press(on).interaction(mouse::Interaction::Pointer).into() };
+        // Right, only what a Mac's menu bar shows (Apple Look step 19, his pick 2026-12-11:
+        // the shortcuts, Settings' cog, bell and speaker went): the weather (a Mac's
+        // Weather menu bar control, macOS 15.2+; `weather.rs`: its sky picture,
+        // `SPACE_50`, the °F; none with no station file; a picture only, no press), the
+        // wifi (none on a cable: a Mac shows none, and Apple's cable symbol drew as a
+        // drive), then the date and time (a Mac's clock at the bar's end; it drops the
+        // clock menu).
         let (sky, said) = self.weather.shown();
         let weather = self.weather.set().then(|| item(row![pic(SKY[sky as usize]), words(said)].spacing(style::SPACE_50).align_y(Center).into()));
         let clock = row![words(self.now.day()), words(self.now.time())].spacing(DATE_GAP).align_y(Center);
-        let right = row![press(pic(symbol::KEYBOARD).into(), Message::Keys)]
-            .push(weather)
-            .push(press(pic(symbol::GEAR).into(), Message::Settings))
-            .push(button(item(pic(symbol::BELL).into()), Pop::Bell))
-            .push(item(pic(network(net)).into()))
-            .push(button(item(pic(SPEAKER[speaker(sound.volume.into(), sound.muted)]).into()), Pop::Sound))
-            .push(button(item(clock.into()), Pop::Clock))
-            .align_y(Center);
+        let right = row![].push(weather).push(network(net).map(|n| item(pic(n).into()))).push(button(item(clock.into()), Pop::Clock)).align_y(Center);
         let right = measured(right, move |at| Message::GroupAt(id, Group::Right, at));
         // The clock's words `BAR_END_RIGHT` from the screen's side; its item keeps `BAR_IN`
         // after them so its patch stays even.
@@ -2378,8 +2423,8 @@ fn drive_key() -> libc::c_int {
     libc::SIGRTMIN() + 6
 }
 
-/// Settings (`mp-settings`, Settings Window plan): from the bar's cog and the Start
-/// menu's, started by niri as the programs are.
+/// Settings (`mp-settings`, Settings Window plan): from the Start menu's cog, started by
+/// niri as the programs are.
 fn open_settings() {
     niri::act(json!({ "Spawn": { "command": ["mp-settings"] } }));
 }
@@ -2435,7 +2480,7 @@ mod tests {
 
     #[test]
     fn bar_pictures() {
-        assert_eq!([net::Net::Cable, net::Net::Off, net::Net::Wifi(0), net::Net::Wifi(100)].map(network), [symbol::WIRED, symbol::WIFI_SLASH, symbol::WIFI, symbol::WIFI]);
+        assert_eq!([net::Net::Cable, net::Net::Off, net::Net::Wifi(0), net::Net::Wifi(100)].map(network), [None, Some(symbol::WIFI_SLASH), Some(symbol::WIFI), Some(symbol::WIFI)]);
         assert_eq!([(0.0, false), (0.5, true), (0.004, false), (0.39, false), (0.4, false), (1.5, false)].map(|(v, m)| speaker(v, m)), [0, 0, 0, 1, 2, 2]);
     }
 }
