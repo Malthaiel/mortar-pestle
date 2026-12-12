@@ -1,7 +1,8 @@
 //! The rulebook: since 2026-12-09 Apple's flat macOS 15 (Apple Look, his picks; every
 //! number in the vault's Apple Sheet, `Knowledge/Mortar & Pestle/Reference/Apple
-//! Sheet.md`), moving over part by part: the font (Onest, Apple's weights, small words thickened as a Mac's) and the motion
-//! first, every app at once (step 2). A part not yet redone keeps Material 3
+//! Sheet.md`), moving over part by part: the font and the motion first, every app at once
+//! (step 2; the font Lexend since chat 21, his pick 2026-12-11: clear letters on his
+//! 1x screens, at its own weights and spacing). A part not yet redone keeps Material 3
 //! Expressive's sizes (Material Look, 2026-11-30, the vault's Material Sheet). Before
 //! it the Search browser's look (Search Look, 2026-11-20: its colours; the corners
 //! Caelestia's since step 4); the sizes not yet moved still those
@@ -17,8 +18,10 @@ use iced::Font;
 use iced::font::Weight;
 
 /// A text style: Apple's (`apple`, the Apple Sheet's Text styles) or one of Material's
-/// type roles (the Material Sheet's Type scale, Compose's `TypeScaleTokens`): its size,
-/// line height and letter spacing in pixels, and its weight. Each part takes Apple's
+/// type roles (the Material Sheet's Type scale, Compose's `TypeScaleTokens`): its size
+/// and line height in pixels, and its weight. No letter spacing: the font's own (his pick
+/// 2026-12-11, Apple Look chat 20; SF Pro's tracking table and Material's letter spacing
+/// before, both made for other fonts). Each part takes Apple's
 /// text style in its own Apple Look step; `font()` is what it draws with. Every Material
 /// weight Regular since Apple Look step 2 (his pick 2026-12-09, "Regular as Apple names
 /// it"; Material's Medium roles before).
@@ -27,75 +30,72 @@ pub struct Role {
     pub size: f32,
     pub line: f32,
     pub weight: Weight,
-    pub tracking: f32,
 }
 
 impl Role {
-    const fn new(size: f32, line: f32, weight: Weight, tracking: f32) -> Self {
-        Self { size, line, weight, tracking }
+    const fn new(size: f32, line: f32, weight: Weight) -> Self {
+        Self { size, line, weight }
     }
 
-    /// Onest (Apple Look step 2) at the role's weight and letter spacing.
+    /// The apps' font (`crate::FONT`) at the role's weight.
     pub const fn font(self) -> Font {
-        Font { weight: self.weight, letter_spacing: self.tracking, ..crate::FONT }
+        Font { weight: self.weight, ..crate::FONT }
     }
 }
 
-pub const DISPLAY_LARGE: Role = Role::new(57.0, 64.0, Weight::Normal, -0.25);
-pub const DISPLAY_MEDIUM: Role = Role::new(45.0, 52.0, Weight::Normal, 0.0);
-pub const DISPLAY_SMALL: Role = Role::new(36.0, 44.0, Weight::Normal, 0.0);
-pub const HEADLINE_LARGE: Role = Role::new(32.0, 40.0, Weight::Normal, 0.0);
-pub const HEADLINE_MEDIUM: Role = Role::new(28.0, 36.0, Weight::Normal, 0.0);
-pub const HEADLINE_SMALL: Role = Role::new(24.0, 32.0, Weight::Normal, 0.0);
-pub const TITLE_LARGE: Role = Role::new(22.0, 28.0, Weight::Normal, 0.0);
-pub const TITLE_MEDIUM: Role = Role::new(16.0, 24.0, Weight::Normal, 0.15);
-pub const TITLE_SMALL: Role = Role::new(14.0, 20.0, Weight::Normal, 0.1);
-pub const BODY_LARGE: Role = Role::new(16.0, 24.0, Weight::Normal, 0.5);
-pub const BODY_MEDIUM: Role = Role::new(14.0, 20.0, Weight::Normal, 0.25);
-pub const BODY_SMALL: Role = Role::new(12.0, 16.0, Weight::Normal, 0.4);
-pub const LABEL_LARGE: Role = Role::new(14.0, 20.0, Weight::Normal, 0.1);
-pub const LABEL_MEDIUM: Role = Role::new(12.0, 16.0, Weight::Normal, 0.5);
-pub const LABEL_SMALL: Role = Role::new(11.0, 16.0, Weight::Normal, 0.5);
+pub const DISPLAY_LARGE: Role = Role::new(57.0, 64.0, Weight::Normal);
+pub const DISPLAY_MEDIUM: Role = Role::new(45.0, 52.0, Weight::Normal);
+pub const DISPLAY_SMALL: Role = Role::new(36.0, 44.0, Weight::Normal);
+pub const HEADLINE_LARGE: Role = Role::new(32.0, 40.0, Weight::Normal);
+pub const HEADLINE_MEDIUM: Role = Role::new(28.0, 36.0, Weight::Normal);
+pub const HEADLINE_SMALL: Role = Role::new(24.0, 32.0, Weight::Normal);
+pub const TITLE_LARGE: Role = Role::new(22.0, 28.0, Weight::Normal);
+pub const TITLE_MEDIUM: Role = Role::new(16.0, 24.0, Weight::Normal);
+pub const TITLE_SMALL: Role = Role::new(14.0, 20.0, Weight::Normal);
+pub const BODY_LARGE: Role = Role::new(16.0, 24.0, Weight::Normal);
+pub const BODY_MEDIUM: Role = Role::new(14.0, 20.0, Weight::Normal);
+pub const BODY_SMALL: Role = Role::new(12.0, 16.0, Weight::Normal);
+pub const LABEL_LARGE: Role = Role::new(14.0, 20.0, Weight::Normal);
+pub const LABEL_MEDIUM: Role = Role::new(12.0, 16.0, Weight::Normal);
+pub const LABEL_SMALL: Role = Role::new(11.0, 16.0, Weight::Normal);
 
 /// Apple's macOS text styles (Apple Look step 2b; the Apple Sheet's Text styles: the
 /// kit's rows and the HIG's macOS table give the same sizes and line heights), each with
 /// its emphasized twin (`_EMPHASIZED`, what `.bold()` gives the style on a Mac). Sizes
 /// and lines in pixels, as Apple's points at 1x. Their own module while Material's
 /// roles hold `BODY` / `TITLE`: a part takes these at its own Apple step, then
-/// Material's go. The weights name Apple's; `patches/iced_graphics` `to_weight` draws
-/// each at the Onest weight whose strokes match it (`WEIGHT`). Letter spacing SF Pro's,
-/// by size (the sheet's Tracking, in points; his pick 2026-12-09 over Onest's own, on
-/// a page of the two side by side). The two captions take the HIG's weights (changed
+/// Material's go. The weights name Apple's, drawn as the font's own (`WEIGHT`); the
+/// letter spacing the font's own. The two captions take the HIG's weights (changed
 /// 2025-12-16; the kit has Caption 1's twin Semibold and Caption 2 Regular).
 pub mod apple {
     use super::{Role, Weight};
 
-    pub const LARGE_TITLE: Role = Role::new(26.0, 32.0, Weight::Normal, 0.22);
-    pub const LARGE_TITLE_EMPHASIZED: Role = Role::new(26.0, 32.0, Weight::Bold, 0.22);
-    pub const TITLE_1: Role = Role::new(22.0, 26.0, Weight::Normal, -0.26);
-    pub const TITLE_1_EMPHASIZED: Role = Role::new(22.0, 26.0, Weight::Bold, -0.26);
-    pub const TITLE_2: Role = Role::new(17.0, 22.0, Weight::Normal, -0.43);
-    pub const TITLE_2_EMPHASIZED: Role = Role::new(17.0, 22.0, Weight::Bold, -0.43);
-    pub const TITLE_3: Role = Role::new(15.0, 20.0, Weight::Normal, -0.23);
-    pub const TITLE_3_EMPHASIZED: Role = Role::new(15.0, 20.0, Weight::Semibold, -0.23);
-    pub const HEADLINE: Role = Role::new(13.0, 16.0, Weight::Bold, -0.08);
+    pub const LARGE_TITLE: Role = Role::new(26.0, 32.0, Weight::Normal);
+    pub const LARGE_TITLE_EMPHASIZED: Role = Role::new(26.0, 32.0, Weight::Bold);
+    pub const TITLE_1: Role = Role::new(22.0, 26.0, Weight::Normal);
+    pub const TITLE_1_EMPHASIZED: Role = Role::new(22.0, 26.0, Weight::Bold);
+    pub const TITLE_2: Role = Role::new(17.0, 22.0, Weight::Normal);
+    pub const TITLE_2_EMPHASIZED: Role = Role::new(17.0, 22.0, Weight::Bold);
+    pub const TITLE_3: Role = Role::new(15.0, 20.0, Weight::Normal);
+    pub const TITLE_3_EMPHASIZED: Role = Role::new(15.0, 20.0, Weight::Semibold);
+    pub const HEADLINE: Role = Role::new(13.0, 16.0, Weight::Bold);
     /// Apple's Heavy is 800, iced's `ExtraBold`.
-    pub const HEADLINE_EMPHASIZED: Role = Role::new(13.0, 16.0, Weight::ExtraBold, -0.08);
+    pub const HEADLINE_EMPHASIZED: Role = Role::new(13.0, 16.0, Weight::ExtraBold);
     /// The Mac's default text size (the HIG: 13, at least 10).
-    pub const BODY: Role = Role::new(13.0, 16.0, Weight::Normal, -0.08);
-    pub const BODY_EMPHASIZED: Role = Role::new(13.0, 16.0, Weight::Semibold, -0.08);
-    pub const CALLOUT: Role = Role::new(12.0, 15.0, Weight::Normal, 0.0);
-    pub const CALLOUT_EMPHASIZED: Role = Role::new(12.0, 15.0, Weight::Semibold, 0.0);
-    pub const SUBHEADLINE: Role = Role::new(11.0, 14.0, Weight::Normal, 0.06);
-    pub const SUBHEADLINE_EMPHASIZED: Role = Role::new(11.0, 14.0, Weight::Semibold, 0.06);
-    pub const FOOTNOTE: Role = Role::new(10.0, 13.0, Weight::Normal, 0.12);
-    pub const FOOTNOTE_EMPHASIZED: Role = Role::new(10.0, 13.0, Weight::Semibold, 0.12);
-    pub const CAPTION_1: Role = Role::new(10.0, 13.0, Weight::Normal, 0.12);
-    pub const CAPTION_1_EMPHASIZED: Role = Role::new(10.0, 13.0, Weight::Medium, 0.12);
-    pub const CAPTION_2: Role = Role::new(10.0, 13.0, Weight::Medium, 0.12);
-    pub const CAPTION_2_EMPHASIZED: Role = Role::new(10.0, 13.0, Weight::Semibold, 0.12);
+    pub const BODY: Role = Role::new(13.0, 16.0, Weight::Normal);
+    pub const BODY_EMPHASIZED: Role = Role::new(13.0, 16.0, Weight::Semibold);
+    pub const CALLOUT: Role = Role::new(12.0, 15.0, Weight::Normal);
+    pub const CALLOUT_EMPHASIZED: Role = Role::new(12.0, 15.0, Weight::Semibold);
+    pub const SUBHEADLINE: Role = Role::new(11.0, 14.0, Weight::Normal);
+    pub const SUBHEADLINE_EMPHASIZED: Role = Role::new(11.0, 14.0, Weight::Semibold);
+    pub const FOOTNOTE: Role = Role::new(10.0, 13.0, Weight::Normal);
+    pub const FOOTNOTE_EMPHASIZED: Role = Role::new(10.0, 13.0, Weight::Semibold);
+    pub const CAPTION_1: Role = Role::new(10.0, 13.0, Weight::Normal);
+    pub const CAPTION_1_EMPHASIZED: Role = Role::new(10.0, 13.0, Weight::Medium);
+    pub const CAPTION_2: Role = Role::new(10.0, 13.0, Weight::Medium);
+    pub const CAPTION_2_EMPHASIZED: Role = Role::new(10.0, 13.0, Weight::Semibold);
     /// The macOS 27 kit's side list `Section Header` words: Bold 11 on 14 (`rail::title`).
-    pub const SECTION_HEADER: Role = Role::new(11.0, 14.0, Weight::Bold, 0.06);
+    pub const SECTION_HEADER: Role = Role::new(11.0, 14.0, Weight::Bold);
 
     /// Apple's shared size list (Apple Look step 15, his pick 2026-12-11): the kit's
     /// variables every control reads by name (the Apple Sheet's "Sizes (the kit)"
@@ -172,11 +172,8 @@ pub mod apple {
             assert_eq!(rows[5], (13.0, 16.0), "Body");
             assert_eq!(rows[10], (10.0, 13.0), "Caption 2");
             assert_eq!(HEADLINE.weight, Weight::Bold);
-            // The sheet's Tracking (points) at each style's size.
-            let tracking = [LARGE_TITLE, TITLE_2, BODY, CALLOUT, FOOTNOTE].map(|r| r.tracking);
-            assert_eq!(tracking, [0.22, -0.43, -0.08, 0.0, 0.12]);
             for (i, (r, e)) in ALL.into_iter().enumerate() {
-                assert_eq!((r.size, r.line, r.tracking), (e.size, e.line, e.tracking), "row {i}");
+                assert_eq!((r.size, r.line), (e.size, e.line), "row {i}");
                 assert!(number(e.weight) > number(r.weight), "row {i}: the twin is heavier");
                 // Whole lines, so faces and lines land on whole pixels (CLAUDE.md Gotchas).
                 assert_eq!(r.line.fract(), 0.0, "row {i}");
@@ -197,24 +194,16 @@ pub const SMALL: f32 = BODY_SMALL.size;
 pub const BODY: f32 = BODY_MEDIUM.size;
 pub const TITLE: f32 = TITLE_MEDIUM.size;
 pub const HEADER: f32 = TITLE_LARGE.size;
-/// The top bar's words (the date and time, the weather): Apple's menu bar words, SF Pro
-/// Medium 13.5 with kerning -0.2 on a 16 line (the Apple Sheet's `Menu Bar/x/Time` and
-/// `Date`; Apple Look step 13, his pick 2026-12-09; Material's title medium 16 before).
-pub const BAR_TEXT: Role = Role::new(13.5, 16.0, Weight::Medium, -0.2);
-/// Regular everywhere (Apple Look step 2, his pick 2026-12-09), drawn at 454, the weight
-/// whose strokes match Apple's Regular (Apple's 9.7% of the letter size, Onest's 400 8.68%,
-/// 500 10.59%; the Apple Sheet's Type row). iced's weights are named steps, so
-/// `patches/iced_graphics` `to_weight` draws its `Normal` at 454, and `thickened` adds the
-/// Mac's thickening of small words (Apple Look chat 17, his call 2026-12-11, "copy mac
-/// exactly": Regular 13 at 564, 11 at 584, 24 and up at 454; every word at least 583,
-/// Medium, from 2026-12-09 until then, his "the text is too thin").
-/// Apple's heavier weights the same way (Apple Look step 2b, his pick 2026-12-09, every
-/// app at once): each Onest weight as much thicker than 454 as Apple's is than its
-/// Regular, measured on the upright of the T in the HIG's own picture of SF Pro's
-/// weights (`font-weight-sf-pro@2x.png`: Medium 1.249, Semibold 1.430, Bold 1.678,
-/// Heavy 2.037) against Onest's outlines: Medium 583, Semibold 676, Bold 804; Heavy
-/// past Onest's 900 (1.863), so drawn at 900. Bold in the strip's menus (his calls
-/// 2026-10-29), so at 804 since (700 before).
+/// The top bar's words (the date and time, the weather): Apple's menu bar words, Medium
+/// 13.5 on a 16 line (the Apple Sheet's `Menu Bar/x/Time` and `Date`; Apple Look step 13,
+/// his pick 2026-12-09; Material's title medium 16 before; Apple's kerning -0.2 dropped
+/// with the font's own spacing, his pick 2026-12-11).
+pub const BAR_TEXT: Role = Role::new(13.5, 16.0, Weight::Medium);
+/// Regular everywhere (Apple Look step 2, his pick 2026-12-09), each weight the font's
+/// own (Lexend's 400, 500, 600, 700, 800, as iced names them), nothing thickened (his
+/// picks 2026-12-11, Apple Look chat 20: clear letters on his 1x screens
+/// over copying the Mac; Onest's stroke-matched weights and the Mac's thickening of small
+/// words before, in git). Bold in the strip's menus (his calls 2026-10-29).
 pub const WEIGHT: Weight = Weight::Normal;
 pub const MENU_WEIGHT: Weight = Weight::Bold;
 /// Line heights: running text (`body`), and rows + the strip clock (`row`, `.strip-clock`).

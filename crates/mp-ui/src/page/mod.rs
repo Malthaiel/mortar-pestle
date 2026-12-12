@@ -7,7 +7,7 @@
 //! text, a missing link at 0.7. Colours the theme's (his picks 2026-11-22): links,
 //! footnote numbers and tags `accent` (tags on the accent at 10%), highlights `on_accent`
 //! on `accent`, code on `raised` (Obsidian's faint step) in the terminal's letters (Noto Sans Mono), slanted
-//! words Onest tilted, ticks `mp_ui::switch::tick`, ticked lines `muted` struck
+//! words the upright ones tilted, ticks `mp_ui::switch::tick`, ticked lines `muted` struck
 //! through (Obsidian's), lines `hairline`.
 //!
 //! Material Look step 18 (2026-12-03, his call: "keep everything the same as today
@@ -47,9 +47,10 @@ pub mod props;
 pub mod reading;
 pub mod vault;
 
-/// The fonts a page needs past Onest, for an app to load before it draws one (iced
-/// copies each into the heap). Slanted words are Onest tilted (his pick 2026-12-09,
-/// Apple Look step 2: Onest has no slanted letters; Rubik's own before).
+/// The fonts a page needs past the words font, for an app to load before it draws one
+/// (iced copies each into the heap). Slanted words are the upright ones tilted (his pick
+/// 2026-12-09, Apple Look step 2: Lexend has no slanted letters, Onest neither;
+/// Rubik's own before).
 pub const FONTS: [&[u8]; 1] = [icons::FONT_TTF];
 
 /// What a file in a vault is, by its end (Notes' side list, a link's page).
@@ -74,7 +75,7 @@ pub fn kind(path: &Path) -> Option<Kind> {
 }
 
 /// The terminal's letters (`fc-match monospace` on this PC), linked into the apps' font
-/// folder by dots' `install.sh`; a 400 face, so it never stands in for Onest's 583 / 804.
+/// folder by dots' `install.sh`; a 400 face, never a stand-in for the words font.
 pub const MONO: Font = Font { family: Family::Name("Noto Sans Mono"), weight: Weight::Normal, ..Font::DEFAULT };
 /// Obsidian's readable line width (`--file-line-width`).
 pub const LINE_WIDTH: f32 = 700.0;
@@ -87,20 +88,20 @@ pub const LINE_WIDTH: f32 = 700.0;
 /// Apple Sheet's Tracking). Every room the page reckons in its words' size (a list's
 /// step, a bullet, a face, a callout's line) follows it; Obsidian's set gaps (16 between
 /// blocks) stay.
-const TEXT: Role = Role { size: 17.0, line: 22.0, weight: Weight::Normal, tracking: -0.43 };
+const TEXT: Role = Role { size: 17.0, line: 22.0, weight: Weight::Normal };
 const SIZE: f32 = TEXT.size;
 const WORDS: f32 = TEXT.line / TEXT.size;
 const HEADINGS: [Role; 6] = [
-    Role { size: 34.0, line: 41.0, weight: Weight::Bold, tracking: 0.40 },
-    Role { size: 28.0, line: 34.0, weight: Weight::Bold, tracking: 0.38 },
-    Role { size: 22.0, line: 28.0, weight: Weight::Bold, tracking: -0.26 },
-    Role { size: 20.0, line: 25.0, weight: Weight::Semibold, tracking: -0.45 },
-    Role { size: 17.0, line: 22.0, weight: Weight::Semibold, tracking: -0.43 },
-    Role { size: 17.0, line: 22.0, weight: Weight::Semibold, tracking: -0.43 },
+    Role { size: 34.0, line: 41.0, weight: Weight::Bold },
+    Role { size: 28.0, line: 34.0, weight: Weight::Bold },
+    Role { size: 22.0, line: 28.0, weight: Weight::Bold },
+    Role { size: 20.0, line: 25.0, weight: Weight::Semibold },
+    Role { size: 17.0, line: 22.0, weight: Weight::Semibold },
+    Role { size: 17.0, line: 22.0, weight: Weight::Semibold },
 ];
 /// The details box's words: Apple's Subhead on the same set (15 on 20), under the page's
 /// as Obsidian's 14 sit under its 16.
-const DETAIL: Role = Role { size: 15.0, line: 20.0, weight: Weight::Normal, tracking: -0.23 };
+const DETAIL: Role = Role { size: 15.0, line: 20.0, weight: Weight::Normal };
 /// The room under the page's name, of its size (`--inline-title-margin-bottom`).
 const NAME_GAP: f32 = 0.5;
 /// Iconize's room after a picked picture: before the page's name 8 (`.iconize-title-icon`
@@ -1213,9 +1214,8 @@ fn walk(blocks: &[Block], f: &mut impl FnMut(&[Inline])) {
 mod tests {
     use super::*;
 
-    /// Code letters stay the terminal's though every `Normal` font is asked at 583
-    /// (`patches/iced_graphics` `to_weight`), which the 400-only Noto Sans Mono lacks:
-    /// an i is as wide as an M (Onest's i is a third of its M).
+    /// Code letters stay the terminal's (Noto Sans Mono), never the words font:
+    /// an i is as wide as an M (the words font's i is far narrower than its M).
     #[test]
     fn code_letters_stay_one_wide() {
         let w = |s: &str| crate::words::width_in(s, 16.0, MONO);

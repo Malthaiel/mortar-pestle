@@ -4,7 +4,7 @@
 //! and the top box that holds widgets, pages that slide, the tab row, the on / off switch, text turned sideways,
 //! the strip's panel cards (`drawer`), the desktop's shortcuts (`keys`) and their key boxes,
 //! the typing line (`field`) and the search field, blocking work off the window's thread (`off`), a markdown page drawn
-//! as Obsidian's reading view (`page`: Notes' page and the left panel's Notes tab), and the font (Onest).
+//! as Obsidian's reading view (`page`: Notes' page and the left panel's Notes tab), and the font (Lexend).
 
 // The raw pieces the shared parts wrap (the root clippy.toml) are used here, and only
 // here: every app takes the part instead (Default Components plan).
@@ -65,17 +65,17 @@ pub mod words;
 
 use iced::Font;
 
-/// Onest, the one font (Apple Look step 2, his pick 2026-12-09: Apple's SF Pro is Apple's
-/// alone): one variable file holds every weight (`assets/README.md`), and every measure
+/// Lexend, the one font (Apple Look chat 21, his pick 2026-12-11 off chat 20's photos of
+/// eight fonts: clear letters on his 1x screens, made with wide spacing for easy
+/// reading): one variable file holds every weight (`assets/README.md`), and every measure
 /// reads it. It has no slanted letters: a slanted font is its upright one tilted
 /// (`patches/iced_graphics` `to_style`).
-pub const FONT_TTF: &[u8] = include_bytes!("../assets/Onest.ttf");
-/// Its name is also in `patches/iced_graphics` `to_attributes`, the one font given Apple's
-/// weights and the tilt: rename both together.
-pub const FONT: Font = Font::with_name("Onest");
-/// What every text draws with until its part takes Apple's text style: Regular, drawn at
-/// Medium, 583 (`style::WEIGHT`: no word thinner, his call 2026-12-09), with label large's
-/// 0.1 of letter spacing.
+pub const FONT_TTF: &[u8] = include_bytes!("../assets/Lexend.ttf");
+/// Its name is also in `patches/iced_graphics` `to_attributes`, the one font given the
+/// tilt: rename both together.
+pub const FONT: Font = Font::with_name("Lexend");
+/// What every text draws with until its part takes Apple's text style: Regular, at the
+/// font's own spacing.
 pub const REGULAR: Font = style::LABEL_LARGE.font();
 pub const BOLD: Font = Font { weight: style::MENU_WEIGHT, ..REGULAR };
 

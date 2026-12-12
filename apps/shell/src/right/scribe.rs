@@ -154,7 +154,7 @@ fn length(file: &Path) -> Option<u64> {
 /// file; `starting`: one asked for, not yet seen.
 pub fn view<'a>(p: &'a Panel, live: Option<(Live, &'a Path)>, starting: bool, c: Colours) -> Element<'a, Msg> {
     let pictures = &p.pictures;
-    // Material's roles in Onest Regular (Apple Look step 2), as the calendar's details.
+    // Material's roles in the words font's Regular (`mp_ui::REGULAR`), as the calendar's details.
     let words = |w: String, r: Role, colour| text(w).size(r.size).font(REGULAR).line_height(Pixels(r.line)).color(colour);
 
     // A quick toggle: lit while `on`, greyed with no message.

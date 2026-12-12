@@ -8,15 +8,15 @@ letter, U+F101 on with no gaps; `names` holds them in that order without `bx-`
 (line i = U+F101 + i), from the package's own `boxicons-filled.json` (two pictures
 share a drawing, so the font's glyph names are not the list). Changed from the
 makers' font, nothing else:
-- its units made Onest's (1000 to the em), so the next two are exact;
-- every picture moved down so its middle sits at half of Onest's x-height over the
+- its units made the words font's (Lexend: 1000 to the em), so the next two are exact;
+- every picture moved down so its middle sits at half of the words font's x-height over the
   line the letters stand on (CSS `vertical-align: middle`); the makers' pictures
   stand on that line;
-- its line measures made Onest's, so a line holding a picture keeps its words where
+- its line measures made the words font's, so a line holding a picture keeps its words where
   they were (the line takes its tallest letter: M&P Notes chat 6's tag bug);
 - its swaps (GSUB), glyph names (post) and second letter tables dropped.
-Both numbers are read from `crates/mp-ui/assets/Onest.ttf` each run, never typed here
-(Rubik's until Apple Look step 2, 2026-12-09).
+Both numbers are read from `crates/mp-ui/assets/Lexend.ttf` each run, never typed
+here (Onest's 2026-12-09 to 2026-12-11, Rubik's before).
 """
 
 import json
@@ -28,7 +28,7 @@ from fontTools.ttLib import TTFont
 from fontTools.ttLib.scaleUpem import scale_upem
 
 HERE = Path(__file__).resolve().parent
-WORDS = HERE.parents[3] / "crates/mp-ui/assets/Onest.ttf"
+WORDS = HERE.parents[3] / "crates/mp-ui/assets/Lexend.ttf"
 FIRST = 0xF101
 
 

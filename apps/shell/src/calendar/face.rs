@@ -7,8 +7,8 @@
 //! opens the clock's menu (`mod.rs`). It draws itself, as the month does (`menu::Body`).
 //!
 //! - Digits: the time left, minutes over seconds ("24" over "13"); past an hour, hours
-//!   over minutes; counting up, the time gone. Onest Regular (the picture's is Google
-//!   Sans), `DIGITS` of the bumps' reach tall, every digit centred in a slot as wide as
+//!   over minutes; counting up, the time gone. The words font's Regular (the picture's
+//!   is Google Sans), `DIGITS` of the bumps' reach tall, every digit centred in a slot as wide as
 //!   the widest, `on_primary` at `SOFT`, paused or not (his ask 2026-12-08 dropped pick
 //!   18's fade while paused: only the hands stopping show it).
 //! - Dots: `DOT` across (his asks 2026-12-08: "a bit larger", then "even larger"; 4,
@@ -81,7 +81,7 @@ const FIVE: i64 = 5 * 60_000;
 /// The cookie's bumps' reach from its square's middle, of the square.
 static REACH: LazyLock<f32> = LazyLock::new(|| MELT.at(0.0).map(|(x, y)| (x - 0.5).hypot(y - 0.5)).fold(0.0, f32::max));
 
-/// Onest Regular's digits, of their font size: ink height, the blank over the ink on a
+/// The words font's Regular digits, of their font size: ink height, the blank over the ink on a
 /// 1.5 line, the widest digit's width. Read once drawn (the fonts load with the surface).
 fn digits() -> [f32; 3] {
     static KEPT: OnceLock<[f32; 3]> = OnceLock::new();

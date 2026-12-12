@@ -1,6 +1,6 @@
 Icons: Boxicons v3 Filled (free set). "From web/src/assets/icons/filled/" below names the earlier Windows app's copy of that set, which is not in this repo.
 Licence: https://docs.boxicons.com/free (as stated inside each file).
-Font: Onest in `crates/mp-ui/assets` (shared by every app; since 2026-12-09, Apple Look; Rubik 2026-11-20 to 2026-12-09, Ioskeley Mono 2026-11-08 to 2026-11-20, Rubik before that).
+Font: Lexend in `crates/mp-ui/assets` (shared by every app; since 2026-12-11, Apple Look chat 21; Onest 2026-12-09 to 2026-12-11, Rubik 2026-11-20 to 2026-12-09, Ioskeley Mono 2026-11-08 to 2026-11-20, Rubik before that).
 Tabler set gone (Notes Icons plan step 3, 2026-11-24, his ask "just remove the tabler icons entirely. boxicons only"): every tb-* file deleted, the pick (`mp_ui::icon::Set`, Settings' Look page, `~/.config/mp-ui/icons`) with them; all in git history before that commit.
 Settings' cog (Settings Window plan step 3, 2026-11-11): bx-cog (the capture card's, already here), on the top bar before power and at the end of the Start menu's search row.
 Bluetooth in the bar: bx-bluetooth.svg for on, and, as Boxicons has no other Bluetooth drawing, two made from it (his pick from a page of choices, 2026-11-05): bx-bluetooth-slash.svg for off (Boxicons' own slash from bx-wifi-slash, the drawing cut 1.5 round it), bx-bluetooth-connected.svg for connected (a dot each side, as Material's bluetooth_connected).

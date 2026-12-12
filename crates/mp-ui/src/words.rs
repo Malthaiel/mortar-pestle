@@ -139,14 +139,11 @@ mod tests {
     /// The text patches (`patches/iced_core`, `iced_graphics`, `cosmic-text`), measured
     /// through iced as every app's text is, on both shaping paths: a font's letter
     /// spacing widens a word by a spacing a letter (Material Look step 2); each weight is
-    /// Onest drawn at its stroke-matched number (`style::WEIGHT`), at its real width
-    /// (HarfBuzz on the font file, Apple Look step 2: Hamburgefonstiv is 8.058 ems at 454
-    /// and 8.017 at the file's default 400, which `to_weight` must never hand on; kerned,
-    /// as the advanced path draws it, 0.040 less at every weight; fontTools gives the
-    /// same, and the rest, step 2b: 8.151 at 583, 8.220 at 676, 8.315 at 804, 8.386 at
-    /// 900), measured at 28, where the Mac's thickening of small words adds nothing, and
-    /// heavier, so wider a size, at 13 (`patches/iced_graphics` `thickened`, Apple Look chat
-    /// 17); and a slanted word is the same Onest, tilted, as wide.
+    /// Lexend's own (Apple Look chat 21: Hamburgefonstiv is 8.505 ems at 400, 8.644 at
+    /// 500, 8.772 at 600, 8.896 at 700, 9.074 at 800, fontTools' instancer on the font
+    /// file; kerned, as the advanced path draws it, 0.035 less at every weight), the same
+    /// width a size at 13 as at 28 (nothing thickened, his pick 2026-12-11); and a slanted word is the same font, tilted, as
+    /// wide.
     #[test]
     fn letter_spacing_and_weight_reach_the_shaper() {
         iced::advanced::graphics::text::font_system().write().expect("font system").load_font(std::borrow::Cow::Borrowed(crate::FONT_TTF));
@@ -158,22 +155,59 @@ mod tests {
             let w = |font: Font| at(font, 28.0);
             let spaced = w(Font { letter_spacing: 0.5, ..plain }) - w(plain);
             assert!((spaced - letters * 0.5).abs() < 0.01, "{shaping:?}: spacing added {spaced}");
-            // Advanced shaping also kerns (Onest's pairs here take 0.040 ems off).
-            let kern = if shaping == text::Shaping::Basic { 0.0 } else { 0.040 };
+            // Advanced shaping also kerns (Lexend's pairs here take 0.035 ems off).
+            let kern = if shaping == text::Shaping::Basic { 0.0 } else { 0.035 };
             use iced::font::Weight;
-            for (weight, ems) in [(Weight::Normal, 8.058), (Weight::Medium, 8.151), (Weight::Semibold, 8.220), (Weight::Bold, 8.315), (Weight::ExtraBold, 8.386)] {
+            for (weight, ems) in [(Weight::Normal, 8.505), (Weight::Medium, 8.644), (Weight::Semibold, 8.772), (Weight::Bold, 8.896), (Weight::ExtraBold, 9.074)] {
                 let got = w(Font { weight, ..plain }) / 28.0;
                 assert!((got - (ems - kern)).abs() < 0.005, "{shaping:?}: {weight:?} is {got} ems");
             }
             let (small, big) = (at(plain, 13.0) / 13.0, w(plain) / 28.0);
-            assert!(small > big + 0.03, "{shaping:?}: 13 is {small} ems, 28 {big}: small words not thickened");
+            assert!((small - big).abs() < 0.01, "{shaping:?}: 13 is {small} ems, 28 {big}: small words thickened");
             let slanted = w(Font { style: iced::font::Style::Italic, ..plain });
-            assert!((slanted - w(plain)).abs() < 0.01, "{shaping:?}: slanted is {slanted}, not Onest's {}", w(plain));
+            assert!((slanted - w(plain)).abs() < 0.01, "{shaping:?}: slanted is {slanted}, not the upright's {}", w(plain));
         }
     }
 
-    /// The top bar's time: Onest's digits and capitals are 0.7 of the size tall (fontTools
-    /// on the font file: OS/2 cap height 707 of 1000), its 0 and M stand about 1 in from
+    /// The two flaws Lexend was picked to end (Apple Look chats 20-21, his photos
+    /// 2026-12-11): a faint row under round letters (an o dips under the line by design;
+    /// unsnapped, that paints a row of faint dots there) and an i's dot glued to its stem
+    /// (Onest, Inter and Rubik drawn by the letter library's automatic snapper). Lexend,
+    /// snapped by that same automatic snapper (our copy has no snap rules of its own,
+    /// `assets/README.md`), keeps both away: every o on the line, and an empty row between
+    /// the i's dot and stem from 12 up. Under 12 the dot and stem are less than a dot
+    /// apart in Lexend's outlines, so the row between is a light grey, not empty
+    /// (measured 2026-12-11: 10 at 30, 11 at 83, 11 Bold at 59, stems 220 / 255); it must
+    /// stay under half the stem's ink. A font or letter-library change that brings either
+    /// flaw back fails here.
+    #[test]
+    fn round_letters_sit_on_the_line_and_the_i_keeps_its_dot() {
+        use iced::advanced::graphics::text::cosmic_text as ct;
+        let mut fs = iced::advanced::graphics::text::font_system().write().expect("font system");
+        fs.load_font(std::borrow::Cow::Borrowed(crate::FONT_TTF));
+        let raw = fs.raw();
+        let mut swash = ct::SwashCache::new();
+        for (size, weight) in [(10.0, 400), (11.0, 400), (11.0, 700), (13.0, 400), (17.0, 400)] {
+            let mut buffer = ct::Buffer::new(raw, ct::Metrics::new(size, size * 2.0));
+            let attrs = ct::Attrs::new().family(ct::Family::Name("Lexend")).weight(ct::Weight(weight));
+            buffer.set_text(raw, "oi", &attrs, ct::Shaping::Advanced, None);
+            buffer.shape_until_scroll(raw, false);
+            let keys: Vec<_> = buffer.layout_runs().flat_map(|r| r.glyphs.iter().map(|g| g.physical((0.0, 0.0), 1.0).cache_key).collect::<Vec<_>>()).collect();
+            let o = swash.get_image_uncached(raw, keys[0]).expect("o");
+            assert_eq!(o.placement.top - o.placement.height as i32, 0, "{size} {weight}: the o's foot is not on the line");
+            let i = swash.get_image_uncached(raw, keys[1]).expect("i");
+            // Each row's darkest dot, top down: the dot, the row between, the stem's even rows.
+            let ink: Vec<u8> = i.data.chunks(i.placement.width as usize).map(|r| r.iter().copied().max().unwrap_or(0)).collect();
+            let stem = *ink.last().expect("an i");
+            let between = ink.iter().rposition(|&a| a < stem / 2);
+            let most = if size < 12.0 { stem / 2 } else { 16 };
+            let clear = between.is_some_and(|row| row > 0 && ink[row] <= most && ink[..row].iter().any(|&a| a > 16));
+            assert!(clear, "{size} {weight}: the i's dot touches its stem (each row's darkest dot, top down: {ink:?})");
+        }
+    }
+
+    /// The top bar's time: Lexend's digits and capitals are 0.7 of the size tall (fontTools
+    /// on the font file: OS/2 cap height 700 of 1000), its 0 and M stand about 1 in from
     /// their room's sides, and an empty line has no ink.
     #[test]
     fn the_blank_round_a_line_is_its_letters_side_room_and_its_room_over_and_under() {

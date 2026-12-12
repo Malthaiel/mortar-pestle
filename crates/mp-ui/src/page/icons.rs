@@ -1,6 +1,6 @@
 //! Pictures as letters (Notes Icons plan, step 1): the makers' filled Boxicons as one
 //! font, each picture a letter from U+F101 on (`assets/boxicons/make.py`), its middle at
-//! half Onest's x-height and Onest's line measures, so a picture sits in a line of words
+//! half the words font's x-height and its line measures, so a picture sits in a line of words
 //! like a letter: it wraps with them, takes their colour and leaves their line where it
 //! was. Names as `:name:` codes take them (`fire`, no `bx-`), in `names`' order.
 //! The pictures picked for folders and files (step 2, Iconize's) are kept by `Picks`,

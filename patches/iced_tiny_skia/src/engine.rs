@@ -1185,11 +1185,11 @@ mod mask_tests {
     fn a_words_own_clip_cuts_its_letters() {
         use crate::core::{Color, Font, Pixels, Transformation, alignment, text::{Alignment, Shaping}};
         let r = |x, y, width, height| Rectangle { x, y, width, height };
-        crate::graphics::text::font_system().write().unwrap().load_font(std::borrow::Cow::Borrowed(include_bytes!("../../../crates/mp-ui/assets/Onest.ttf")));
+        crate::graphics::text::font_system().write().unwrap().load_font(std::borrow::Cow::Borrowed(include_bytes!("../../../crates/mp-ui/assets/Lexend.ttf")));
         let mut engine = super::Engine::new();
         let layer = r(0.0, 0.0, 200.0, 60.0);
         let mut draw = |clip| {
-            let words = crate::graphics::Text::Cached { content: "WWWWWWWWWW".into(), bounds: r(10.0, 10.0, 180.0, 40.0), color: Color::WHITE, size: Pixels(30.0), line_height: Pixels(36.0), font: Font::with_name("Onest"), align_x: Alignment::Left, align_y: alignment::Vertical::Top, shaping: Shaping::Basic, clip_bounds: clip };
+            let words = crate::graphics::Text::Cached { content: "WWWWWWWWWW".into(), bounds: r(10.0, 10.0, 180.0, 40.0), color: Color::WHITE, size: Pixels(30.0), line_height: Pixels(36.0), font: Font::with_name("Lexend"), align_x: Alignment::Left, align_y: alignment::Vertical::Top, shaping: Shaping::Basic, clip_bounds: clip };
             let mut dots = tiny_skia::Pixmap::new(200, 60).unwrap();
             let mut mask = tiny_skia::Mask::new(200, 60).unwrap();
             adjust_clip_mask(&mut mask, layer);

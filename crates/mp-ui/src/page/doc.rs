@@ -667,7 +667,7 @@ fn finish(line: Line, links: &mut Vec<Target>) -> Line {
         .collect()
 }
 
-/// The word joiner: zero wide (in the code letters and Onest's fallback), no line may
+/// The word joiner: zero wide (in the code letters and the words font's fallback), no line may
 /// break either side of it. Selecting and copying (piece D) must take them out again.
 pub const JOIN: char = '\u{2060}';
 
