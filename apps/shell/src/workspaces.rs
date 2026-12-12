@@ -7,14 +7,14 @@
 //! comes and in as its last goes. A new picture fades in, a closed one fades where it
 //! was, the rest glide, and the cell grows or shrinks (`motion::SPATIAL`). Pictures and
 //! dot in the bar's ink and Apple's tertiary grey. The current workspace sits on the same
-//! patch as an open menu bar item (`patch`: `style::BAR_PATCH_OUT` past its cell, round
-//! ends, Apple's measured strength; step 18, his pick 2026-12-11; the side lists'
+//! patch as an open menu bar item (`patch`: macOS 27's `Selection`, `style::BAR_PATCH_OUT`
+//! past its cell, 1 above, round ends, 8%; his asks 2026-12-11; the side lists'
 //! `rail::patch` at step 13, the whole accent pill of 2026-11-22 before), which slides
 //! to the next current cell, both ends on Search's glide (his pick "plain slide"
 //! 2026-12-09). No hover look (a Mac's bar has none, his pick). Each cell is its own
 //! click room; a press goes to its workspace (on press, his pick 2026-12-03, the
-//! quickest jump). The widget leaves `BAR_PATCH_OUT` past the cells at both ends, so the
-//! patch stays inside it. Before step 13: Caelestia's pills, one per workspace, round
+//! quickest jump). The widget is its cells alone; the patch draws past its ends (a Mac's
+//! items touch). Before step 13: Caelestia's pills, one per workspace, round
 //! grey boxes 8 apart, the current one whole `accent`.
 
 use iced::advanced::layout::{self, Layout};
@@ -27,9 +27,10 @@ use mp_ui::colours::apple;
 use crate::motion::{self, Tween};
 use crate::style;
 
-/// A cell: the bar's height.
-const TRACK: f32 = style::BAR;
-/// The patch past a cell's sides, and the room the widget leaves past its cells.
+/// A cell: the bar's item row.
+const TRACK: f32 = style::BAR_ROW;
+/// The patch past a cell's sides, drawn past the widget's own ends there (a Mac's items
+/// touch and an open one's patch lies over its neighbours' edges).
 const OUT: f32 = style::BAR_PATCH_OUT;
 /// A window's picture, the bar's.
 const PICTURE: f32 = style::BAR_ICON as f32;
@@ -45,10 +46,10 @@ const MAX_PICTURES: usize = 5;
 const MARK_EMPTY: f32 = 6.0;
 
 /// The patch behind the current workspace and an open menu bar item (`main.rs`): the
-/// bar's ink at Apple's measured strength (`style::BAR_PATCH_DARK` / `_LIGHT`), `dark`
-/// the wallpaper under the bar (`main.rs` `dark_ground`).
-pub fn patch(ink: Color, dark: bool) -> Color {
-    Color { a: if dark { style::BAR_PATCH_DARK } else { style::BAR_PATCH_LIGHT }, ..ink }
+/// bar's ink (white or black per the wallpaper, `main.rs` `bar_ink`) at macOS 27's
+/// strength (`style::BAR_PATCH`).
+pub fn patch(ink: Color) -> Color {
+    Color { a: style::BAR_PATCH, ..ink }
 }
 
 /// One cell: its workspace's id, whether it is the current one, and its windows (each
@@ -68,9 +69,8 @@ impl Slot {
 
 pub struct Workspaces<'a, Message> {
     pub slots: Vec<Slot>,
-    /// The bar's ink and whether the wallpaper under it is dark (`main.rs` `bar_ink`).
+    /// The bar's ink (`main.rs` `bar_ink`).
     pub ink: Color,
-    pub dark: bool,
     pub on_click: Box<dyn Fn(u64) -> Message + 'a>,
 }
 
@@ -110,9 +110,9 @@ fn slot_width(windows: usize) -> f32 {
     }
 }
 
-/// Each cell's left edge and width, touching, from `OUT` in.
+/// Each cell's left edge and width, touching, from the widget's left end.
 fn stack(widths: impl Iterator<Item = f32>) -> Vec<(f32, f32)> {
-    let mut x = OUT;
+    let mut x = 0.0;
     widths
         .map(|w| {
             x += w;
@@ -146,7 +146,7 @@ impl<Message> Workspaces<'_, Message> {
     }
 
     fn width(&self, s: &State) -> f32 {
-        self.drawn(s).last().map_or(0.0, |(x, w)| x + w + OUT)
+        self.drawn(s).last().map_or(0.0, |(x, w)| x + w)
     }
 
     /// The dots and window pictures.
@@ -285,8 +285,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Workspaces<'_, Message> {
         // shape's exact bounds).
         if let Some((start, end, _)) = &s.pill {
             let (x0, x1) = ((b.x + start.value(now)).round(), (b.x + end.value(now)).round());
-            let patch = Rectangle { x: x0, y: b.y, width: (x1 - x0).max(0.0), height: TRACK };
-            renderer.fill_quad(renderer::Quad { bounds: patch, border: border::rounded(style::BAR_CORNER), ..Default::default() }, self::patch(self.ink, self.dark));
+            let patch = Rectangle { x: x0, y: b.y - style::BAR_PATCH_UP, width: (x1 - x0).max(0.0), height: TRACK + style::BAR_PATCH_UP };
+            renderer.fill_quad(renderer::Quad { bounds: patch, border: border::rounded(style::BAR_CORNER), ..Default::default() }, self::patch(self.ink));
         }
         self.draw_marks(renderer, s, now, b);
     }
@@ -312,12 +312,12 @@ mod tests {
         assert_eq!((slot_width(0), slot_width(1)), (34.0, 34.0));
         assert_eq!(slot_width(2), 2.0 * INSIDE + 2.0 * PICTURE + APART);
         let spots = stack([slot_width(2), slot_width(0)].into_iter());
-        assert_eq!(spots, vec![(OUT, slot_width(2)), (OUT + slot_width(2), slot_width(0))]);
-        let width = spots[1].0 + spots[1].1 + OUT;
+        assert_eq!(spots, vec![(0.0, slot_width(2)), (slot_width(2), slot_width(0))]);
+        let width = spots[1].0 + spots[1].1;
         // Touching cells: the line between them belongs to the second; the ends reach the
-        // widget's edges, where the patch's room is.
-        assert_eq!(hit(&spots, width, OUT + slot_width(2) - 0.5), Some(0));
-        assert_eq!(hit(&spots, width, OUT + slot_width(2)), Some(1));
+        // widget's edges.
+        assert_eq!(hit(&spots, width, slot_width(2) - 0.5), Some(0));
+        assert_eq!(hit(&spots, width, slot_width(2)), Some(1));
         assert_eq!(hit(&spots, width, 0.0), Some(0));
         assert_eq!(hit(&spots, width, width), None);
         // The dot and picture leave even room in the cell and bar, so both sit on whole dots.

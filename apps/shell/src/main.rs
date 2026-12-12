@@ -2151,7 +2151,7 @@ impl Shell {
         let ink = bar_ink(s.dark);
         // Apple's status symbols: SF Pro Semibold 13 / 16 in a 16 box (Apple Look step 19).
         let pic = move |symbol: char| mp_ui::symbol::text(symbol, style::BAR_TEXT, style::BAR_ICON as f32).color(ink);
-        let item = |content: Element<'static, Message>| -> Element<'static, Message> { container(content).padding([0.0, style::BAR_IN]).center_y(style::BAR).into() };
+        let item = |content: Element<'static, Message>| -> Element<'static, Message> { container(content).padding([0.0, style::BAR_IN]).center_y(style::BAR_ROW).into() };
         let words = move |s: String| text(s).size(style::BAR_TEXT.size).line_height(iced::Pixels(style::BAR_TEXT.line)).font(style::BAR_TEXT.font()).color(ink);
 
         // Left: the workspaces, this screen's in niri's order, each with its windows'
@@ -2165,7 +2165,7 @@ impl Shell {
                 workspaces::Slot { id: w.id, current: w.active, windows }
             })
             .collect();
-        let left = Workspaces { slots, ink, dark: s.dark, on_click: Box::new(Message::Workspace) };
+        let left = Workspaces { slots, ink, on_click: Box::new(Message::Workspace) };
         // CachyOS's logo first, in the Apple logo's place: it opens the power menu (Apple
         // Look step 19, his pick); then the workspaces.
         let logo: Element<'static, Message> = button(item(image(p.logo[usize::from(!s.dark)].clone()).width(LOGO as f32).height(LOGO as f32).into()), Pop::Power).into();
@@ -2173,10 +2173,10 @@ impl Shell {
         // Full Screen, Float or Tile, Full Width); none with no window in front.
         let name = self.front(&d).map(|(_, name)| {
             let words = text(name).size(NAME.size).line_height(iced::Pixels(NAME.line)).font(NAME.font()).color(ink).wrapping(text::Wrapping::None);
-            button(container(words).padding(iced::Padding { left: NAME_IN[0], right: NAME_IN[1], ..Default::default() }).center_y(style::BAR).into(), Pop::Window)
+            button(container(words).padding(iced::Padding { left: NAME_IN[0], right: NAME_IN[1], ..Default::default() }).center_y(style::BAR_ROW).into(), Pop::Window)
         });
-        // The logo's patch `BAR_END` from the screen's side (Apple's Apple-menu patch).
-        let left = row![Space::new().width(style::BAR_END - style::BAR_PATCH_OUT), measured(row![logo].push(name).push(left).align_y(Center), move |at| Message::GroupAt(id, Group::Left, at))].align_y(Center);
+        // The logo's item `BAR_END` from the screen's side (macOS 27's `Group - Leading`).
+        let left = row![Space::new().width(style::BAR_END), measured(row![logo].push(name).push(left).align_y(Center), move |at| Message::GroupAt(id, Group::Left, at))].align_y(Center);
 
         // Right, only what a Mac's menu bar shows (Apple Look step 19, his pick 2026-12-11:
         // the shortcuts, Settings' cog, bell and speaker went): the weather (a Mac's
@@ -2193,19 +2193,24 @@ impl Shell {
         // The clock's words `BAR_END_RIGHT` from the screen's side; its item keeps `BAR_IN`
         // after them so its patch stays even.
         let right = row![right, Space::new().width(style::BAR_END_RIGHT - style::BAR_IN)].align_y(Center);
-        let items = row![left, Space::new().width(Fill), right].height(Fill).align_y(Center);
+        // The items' row `BAR_TOP` down the bar, centred (a MacBook's bar).
+        let items = container(row![left, Space::new().width(Fill), right].height(style::BAR_ROW).align_y(Center)).padding(iced::Padding { top: style::BAR_TOP, ..Default::default() }).height(Fill);
 
         // The open item's patch, under the items (iced paints a later stack child on top,
         // so a patch over them would hide them): its button and `BAR_PATCH_OUT` past each
-        // side, the bar's whole height, round ends (Apple's picture of an open item), the
-        // current workspace's patch (`workspaces::patch`).
+        // side, `BAR_PATCH_UP` above the row to its foot, round ends (macOS 27's
+        // `Selection`), the current workspace's patch (`workspaces::patch`).
         let open = s.buttons.iter().find(|(pop, _)| s.opened && s.menu.is_some() && s.shown == *pop).map(|(_, b)| b.at);
         let patch: Element<'_, Message> = match open {
             Some(at) => {
-                let face = workspaces::patch(ink, s.dark);
-                let block =
-                    container(Space::new()).width(at.width + 2.0 * style::BAR_PATCH_OUT).height(Fill).style(move |_| container::Style { background: Some(face.into()), border: border::rounded(style::BAR_CORNER), ..Default::default() });
-                row![Space::new().width((at.x - style::BAR_PATCH_OUT).max(0.0)), block].into()
+                let face = workspaces::patch(ink);
+                let block = container(Space::new()).width(at.width + 2.0 * style::BAR_PATCH_OUT).height(style::BAR_ROW + style::BAR_PATCH_UP).style(move |_| container::Style {
+                    background: Some(face.into()),
+                    border: border::rounded(style::BAR_CORNER),
+                    ..Default::default()
+                });
+                let up = Space::new().height(style::BAR_TOP - style::BAR_PATCH_UP);
+                iced::widget::column![up, row![Space::new().width((at.x - style::BAR_PATCH_OUT).max(0.0)), block]].into()
             }
             None => Space::new().into(),
         };
