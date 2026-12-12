@@ -1,10 +1,10 @@
 //! The slider: Apple's since Apple Look step 4 (his pick 2026-12-09; the Apple Sheet's
-//! `Controls/Sliders/Linear` rows): 20 tall, a track 4 tall through its middle, corners 2,
-//! Apple's primary fill (`colours::apple::FILL_PRIMARY`); the played part `primary` from
-//! the start to the knob's middle; a white knob 20 round with the switch knob's two shadows
-//! (`switch::knob`), its middle running from its own half in at each end (the knob stays
-//! inside the track's ends, as macOS's does). Not drawn: the track's inner shadows (under
-//! a dot). No hover or held look (Apple's has none). Material's slider (See-Through
+//! `Slider` rows; macOS 27's since steps 15 and 17): 24 tall, a track 4 tall through its
+//! middle (the kit's 6-tall `Track` frame draws its line 1 in), round-ended, Apple's label
+//! grey at the kit's 10% (`_Track Unfilled`); the played part `primary` from the start to
+//! the knob's middle; a white 20 x 16 capsule knob with the kit's one shadow (`_Knob`), its
+//! middle running from its own half in at each end (the knob stays inside the track's
+//! ends, as macOS's does). No hover or held look (Apple's has none). Material's slider (See-Through
 //! Windows plan, 2026-12-03) is in git history before this.
 //!
 //! A press jumps the knob there; it follows the held pointer, each move sent. No keys,
@@ -14,7 +14,7 @@
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
-use iced::{Element, Event, Length, Point, Rectangle, Renderer, Size, Theme};
+use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Shadow, Size, Theme, Vector};
 
 use crate::colours::{Colours, apple};
 use crate::paint;
@@ -25,9 +25,13 @@ use crate::style::apple::size;
 pub const TALL: f32 = size::HEIGHT;
 const KNOB: f32 = size::SLIDER_KNOB_WIDE;
 const KNOB_TALL: f32 = size::SLIDER_KNOB_TALL;
-/// The track's height and corners (`Group / Track` 4, corner 2).
+/// The track's height and corners (`Track Filled` 4, round-ended) and its strength over
+/// Apple's label grey (`_Track Unfilled` Idle, 10%).
 const TRACK: f32 = 4.0;
 const TRACK_CORNER: f32 = 2.0;
+const TRACK_STRENGTH: f32 = 0.10;
+/// The knob's one shadow (`_Knob`, Style=Non-Ticked): down, soft, black's strength.
+const KNOB_SHADOW: (f32, f32, f32) = (0.5, 6.0, 0.12);
 /// Material's progress bar's inside corners (`progress`; its rows read it here, from
 /// when this was Material's slider).
 pub const INSIDE: f32 = 2.0;
@@ -117,11 +121,14 @@ impl<M> Widget<M, Theme, Renderer> for Slider<'_, M> {
     fn draw(&self, _: &Tree, renderer: &mut Renderer, _: &Theme, _: &renderer::Style, layout: Layout<'_>, _: mouse::Cursor, _: &Rectangle) {
         let c = &self.colours;
         let p = pieces(layout.bounds(), self.value);
-        renderer.fill_quad(paint::quad(p.track, TRACK_CORNER), c.grey(apple::FILL_PRIMARY));
+        renderer.fill_quad(paint::quad(p.track, TRACK_CORNER), c.grey(apple::LABEL * TRACK_STRENGTH));
         if let Some(r) = p.played {
             renderer.fill_quad(paint::quad(r, TRACK_CORNER), c.primary);
         }
-        crate::switch::knob(renderer, p.knob, 1.0);
+        let (down, blur, strength) = KNOB_SHADOW;
+        let mut knob = paint::quad(p.knob, KNOB_TALL / 2.0);
+        knob.shadow = Shadow { color: Color::BLACK.scale_alpha(strength), offset: Vector::new(0.0, down), blur_radius: blur };
+        renderer.fill_quad(knob, Color::WHITE);
     }
 
     fn mouse_interaction(&self, tree: &Tree, layout: Layout<'_>, cursor: mouse::Cursor, _: &Rectangle, _: &Renderer) -> mouse::Interaction {

@@ -1,9 +1,9 @@
-//! Apple's progress bar (the Apple Sheet's `Controls/Progress/Bar/Large`, the regular
-//! size; Apple Look step 12, his pick 2026-12-09: every user at once): the track, the
-//! whole bar, in the words' colour at Apple's tertiary fill (the kit's black at 5%, so it
-//! takes the tint of what it sits on), and the part done `primary` over its start, both
-//! round as given. The kit's three faint inner shadows on the track are left out: an iced
-//! quad draws no inner shadow. Material's linear bar (a gap between the parts, a stop dot)
+//! Apple's progress bar (the Apple Sheet's `Linear - Determinate`, Size=Medium; Apple Look
+//! step 12, his pick 2026-12-09: every user at once; macOS 27's at step 17): the track, the
+//! whole bar, in Apple's label grey at the kit's 10% (`_Tracks - Unfilled`: 8.5%, see-through,
+//! so it takes the tint of what it sits on), the part done `primary` over its start, both
+//! round as given, and a 0.5 line just inside the whole bar over both (`Track - Stroke`:
+//! white 4% dark, black 7% light). Material's linear bar (a gap between the parts, a stop dot)
 //! is in git history before this. Moved here from the calendar with its second user
 //! (Scribe plan step 3, 2026-12-05): the calendar's event happening now (`parts` + `draw`
 //! in its own block shape), a running Scribe job and Files' copies (`bar`).
@@ -38,12 +38,23 @@ pub fn parts(r: Rectangle, radius: Radius, share: f32) -> Parts {
     Parts { track: (r, radius), done, rest }
 }
 
-/// Paints `p`: the track, then the part done over it.
+/// The track's strength over Apple's label grey (the kit's `_Tracks - Unfilled` at 10%).
+const TRACK: f32 = 0.10;
+/// The line inside the bar: its width and strength (`Track - Stroke`), light and dark.
+const STROKE: f32 = 0.5;
+const STROKE_LIGHT: f32 = 0.07;
+const STROKE_DARK: f32 = 0.04;
+
+/// Paints `p`: the track, the part done over it, then the line round the whole bar.
 pub fn draw(renderer: &mut Renderer, p: &Parts, c: &Colours) {
-    renderer.fill_quad(paint::quad(p.track.0, p.track.1), c.grey(apple::FILL_TERTIARY));
+    renderer.fill_quad(paint::quad(p.track.0, p.track.1), c.grey(apple::LABEL * TRACK));
     if let Some((r, radius)) = p.done {
         renderer.fill_quad(paint::quad(r, radius), c.primary);
     }
+    let ink = c.grey(if c.dark { STROKE_DARK } else { STROKE_LIGHT });
+    let mut line = paint::quad(p.track.0, p.track.1);
+    line.border = line.border.width(STROKE).color(ink);
+    renderer.fill_quad(line, iced::Color::TRANSPARENT);
 }
 
 /// A bar `THICK` tall, fully round, as wide as its room, `share` (0 to 1) of it done.

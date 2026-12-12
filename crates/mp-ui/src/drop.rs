@@ -5,17 +5,18 @@
 //!
 //! One card on the page card's face (`surface_container`, his pick: Apple's menu is frosted
 //! glass), corners 8, a 0.5 line of the words at 6% round it and Apple's two shadows
-//! (`elevation::MENU`), its rows 5 in. A row is 22 tall, its name in Apple's Body drawn
-//! Medium (the kit's menu label), 10 in from its start; a picked row has Apple's tick 3 in
-//! and then every name in the menu starts 18 in (`Label + Checkmark`). Rows keep their
-//! pictures (his pick over Apple's words-only menus), in the side row's box before the
-//! name (`PICTURE_BOX`, `PICTURE_GAP`). The row under the pointer is Apple's accent bar
+//! (`elevation::MENU`), its rows 5 in. Inside, macOS 27's menu since Apple Look step 17
+//! (`Menu`, `Menu Items`): a row 24 tall, its name in Apple's Body drawn Medium (the kit's
+//! menu label), its content 12 in from the card's side; a picked row has Apple's tick in its
+//! own column and then every row's content starts 24 further in (`Menu has Selection`).
+//! Rows keep their pictures (his pick over Apple's words-only menus) in the kit's 12 symbol
+//! column, 8 before the name (`SYMBOL`, `SYMBOL_GAP`). The row under the pointer is Apple's accent bar
 //! (`primary`, corners 8, `rail::CORNER`) with its words and pictures `on_primary`, at
 //! once, as a Mac does; a row's keys (`Item::keys`) at its end in Apple's tertiary grey
 //! (the kit's `Right Accessory/Shortcut`, his pick to show them). A new section is a thin
-//! line (`Separator`: 9 tall, 1 line of the words at 10%, 7 in from the rows' sides); a
-//! named one adds its name under the line in the side list's section title look
-//! (`rail::title_ink`, Subheadline Emphasized; his pick, Apple's kit has none). It acts
+//! line (`Separators`: 11 tall, 1 line of the words at 10%, 11 in from the card's sides); a
+//! named one adds its name under the line, macOS 27's `Headers` (Bold 13 in the secondary
+//! grey, `rail::title_ink`; the side list's title look before step 17). It acts
 //! on the release.
 //!
 //! It opens where its caller puts it (under its button, or at the pointer for a
@@ -41,7 +42,7 @@ use crate::keycap;
 use crate::press::{self, Look};
 use crate::rail;
 use crate::scroll;
-use crate::style::apple::{BODY, SUBHEADLINE_EMPHASIZED, size};
+use crate::style::apple::{BODY, size};
 use crate::words;
 
 pub use crate::icon::Pair;
@@ -49,12 +50,13 @@ pub use crate::icon::Pair;
 /// A row (the macOS 27 kit's `Menu Items`: 24 tall, `Menu/Height`, Apple Look step 15;
 /// macOS 15's 22 before).
 const ROW: f32 = size::MENU_HEIGHT;
-/// A picture's box and its gap to the name: macOS 15's menu column (its side rows' 20 and
-/// 5), kept when those rows grew at step 15. shortcut: the 27 kit's menu column is 12 + 8
-/// (`Menu/Width - Symbol`) with its lead and tick places moved too; take them at the menus'
-/// own macOS 27 pass.
-const PICTURE_BOX: f32 = 20.0;
-const PICTURE_GAP: f32 = 5.0;
+/// A picture's column and its gap to the name (macOS 27's `Menu Items`: `Menu/Width - Symbol`
+/// 12, the row's gap 8; Apple Look step 17). The picture is drawn `PICTURE` tall (the kit's
+/// symbol, 16), so it reaches `OVERHANG` past its column each side, on whole dots.
+const SYMBOL: f32 = size::MENU_SYMBOL;
+const SYMBOL_GAP: f32 = 8.0;
+const PICTURE: u32 = 16;
+const OVERHANG: f32 = (PICTURE as f32 - SYMBOL) / 2.0;
 /// The rows in from the card's sides and ends (the `Group` at 5, 5 in `Menu Backing`).
 const PAD: f32 = 5.0;
 /// The card's corners (`Menu Backing`).
@@ -63,25 +65,30 @@ const CORNER: f32 = 8.0;
 /// highlight is left out (plain drawing).
 const EDGE: f32 = 0.5;
 const EDGE_STRENGTH: f32 = 0.06;
-/// A name's start in its row (`Left Accessory/Default/Label`: 10), and in a menu with a
-/// tick (`Label + Checkmark`: 18, the tick at 3).
-const LEAD: f32 = 10.0;
-const TICK_LEAD: f32 = 18.0;
-const TICK_IN: f32 = 3.0;
+/// A row's content start: the kit's `Menu` holds its items 12 in from the card's sides, ours
+/// are `PAD` in, so 7; in a menu with a tick (`Menu has Selection`: the item 12 in, a 4
+/// frame, the row's 8) 24 further, the tick's 12 box 6 into the item.
+const LEAD: f32 = 12.0 - PAD;
+const TICK_LEAD: f32 = LEAD + 24.0;
+const TICK_IN: f32 = LEAD + 6.0;
 /// The tick's drawing: Boxicons' check is 0.73 of its box wide, so at 12 its ink is the
 /// width of Apple's 9 Bold checkmark.
 const TICK: u32 = 12;
-/// The keys' end from the row's end (the `Shortcut` accessory's last letter ends 10 from
-/// its box's end), and their least gap after the name (its first letter 16 into the box).
-const TRAIL: f32 = 10.0;
-const KEYS_GAP: f32 = 16.0;
-/// A section's line (`Menu Item/Separator`: 9 tall, a 1 line 4 down, 7 in, black 10%).
-const RULE: f32 = 9.0;
-const RULE_DOWN: f32 = 4.0;
-const RULE_IN: f32 = 7.0;
+/// The keys' end from the row's end (the kit's `Shortcuts` end with the item, 12 from the
+/// card's side), and their least gap after the name (the row's 8).
+const TRAIL: f32 = 12.0 - PAD;
+const KEYS_GAP: f32 = 8.0;
+/// A section's line (macOS 27's `Separators`: 11 tall, a 1 line 5 down, 1.33 past the
+/// items, so 11 from the card's side; black 10%).
+const RULE: f32 = 11.0;
+const RULE_DOWN: f32 = 5.0;
+const RULE_IN: f32 = 11.0 - PAD;
 const RULE_STRENGTH: f32 = 0.10;
-/// A section name's words in its 22: 5 over, 3 under (sitting on its rows).
+/// A section name (macOS 27's `Headers`): Bold 13 on a 16 line, 5 over and 4 under, at the
+/// rows' start, or `HEADER_INSET` into the item in a menu with ticks (`Inset=True`).
 const TITLE_TOP: f32 = 5.0;
+const HEADER_INSET: f32 = 20.0;
+const HEADER_FONT: Font = Font { weight: font::Weight::Bold, ..BODY.font() };
 /// A menu's rows at least this wide (the kit's menus are 204, rows 194; his pick); ours
 /// cuts a name past `WIDEST` (Apple sets none).
 const NARROWEST: f32 = 194.0;
@@ -256,9 +263,18 @@ fn lead(ticks: bool) -> f32 {
     if ticks { TICK_LEAD } else { LEAD }
 }
 
+/// A section name's start (`Headers`, `Inset` in a menu with ticks).
+fn header_lead(ticks: bool) -> f32 {
+    if ticks { LEAD + HEADER_INSET } else { LEAD }
+}
+
+fn header_width(s: &str) -> f32 {
+    words::width_in(s, BODY.size, HEADER_FONT)
+}
+
 /// A row's room besides its name: its start, its picture, its end picture and keys, its end.
 fn around<M>(line: &Line<'_, M>, ticks: bool) -> f32 {
-    let picture = if line.icon.is_some() { PICTURE_BOX + PICTURE_GAP } else { 0.0 };
+    let picture = if line.icon.is_some() { SYMBOL + SYMBOL_GAP } else { 0.0 };
     let after = if line.after.is_some() { KEYS_GAP + rail::PICTURE as f32 } else { 0.0 };
     let keys = line.keys.as_deref().map_or(0.0, |k| KEYS_GAP + name_width(k));
     lead(ticks) + picture + after + keys + TRAIL
@@ -273,9 +289,9 @@ pub fn width<M>(items: &[Item<'_, M>]) -> f32 {
         .map(|item| match item {
             Item::Row(r) | Item::Greyed(r) => around(&Line::<()> { icon: Some(Picture::Drawn(r.icon.clone())), label: "", after: r.after.clone(), keys: None, picked: false, pick: None }, ticks) + name_width(r.label),
             Item::Keyed(r, k) => around(&Line::<()> { icon: Some(Picture::Drawn(r.icon.clone())), label: "", after: r.after.clone(), keys: Some(k.join(keycap::JOIN)), picked: false, pick: None }, ticks) + name_width(r.label),
-            Item::Letter(r) => lead(ticks) + PICTURE_BOX + PICTURE_GAP + name_width(r.label) + TRAIL,
+            Item::Letter(r) => lead(ticks) + SYMBOL + SYMBOL_GAP + name_width(r.label) + TRAIL,
             Item::Plain(p) => lead(ticks) + name_width(p.label) + TRAIL,
-            Item::Header(h) => lead(ticks) + words::width_in(h, SUBHEADLINE_EMPHASIZED.size, SUBHEADLINE_EMPHASIZED.font()) + TRAIL,
+            Item::Header(h) => header_lead(ticks) + header_width(h) + TRAIL,
             Item::Section => 0.0,
         })
         .fold(0.0, f32::max);
@@ -342,7 +358,7 @@ fn card<'a, M: Clone + 'a>(items: Vec<Item<'a, M>>, check: Option<&Pair>, c: Col
         .map(|piece| match piece {
             Piece::Line(line) => row(line, ticks, check, &c),
             Piece::Rule => rule(&c),
-            Piece::Title(h) => title(h, lead(ticks), &c),
+            Piece::Title(h) => title(h, header_lead(ticks), &c),
         })
         .collect();
     let rows: Element<'a, M> = column(shown).into();
@@ -442,18 +458,20 @@ fn row<'a, M: Clone + 'a>(line: Line<'a, M>, ticks: bool, check: Option<&Pair>, 
     let room = WIDEST - around(&line, ticks);
     let name = words::fit(line.label, room, name_width);
     let tick = (ticks && line.picked).then(|| check.cloned()).flatten();
+    // The picture hangs `OVERHANG` past its column: the start gives it back.
+    let room = lead(ticks) - if line.icon.is_some() { OVERHANG } else { 0.0 };
     let draw = |ink: Color, keys: Color| -> Element<'a, M> {
         let start: Element<'a, M> = match &tick {
-            Some(t) => container(image(t.tinted(TICK, ink)).width(TICK as f32).height(TICK as f32)).padding(Padding { left: TICK_IN, ..Padding::ZERO }).width(lead(ticks)).center_y(ROW).into(),
-            None => space().width(lead(ticks)).into(),
+            Some(t) => container(image(t.tinted(TICK, ink)).width(TICK as f32).height(TICK as f32)).padding(Padding { left: TICK_IN, ..Padding::ZERO }).width(room).center_y(ROW).into(),
+            None => space().width(room).into(),
         };
         let picture = line.icon.clone().map(|icon| -> Element<'a, M> {
-            let size = rail::PICTURE;
+            let size = PICTURE;
             let drawn: Element<'a, M> = match icon {
                 Picture::Drawn(p) => image(p.tinted(size, ink)).width(size as f32).height(size as f32).into(),
                 Picture::Letter(l, font) => label(l.to_string()).font(font).size(size as f32).line_height(Pixels(size as f32)).color(ink).wrapping(label::Wrapping::None).into(),
             };
-            iced::widget::row![container(drawn).center(PICTURE_BOX), space().width(PICTURE_GAP)].into()
+            iced::widget::row![container(drawn).center(PICTURE as f32), space().width(SYMBOL_GAP - OVERHANG)].into()
         });
         let words = label(name.clone()).size(BODY.size).font(NAME).line_height(Pixels(BODY.line)).color(ink).wrapping(label::Wrapping::None);
         let mut across = Across::new().push(start).push(picture).push(words).push(space::horizontal()).align_y(Alignment::Center).height(ROW).padding(Padding { right: TRAIL, ..Padding::ZERO });
@@ -481,18 +499,17 @@ fn row<'a, M: Clone + 'a>(line: Line<'a, M>, ticks: bool, check: Option<&Pair>, 
     }
 }
 
-/// A `header`'s height: a row's.
-pub const HEADER: f32 = ROW;
+/// A `header`'s height (macOS 27's `Headers`: 5 + 16 + 4).
+pub const HEADER: f32 = 25.0;
 
-/// A section's name in a menu, its words `lead` in (in line with the rows' names).
+/// A section's name in a menu, its words `lead` in.
 fn title<'a, M: 'a>(words: &'a str, lead: f32, c: &Colours) -> Element<'a, M> {
-    let role = SUBHEADLINE_EMPHASIZED;
-    let name = label(words).size(role.size).font(role.font()).line_height(Pixels(role.line)).color(rail::title_ink(c)).wrapping(label::Wrapping::None);
+    let name = label(words).size(BODY.size).font(HEADER_FONT).line_height(Pixels(BODY.line)).color(rail::title_ink(c)).wrapping(label::Wrapping::None);
     container(name).padding(Padding { top: TITLE_TOP, left: lead, right: TRAIL, bottom: 0.0 }).height(HEADER).into()
 }
 
-/// A section's name, `HEADER` high, 10 in (a menu's, or a list of choices' such as Notes'
-/// picture picker): the side list's section title look.
+/// A section's name, `HEADER` high, at the rows' start (a menu's, or a list of choices' such
+/// as Notes' picture picker): macOS 27's menu `Headers`.
 pub fn header<'a, M: 'a>(words: &'a str, c: &Colours) -> Element<'a, M> {
     title(words, LEAD, c)
 }
@@ -533,6 +550,20 @@ mod tests {
         assert_eq!(height(&[plain("x"), Item::Section, Item::Section, plain("y"), Item::Section]), edge + RULE + 2.0 * ROW);
         let long: Vec<Item<'_, ()>> = (0..40).map(|_| plain("x")).collect();
         assert_eq!(height(&long), edge + MOST as f32 * ROW, "a long one shows MOST rows");
+    }
+
+    #[test]
+    fn rows_sit_where_macos_27s_menu_puts_them() {
+        // From the card's side (the kit's `Menu`, `Menu Items`, `Separators`, `Headers`):
+        // content 12 in, a name 20 after a picture's column, the keys ending 12 in.
+        assert_eq!(PAD + LEAD, 12.0);
+        assert_eq!(PAD + LEAD + SYMBOL + SYMBOL_GAP, 32.0);
+        assert_eq!(PAD + TRAIL, 12.0);
+        // A menu with ticks: the tick's 12 box 18 in, content 36 in, names of sections 32.
+        assert_eq!((PAD + TICK_IN, PAD + TICK_LEAD, PAD + header_lead(true)), (18.0, 36.0, 32.0));
+        // The picture overhangs its column on whole dots.
+        assert_eq!(OVERHANG.fract(), 0.0);
+        assert_eq!((PAD + RULE_IN, RULE, RULE_DOWN, HEADER), (11.0, 11.0, 5.0, 25.0));
     }
 
     #[test]

@@ -1,22 +1,27 @@
 //! The search field (Keybinds plan step 2: the music box's, moved here as Settings
 //! became its second user), Apple's toolbar search field since Apple Look step 4 (his pick
-//! 2026-12-09; the Apple Sheet's `Bars/Toolbar/Content/Search Field - Empty - Enabled`):
-//! 28 tall, corners 6, no face, a 1 line inside at Apple's quinary fill; the glass in a
-//! 20 box 7 in, the words 33 in, Apple's Body; typed words Apple's label grey, the hint
-//! its tertiary grey. It fills the width its spot gives. While it holds words Apple's
-//! clear button (`Controls/Text Field/x/Clear Button`, a filled circle with an x) sits 3
-//! from its end. No typing face and no focus ring: the toolbar field has no focused look
-//! in the kit (the typing cursor shows it). An `end` button is joined to it as a button
+//! 2026-12-09; macOS 27's `Search Field` since steps 15 and 17): 24 tall, corners 6, on
+//! the window's own ground (the kit's dark field is its `Window Background`, its light one
+//! white as its window), a 1 line of the words at 4% dark / 8% light (the kit's is outside;
+//! ours inside, so the field stays 24); the glass 8 in, the words 26 in, Apple's Body;
+//! typed words Apple's label grey, the hint its tertiary grey. It fills the width its spot
+//! gives. While it holds words Apple's clear button (a filled circle with an x) sits 8 from
+//! its end. While its typing box has the keys, the kit's `Focus Ring` shows round it (the
+//! accent at half strength, 3.5 outside, 1 inside; `Ring`). An `end` button is joined to it as a button
 //! bar's next button, as tall (his ask: the Start menu's cog, "a separate button thats
 //! connected"). Google's search bar (Material Look app step 6, 40 tall, fully round) is in
 //! git history before this.
 
+use iced::advanced::layout::{self, Layout};
+use iced::advanced::widget::operation::Focusable;
+use iced::advanced::widget::{Operation, Tree, Widget, tree};
+use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
 use iced::widget::text::LineHeight;
 use iced::widget::{Id, container, image, row, stack};
-use iced::{Alignment, Element, Length, Padding, border};
+use iced::{Alignment, Color, Element, Event, Length, Padding, Rectangle, Renderer, Size, Theme, border};
 
 use crate::bar::{self, Bar};
-use crate::colours::{Colours, apple};
+use crate::colours::Colours;
 use crate::field;
 use crate::icon::Pair;
 use crate::pic;
@@ -41,6 +46,15 @@ const CLEAR_IN: f32 = size::FIELD_INSET;
 const GLASS_INK: f32 = 1.0 - 0x4D as f32 / 255.0;
 /// The clear button's ink, #E6E6E6 (Apple's vibrant secondary fill): black at this strength.
 const CLEAR_INK: f32 = 1.0 - 0xE6 as f32 / 255.0;
+/// The field's line: the words at these strengths (`_Input Fields` Idle: white 4% dark, black
+/// 8% light).
+const EDGE_DARK: f32 = 0.04;
+const EDGE_LIGHT: f32 = 0.08;
+/// The typing ring (`_Input Fields` State=Focused `Focus Ring`): the accent at half
+/// strength, 3.5 outside the field and 1 inside its edge.
+const RING: f32 = 3.5;
+const RING_IN: f32 = 1.0;
+const RING_STRENGTH: f32 = 0.5;
 
 /// The glass, plain and lit alike (Apple's has no lit look): made once per colour change.
 pub fn glass(c: &Colours) -> Pair {
@@ -93,15 +107,105 @@ pub fn field<'a, Message: Clone + 'a>(
         let x = Pair::kept(pic!("bx-x-circle"), PICTURE, c.grey(CLEAR_INK), c.grey(CLEAR_INK));
         inside = inside.push(container(press::picture(&x, cleared)).align_right(Length::Fill).center_y(Length::Fill));
     }
-    let edge = c.grey(apple::FILL_QUINARY);
-    let face = container(inside)
-        .padding(Padding { left: GLASS_AT, right: CLEAR_IN, ..Padding::ZERO })
-        .height(TALL)
-        .align_y(Alignment::Center)
-        .style(move |_| container::Style { border: border::rounded(CORNER).width(1.0).color(edge), ..Default::default() });
+    let edge = c.grey(if c.dark { EDGE_DARK } else { EDGE_LIGHT });
+    let ground = c.surface;
+    let face = container(inside).padding(Padding { left: GLASS_AT, right: CLEAR_IN, ..Padding::ZERO }).height(TALL).align_y(Alignment::Center).style(move |_| container::Style {
+        background: Some(ground.into()),
+        border: border::rounded(CORNER).width(1.0).color(edge),
+        ..Default::default()
+    });
+    let ring = c.primary.scale_alpha(RING_STRENGTH);
     match end {
-        Some(end) => row![face.width(Length::Fill), Bar::new(vec![end], None, &c).across().after(1).height(TALL)].spacing(SPACE_25).align_y(Alignment::Center).into(),
-        None => face.into(),
+        Some(end) => row![Element::new(Ring { face: face.width(Length::Fill).into(), ring }), Bar::new(vec![end], None, &c).across().after(1).height(TALL)].spacing(SPACE_25).align_y(Alignment::Center).into(),
+        None => Element::new(Ring { face: face.into(), ring }),
+    }
+}
+
+/// The typing ring round `face`, shown while a typing box inside it has the keys: read off
+/// the box itself at each event (iced hands every frame's redraw through `update` too), so
+/// a click, Tab, Esc or a task's focus all show at once.
+struct Ring<'a, M> {
+    face: Element<'a, M>,
+    ring: Color,
+}
+
+/// Whether a typing box inside has the keys.
+#[derive(Default)]
+struct Keys(bool);
+
+/// Any focusable widget in the tree walked holding the keys.
+struct AnyFocused(bool);
+
+impl Operation for AnyFocused {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+
+    fn focusable(&mut self, _: Option<&Id>, _: Rectangle, state: &mut dyn Focusable) {
+        self.0 |= state.is_focused();
+    }
+}
+
+impl<M> Widget<M, Theme, Renderer> for Ring<'_, M> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<Keys>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(Keys::default())
+    }
+
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.face)]
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_ref(&self.face));
+    }
+
+    fn size(&self) -> Size<Length> {
+        self.face.as_widget().size()
+    }
+
+    fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &layout::Limits) -> layout::Node {
+        let face = self.face.as_widget_mut().layout(&mut tree.children[0], renderer, limits);
+        layout::Node::with_children(face.size(), vec![face])
+    }
+
+    fn update(&mut self, tree: &mut Tree, event: &Event, layout: Layout<'_>, cursor: mouse::Cursor, renderer: &Renderer, clipboard: &mut dyn Clipboard, shell: &mut Shell<'_, M>, viewport: &Rectangle) {
+        let face = layout.children().next().expect("face");
+        self.face.as_widget_mut().update(&mut tree.children[0], event, face, cursor, renderer, clipboard, shell, viewport);
+        let mut keys = AnyFocused(false);
+        self.face.as_widget_mut().operate(&mut tree.children[0], face, renderer, &mut keys);
+        let was = &mut tree.state.downcast_mut::<Keys>().0;
+        if *was != keys.0 {
+            *was = keys.0;
+            shell.request_redraw();
+        }
+    }
+
+    fn draw(&self, tree: &Tree, renderer: &mut Renderer, theme: &Theme, style: &renderer::Style, layout: Layout<'_>, cursor: mouse::Cursor, viewport: &Rectangle) {
+        let face = layout.children().next().expect("face");
+        let on = tree.state.downcast_ref::<Keys>().0;
+        let b = face.bounds();
+        if on {
+            let out = Rectangle { x: b.x - RING, y: b.y - RING, width: b.width + 2.0 * RING, height: b.height + 2.0 * RING };
+            renderer.fill_quad(renderer::Quad { bounds: out, border: border::rounded(CORNER + RING).width(RING).color(self.ring), ..Default::default() }, Color::TRANSPARENT);
+        }
+        self.face.as_widget().draw(&tree.children[0], renderer, theme, style, face, cursor, viewport);
+        if on {
+            renderer.fill_quad(renderer::Quad { bounds: b, border: border::rounded(CORNER).width(RING_IN).color(self.ring), ..Default::default() }, Color::TRANSPARENT);
+        }
+    }
+
+    fn mouse_interaction(&self, tree: &Tree, layout: Layout<'_>, cursor: mouse::Cursor, viewport: &Rectangle, renderer: &Renderer) -> mouse::Interaction {
+        let face = layout.children().next().expect("face");
+        self.face.as_widget().mouse_interaction(&tree.children[0], face, cursor, viewport, renderer)
+    }
+
+    fn operate(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &Renderer, operation: &mut dyn Operation) {
+        let face = layout.children().next().expect("face");
+        self.face.as_widget_mut().operate(&mut tree.children[0], face, renderer, operation);
     }
 }
 

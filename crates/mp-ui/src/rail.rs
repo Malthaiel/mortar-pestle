@@ -1,6 +1,7 @@
 //! `item`: Apple's side list row (the Apple Sheet's `Lists/Sidebar List/Item with Icon`,
 //! Apple Look step 3, his picks 2026-12-09): `ITEM` tall, a `BOX` for the picture `LEAD` in
-//! from its start, `GAP` on to its name in Apple's Body, an end piece (a tab's speaker)
+//! from its start (`PATCH_OUT` further in since step 17: macOS 27's patch reaches past the
+//! row's content), `GAP` on to its name in Apple's Body, an end piece (a tab's speaker)
 //! `END` from its end; rows `APART` (Search's, his pick 2026-12-09: touching, the pointer's
 //! patch met the pick's). The pick on a quiet grey `patch` (Apple's Fills
 //! Primary; his pick over an accent pill), at once, as a Mac does, no slide; the pointer's
@@ -34,10 +35,15 @@ pub const CARD_GAP: f32 = 8.0;
 /// start (6, Search's).
 pub const BOX: f32 = 24.0;
 const LEAD: f32 = 6.0;
+/// The pick's patch past the row's content each side (macOS 27's `_Selection`, 4 past its
+/// `Item`, Apple Look step 17): the patch stays where Search's sat, `SIDE_PAD` from the
+/// window's edge, and the content moves this far in.
+pub const PATCH_OUT: f32 = 4.0;
 /// The box's end to the name (the `_Leading` row's gap, 4).
 pub const GAP: f32 = 4.0;
-/// The end piece's box (the `Number` badge, 18) to the row's end (77 + 18 of 100).
-const END: f32 = 5.0;
+/// The end piece's end to the patch's: the kit's `Item` holds its `Detail` 2 in from its end,
+/// the patch 4 past that (macOS 15's `Number` badge 5 before).
+const END: f32 = 2.0 + PATCH_OUT;
 /// The drawn picture: the symbol's own box is 15 tall (`Symbols/Active` `Tint`; Search's
 /// tab mark is 15 too).
 pub const PICTURE: u32 = 15;
@@ -87,12 +93,12 @@ pub fn title_ink(c: &Colours) -> Color {
 
 /// Apple's section title over a group of side rows (`Lists/Sidebar List/Section Title`,
 /// Apple Look step 5, his pick 2026-12-09: Finder's "Favorites"; macOS 27's at step 15):
-/// `apple::SECTION_HEADER` in the secondary grey, its start in line with the rows' pictures (16 in = a
-/// row's 10 + `LEAD`).
+/// `apple::SECTION_HEADER` in the secondary grey, its start in line with the rows' pictures (20 in = a
+/// row's 10 + `PATCH_OUT` + `LEAD`).
 pub fn title<'a, M: 'a>(words: impl text::IntoFragment<'a>, c: &Colours) -> Element<'a, M> {
     let role = apple::SECTION_HEADER;
     let words = text(words).size(role.size).line_height(Pixels(role.line)).font(role.font()).color(title_ink(c)).wrapping(text::Wrapping::None);
-    container(words).padding(Padding { left: LEAD, ..Padding::ZERO }).height(TITLE).into()
+    container(words).padding(Padding { left: PATCH_OUT + LEAD, ..Padding::ZERO }).height(TITLE).into()
 }
 
 /// Apple's side row: `picture` in its box, then `name`, then `end` (a tab's speaker) at the
@@ -103,7 +109,7 @@ pub fn item<'a, M: 'a>(picture: impl Into<Element<'a, M>>, name: impl Into<Eleme
         inside = inside.push(container(end).center_y(ITEM));
     }
     let face = if lit { patch(c) } else { Color::TRANSPARENT };
-    press::button(inside, look(face, CORNER, c), on).padding(Padding { left: LEAD, right: END, ..Padding::ZERO })
+    press::button(inside, look(face, CORNER, c), on).padding(Padding { left: PATCH_OUT + LEAD, right: END, ..Padding::ZERO })
 }
 
 /// A level's step in (`Item with Icon/Default/Level 0` / `1` / `2`: content 10 / 18 / 26 in).
@@ -123,7 +129,7 @@ const ARROW_PICTURE: u32 = 16;
 pub fn branch<'a, M: 'a>(level: usize, arrow: Option<&crate::icon::Pair>, picture: impl Into<Element<'a, M>>, name: impl Into<Element<'a, M>>, lit: bool, on: Option<M>, c: &Colours) -> Press<'a, M> {
     // Drawn at its own size, cut to its box.
     let end = arrow.map(|pair| iced::widget::image(pair.tinted(ARROW_PICTURE, faint(c))).width(ARROW).height(ITEM).content_fit(iced::ContentFit::None).into());
-    item(picture, name, end, lit, on, c).padding(Padding { left: LEAD + LEVEL * level as f32, right: END, ..Padding::ZERO })
+    item(picture, name, end, lit, on, c).padding(Padding { left: PATCH_OUT + LEAD + LEVEL * level as f32, right: END, ..Padding::ZERO })
 }
 
 /// A side list's window as Search lays it out: `side` (as wide as its rows) `SIDE_PAD` from
@@ -137,4 +143,18 @@ pub fn beside<'a, M: 'a>(side: impl Into<Element<'a, M>>, edge: Option<Element<'
         bottom: CARD_GAP,
         left: 0.0,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_patch_reaches_past_the_rows_content_as_macos_27s() {
+        // The kit's `Item` content starts 4 inside its `_Selection` patch; ours then keeps
+        // Search's 6 to the picture's box. The patch itself stays `SIDE_PAD` from the edge.
+        assert_eq!(PATCH_OUT, 4.0);
+        assert_eq!(SIDE_PAD + PATCH_OUT + LEAD, 20.0, "the picture's box from the window's edge");
+        assert_eq!(END, 6.0, "the end piece's end from the patch's");
+    }
 }

@@ -39,7 +39,7 @@ const KNOB_IN: f32 = 1.0;
 /// (`CheckboxTokens.StateLayerSize`), not drawn (his call 2026-12-03).
 const LAYER: f32 = 40.0;
 
-/// Apple's knob shadows (`Controls/Switch/Off` `Knob`; the slider's knob the same): the
+/// Apple's knob shadows (`Controls/Switch/Off` `Knob`; the slider's has its own since step 17): the
 /// offset down, the blur and black's strength, each its own.
 pub(crate) const KNOB_SHADOWS: [(f32, f32, f32); 2] = [(1.0, 0.75, 0.05), (0.25, 0.25, 0.15)];
 

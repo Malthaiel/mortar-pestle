@@ -538,17 +538,16 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Picture<M> {
     }
 }
 
-/// Apple's form rows (Apple Look step 4, his pick 2026-12-09; the Apple Sheet's
-/// `Lists/Forms` rows): a one-line row 36 tall (`Default Row`), one with a subtitle 50
-/// (`Title + Subtitle`); what they hold 10 in from each end; the group one box, corners 6,
-/// Apple's quinary fill with a 1 line inside at 4% (`Row Position` `Background Style`),
-/// and a 1 line at 4% between rows (the rows' own edges, which overlap there; the kit's
-/// inset 2% separator on top is left out: plain drawing).
-/// macOS 27's `Form Row` is 42 with a 1 line of Labels/Quinary (5%) (Apple Look step 15;
-/// macOS 15's 36 and 4% before).
+/// Apple's form rows (Apple Look step 4, his pick 2026-12-09; macOS 27's `Form` and
+/// `Form Row` since steps 15 and 17): a one-line row 42 tall, one with a subtitle 50; what
+/// they hold 10 in from each end (the kit's rows sit 10 in); the group one box, corners 12
+/// (the kit's `Form`, as its Group Box: `style::SECTION_CORNER`), Apple's quaternary fill
+/// (3%), no line round it, and a 1 line of Labels/Quinary (5%) between rows, as wide as the
+/// rows (10 in each side). macOS 15's 36, corners 6, quinary fill and a line round the box
+/// before.
 pub const FORM_ROW: f32 = 42.0;
 const FORM_IN: f32 = 10.0;
-const FORM_CORNER: f32 = 6.0;
+const FORM_CORNER: f32 = crate::style::SECTION_CORNER;
 const FORM_EDGE: f32 = 0.05;
 /// Over and under what a row holds: a title over a subtitle (16 + 2 + 14) centred in 50.
 /// Apple's sits 10 over and 8 under; centred is 9 each.
@@ -566,14 +565,15 @@ pub fn form<'a, M: Clone + 'a>(rows: Vec<(Element<'a, M>, Element<'a, M>, Option
     let mut items: Vec<Element<'a, M>> = Vec::new();
     for (i, (left, right, act)) in rows.into_iter().enumerate() {
         if i > 0 {
-            items.push(container(space().width(Length::Fill).height(1.0)).style(move |_| container::Style { background: Some(edge.into()), ..Default::default() }).into());
+            let line = container(space().width(Length::Fill).height(1.0)).style(move |_| container::Style { background: Some(edge.into()), ..Default::default() });
+            items.push(container(line).padding([0.0, FORM_IN]).into());
         }
         let strut = space().width(0.0).height(FORM_ROW - 2.0 * FORM_PAD);
         let inside = row![strut, container(left).width(Length::Fill), right].spacing(FORM_IN).align_y(iced::Alignment::Center);
         items.push(button(inside, clear, act).width(Width::Fill).padding([FORM_PAD, FORM_IN]).into());
     }
-    let fill = c.grey(apple::FILL_QUINARY);
-    container(Column::with_children(items)).style(move |_| container::Style { background: Some(fill.into()), border: border::rounded(FORM_CORNER).width(1.0).color(edge), ..Default::default() }).into()
+    let fill = c.grey(apple::FILL_QUATERNARY);
+    container(Column::with_children(items)).style(move |_| container::Style { background: Some(fill.into()), border: border::rounded(FORM_CORNER), ..Default::default() }).into()
 }
 
 /// A form row's title (Apple's Body, label grey) over its subtitle (Subheadline,
