@@ -488,12 +488,12 @@ mod tests {
     fn letters_cut_to_the_patch_paint_as_all_of_them_did() {
         use cosmic_text::{Attrs, Buffer, Family, FontSystem, Metrics, Shaping};
         let mut db = cosmic_text::fontdb::Database::new();
-        db.load_font_data(include_bytes!("../../../crates/mp-ui/assets/Lexend.ttf").to_vec());
+        db.load_font_data(std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../crates/mp-ui/fonts/out/SF-Pro-Text-Regular.otf")).expect("SF Pro: run crates/mp-ui/fonts/fetch.sh"));
         let mut fs = FontSystem::new_with_locale_and_db("en-US".into(), db);
         let mut buffer = Buffer::new(&mut fs, Metrics::new(16.0, 20.0));
         buffer.set_size(&mut fs, Some(180.0), None);
         let text = "Pages slide side by side; a patch at the edge repaints only the letters it reaches, and every dot stays.";
-        buffer.set_text(&mut fs, text, &Attrs::new().family(Family::Name("Lexend")), Shaping::Advanced, None);
+        buffer.set_text(&mut fs, text, &Attrs::new().family(Family::Name("SF Pro Text")), Shaping::Advanced, None);
         buffer.shape_until_scroll(&mut fs, false);
         let r = |x, y, width, height| Rectangle { x, y, width, height };
         let all = r(-1e4, -1e4, 2e4, 2e4);

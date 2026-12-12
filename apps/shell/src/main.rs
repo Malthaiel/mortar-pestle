@@ -69,7 +69,7 @@ use colours::Colours;
 use menu::MenuEvent;
 use mp_ui::measured::measured;
 use mp_ui::pic;
-use mp_ui::{BOLD, FONT_TTF, REGULAR, colours, icon, motion, style};
+use mp_ui::{BOLD, REGULAR, colours, icon, motion, style};
 use serde_json::json;
 use workspaces::Workspaces;
 
@@ -607,7 +607,6 @@ fn main() -> Result<(), iced_exwlshell::Error> {
         // See-through unless painted: the menus' curves need it; the strip paints itself.
         .style(|shell: &Shell, _: &Theme| theme::Style { background_color: Color::TRANSPARENT, text_color: shell.colours.on_surface })
         .wl_settings(ExWlSettings { layer_settings: LayerShellSettings { start_mode: StartMode::Background, ..Default::default() }, shell_broadcast, ..Default::default() })
-        .font(FONT_TTF)
         .default_font(REGULAR)
         // The music box's text (the strip's own sets its size).
         .default_text_size(style::BODY)

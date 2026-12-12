@@ -31,7 +31,7 @@ use mp_ui::keys::{self, Bind, Combo, Key, Mods};
 use mp_ui::press;
 use mp_ui::style::{BODY, ICON, SPACE_100, SPACE_150, apple as words};
 use mp_ui::time::region;
-use mp_ui::{FONT_TTF, REGULAR, ask, card, empty, keycap, parts, pic, rail, scroll, search, see, slider, switch};
+use mp_ui::{REGULAR, ask, card, empty, keycap, parts, pic, rail, scroll, search, see, slider, switch};
 
 /// The window's name to niri (its window rules match it).
 const APP_ID: &str = "mp-settings";
@@ -78,7 +78,7 @@ fn main() -> iced::Result {
         .title(|_: &Settings, _| "Settings".to_string())
         .subscription(Settings::subscription)
         .style(|s: &Settings, _| iced::theme::Style { background_color: s.colours.surface, text_color: s.colours.on_surface })
-        .settings(iced::Settings { fonts: vec![FONT_TTF.into()], default_font: REGULAR, default_text_size: BODY.into(), ..Default::default() })
+        .settings(iced::Settings { default_font: REGULAR, default_text_size: BODY.into(), ..Default::default() })
         .run()
 }
 

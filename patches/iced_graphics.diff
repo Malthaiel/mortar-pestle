@@ -128,60 +128,126 @@
      fn hit_span(&self, point: Point) -> Option<usize> {
 --- a/src/text.rs
 +++ b/src/text.rs
-@@ -255,13 +255,31 @@
+@@ -255,13 +255,67 @@
      min_bounds
  }
  
 -/// Returns the attributes of the given [`Font`].
 -pub fn to_attributes(font: Font) -> cosmic_text::Attrs<'static> {
 -    cosmic_text::Attrs::new()
+-        .family(to_family(font.family))
 +/// Returns the attributes of the given [`Font`] at the given size.
 +///
 +/// Patched by Mortar & Pestle: the font's letter spacing (logical pixels) goes to
-+/// cosmic-text, which counts it in ems; the apps' font (Lexend, and the general
-+/// families that stand for it) has no slanted face, so its slant is the upright
-+/// tilted (`to_style`); a font named for itself (the terminal's Lilex, the
-+/// picture fonts) draws its own slanted faces. Every font draws its own weights (Apple
-+/// Look chat 20, his picks 2026-12-11; Onest's Apple-matched weights and the Mac's
-+/// thickening of small words before, in git).
++/// cosmic-text, which counts it in ems. The apps' font, Apple's static SF Pro (Apple Look
++/// chat 26, his pick 2026-12-11: SF Pro the KDE Tahoe project's way), is drawn as a Mac
++/// draws it: SF Pro Text under 20 px and SF Pro Display from 20 (Apple's switch point),
++/// each face's own weights and slanted faces (iced's own `to_weight` / `to_style`: the
++/// files name 100 to 900 and flag their italics), and, for a text with no spacing of its
++/// own, the drawn face's own tracking for its size (`tracking`). Lexend's tilt, Onest's
++/// Apple-matched weights and the Mac's thickening of small words before, in git.
 +pub fn to_attributes(font: Font, size: f32) -> cosmic_text::Attrs<'static> {
-+    // `mp_ui::FONT`'s name: the one font the tilt below is for.
-+    let ours = !matches!(font.family, font::Family::Name(name) if name != "Lexend");
-+    let (style, flags) = if ours { to_style(font.style) } else { (own_style(font.style), cosmic_text::CacheKeyFlags::empty()) };
++    let (family, track) = match font.family {
++        font::Family::Name(SF_PRO_TEXT) if size >= DISPLAY_FROM => (font::Family::Name(SF_PRO_DISPLAY), Some(&DISPLAY_TRACKING)),
++        font::Family::Name(SF_PRO_TEXT) => (font.family, Some(&TEXT_TRACKING)),
++        family => (family, None),
++    };
 +    let attrs = cosmic_text::Attrs::new()
-         .family(to_family(font.family))
++        .family(to_family(family))
          .weight(to_weight(font.weight))
          .stretch(to_stretch(font.stretch))
 -        .style(to_style(font.style))
-+        .style(style)
-+        .cache_key_flags(flags);
-+
-+    if font.letter_spacing != 0.0 && size > 0.0 {
-+        attrs.letter_spacing(font.letter_spacing / size)
-+    } else {
-+        attrs
++        .style(to_style(font.style));
++    if size <= 0.0 {
++        return attrs;
 +    }
++    let spacing = if font.letter_spacing != 0.0 { font.letter_spacing / size } else { track.map_or(0.0, |t| tracking(t, size)) };
++    if spacing != 0.0 { attrs.letter_spacing(spacing) } else { attrs }
++}
++
++/// `mp_ui::FONT`'s name (rename both together), and its face from `DISPLAY_FROM` px.
++const SF_PRO_TEXT: &str = "SF Pro Text";
++const SF_PRO_DISPLAY: &str = "SF Pro Display";
++const DISPLAY_FROM: f32 = 20.0;
++
++/// Each face's own tracking, its `trak` table's normal track (point size, font units of
++/// 2048 added after every letter), as CoreText spaces SF Pro at every size; copied from
++/// Apple's files (test `tracking_is_each_faces_own`). Ours to add: cosmic-text shapes once
++/// for every size, and these static files have no `STAT` table, so the shaper (harfrust)
++/// applies none. The variable font's table (the HIG's tracking) is not used: these faces
++/// are spaced differently (at 22, the variable font -24 units, SF Pro Display +32).
++const TEXT_TRACKING: [(f32, i16); 20] = [
++    (6.0, 82), (9.0, 38), (10.0, 24), (11.0, 12), (12.0, 0), (13.0, -12), (14.0, -22), (15.0, -32), (16.0, -40), (17.0, -47),
++    (20.0, -55), (22.0, -60), (28.0, -66), (32.0, -68), (36.0, -70), (50.0, -78), (64.0, -86), (80.0, -92), (100.0, -92), (138.0, -92),
++];
++const DISPLAY_TRACKING: [(f32, i16); 20] = [
++    (6.0, 174), (9.0, 130), (10.0, 116), (11.0, 104), (12.0, 92), (13.0, 80), (14.0, 70), (15.0, 60), (16.0, 52), (17.0, 45),
++    (20.0, 37), (22.0, 32), (28.0, 26), (32.0, 24), (36.0, 22), (50.0, 14), (64.0, 6), (80.0, 0), (100.0, 0), (138.0, 0),
++];
++
++/// A tracking table at `size`, in ems: straight lines between its sizes, flat past its
++/// ends (CoreText's way).
++fn tracking(table: &[(f32, i16)], size: f32) -> f32 {
++    let at = |i: usize| (table[i].0, f32::from(table[i].1));
++    let units = match table.iter().position(|&(s, _)| size <= s) {
++        None => at(table.len() - 1).1,
++        Some(0) => at(0).1,
++        Some(i) => {
++            let ((s0, v0), (s1, v1)) = (at(i - 1), at(i));
++            v0 + (v1 - v0) * (size - s0) / (s1 - s0)
++        }
++    };
++    units / 2048.0
  }
  
  fn to_family(family: font::Family) -> cosmic_text::Family<'static> {
-@@ -303,7 +321,19 @@
-     }
+@@ -358,3 +412,49 @@
+     /// Draws the given [`Raw`] text.
+     fn fill_raw(&mut self, raw: Raw);
  }
- 
--fn to_style(style: font::Style) -> cosmic_text::Style {
-+/// Patched by Mortar & Pestle: the apps' font (Lexend) has no slanted face, and a face
-+/// is matched only in its own style, so a slanted font is the upright
-+/// face tilted (cosmic-text's fake italic, 14 degrees), as a browser does for a font
-+/// without one. A font named for itself gets its own slanted faces (`own_style`).
-+fn to_style(style: font::Style) -> (cosmic_text::Style, cosmic_text::CacheKeyFlags) {
-+    match style {
-+        font::Style::Normal => (cosmic_text::Style::Normal, cosmic_text::CacheKeyFlags::empty()),
-+        font::Style::Italic | font::Style::Oblique => (cosmic_text::Style::Normal, cosmic_text::CacheKeyFlags::FAKE_ITALIC),
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    /// The normal track of a file's `trak` table, read off its bytes (Apple's AAT layout:
++    /// header, the across data, its sizes and each track's values).
++    fn trak(file: &str) -> Vec<(f32, i16)> {
++        let data = std::fs::read(format!("{}/../../crates/mp-ui/fonts/out/{file}", env!("CARGO_MANIFEST_DIR")))
++            .expect("SF Pro: run crates/mp-ui/fonts/fetch.sh");
++        let u16_at = |at: usize| u16::from_be_bytes([data[at], data[at + 1]]);
++        let u32_at = |at: usize| u32::from_be_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]]);
++        let table = (0..usize::from(u16_at(4))).map(|i| 12 + 16 * i).find(|&r| &data[r..r + 4] == b"trak").map(|r| u32_at(r + 8) as usize).expect("a trak table");
++        let across = table + usize::from(u16_at(table + 6));
++        let (tracks, sizes, size_table) = (usize::from(u16_at(across)), usize::from(u16_at(across + 2)), table + u32_at(across + 4) as usize);
++        let normal = (0..tracks).map(|i| across + 8 + 8 * i).find(|&e| u32_at(e) == 0).expect("the normal track");
++        let values = table + usize::from(u16_at(normal + 6));
++        (0..sizes).map(|i| (u32_at(size_table + 4 * i) as f32 / 65536.0, u16_at(values + 2 * i) as i16)).collect()
++    }
++
++    #[test]
++    fn tracking_is_each_faces_own() {
++        assert_eq!(trak("SF-Pro-Text-Regular.otf"), TEXT_TRACKING.to_vec());
++        assert_eq!(trak("SF-Pro-Display-Regular.otf"), DISPLAY_TRACKING.to_vec());
++        // Every weight and slant of a family shares it.
++        assert_eq!(trak("SF-Pro-Text-BoldItalic.otf"), TEXT_TRACKING.to_vec());
++        let units = |table: &[(f32, i16)], size: f32| tracking(table, size) * 2048.0;
++        assert!((units(&TEXT_TRACKING, 13.0) + 12.0).abs() < 1e-3);
++        assert!((units(&TEXT_TRACKING, 18.5) + 51.0).abs() < 1e-3, "17 -47, 20 -55: a straight line between");
++        assert_eq!((units(&TEXT_TRACKING, 4.0), units(&DISPLAY_TRACKING, 200.0)), (82.0, 0.0));
++    }
++
++    #[test]
++    fn sf_pro_takes_display_from_20_and_a_texts_own_spacing_wins() {
++        let at = |size: f32, spacing: f32| to_attributes(Font { letter_spacing: spacing, ..Font::with_name(SF_PRO_TEXT) }, size);
++        assert_eq!(at(19.5, 0.0).family, cosmic_text::Family::Name(SF_PRO_TEXT));
++        assert_eq!(at(20.0, 0.0).family, cosmic_text::Family::Name(SF_PRO_DISPLAY));
++        let ems = |a: cosmic_text::Attrs<'static>| a.letter_spacing_opt.map(|s| s.0);
++        assert_eq!(ems(at(13.0, 0.0)), Some(-12.0 / 2048.0));
++        assert_eq!(ems(at(22.0, 0.0)), Some(32.0 / 2048.0));
++        assert_eq!(ems(at(13.0, -0.2)), Some(-0.2 / 13.0));
++        // Any other font: its own spacing only.
++        assert_eq!(ems(to_attributes(Font::with_name("Lilex"), 13.0)), None);
++        assert_eq!(at(12.0, 0.0).letter_spacing_opt, None, "SF Pro Text's 12 is 0");
 +    }
 +}
-+
-+/// A font's own style, as iced's own `to_style` hands it on.
-+fn own_style(style: font::Style) -> cosmic_text::Style {
-     match style {
-         font::Style::Normal => cosmic_text::Style::Normal,
-         font::Style::Italic => cosmic_text::Style::Italic,

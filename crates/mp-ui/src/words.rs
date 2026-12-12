@@ -136,65 +136,73 @@ mod tests {
         assert_eq!(fit("Speakers", 0.0, w), "\u{2026}");
     }
 
-    /// The text patches (`patches/iced_core`, `iced_graphics`, `cosmic-text`), measured
-    /// through iced as every app's text is, on both shaping paths: a font's letter
-    /// spacing widens a word by a spacing a letter (Material Look step 2); each weight is
-    /// Lexend's own (Apple Look chat 21: Hamburgefonstiv is 8.505 ems at 400, 8.644 at
-    /// 500, 8.772 at 600, 8.896 at 700, 9.074 at 800, fontTools' instancer on the font
-    /// file; kerned, as the advanced path draws it, 0.035 less at every weight), the same
-    /// width a size at 13 as at 28 (nothing thickened, his pick 2026-12-11); and a slanted word is the same font, tilted, as
-    /// wide.
-    #[test]
-    fn letter_spacing_and_weight_reach_the_shaper() {
-        iced::advanced::graphics::text::font_system().write().expect("font system").load_font(std::borrow::Cow::Borrowed(crate::FONT_TTF));
-        let word = "Hamburgefonstiv";
-        let letters = word.chars().count() as f32;
-        let plain = Font { letter_spacing: 0.0, ..REGULAR };
-        for shaping in [text::Shaping::Basic, text::Shaping::Advanced] {
-            let at = |font: Font, size: f32| <Renderer as text::Renderer>::Paragraph::with_text(text::Text { font, shaping, ..text(word, size, f32::INFINITY, false) }).min_width();
-            let w = |font: Font| at(font, 28.0);
-            let spaced = w(Font { letter_spacing: 0.5, ..plain }) - w(plain);
-            assert!((spaced - letters * 0.5).abs() < 0.01, "{shaping:?}: spacing added {spaced}");
-            // Advanced shaping also kerns (Lexend's pairs here take 0.035 ems off).
-            let kern = if shaping == text::Shaping::Basic { 0.0 } else { 0.035 };
-            use iced::font::Weight;
-            for (weight, ems) in [(Weight::Normal, 8.505), (Weight::Medium, 8.644), (Weight::Semibold, 8.772), (Weight::Bold, 8.896), (Weight::ExtraBold, 9.074)] {
-                let got = w(Font { weight, ..plain }) / 28.0;
-                assert!((got - (ems - kern)).abs() < 0.005, "{shaping:?}: {weight:?} is {got} ems");
-            }
-            let (small, big) = (at(plain, 13.0) / 13.0, w(plain) / 28.0);
-            assert!((small - big).abs() < 0.01, "{shaping:?}: 13 is {small} ems, 28 {big}: small words thickened");
-            let slanted = w(Font { style: iced::font::Style::Italic, ..plain });
-            assert!((slanted - w(plain)).abs() < 0.01, "{shaping:?}: slanted is {slanted}, not the upright's {}", w(plain));
+    /// SF Pro from `fonts/out` into the font system, as the shared font folder gives it
+    /// to the apps (Apple Look chat 26): the faces these tests draw.
+    fn sf_pro() {
+        let mut fs = iced::advanced::graphics::text::font_system().write().expect("font system");
+        for face in ["Text-Regular", "Text-Medium", "Text-Semibold", "Text-Bold", "Text-Heavy", "Text-RegularItalic", "Display-Regular"] {
+            let file = std::fs::read(format!("{}/fonts/out/SF-Pro-{face}.otf", env!("CARGO_MANIFEST_DIR"))).expect("SF Pro: run crates/mp-ui/fonts/fetch.sh");
+            fs.load_font(std::borrow::Cow::Owned(file));
         }
     }
 
-    /// The two flaws Lexend was picked to end (Apple Look chats 20-21, his photos
-    /// 2026-12-11): a faint row under round letters (an o dips under the line by design;
-    /// unsnapped, that paints a row of faint dots there) and an i's dot glued to its stem
-    /// (Onest, Inter and Rubik drawn by the letter library's automatic snapper). Lexend,
-    /// snapped by that same automatic snapper (our copy has no snap rules of its own,
-    /// `assets/README.md`), keeps both away: every o on the line, and an empty row between
-    /// the i's dot and stem from 12 up. Under 12 the dot and stem are less than a dot
-    /// apart in Lexend's outlines, so the row between is a light grey, not empty
-    /// (measured 2026-12-11: 10 at 30, 11 at 83, 11 Bold at 59, stems 220 / 255); it must
-    /// stay under half the stem's ink. A font or letter-library change that brings either
-    /// flaw back fails here.
+    /// The text patches (`patches/iced_core`, `iced_graphics`, `cosmic-text`), measured
+    /// through iced as every app's text is: "Hamburgefonstiv" unkerned is the drawn face's
+    /// own advances (fontTools on Apple's files, Apple Look chat 26: SF Pro Text 8.1353 ems
+    /// Regular, 8.3628 Medium, 8.5376 Semibold, 8.770 Bold, 9.1016 Heavy, 8.1401 Regular
+    /// Italic; SF Pro Display Regular 7.271) plus that face's own tracking for the size a
+    /// letter (`to_attributes`: SF Pro Text -12 units of 2048 at 13; SF Pro Display, from 20,
+    /// +26 at 28); a text's own letter spacing replaces the tracking, on both shaping paths.
+    #[test]
+    fn letter_spacing_and_weight_reach_the_shaper() {
+        sf_pro();
+        let word = "Hamburgefonstiv";
+        let letters = word.chars().count() as f32;
+        let (text_13, display_28) = (-12.0 / 2048.0, 26.0 / 2048.0);
+        let at = |font: Font, size: f32, shaping| <Renderer as text::Renderer>::Paragraph::with_text(text::Text { font, shaping, ..text(word, size, f32::INFINITY, false) }).min_width() / size;
+        for shaping in [text::Shaping::Basic, text::Shaping::Advanced] {
+            let spaced = (at(Font { letter_spacing: 0.5, ..REGULAR }, 13.0, shaping) - at(REGULAR, 13.0, shaping)) * 13.0;
+            let own = letters * (0.5 - text_13 * 13.0);
+            assert!((spaced - own).abs() < 0.01, "{shaping:?}: spacing added {spaced}, not {own}");
+        }
+        let basic = |font: Font, size: f32| at(font, size, text::Shaping::Basic);
+        use iced::font::{Style, Weight};
+        for (weight, ems) in [(Weight::Normal, 8.1353), (Weight::Medium, 8.3628), (Weight::Semibold, 8.5376), (Weight::Bold, 8.770), (Weight::ExtraBold, 9.1016)] {
+            let (got, want) = (basic(Font { weight, ..REGULAR }, 13.0), ems + letters * text_13);
+            assert!((got - want).abs() < 0.005, "{weight:?} at 13: {got} ems, not {want}");
+        }
+        let (got, want) = (basic(REGULAR, 28.0), 7.271 + letters * display_28);
+        assert!((got - want).abs() < 0.005, "28 (SF Pro Display): {got} ems, not {want}");
+        let (got, want) = (basic(Font { style: Style::Italic, ..REGULAR }, 13.0), 8.1401 + letters * text_13);
+        assert!((got - want).abs() < 0.005, "slanted (its own face): {got} ems, not {want}");
+    }
+
+    /// The two flaws his font picks fought (Apple Look chats 18-21, his photos 2026-12-11):
+    /// a faint row under round letters (an o dips under the line by design; unsnapped, that
+    /// paints a row of faint dots there) and an i's dot glued to its stem. SF Pro's static
+    /// files (CFF outlines with Apple's own hints, which our letter library follows as
+    /// FreeType does) keep the i's dot clear of its stem: an empty row between from 12 up,
+    /// under half the stem's ink below 12. Their o dips one row under the line and that row
+    /// stays a faint grey, at most 25 of 255 (measured 2026-12-11: 7 at 10, 13 at 11, 21 at
+    /// 11 Bold, 15 at 13, 20 at 17; Onest's unsnapped row was about four times darker). A
+    /// font or letter-library change that darkens either fails here.
     #[test]
     fn round_letters_sit_on_the_line_and_the_i_keeps_its_dot() {
         use iced::advanced::graphics::text::cosmic_text as ct;
+        sf_pro();
         let mut fs = iced::advanced::graphics::text::font_system().write().expect("font system");
-        fs.load_font(std::borrow::Cow::Borrowed(crate::FONT_TTF));
         let raw = fs.raw();
         let mut swash = ct::SwashCache::new();
         for (size, weight) in [(10.0, 400), (11.0, 400), (11.0, 700), (13.0, 400), (17.0, 400)] {
             let mut buffer = ct::Buffer::new(raw, ct::Metrics::new(size, size * 2.0));
-            let attrs = ct::Attrs::new().family(ct::Family::Name("Lexend")).weight(ct::Weight(weight));
+            let attrs = ct::Attrs::new().family(ct::Family::Name("SF Pro Text")).weight(ct::Weight(weight));
             buffer.set_text(raw, "oi", &attrs, ct::Shaping::Advanced, None);
             buffer.shape_until_scroll(raw, false);
             let keys: Vec<_> = buffer.layout_runs().flat_map(|r| r.glyphs.iter().map(|g| g.physical((0.0, 0.0), 1.0).cache_key).collect::<Vec<_>>()).collect();
             let o = swash.get_image_uncached(raw, keys[0]).expect("o");
-            assert_eq!(o.placement.top - o.placement.height as i32, 0, "{size} {weight}: the o's foot is not on the line");
+            let foot = o.placement.top - o.placement.height as i32;
+            let under = o.data.chunks(o.placement.width as usize).rev().take(usize::try_from(-foot).unwrap_or(0)).flatten().copied().max().unwrap_or(0);
+            assert!(foot >= -1 && under <= 25, "{size} {weight}: the o's row under the line is {under} of 255 (foot {foot})");
             let i = swash.get_image_uncached(raw, keys[1]).expect("i");
             // Each row's darkest dot, top down: the dot, the row between, the stem's even rows.
             let ink: Vec<u8> = i.data.chunks(i.placement.width as usize).map(|r| r.iter().copied().max().unwrap_or(0)).collect();
@@ -206,12 +214,12 @@ mod tests {
         }
     }
 
-    /// The top bar's time: Lexend's digits and capitals are 0.7 of the size tall (fontTools
-    /// on the font file: OS/2 cap height 700 of 1000), its 0 and M stand about 1 in from
-    /// their room's sides, and an empty line has no ink.
+    /// The top bar's time: SF Pro Text's digits and capitals are 0.7 of the size tall
+    /// (fontTools on the file: OS/2 cap height 1443 of 2048), its 0 and M stand about 1 in
+    /// from their room's sides, and an empty line has no ink.
     #[test]
     fn the_blank_round_a_line_is_its_letters_side_room_and_its_room_over_and_under() {
-        iced::advanced::graphics::text::font_system().write().expect("font system").load_font(std::borrow::Cow::Borrowed(crate::FONT_TTF));
+        sf_pro();
         let [left, top, right, bottom] = blank("07:50PM", 14.0, 20.0, REGULAR);
         assert!((20.0 - top - bottom - 0.7 * 14.0).abs() <= 1.5, "ink {} tall", 20.0 - top - bottom);
         assert!((0.0..2.5).contains(&left) && (0.0..2.5).contains(&right), "sides {left} / {right}");

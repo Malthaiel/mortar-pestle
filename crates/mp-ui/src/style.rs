@@ -1,8 +1,8 @@
 //! The rulebook: since 2026-12-09 Apple's flat macOS 15 (Apple Look, his picks; every
 //! number in the vault's Apple Sheet, `Knowledge/Mortar & Pestle/Reference/Apple
 //! Sheet.md`), moving over part by part: the font and the motion first, every app at once
-//! (step 2; the font Lexend since chat 21, his pick 2026-12-11: clear letters on his
-//! 1x screens, at its own weights and spacing). A part not yet redone keeps Material 3
+//! (step 2; the font SF Pro since chat 25, his pick 2026-12-11: Apple's static Text and
+//! Display faces at their own weights, Apple's tracking for each size). A part not yet redone keeps Material 3
 //! Expressive's sizes (Material Look, 2026-11-30, the vault's Material Sheet). Before
 //! it the Search browser's look (Search Look, 2026-11-20: its colours; the corners
 //! Caelestia's since step 4); the sizes not yet moved still those
@@ -19,9 +19,9 @@ use iced::font::Weight;
 
 /// A text style: Apple's (`apple`, the Apple Sheet's Text styles) or one of Material's
 /// type roles (the Material Sheet's Type scale, Compose's `TypeScaleTokens`): its size
-/// and line height in pixels, and its weight. No letter spacing: the font's own (his pick
-/// 2026-12-11, Apple Look chat 20; SF Pro's tracking table and Material's letter spacing
-/// before, both made for other fonts). Each part takes Apple's
+/// and line height in pixels, and its weight. No letter spacing of its own: SF Pro's
+/// tracking for the size, as a Mac spaces it (`patches/iced_graphics` `to_attributes`,
+/// Apple Look chat 26). Each part takes Apple's
 /// text style in its own Apple Look step; `font()` is what it draws with. Every Material
 /// weight Regular since Apple Look step 2 (his pick 2026-12-09, "Regular as Apple names
 /// it"; Material's Medium roles before).
@@ -200,10 +200,11 @@ pub const HEADER: f32 = TITLE_LARGE.size;
 /// macOS 15 kit at step 13, Material's title medium 16 before).
 pub const BAR_TEXT: Role = Role::new(13.0, 16.0, Weight::Semibold);
 /// Regular everywhere (Apple Look step 2, his pick 2026-12-09), each weight the font's
-/// own (Lexend's 400, 500, 600, 700, 800, as iced names them), nothing thickened (his
-/// picks 2026-12-11, Apple Look chat 20: clear letters on his 1x screens
-/// over copying the Mac; Onest's stroke-matched weights and the Mac's thickening of small
-/// words before, in git). Bold in the strip's menus (his calls 2026-10-29).
+/// own (SF Pro's static faces: Regular 400, Medium 500, Semibold 600, Bold 700, Heavy
+/// 800, as iced names them), nothing thickened (his pick 2026-12-11, Apple Look chat 25:
+/// SF Pro the KDE Tahoe project's way; Lexend, Onest's stroke-matched weights and the
+/// Mac's thickening of small words before, in git). Bold in the strip's menus (his calls
+/// 2026-10-29).
 pub const WEIGHT: Weight = Weight::Normal;
 pub const MENU_WEIGHT: Weight = Weight::Bold;
 /// Line heights: running text (`body`), and rows + the strip clock (`row`, `.strip-clock`).

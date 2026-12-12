@@ -27,7 +27,7 @@ use mp_ui::measured::measured;
 use mp_ui::pic;
 use mp_ui::seam::{self, Seam};
 use mp_ui::style::{BODY, CORNER_LARGE, FADED, ICON, SPACE_50, apple};
-use mp_ui::{FONT_TTF, REGULAR, card, see};
+use mp_ui::{REGULAR, card, see};
 use mp_ui::{ask, field, press, rail, toolbar};
 
 use folder::{Entry, Sort};
@@ -104,7 +104,7 @@ fn main() -> iced::Result {
         .title(Files::title)
         .subscription(Files::subscription)
         .style(|s: &Files, _| iced::theme::Style { background_color: s.colours.surface, text_color: s.colours.on_surface })
-        .settings(iced::Settings { fonts: vec![FONT_TTF.into()], default_font: REGULAR, default_text_size: BODY.into(), ..Default::default() })
+        .settings(iced::Settings { default_font: REGULAR, default_text_size: BODY.into(), ..Default::default() })
         .run()
 }
 

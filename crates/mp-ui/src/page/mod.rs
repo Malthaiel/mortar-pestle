@@ -7,7 +7,7 @@
 //! text, a missing link at 0.7. Colours the theme's (his picks 2026-11-22): links,
 //! footnote numbers and tags `accent` (tags on the accent at 10%), highlights `on_accent`
 //! on `accent`, code on `raised` (Obsidian's faint step) in the terminal's letters (Noto Sans Mono), slanted
-//! words the upright ones tilted, ticks `mp_ui::switch::tick`, ticked lines `muted` struck
+//! words SF Pro's own slanted faces, ticks `mp_ui::switch::tick`, ticked lines `muted` struck
 //! through (Obsidian's), lines `hairline`.
 //!
 //! Material Look step 18 (2026-12-03, his call: "keep everything the same as today
@@ -48,9 +48,8 @@ pub mod reading;
 pub mod vault;
 
 /// The fonts a page needs past the words font, for an app to load before it draws one
-/// (iced copies each into the heap). Slanted words are the upright ones tilted (his pick
-/// 2026-12-09, Apple Look step 2: Lexend has no slanted letters, Onest neither;
-/// Rubik's own before).
+/// (iced copies each into the heap). Slanted words are SF Pro's own slanted faces (Apple
+/// Look chat 26; Lexend's and Onest's upright tilted before, Rubik's own before that).
 pub const FONTS: [&[u8]; 1] = [icons::FONT_TTF];
 
 /// What a file in a vault is, by its end (Notes' side list, a link's page).

@@ -212,12 +212,14 @@ codegen-units = 16
 #   passes no coords); the weight set as normalized coords, outlines too (0.19's
 #   stale-axes fix; outlines drew every weight Light). Test: `mp_ui::words`
 #   `letter_spacing_and_weight_reach_the_shaper`.
-# Apple Look step 2 (2026-12-09) and chat 20 (2026-12-11, his picks): the apps' font is
-#   Lexend at its own weights and spacing (Onest's Apple-matched weights and the
-#   Mac's thickening of small words before, in git).
-# - iced_graphics: `to_style` draws a slanted Lexend as the upright face tilted
-#   (cosmic-text's `FAKE_ITALIC`): it has no slanted face, and cosmic-text matches a
-#   face only in its own style. KEEP: our look, not a maker's bug. Tests:
+# Apple Look chat 26 (2026-12-11, his pick: SF Pro the KDE Tahoe project's way): the
+#   apps' font is Apple's static SF Pro at its own weights and slanted faces (Lexend's
+#   tilt, Onest's Apple-matched weights and the Mac's thickening before, in git).
+# - iced_graphics: `to_attributes` draws SF Pro Text as SF Pro Display from 20 px and
+#   adds the drawn face's own tracking for the size (its `trak` table; cosmic-text
+#   shapes once for every size, and these files have no `STAT`, so the shaper adds
+#   none). KEEP: our look, not a maker's bug. Tests: `iced_graphics` text
+#   `tracking_is_each_faces_own`, `sf_pro_takes_display_from_20_and_a_texts_own_spacing_wins`;
 #   `mp_ui::words` `letter_spacing_and_weight_reach_the_shaper`, `mp_ui::page`
 #   `code_letters_stay_one_wide`.
 # M&P Notes selecting (2026-12-05, his pick "Drag selects, click types"):

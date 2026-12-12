@@ -81,8 +81,10 @@ pub const ROW_COVER: f32 = ROW - 2.0 * SPACE_50;
 pub fn end_pad() -> f32 {
     // Worked out once: the font file was read again on every draw of the album bar.
     static PAD: LazyLock<f32> = LazyLock::new(|| {
-        let face = ttf_parser::Face::parse(mp_ui::FONT_TTF, 0).expect("bundled font");
-        let cap = face.capital_height().unwrap_or(face.ascender()) as f32 / face.units_per_em() as f32 * BODY;
+        // The capitals' ink off the drawn font (`words::blank`), not its file: SF Pro lives in
+        // the shared font folder (Apple Look chat 26).
+        let [_, top, _, bottom] = mp_ui::words::blank("H", BODY, 2.0 * BODY, mp_ui::REGULAR);
+        let cap = 2.0 * BODY - top - bottom;
         ((ICON as f32 - cap) / 2.0 + 2.0).round()
     });
     *PAD

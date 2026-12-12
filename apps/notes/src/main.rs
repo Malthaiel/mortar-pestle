@@ -24,7 +24,7 @@ use mp_ui::page::{self, doc, icons, links};
 use mp_ui::pill::Highlight;
 use mp_ui::seam::{self, Seam};
 use mp_ui::style::{BODY, CORNER_MEDIUM, ICON, ICON_SM, PANEL_PAD, Role, SECTION_GAP, SPACE_50, SPACE_100, SPACE_150, SPACE_200, apple};
-use mp_ui::{FONT_TTF, REGULAR, ask, card, empty, pic, rail, scroll, search, see, toolbar};
+use mp_ui::{REGULAR, ask, card, empty, pic, rail, scroll, search, see, toolbar};
 
 use links::{Dest, Index};
 use mp_ui::page::vault as tree;
@@ -84,7 +84,7 @@ fn main() -> iced::Result {
         // Where he was is saved before the window goes (`Message::Closing`).
         .exit_on_close_request(false)
         .style(|s: &Notes, _| iced::theme::Style { background_color: s.colours.surface, text_color: s.colours.on_surface })
-        .settings(iced::Settings { fonts: std::iter::once(FONT_TTF).chain(page::FONTS).map(Into::into).collect(), default_font: REGULAR, default_text_size: BODY.into(), ..Default::default() })
+        .settings(iced::Settings { fonts: page::FONTS.map(Into::into).to_vec(), default_font: REGULAR, default_text_size: BODY.into(), ..Default::default() })
         // See-through (`transparent`): its grounds fade as windows do (`see::window`), its words stay whole.
         .window(window::Settings { transparent: true, platform_specific: window::settings::PlatformSpecific { application_id: APP_ID.into(), ..Default::default() }, ..Default::default() })
         .run()

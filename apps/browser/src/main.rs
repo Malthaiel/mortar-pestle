@@ -28,6 +28,7 @@ use iced::mouse::{self, Button};
 use iced::widget::{Id, canvas, column, container, image, mouse_area, operation, space, stack, text};
 use iced::window::raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Subscription, Task, Theme, Vector, window};
+use mp_ui::REGULAR;
 use mp_ui::colours::{self, Colours};
 use mp_ui::drag::{self, Reorder};
 use mp_ui::drop::{self, Item};
@@ -35,7 +36,6 @@ use mp_ui::icon::Pair;
 use mp_ui::measured::measured;
 use mp_ui::pic;
 use mp_ui::style::{BODY, ICON, apple};
-use mp_ui::{FONT_TTF, REGULAR};
 use mp_ui::{card, field, rail, scroll, see, shape};
 use tabs::{Tab, Tabs};
 
@@ -79,6 +79,8 @@ fn main() -> iced::Result {
         std::env::remove_var("FONTCONFIG_FILE");
         libc::mallopt(libc::M_MMAP_THRESHOLD, 131_072);
     }
+    // Our letters are not in the system's list: added from our folder.
+    mp_ui::add_our_font();
     let first = std::env::args().skip(1).find(|a| !a.starts_with("--"));
     let data = mp_ui::desktop::xdg("XDG_DATA_HOME", ".local/share").join("mp-browser");
     let c = colours::load();
@@ -93,7 +95,7 @@ fn main() -> iced::Result {
         .title(Browser::title)
         .subscription(Browser::subscription)
         .style(|s: &Browser, _| iced::theme::Style { background_color: Color::TRANSPARENT, text_color: s.colours.on_surface })
-        .settings(iced::Settings { fonts: vec![FONT_TTF.into()], default_font: REGULAR, default_text_size: BODY.into(), ..Default::default() })
+        .settings(iced::Settings { default_font: REGULAR, default_text_size: BODY.into(), ..Default::default() })
         .run();
     engine::stop();
     done

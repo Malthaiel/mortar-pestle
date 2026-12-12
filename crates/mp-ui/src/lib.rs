@@ -4,7 +4,7 @@
 //! and the top box that holds widgets, pages that slide, the tab row, the on / off switch, text turned sideways,
 //! the strip's panel cards (`drawer`), the desktop's shortcuts (`keys`) and their key boxes,
 //! the typing line (`field`) and the search field, blocking work off the window's thread (`off`), a markdown page drawn
-//! as Obsidian's reading view (`page`: Notes' page and the left panel's Notes tab), and the font (Lexend).
+//! as Obsidian's reading view (`page`: Notes' page and the left panel's Notes tab), and the font (SF Pro).
 
 // The raw pieces the shared parts wrap (the root clippy.toml) are used here, and only
 // here: every app takes the part instead (Default Components plan).
@@ -65,17 +65,17 @@ pub mod words;
 
 use iced::Font;
 
-/// Lexend, the one font (Apple Look chat 21, his pick 2026-12-11 off chat 20's photos of
-/// eight fonts: clear letters on his 1x screens, made with wide spacing for easy
-/// reading): one variable file holds every weight (`assets/README.md`), and every measure
-/// reads it. It has no slanted letters: a slanted font is its upright one tilted
-/// (`patches/iced_graphics` `to_style`).
-pub const FONT_TTF: &[u8] = include_bytes!("../assets/Lexend.ttf");
-/// Its name is also in `patches/iced_graphics` `to_attributes`, the one font given the
-/// tilt: rename both together.
-pub const FONT: Font = Font::with_name("Lexend");
-/// What every text draws with until its part takes Apple's text style: Regular, at the
-/// font's own spacing.
+/// SF Pro, the one font (Apple Look chat 25, his pick 2026-12-11: SF Pro the KDE Tahoe
+/// project's way, Lexend removed): Apple's static faces, SF Pro Text for small words and
+/// SF Pro Display from 20 px, a file a weight and slant, each drawn as it is (no
+/// thickening). Apple's files, never in git (Apple's licence): `fonts/fetch.sh` downloads
+/// them, dots' install.sh links them into the shared font folder (`only_our_font`), so
+/// every app maps the same copy. The name is also in `patches/iced_graphics`
+/// `to_attributes`, which swaps in SF Pro Display from 20 px and adds Apple's tracking
+/// for the size: rename both together.
+pub const FONT: Font = Font::with_name("SF Pro Text");
+/// What every text draws with until its part takes Apple's text style: Regular, no letter
+/// spacing of its own, so SF Pro's tracking for its size applies, as on a Mac.
 pub const REGULAR: Font = style::LABEL_LARGE.font();
 pub const BOLD: Font = Font { weight: style::MENU_WEIGHT, ..REGULAR };
 
@@ -103,12 +103,35 @@ pub fn rich<'a, L: Clone, M>(spans: Vec<iced::widget::text::Span<'a, L>>, size: 
     iced::widget::text::Rich::with_spans(spans).size(size)
 }
 
+/// For a program that keeps the system's whole font list (the browser: its pages need it,
+/// so it skips `only_our_font`): SF Pro's faces added from the shared font folder, read
+/// from the drive as the folder list would, not copied in. Call before the first text.
+pub fn add_our_font() {
+    let dir = colours::config_dir().join("mp-shell/fonts");
+    let mut fs = iced::advanced::graphics::text::font_system().write().expect("font system");
+    let db = fs.raw().db_mut();
+    let mut found = false;
+    for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+        if entry.file_name().to_string_lossy().starts_with("SF-Pro-") {
+            found |= db.load_font_file(entry.path()).is_ok();
+        }
+    }
+    if !found {
+        eprintln!("mp-ui: SF Pro is not in ~/.config/mp-shell/fonts (run crates/mp-ui/fonts/fetch.sh, then dots' install.sh)");
+    }
+}
+
 /// Points the drawing kit's font lookup at `~/.config/mp-shell/fonts.conf`, which
 /// names only our own folder, so the start doesn't read every font in
 /// `/usr/share/fonts` (388 MB from disk, measured 2026-10-30). Call first thing
 /// in `main`, before any thread starts. The shell's service sets it itself.
 pub fn only_our_font() {
     let conf = colours::config_dir().join("mp-shell/fonts.conf");
+    // The apps' letters live only in that folder (dots' install.sh links them from
+    // `fonts/out`): without them every word falls back to DejaVu Sans, so say so.
+    if !colours::config_dir().join("mp-shell/fonts/SF-Pro-Text-Regular.otf").exists() {
+        eprintln!("mp-ui: SF Pro is not in ~/.config/mp-shell/fonts (run crates/mp-ui/fonts/fetch.sh, then dots' install.sh)");
+    }
     if std::env::var_os("FONTCONFIG_FILE").is_none() && conf.is_file() {
         // SAFETY: called at the very start of main, while this is the only thread.
         unsafe { std::env::set_var("FONTCONFIG_FILE", conf) };
