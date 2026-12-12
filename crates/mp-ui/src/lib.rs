@@ -54,6 +54,7 @@ pub mod solid;
 pub mod sort;
 pub mod style;
 pub mod switch;
+pub mod symbol;
 pub mod tabs;
 pub mod tile;
 pub mod time;

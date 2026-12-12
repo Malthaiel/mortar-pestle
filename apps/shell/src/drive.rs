@@ -23,7 +23,6 @@ const PACE: Duration = Duration::from_millis(1200);
 enum Step {
     Clock,
     Power,
-    Bluetooth,
     Sound,
     Bell,
     ClockAgain,
@@ -52,10 +51,9 @@ enum Step {
 
 use Step::*;
 
-const STEPS: [Step; 27] = [
+const STEPS: [Step; 26] = [
     Clock,
     Power,
-    Bluetooth,
     Sound,
     Bell,
     ClockAgain,
@@ -120,7 +118,6 @@ impl Shell {
         let messages = match step {
             Clock | ClockAgain => return self.drive_menu(strip, Some(Pop::Clock)),
             Power => return self.drive_menu(strip, Some(Pop::Power)),
-            Bluetooth => return self.drive_menu(strip, Some(Pop::Bluetooth)),
             Sound | SoundOverRight => return self.drive_menu(strip, Some(Pop::Sound)),
             Bell => return self.drive_menu(strip, Some(Pop::Bell)),
             MenuShut | SoundOverRightOff => return self.drive_menu(strip, None),

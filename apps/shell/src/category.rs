@@ -7,7 +7,7 @@
 //! (named after it in `CATEGORIES`). Back from the strip of 2026-11-04 (`87a3efe8` in the archive)
 //! for Caelestia's workspaces on the top bar (his ask 2026-11-21).
 
-use mp_ui::pic;
+use mp_ui::{pic, symbol};
 
 /// Caelestia's `categoryIcons`, in its order, with its picture's stand-in (a `PICTURES`
 /// name).
@@ -51,33 +51,35 @@ const CATEGORIES: [(&str, &str); 37] = [
     ("Office", "clipboard"),          // content_paste
 ];
 
-/// Each picture's name and its file in the icon set picked (`pic!`), read when drawn.
-pub fn pictures() -> [(&'static str, &'static [u8]); 24] {
+/// Each picture's name, its Boxicon (`pic!`, read when drawn: the share card's tiles) and
+/// its Apple symbol (`mp_ui::symbol`: the bar's workspaces, Apple Look step 19), the
+/// nearest SF Symbol to each.
+pub fn pictures() -> [(&'static str, &'static [u8], char); 24] {
     [
-        ("globe", pic!("bx-globe")),
-        ("printer", pic!("bx-printer")),
-        ("shield", pic!("bx-shield")),
-        ("message", pic!("bx-message")),
-        ("archive", pic!("bx-archive")),
-        ("code", pic!("bx-code")),
-        ("edit", pic!("bx-edit")),
-        ("music", pic!("bx-music")),
-        ("microphone", pic!("bx-microphone")),
-        ("joystick", pic!("bx-joystick")),
-        ("folder", pic!("bx-folder")),
-        ("cog", pic!("bx-cog")),
-        ("terminal", pic!("bx-terminal")),
-        ("spanner", pic!("bx-spanner")),
-        ("pulse", pic!("bx-pulse")),
-        ("equalizer", pic!("bx-equalizer")),
-        ("film", pic!("bx-film")),
-        ("movie-play", pic!("bx-movie-play")),
-        ("video", pic!("bx-video")),
-        ("hard-hat", pic!("bx-hard-hat")),
-        ("images", pic!("bx-images")),
-        ("tv", pic!("bx-tv")),
-        ("server", pic!("bx-server")),
-        ("clipboard", pic!("bx-clipboard")),
+        ("globe", pic!("bx-globe"), symbol::GLOBE),
+        ("printer", pic!("bx-printer"), symbol::PRINTER),
+        ("shield", pic!("bx-shield"), symbol::SHIELD),
+        ("message", pic!("bx-message"), symbol::BUBBLE),
+        ("archive", pic!("bx-archive"), symbol::ARCHIVE),
+        ("code", pic!("bx-code"), symbol::CODE),
+        ("edit", pic!("bx-edit"), symbol::PENCIL),
+        ("music", pic!("bx-music"), symbol::MUSIC),
+        ("microphone", pic!("bx-microphone"), symbol::MIC),
+        ("joystick", pic!("bx-joystick"), symbol::GAME),
+        ("folder", pic!("bx-folder"), symbol::FOLDER),
+        ("cog", pic!("bx-cog"), symbol::GEAR),
+        ("terminal", pic!("bx-terminal"), symbol::TERMINAL),
+        ("spanner", pic!("bx-spanner"), symbol::WRENCH),
+        ("pulse", pic!("bx-pulse"), symbol::PULSE),
+        ("equalizer", pic!("bx-equalizer"), symbol::SLIDERS),
+        ("film", pic!("bx-film"), symbol::FILM),
+        ("movie-play", pic!("bx-movie-play"), symbol::PLAY),
+        ("video", pic!("bx-video"), symbol::VIDEO),
+        ("hard-hat", pic!("bx-hard-hat"), symbol::HAMMER),
+        ("images", pic!("bx-images"), symbol::PHOTOS),
+        ("tv", pic!("bx-tv"), symbol::TV),
+        ("server", pic!("bx-server"), symbol::SERVER),
+        ("clipboard", pic!("bx-clipboard"), symbol::CLIPBOARD),
     ]
 }
 
@@ -98,7 +100,7 @@ pub fn pick(app_id: &str, categories: &str) -> &'static str {
 
 /// Where a picture name sits in `pictures()`.
 pub fn index(name: &str) -> usize {
-    pictures().iter().position(|(n, _)| *n == name).unwrap_or(0)
+    pictures().iter().position(|(n, _, _)| *n == name).unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -112,7 +114,7 @@ mod tests {
         assert_eq!(pick("steam_app_1091500", ""), "joystick");
         assert_eq!(pick("firefox", "Network;WebBrowser;"), "globe");
         assert_eq!(pick("odd", ""), WINDOW);
-        let names = pictures().map(|(n, _)| n);
+        let names = pictures().map(|(n, _, _)| n);
         assert!(CATEGORIES.iter().all(|(_, name)| names.contains(name)));
     }
 }

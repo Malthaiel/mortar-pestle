@@ -17,15 +17,13 @@
 //! patch stays inside it. Before step 13: Caelestia's pills, one per workspace, round
 //! grey boxes 8 apart, the current one whole `accent`.
 
-use iced::advanced::image::{self, Renderer as _};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
 use iced::time::Instant;
-use iced::{Color, Element, Event, Length, Rectangle, Renderer, Size, Theme, border, window};
+use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, border, window};
 use mp_ui::colours::apple;
 
-use crate::colours::Colours;
 use crate::motion::{self, Tween};
 use crate::style;
 
@@ -47,20 +45,21 @@ const MAX_PICTURES: usize = 5;
 const MARK_EMPTY: f32 = 6.0;
 
 /// The patch behind the current workspace and an open menu bar item (`main.rs`): the
-/// words' colour at Apple's measured strength (`style::BAR_PATCH_DARK` / `_LIGHT`).
-pub fn patch(c: &Colours) -> Color {
-    c.grey(if c.dark { style::BAR_PATCH_DARK } else { style::BAR_PATCH_LIGHT })
+/// bar's ink at Apple's measured strength (`style::BAR_PATCH_DARK` / `_LIGHT`), `dark`
+/// the wallpaper under the bar (`main.rs` `dark_ground`).
+pub fn patch(ink: Color, dark: bool) -> Color {
+    Color { a: if dark { style::BAR_PATCH_DARK } else { style::BAR_PATCH_LIGHT }, ..ink }
 }
 
 /// One cell: its workspace's id, whether it is the current one, and its windows (each
 /// one's id and picture).
-pub struct Slot<'a> {
+pub struct Slot {
     pub id: u64,
     pub current: bool,
-    pub windows: Vec<(u64, &'a image::Handle)>,
+    pub windows: Vec<(u64, char)>,
 }
 
-impl Slot<'_> {
+impl Slot {
     /// Its dot's strength: shown while it has no windows.
     fn dot(&self) -> f32 {
         self.windows.is_empty() as u8 as f32
@@ -68,8 +67,10 @@ impl Slot<'_> {
 }
 
 pub struct Workspaces<'a, Message> {
-    pub slots: Vec<Slot<'a>>,
-    pub colours: Colours,
+    pub slots: Vec<Slot>,
+    /// The bar's ink and whether the wallpaper under it is dark (`main.rs` `bar_ink`).
+    pub ink: Color,
+    pub dark: bool,
     pub on_click: Box<dyn Fn(u64) -> Message + 'a>,
 }
 
@@ -77,7 +78,7 @@ pub struct Workspaces<'a, Message> {
 /// once its window closed (it fades out where it was).
 struct Picture {
     id: u64,
-    picture: image::Handle,
+    picture: char,
     x: Tween,
     fade: Tween,
     gone: bool,
@@ -150,20 +151,20 @@ impl<Message> Workspaces<'_, Message> {
 
     /// The dots and window pictures.
     fn draw_marks(&self, renderer: &mut Renderer, s: &State, now: Instant, b: Rectangle) {
-        let c = &self.colours;
         for ((x, _), slot) in self.drawn(s).into_iter().zip(&self.slots) {
             let Some(d) = s.slots.iter().find(|d| d.id == slot.id) else { continue };
             let opacity = d.dot.value(now).clamp(0.0, 1.0);
             if opacity > 0.0 {
                 let spot = Rectangle { x: b.x + x + (slot_width(0) - MARK_EMPTY) / 2.0, y: b.y + (TRACK - MARK_EMPTY) / 2.0, width: MARK_EMPTY, height: MARK_EMPTY };
-                let colour = c.grey(apple::TERTIARY_LABEL);
+                let colour = Color { a: apple::TERTIARY_LABEL, ..self.ink };
                 renderer.fill_quad(renderer::Quad { bounds: spot, border: border::rounded(MARK_EMPTY / 2.0), ..Default::default() }, Color { a: colour.a * opacity, ..colour });
             }
             for p in &d.pictures {
                 let opacity = p.fade.value(now).clamp(0.0, 1.0);
                 if opacity > 0.0 {
-                    let spot = Rectangle { x: (b.x + x + p.x.value(now)).round(), y: b.y + (TRACK - PICTURE) / 2.0, width: PICTURE, height: PICTURE };
-                    renderer.draw_image(image::Image { opacity, ..image::Image::new(p.picture.clone()) }, spot, b);
+                    // Apple's symbol on the bar's words' line (`main.rs`' items, centred).
+                    let at = Point::new((b.x + x + p.x.value(now)).round(), b.y + (TRACK - style::BAR_TEXT.line) / 2.0);
+                    mp_ui::symbol::paint(renderer, p.picture, style::BAR_TEXT, PICTURE, at, self.ink.scale_alpha(opacity), b);
                 }
             }
         }
@@ -172,7 +173,7 @@ impl<Message> Workspaces<'_, Message> {
 
 /// A pill's pictures brought up to its windows: new ones fade in, closed ones fade out
 /// where they were, the rest glide to their places.
-fn follow(d: &mut Drawn, windows: &[(u64, &image::Handle)], now: Instant) {
+fn follow(d: &mut Drawn, windows: &[(u64, char)], now: Instant) {
     for p in d.pictures.iter_mut().filter(|p| !p.gone && !windows.iter().any(|(id, _)| *id == p.id)) {
         p.gone = true;
         p.fade.go(0.0, now);
@@ -180,7 +181,7 @@ fn follow(d: &mut Drawn, windows: &[(u64, &image::Handle)], now: Instant) {
     d.pictures.retain(|p| !p.gone || p.fade.moving(now));
     for (i, (id, picture)) in windows.iter().enumerate() {
         let x = INSIDE + i as f32 * (PICTURE + APART);
-        let picture = (*picture).clone();
+        let picture = *picture;
         match d.pictures.iter_mut().find(|p| !p.gone && p.id == *id) {
             Some(p) => {
                 p.x.go(x, now);
@@ -285,7 +286,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Workspaces<'_, Message> {
         if let Some((start, end, _)) = &s.pill {
             let (x0, x1) = ((b.x + start.value(now)).round(), (b.x + end.value(now)).round());
             let patch = Rectangle { x: x0, y: b.y, width: (x1 - x0).max(0.0), height: TRACK };
-            renderer.fill_quad(renderer::Quad { bounds: patch, border: border::rounded(style::BAR_CORNER), ..Default::default() }, self::patch(&self.colours));
+            renderer.fill_quad(renderer::Quad { bounds: patch, border: border::rounded(style::BAR_CORNER), ..Default::default() }, self::patch(self.ink, self.dark));
         }
         self.draw_marks(renderer, s, now, b);
     }

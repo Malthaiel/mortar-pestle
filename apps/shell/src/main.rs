@@ -21,7 +21,12 @@
 
 mod apps;
 mod audio;
+// Bluetooth left the bar (Apple Look step 19, his pick 2026-12-11: Apple's font has no
+// Bluetooth symbol; a Mac keeps it in Control Center): its reader and box are kept for
+// that Control Center, nothing calls them till then.
+#[allow(dead_code, reason = "kept for the Control Center to come")]
 mod bluetooth;
+#[allow(dead_code, reason = "kept for the Control Center to come")]
 mod bluetooth_menu;
 mod calendar;
 mod camera;
@@ -69,7 +74,7 @@ use colours::Colours;
 use menu::MenuEvent;
 use mp_ui::measured::measured;
 use mp_ui::pic;
-use mp_ui::{BOLD, REGULAR, colours, icon, motion, style};
+use mp_ui::{BOLD, REGULAR, colours, icon, motion, style, symbol};
 use serde_json::json;
 use workspaces::Workspaces;
 
@@ -94,33 +99,14 @@ fn power_pictures() -> [&'static [u8]; 4] {
     [pic!("bx-lock-keyhole"), pic!("bx-moon-stars"), pic!("bx-refresh-cw"), pic!("bx-power")]
 }
 
-/// The bar's pictures (Boxicons Filled). The network, as Noctalia's `network_display.cpp`
-/// picks it: a cable in, no network, then the wifi by its signal band. Boxicons has a dot
-/// and three arcs, so its full fan stands for both top bands.
-fn network_pictures() -> [&'static [u8]; 7] {
-    [pic!("bx-ethernet"), pic!("bx-wifi-slash"), pic!("bx-wifi-0"), pic!("bx-wifi-1"), pic!("bx-wifi-2"), pic!("bx-wifi"), pic!("bx-wifi")]
-}
-
-fn network(n: net::Net) -> usize {
+/// The network's Apple symbol, as Noctalia's `network_display.cpp` picks it: a cable in,
+/// no network, else the wifi. One wifi for every signal band: Apple's font holds one
+/// wifi glyph (a Mac greys its weaker arcs, which one ink can't draw; Apple Look step 19).
+fn network(n: net::Net) -> char {
     match n {
-        net::Net::Cable => 0,
-        net::Net::Off => 1,
-        // Noctalia's `wifiSignalBand`: 80, 60, 35, 15.
-        net::Net::Wifi(s) => 2 + [15, 35, 60, 80].iter().filter(|&&at| s >= at).count(),
-    }
-}
-
-/// Bluetooth, as Noctalia's bluetooth widget picks it: off (no controller, or it is
-/// off), on, a device connected.
-fn bluetooth_pictures() -> [&'static [u8]; 3] {
-    [pic!("bx-bluetooth-slash"), pic!("bx-bluetooth"), pic!("bx-bluetooth-connected")]
-}
-
-fn bluetooth(b: &bluetooth::Bluetooth) -> usize {
-    match b.adapter() {
-        Some(a) if a.powered && b.devices().any(|(_, d)| d.connected) => 2,
-        Some(a) if a.powered => 1,
-        _ => 0,
+        net::Net::Cable => symbol::WIRED,
+        net::Net::Off => symbol::WIFI_SLASH,
+        net::Net::Wifi(_) => symbol::WIFI,
     }
 }
 
@@ -130,11 +116,12 @@ fn speaker_pictures() -> [&'static [u8]; 3] {
     [pic!("bx-volume-mute"), pic!("bx-volume-low"), pic!("bx-volume-full")]
 }
 
-/// The weather's sky, in `weather::Sky`'s order: the Boxicon nearest each of Noctalia's
-/// weather glyphs.
-fn weather_pictures() -> [&'static [u8]; 9] {
-    [pic!("bx-sun"), pic!("bx-moon"), pic!("bx-cloud-sun"), pic!("bx-moon-stars"), pic!("bx-cloud"), pic!("bx-cloud-fog"), pic!("bx-cloud-rain"), pic!("bx-cloud-snow"), pic!("bx-cloud-lightning")]
-}
+/// The weather's sky, in `weather::Sky`'s order: the Apple symbol nearest each of
+/// Noctalia's weather glyphs (a cloudy night `cloud.moon.fill`).
+const SKY: [char; 9] = [symbol::SUN, symbol::MOON, symbol::CLOUD_SUN, symbol::CLOUD_MOON, symbol::CLOUD, symbol::FOG, symbol::RAIN, symbol::SNOW, symbol::BOLT];
+
+/// The speaker's Apple symbol in `speaker_pictures`' order (the music box keeps those).
+const SPEAKER: [char; 3] = [symbol::SPEAKER_SLASH, symbol::SPEAKER_WAVE_1, symbol::SPEAKER_WAVE_3];
 
 /// Which `speaker_pictures` picture a volume (1.0 = 100%) shows.
 fn speaker(volume: f64, muted: bool) -> usize {
@@ -150,8 +137,6 @@ struct Shell {
     pictures: Pictures,
     now: clock::Now,
     weather: weather::Weather,
-    /// A device's picture blinks in the bar (a call to it waits): drawn every frame.
-    blinking: bool,
     /// niri's struts, the frame round the screen (mp-wallpaper draws it in them): the
     /// bar's end boxes and the pop-ups at the edges keep `BAR_GAP` from its inner line,
     /// level with the windows (Search Look step 2, his pick "Level with the windows").
@@ -291,72 +276,68 @@ impl Tools {
 /// Time` gap; Apple Look step 18). 10 from the macOS 15 picture at step 13.
 const DATE_GAP: f32 = 8.0;
 
-/// The bar's words and pictures: macOS 27's menu bar ink, white over a dark bar, black at
-/// 85% over a light one (the Apple Sheet's `Menu Bar` Over Dark / Over Light; Apple Look
-/// step 18, his pick 2026-12-11), white being the words' colour here. Apple's label grey
-/// (85%) in both at step 13.
-fn bar_ink(c: &Colours) -> Color {
-    if c.dark { c.on_surface } else { c.grey(mp_ui::colours::apple::LABEL) }
+/// The bar's words and pictures on a screen: macOS 27's menu bar ink (the Apple Sheet's
+/// `Menu Bar` Over Dark / Over Light), white over a dark wallpaper, black at 85% over a
+/// light one, picked per screen from the wallpaper (`dark_ground`; Apple Look step 19).
+fn bar_ink(dark: bool) -> Color {
+    if dark { Color::WHITE } else { Color { a: 0.85, ..Color::BLACK } }
+}
+
+/// Whether the wallpaper under a bar `size` wide is dark, as the KDE Tahoe project picks
+/// its bar's words (`panelwallpaper.cpp` `updatePanelInk`, `glassink.h`): 15 points along
+/// the bar's middle row, each one's luminance (WCAG: sRGB made linear, 0.2126 / 0.7152 /
+/// 0.0722), their mean against the black-or-white split sqrt(0.05 x 1.05) - 0.05. Read
+/// from the picture mp-wallpaper shows (`~/Pictures/Wallpapers/wallpaper-<W>x<H>.xrgb`,
+/// 4 bytes a dot, blue green red); none there = dark. shortcut: scale 1 (logical size =
+/// the file's dots); read the output's scale if a screen ever runs scaled.
+fn dark_ground(size: Size) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    let (w, h) = (size.width as u64, size.height as u64);
+    let path = mp_ui::desktop::home().join(format!("Pictures/Wallpapers/wallpaper-{w}x{h}.xrgb"));
+    let Ok(mut f) = std::fs::File::open(path) else { return true };
+    let row = (style::BAR as u64 / 2).min(h.saturating_sub(1));
+    let mut px = [0u8; 4];
+    let linear = |v: u8| {
+        let c = f64::from(v) / 255.0;
+        if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+    };
+    let mut sum = 0.0;
+    for i in 0..15 {
+        let x = ((2 * i + 1) * w / 30).min(w.saturating_sub(1));
+        if f.seek(SeekFrom::Start((row * w + x) * 4)).and_then(|_| f.read_exact(&mut px)).is_err() {
+            return true;
+        }
+        sum += 0.2126 * linear(px[2]) + 0.7152 * linear(px[1]) + 0.0722 * linear(px[0]);
+    }
+    sum / 15.0 <= (0.05f64 * 1.05).sqrt() - 0.05
 }
 
 /// The bar's own pictures, painted in the colours: drawn on start and again when
-/// mp-theme changes them.
+/// mp-theme changes them. The bar's items are Apple's symbols (`mp_ui::symbol`, drawn as
+/// words in the screen's ink), but for the logo.
 struct Pictures {
-    /// The bar's, at the bar's `BAR_ICON`, all in the bar's ink (`bar_ink`: a Mac's menu
-    /// bar, one colour, no hover look; Apple Look step 13, his pick 2026-12-09; `muted`,
-    /// lit while hovered or open, before): power, Settings' cog, the shortcuts' keyboard,
-    /// the bell, the network's, Bluetooth's, the speaker's, the weather's.
-    power: image::Handle,
-    cog: image::Handle,
-    keys: image::Handle,
-    bell: image::Handle,
-    network: Vec<image::Handle>,
-    bluetooth: Vec<image::Handle>,
-    speaker: Vec<image::Handle>,
-    weather: Vec<image::Handle>,
-    /// A connected device's picture after the Bluetooth one (`bluetooth_menu::devices`,
-    /// the Bluetooth box's).
-    bt_devices: Vec<image::Handle>,
-    /// The Bluetooth box's own.
-    bt_menu: bluetooth_menu::Pictures,
+    /// CachyOS's logo in the Apple logo's place, `LOGO` square, in each bar ink: white,
+    /// black (`bar_ink`).
+    logo: [image::Handle; 2],
     power_buttons: Vec<image::Handle>,
     /// The month's arrows (the clock menu's and the left panel's): back, forward.
     arrows: [image::Handle; 2],
     /// The left panel's own (its tasks and their menu).
     calendar: calendar::Pictures,
-    /// Each kind of program's picture on the bar's workspaces (`category::pictures`), in
-    /// the bar's ink.
-    programs: Vec<image::Handle>,
     /// The notice cards' arrows, X and bell.
     notices: popups::Pictures,
 }
 
+/// The logo's box: the Apple logo's 15 (the Apple Sheet's `_Menu Bar/Apple Menu`, its
+/// item 33 = 9 + 15 + 9).
+const LOGO: u32 = 15;
+
 impl Pictures {
     fn new(colours: &Colours) -> Self {
-        let bare = |svg: &[u8]| icon::svg(svg, style::BAR_ICON, bar_ink(colours));
         let power_buttons = power_pictures().iter().map(|svg| icon::svg(svg, style::ICON_XL, colours.on_surface)).collect();
-        let plain = |svgs: &[&[u8]]| svgs.iter().map(|svg| bare(svg)).collect();
-        let (network, bluetooth, speaker, weather, bt_devices) = (plain(&network_pictures()), plain(&bluetooth_pictures()), plain(&speaker_pictures()), plain(&weather_pictures()), plain(&bluetooth_menu::devices()));
         // Material's icon button picture (24, `on_surface_variant`), Material Look app step 4.
         let arrows = [pic!("bx-chevron-left"), pic!("bx-chevron-right")].map(|svg| icon::svg(svg, mp_ui::bar::PICTURE, colours.on_surface_variant));
-        let bt_menu = bluetooth_menu::Pictures::new(colours);
-        Self {
-            power: bare(pic!("bx-power")),
-            cog: bare(pic!("bx-cog")),
-            keys: bare(pic!("bx-keyboard")),
-            bell: bare(pic!("bx-bell")),
-            network,
-            bluetooth,
-            speaker,
-            weather,
-            bt_devices,
-            bt_menu,
-            power_buttons,
-            arrows,
-            calendar: calendar::Pictures::new(colours),
-            programs: category::pictures().iter().map(|(_, svg)| bare(svg)).collect(),
-            notices: popups::Pictures::new(colours),
-        }
+        Self { logo: [true, false].map(|dark| icon::svg(pic!("si-cachyos"), LOGO, bar_ink(dark))), power_buttons, arrows, calendar: calendar::Pictures::new(colours), notices: popups::Pictures::new(colours) }
     }
 }
 
@@ -378,14 +359,13 @@ struct Start {
     keys: bool,
 }
 
-/// A bar button that opens a floating panel: the clock, power, Bluetooth, the speaker,
+/// A bar button that opens a floating panel: the clock, power (the logo), the speaker,
 /// the bell (its notices list since Right Panel Split step 1, his pick 2: a bar menu as
 /// the other four, its click doing nothing).
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Pop {
     Clock,
     Power,
-    Bluetooth,
     Sound,
     Bell,
 }
@@ -402,6 +382,9 @@ enum Group {
 struct Screen {
     info: ExWlOutputInfo,
     strip: Id,
+    /// The wallpaper under its bar is dark: white words (`dark_ground`, read at its start
+    /// and on each colour change, which a wallpaper change brings).
+    dark: bool,
     /// Where the bar was laid out.
     strip_at: Rectangle,
     /// The buttons, each with where it was laid out.
@@ -532,10 +515,6 @@ enum Message {
     Sound,
     /// A cable went in or out, the wifi joined or left, or its signal changed.
     Net,
-    /// BlueZ's controller or a device changed (`bluetooth.rs`).
-    Bluetooth,
-    /// A frame while a device's picture blinks in the strip.
-    Frame,
     /// The wheel on the speaker: the volume up or down by this much.
     Volume(f32),
     /// A middle-click on the speaker: mute or unmute.
@@ -625,7 +604,6 @@ impl Shell {
             pictures,
             now: clock::now(),
             weather: weather::Weather::new(),
-            blinking: false,
             struts: mp_ui::shape::struts(),
             screens: HashMap::new(),
             shell_events,
@@ -723,8 +701,6 @@ impl Shell {
             niri::events().map(|()| Message::Niri),
             sound::events().map(|()| Message::Sound),
             net::events().map(|()| Message::Net),
-            bluetooth::events().map(|()| Message::Bluetooth),
-            if self.blinking { iced::window::frames().map(|_| Message::Frame) } else { Subscription::none() },
             notices::events().map(|()| Message::Notices),
             share::events().map(|()| Message::Share),
             share_escape.unwrap_or_else(Subscription::none),
@@ -889,11 +865,12 @@ impl Shell {
                     output_option: OutputOption::Output(info.wl_output()),
                     ..Default::default()
                 };
-                let screen = Screen {
+                let mut screen = Screen {
                     info: info.clone(),
                     strip: id,
+                    dark: true,
                     strip_at: Rectangle::default(),
-                    buttons: [Pop::Clock, Pop::Power, Pop::Bluetooth, Pop::Sound, Pop::Bell].map(|pop| (pop, Button::default())).into(),
+                    buttons: [Pop::Clock, Pop::Power, Pop::Sound, Pop::Bell].map(|pop| (pop, Button::default())).into(),
                     pinned: false,
                     groups: [Rectangle::default(); 2],
                     cut: false,
@@ -910,6 +887,7 @@ impl Shell {
                     corner_zone: Id::unique(),
                     calendar_zone: Id::unique(),
                 };
+                screen.dark = dark_ground(screen.size());
                 let zones = self.side_zones(&screen);
                 self.screens.insert(OutputId::from(&info), screen);
                 let output = OutputId::from(&info);
@@ -1067,6 +1045,9 @@ impl Shell {
                 let switched = self.calendar_switched(mp_ui::parts::on(mp_ui::parts::CALENDAR));
                 self.colours = colours::load();
                 self.pictures = Pictures::new(&self.colours);
+                for s in self.screens.values_mut() {
+                    s.dark = dark_ground(s.size());
+                }
                 if let Some(start) = &mut self.start {
                     start.pictures = start::Pictures::new(&self.colours);
                 }
@@ -1091,12 +1072,6 @@ impl Shell {
                 self.now = clock::now();
                 let weather = if self.weather.moved() { self.ask_weather() } else { Task::none() };
                 return Task::batch([switched, music, weather]);
-            }
-            // A menu measures its boxes as it lays out and sizes its own surface
-            // (`MenuEvent::Span`), so a device coming or going needs nothing here.
-            Message::Bluetooth | Message::Frame => {
-                let now = iced::time::Instant::now();
-                self.blinking = bluetooth::bluetooth().devices().any(|(_, d)| blink(d, now).is_some());
             }
             Message::Volume(by) if by != 0.0 => sound::step(by),
             Message::Mute => sound::mute(!sound::sound().muted),
@@ -1313,14 +1288,8 @@ impl Shell {
                 return self.sheet_keys(&output);
             }
             MenuEvent::Closed if !s.opened => {
-                let was_out = !s.menu_in;
                 s.menu_in = true;
                 let output = s.output().to_string();
-                // A look for devices started in the Bluetooth box ends with the last box
-                // (Malthaiel's pick 2026-11-05; Caelestia's runs till switched off).
-                if was_out && self.screens.values().all(|s| s.menu_in) {
-                    bluetooth::send(bluetooth::Ask::Look(false));
-                }
                 return self.close_sheet(&output);
             }
             // The tools' word, heard on their own channel (`tools_event`).
@@ -1965,7 +1934,7 @@ impl Shell {
             id,
             windows: windows.into_iter().map(|(_, w)| w).collect(),
             screens: niri::screens().into_iter().map(|(name, model, _)| (name, model)).collect(),
-            programs: category::pictures().iter().map(|(_, svg)| big(svg)).collect(),
+            programs: category::pictures().iter().map(|(_, svg, _)| big(svg)).collect(),
             screen: big(pic!("bx-desktop")),
             tabs: [tab(pic!("bx-window")), tab(pic!("bx-desktop"))],
             shape,
@@ -2060,7 +2029,6 @@ impl Shell {
         let d = niri::desktop();
         let sound = sound::sound();
         let net = net::net();
-        let bt = bluetooth::bluetooth();
         if s.menu == Some(id) {
             // Every button's page, so the menu fades one out as the next comes in.
             let [prev, next] = &self.pictures.arrows;
@@ -2070,7 +2038,6 @@ impl Shell {
                 .map(|(pop, b)| {
                     let body: Box<dyn menu::Page> = match pop {
                         Pop::Clock => Box::new(calendar::Calendar { today: self.now.date(), picked: None, month: None, width: None, marks: None, small: false, days: self.calendar_on, colours: *c, prev: prev.clone(), next: next.clone() }),
-                        Pop::Bluetooth => Box::new(bluetooth_menu::Menu { bt: bt.clone(), colours: *c, pictures: &self.pictures.bt_menu }),
                         Pop::Sound => Box::new(audio::Audio { sound: sound.clone(), colours: *c }),
                         Pop::Power => Box::new(menu::Buttons { pictures: self.pictures.power_buttons.clone(), colours: *c }),
                         Pop::Bell => Box::new(notices_list::List { data: self.bell.as_ref(), pinned: s.pinned, tall: s.size().height / 2.0, colours: *c, cards: &self.pictures.notices, kept: &self.bell_kept }),
@@ -2134,9 +2101,10 @@ impl Shell {
         // and words in the bar's ink (`bar_ink`), no hover look; a patch behind the item
         // whose menu shows (`patch` below). macOS 27's numbers since step 18.
         let p = &self.pictures;
-        let pic = |h: &image::Handle| image(h.clone()).width(style::BAR_ICON).height(style::BAR_ICON);
+        let ink = bar_ink(s.dark);
+        // Apple's status symbols: SF Pro Semibold 13 / 16 in a 16 box (Apple Look step 19).
+        let pic = move |symbol: char| mp_ui::symbol::text(symbol, style::BAR_TEXT, style::BAR_ICON as f32).color(ink);
         let item = |content: Element<'static, Message>| -> Element<'static, Message> { container(content).padding([0.0, style::BAR_IN]).center_y(style::BAR).into() };
-        let ink = bar_ink(c);
         let words = move |s: String| text(s).size(style::BAR_TEXT.size).line_height(iced::Pixels(style::BAR_TEXT.line)).font(style::BAR_TEXT.font()).color(ink);
 
         // Left: the workspaces, this screen's in niri's order, each with its windows'
@@ -2146,14 +2114,16 @@ impl Shell {
             .iter()
             .filter(|w| w.output == s.output())
             .map(|w| {
-                let windows = d.windows.iter().filter(|x| x.workspace == Some(w.id)).filter_map(|x| Some((x.id, &p.programs[*self.programs.get(&x.app_id)?]))).collect();
+                let windows = d.windows.iter().filter(|x| x.workspace == Some(w.id)).filter_map(|x| Some((x.id, category::pictures()[*self.programs.get(&x.app_id)?].2))).collect();
                 workspaces::Slot { id: w.id, current: w.active, windows }
             })
             .collect();
-        let left = Workspaces { slots, colours: *c, on_click: Box::new(Message::Workspace) };
-        // Its first cell `BAR_END` from the screen's side (the widget leaves its patch's
-        // `BAR_PATCH_OUT` before it).
-        let left = row![Space::new().width(style::BAR_END - style::BAR_PATCH_OUT), measured(left, move |at| Message::GroupAt(id, Group::Left, at))].align_y(Center);
+        let left = Workspaces { slots, ink, dark: s.dark, on_click: Box::new(Message::Workspace) };
+        // CachyOS's logo first, in the Apple logo's place: it opens the power menu (Apple
+        // Look step 19, his pick); then the workspaces.
+        let logo: Element<'static, Message> = button(item(image(p.logo[usize::from(!s.dark)].clone()).width(LOGO as f32).height(LOGO as f32).into()), Pop::Power).into();
+        // The logo's patch `BAR_END` from the screen's side (Apple's Apple-menu patch).
+        let left = row![Space::new().width(style::BAR_END - style::BAR_PATCH_OUT), measured(row![logo, left].align_y(Center), move |at| Message::GroupAt(id, Group::Left, at))].align_y(Center);
 
         // Right, a Mac's menu bar extras in today's order (his pick): the shortcuts
         // (niri's own list), the weather (`weather.rs`: its sky picture, `SPACE_50`, the
@@ -2162,21 +2132,16 @@ impl Shell {
         // device connected or being (dis)connected, blinking while a call to it waits,
         // Caelestia's `BluetoothStatus`), the speaker, power, then the date and time (a
         // Mac's clock at the bar's end; it drops the clock menu).
-        let now = iced::time::Instant::now();
-        let devices: Vec<Element<'static, Message>> = bt.devices().filter(|(_, d)| d.connected || d.busy.is_some()).map(|(_, d)| pic(&p.bt_devices[bluetooth_menu::kind(&d.icon)]).opacity(blink(d, now).unwrap_or(1.0)).into()).collect();
-        let blue = row(std::iter::once(pic(&p.bluetooth[bluetooth(&bt)]).into()).chain(devices)).spacing(style::BAR_PAD).align_y(Center);
         let press = |content: Element<'static, Message>, on: Message| -> Element<'static, Message> { mouse_area(item(content)).on_press(on).interaction(mouse::Interaction::Pointer).into() };
         let (sky, said) = self.weather.shown();
-        let weather = self.weather.set().then(|| item(row![pic(&p.weather[sky as usize]), words(said)].spacing(style::SPACE_50).align_y(Center).into()));
+        let weather = self.weather.set().then(|| item(row![pic(SKY[sky as usize]), words(said)].spacing(style::SPACE_50).align_y(Center).into()));
         let clock = row![words(self.now.day()), words(self.now.time())].spacing(DATE_GAP).align_y(Center);
-        let right = row![press(pic(&p.keys).into(), Message::Keys)]
+        let right = row![press(pic(symbol::KEYBOARD).into(), Message::Keys)]
             .push(weather)
-            .push(press(pic(&p.cog).into(), Message::Settings))
-            .push(button(item(pic(&p.bell).into()), Pop::Bell))
-            .push(item(pic(&p.network[network(net)]).into()))
-            .push(button(item(blue.into()), Pop::Bluetooth))
-            .push(button(item(pic(&p.speaker[speaker(sound.volume.into(), sound.muted)]).into()), Pop::Sound))
-            .push(button(item(pic(&p.power).into()), Pop::Power))
+            .push(press(pic(symbol::GEAR).into(), Message::Settings))
+            .push(button(item(pic(symbol::BELL).into()), Pop::Bell))
+            .push(item(pic(network(net)).into()))
+            .push(button(item(pic(SPEAKER[speaker(sound.volume.into(), sound.muted)]).into()), Pop::Sound))
             .push(button(item(clock.into()), Pop::Clock))
             .align_y(Center);
         let right = measured(right, move |at| Message::GroupAt(id, Group::Right, at));
@@ -2192,14 +2157,13 @@ impl Shell {
         let open = s.buttons.iter().find(|(pop, _)| s.opened && s.menu.is_some() && s.shown == *pop).map(|(_, b)| b.at);
         let patch: Element<'_, Message> = match open {
             Some(at) => {
-                let face = workspaces::patch(c);
+                let face = workspaces::patch(ink, s.dark);
                 let block =
                     container(Space::new()).width(at.width + 2.0 * style::BAR_PATCH_OUT).height(Fill).style(move |_| container::Style { background: Some(face.into()), border: border::rounded(style::BAR_CORNER), ..Default::default() });
                 row![Space::new().width((at.x - style::BAR_PATCH_OUT).max(0.0)), block].into()
             }
             None => Space::new().into(),
         };
-        let (frame, fg) = (c.surface, c.on_surface);
 
         // The music zone: the empty bar under the music box, between the workspaces and the
         // right items (his ask 2026-11-22, "the width of the music panel (empty space)";
@@ -2235,31 +2199,13 @@ impl Shell {
         // its size from its base layer alone and lays every other layer inside it, so the
         // patch goes under with `push_under` (as the first child, an empty patch sized the
         // whole bar 0 x 0 and nothing on it showed, 2026-12-10).
-        let bar = container(stack![items, row(columns)].push_under(patch)).width(Fill).height(Fill).style(move |_| container::Style { background: Some(frame.into()), text_color: Some(fg), ..Default::default() });
+        // No ground: the wallpaper shows (a Mac's clear bar, Apple Look step 19), under the
+        // shade and corners (`Ground`).
+        let ground = iced::widget::canvas(Ground { dark: s.dark }).width(Fill).height(Fill);
+        let bar = container(stack![items, row(columns)].push_under(patch).push_under(ground)).width(Fill).height(Fill).style(move |_| container::Style { text_color: Some(ink), ..Default::default() });
         let strip = mouse_area(bar).on_press(Message::BarPress);
         measured(strip, move |at| Message::StripAt(id, at)).into()
     }
-}
-
-/// A device's picture while a call to it waits: Caelestia's blink, exactly (his picks
-/// 2026-11-21; `modules/bar/components/status/BluetoothStatus.qml` @0e6da61): out over
-/// `durations.large` 600 ms on `standardAccel`, back in over 600 on `standardDecel`; the
-/// one going when the answer comes finishes its fade back in (`alwaysRunToEnd`). None
-/// once it rests.
-fn blink(d: &bluetooth::Device, now: iced::time::Instant) -> Option<f32> {
-    const HALF: f32 = 0.6;
-    let (since, answered) = match (d.busy, d.blinked) {
-        (Some(since), _) => (since, None),
-        (None, Some((since, answered))) => (since, Some(answered)),
-        (None, None) => return None,
-    };
-    let s = now.saturating_duration_since(since).as_secs_f32();
-    let cycle = 2.0 * HALF;
-    if answered.is_some_and(|a| s >= (a.saturating_duration_since(since).as_secs_f32() / cycle).ceil() * cycle) {
-        return None;
-    }
-    let t = s % cycle / HALF;
-    Some(if t < 1.0 { 1.0 - motion::bezier([0.3, 0.0, 1.0, 1.0], t) } else { motion::bezier([0.0, 0.0, 0.0, 1.0], t - 1.0) })
 }
 
 /// A pop-up's keyboard while the pointer is on its card (or the gaps joined to it) or,
@@ -2438,6 +2384,45 @@ fn open_settings() {
     niri::act(json!({ "Spawn": { "command": ["mp-settings"] } }));
 }
 
+/// Under the clear bar (Apple Look step 19, his pick: KDE Tahoe's numbers where Apple's
+/// file is silent; `globalmenu/qml/main.qml` `barTint`): while the words are white, a
+/// shade black at 0.128 x (1 - t)^2 down the bar (t 0 at its top, 1 at its foot), and
+/// always the screen's two top corners dark, 12 (at most half the bar), `#0e1117` at 95%:
+/// a quarter circle's outside drawn as their cubic (controls 0.28 of the corner in).
+struct Ground {
+    dark: bool,
+}
+
+impl<M> iced::widget::canvas::Program<M> for Ground {
+    type State = ();
+
+    fn draw(&self, _: &(), renderer: &iced::Renderer, _: &iced::Theme, bounds: Rectangle, _: iced::mouse::Cursor) -> Vec<iced::widget::canvas::Geometry> {
+        use iced::widget::canvas::{Frame, Path};
+        const CORNER: f32 = 12.0;
+        let mut f = Frame::new(renderer, bounds.size());
+        let w = bounds.width;
+        if self.dark {
+            for y in 0..bounds.height as u32 {
+                let t = (y as f32 + 0.5) / bounds.height;
+                f.fill_rectangle(iced::Point::new(0.0, y as f32), Size::new(w, 1.0), Color { a: 0.128 * (1.0 - t).powi(2), ..Color::BLACK });
+            }
+        }
+        let e = CORNER.min(bounds.height / 2.0);
+        let corner = |x0: f32, s: f32| {
+            Path::new(|b| {
+                b.move_to(iced::Point::new(x0, 0.0));
+                b.line_to(iced::Point::new(x0 + s * e, 0.0));
+                b.bezier_curve_to(iced::Point::new(x0 + s * 0.28 * e, 0.0), iced::Point::new(x0, 0.28 * e), iced::Point::new(x0, e));
+                b.close();
+            })
+        };
+        let dark = Color::from_rgba8(0x0e, 0x11, 0x17, 242.0 / 255.0);
+        f.fill(&corner(0.0, 1.0), dark);
+        f.fill(&corner(w, -1.0), dark);
+        vec![f.into_geometry()]
+    }
+}
+
 /// A program started by niri (`Spawn`), so it is niri's child, not the shell's;
 /// one made for a terminal starts inside foot (its `command` says so).
 fn launch(app: &apps::App) {
@@ -2450,25 +2435,7 @@ mod tests {
 
     #[test]
     fn bar_pictures() {
-        assert_eq!([net::Net::Cable, net::Net::Off, net::Net::Wifi(0), net::Net::Wifi(15), net::Net::Wifi(35), net::Net::Wifi(60), net::Net::Wifi(80), net::Net::Wifi(100)].map(network), [0, 1, 2, 3, 4, 5, 6, 6]);
+        assert_eq!([net::Net::Cable, net::Net::Off, net::Net::Wifi(0), net::Net::Wifi(100)].map(network), [symbol::WIRED, symbol::WIFI_SLASH, symbol::WIFI, symbol::WIFI]);
         assert_eq!([(0.0, false), (0.5, true), (0.004, false), (0.39, false), (0.4, false), (1.5, false)].map(|(v, m)| speaker(v, m)), [0, 0, 0, 1, 2, 2]);
-    }
-
-    #[test]
-    fn blink_finishes_its_fade_back_in() {
-        let t0 = iced::time::Instant::now();
-        let ms = |n| t0 + std::time::Duration::from_millis(n);
-        let mut d = bluetooth::Device { busy: Some(t0), ..Default::default() };
-        // Out on standardAccel (slow start), all gone at 600 ms, back in by 1200.
-        assert!(blink(&d, ms(0)).unwrap() > 0.999);
-        assert!(blink(&d, ms(300)).unwrap() > 0.5);
-        assert!(blink(&d, ms(600)).unwrap() < 0.01);
-        // Answered at 700 ms: the blink then going comes back in whole, then rests.
-        d = bluetooth::Device { busy: None, blinked: Some((t0, ms(700))), ..d };
-        assert!(blink(&d, ms(900)).unwrap() > 0.5);
-        assert!(blink(&d, ms(1190)).is_some());
-        assert!(blink(&d, ms(1200)).is_none());
-        // No blink without an ask.
-        assert!(blink(&bluetooth::Device::default(), ms(0)).is_none());
     }
 }
