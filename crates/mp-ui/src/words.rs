@@ -144,8 +144,9 @@ mod tests {
     /// and 8.017 at the file's default 400, which `to_weight` must never hand on; kerned,
     /// as the advanced path draws it, 0.040 less at every weight; fontTools gives the
     /// same, and the rest, step 2b: 8.151 at 583, 8.220 at 676, 8.315 at 804, 8.386 at
-    /// 900; `Normal` drawn at 583 too since his call 2026-12-09, no word thinner than
-    /// Medium); and a slanted word is the same Onest, tilted, as wide.
+    /// 900), measured at 28, where the Mac's thickening of small words adds nothing, and
+    /// heavier, so wider a size, at 13 (`patches/iced_graphics` `thickened`, Apple Look chat
+    /// 17); and a slanted word is the same Onest, tilted, as wide.
     #[test]
     fn letter_spacing_and_weight_reach_the_shaper() {
         iced::advanced::graphics::text::font_system().write().expect("font system").load_font(std::borrow::Cow::Borrowed(crate::FONT_TTF));
@@ -153,16 +154,19 @@ mod tests {
         let letters = word.chars().count() as f32;
         let plain = Font { letter_spacing: 0.0, ..REGULAR };
         for shaping in [text::Shaping::Basic, text::Shaping::Advanced] {
-            let w = |font: Font| <Renderer as text::Renderer>::Paragraph::with_text(text::Text { font, shaping, ..text(word, 14.0, f32::INFINITY, false) }).min_width();
+            let at = |font: Font, size: f32| <Renderer as text::Renderer>::Paragraph::with_text(text::Text { font, shaping, ..text(word, size, f32::INFINITY, false) }).min_width();
+            let w = |font: Font| at(font, 28.0);
             let spaced = w(Font { letter_spacing: 0.5, ..plain }) - w(plain);
             assert!((spaced - letters * 0.5).abs() < 0.01, "{shaping:?}: spacing added {spaced}");
             // Advanced shaping also kerns (Onest's pairs here take 0.040 ems off).
             let kern = if shaping == text::Shaping::Basic { 0.0 } else { 0.040 };
             use iced::font::Weight;
-            for (weight, ems) in [(Weight::Normal, 8.151), (Weight::Medium, 8.151), (Weight::Semibold, 8.220), (Weight::Bold, 8.315), (Weight::ExtraBold, 8.386)] {
-                let got = w(Font { weight, ..plain }) / 14.0;
+            for (weight, ems) in [(Weight::Normal, 8.058), (Weight::Medium, 8.151), (Weight::Semibold, 8.220), (Weight::Bold, 8.315), (Weight::ExtraBold, 8.386)] {
+                let got = w(Font { weight, ..plain }) / 28.0;
                 assert!((got - (ems - kern)).abs() < 0.005, "{shaping:?}: {weight:?} is {got} ems");
             }
+            let (small, big) = (at(plain, 13.0) / 13.0, w(plain) / 28.0);
+            assert!(small > big + 0.03, "{shaping:?}: 13 is {small} ems, 28 {big}: small words not thickened");
             let slanted = w(Font { style: iced::font::Style::Italic, ..plain });
             assert!((slanted - w(plain)).abs() < 0.01, "{shaping:?}: slanted is {slanted}, not Onest's {}", w(plain));
         }

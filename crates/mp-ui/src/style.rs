@@ -1,6 +1,6 @@
 //! The rulebook: since 2026-12-09 Apple's flat macOS 15 (Apple Look, his picks; every
 //! number in the vault's Apple Sheet, `Knowledge/Mortar & Pestle/Reference/Apple
-//! Sheet.md`), moving over part by part: the font (Onest, at least Medium, 583) and the motion
+//! Sheet.md`), moving over part by part: the font (Onest, Apple's weights, small words thickened as a Mac's) and the motion
 //! first, every app at once (step 2). A part not yet redone keeps Material 3
 //! Expressive's sizes (Material Look, 2026-11-30, the vault's Material Sheet). Before
 //! it the Search browser's look (Search Look, 2026-11-20: its colours; the corners
@@ -201,11 +201,13 @@ pub const HEADER: f32 = TITLE_LARGE.size;
 /// Medium 13.5 with kerning -0.2 on a 16 line (the Apple Sheet's `Menu Bar/x/Time` and
 /// `Date`; Apple Look step 13, his pick 2026-12-09; Material's title medium 16 before).
 pub const BAR_TEXT: Role = Role::new(13.5, 16.0, Weight::Medium, -0.2);
-/// Regular everywhere (Apple Look step 2, his pick 2026-12-09), drawn at 583, Medium (his
-/// call 2026-12-09, "the text is too thin": no word thinner than Medium; 454 before, the
-/// weight whose strokes match Apple's Regular: Apple's 9.7% of the letter size, Onest's 400
-/// 8.68%, 500 10.59%; the Apple Sheet's Type row). iced's weights are named steps, so
-/// `patches/iced_graphics` `to_weight` draws its `Normal` at 583; 400 and 454 are never drawn.
+/// Regular everywhere (Apple Look step 2, his pick 2026-12-09), drawn at 454, the weight
+/// whose strokes match Apple's Regular (Apple's 9.7% of the letter size, Onest's 400 8.68%,
+/// 500 10.59%; the Apple Sheet's Type row). iced's weights are named steps, so
+/// `patches/iced_graphics` `to_weight` draws its `Normal` at 454, and `thickened` adds the
+/// Mac's thickening of small words (Apple Look chat 17, his call 2026-12-11, "copy mac
+/// exactly": Regular 13 at 564, 11 at 584, 24 and up at 454; every word at least 583,
+/// Medium, from 2026-12-09 until then, his "the text is too thin").
 /// Apple's heavier weights the same way (Apple Look step 2b, his pick 2026-12-09, every
 /// app at once): each Onest weight as much thicker than 454 as Apple's is than its
 /// Regular, measured on the upright of the T in the HIG's own picture of SF Pro's

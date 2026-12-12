@@ -213,10 +213,12 @@ codegen-units = 16
 #   stale-axes fix; outlines drew every weight Light). Test: `mp_ui::words`
 #   `letter_spacing_and_weight_reach_the_shaper`.
 # Apple Look step 2 (2026-12-09, his picks): Onest as the font, Regular drawn at 454.
-# - iced_graphics: `to_weight` hands `Weight::Normal` and lighter on as 583, Medium (iced's
-#   weights are named steps; his call 2026-12-09, "the text is too thin": 454 before, the
-#   weight whose strokes match Apple's Regular; since step 2b Medium / Semibold / Bold /
-#   ExtraBold as 583 / 676 / 804 / 900, each matched against 454), and
+# - iced_graphics: `to_weight` hands `Weight::Normal` and lighter on as 454, the weight
+#   whose strokes match Apple's Regular (iced's weights are named steps; since step 2b
+#   Medium / Semibold / Bold / ExtraBold as 583 / 676 / 804 / 900, each matched against
+#   454; 583 for every word 2026-12-09 to 12-11), `thickened` draws Onest heavier the
+#   smaller it is, as a Mac does (Apple Look chat 17, his call "copy mac exactly"; test
+#   `text::tests::small_words_thicken_as_a_macs_do`), and
 #   `to_style` draws a
 #   slanted font as the upright face tilted (cosmic-text's `FAKE_ITALIC`): Onest has no
 #   slanted face, and cosmic-text matches a face only in its own style. KEEP both: they
