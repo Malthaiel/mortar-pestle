@@ -161,15 +161,22 @@ impl<'a, Message: 'a> Popout<'a, Message> {
     }
 }
 
-/// A bar menu `size` big under its button, whose left edge is at `left`: a Mac's place, its
-/// left edge on its button's, pushed back in at the room's edge less `BAR_GAP` (his pick
-/// 7; the side panel's right edge, so a right-side menu lines up with it), `BAR_GAP` under
-/// the bar, level with the windows' tops (pick 5). Whole dots.
+/// A bar menu `size` big under its button, whose left edge is at `left`: his MacBook's
+/// place (its Apple menu, macOS 27.2.1, measured 2026-12-12: the menu's left edge 1 left
+/// of the item's patch, its top 1 under the bar; `BAR_GAP` under the bar, level with the
+/// windows' tops before), pushed back in at the room's right edge less `BAR_GAP` (his
+/// pick 7; the side panel's right edge, so a right-side menu lines up with it) and kept
+/// on the screen. Whole dots.
 pub(crate) fn menu_card(frame: &Frame, left: f32, size: Size) -> Rectangle {
     let room = frame.room;
     let most = room.x + room.width - style::BAR_GAP - size.width;
-    Rectangle { x: left.min(most).max(room.x + style::BAR_GAP).round(), y: room.y + style::BAR_GAP, width: size.width, height: size.height }
+    let x = left - style::BAR_PATCH_OUT - MENU_DOWN;
+    Rectangle { x: x.min(most).max(room.x).round(), y: room.y + MENU_DOWN, width: size.width, height: size.height }
 }
+
+/// A bar menu's top under the bar, and its left edge past its item's patch: his
+/// MacBook's 1 (`menu_card`).
+const MENU_DOWN: f32 = 1.0;
 
 /// The side panel's card: the room less `BAR_GAP` on its top, right and bottom, lined up
 /// with the windows (pick 6), `side::WIDTH` wide.
@@ -750,14 +757,14 @@ mod tests {
     fn a_menu_hangs_from_its_buttons_left_edge_kept_in_the_room() {
         let f = frame();
         let size = Size::new(300.0, 200.0);
-        // A Mac's menu bar extra: its left edge on its button's, level with the windows' tops.
+        // His MacBook's Apple menu: 1 left of its item's patch, 1 under the bar.
         let card = menu_card(&f, 1000.4, size);
-        assert_eq!((card.x, card.y, card.width), (1000.0, style::BAR + style::BAR_GAP, 300.0));
+        assert_eq!((card.x, card.y, card.width), (995.0, style::BAR + 1.0, 300.0));
         // Near the right edge: pushed in till its right edge is the side panel's.
         let card = menu_card(&f, 2500.0, size);
         assert_eq!(card.x + card.width, side_card(&f).x + side_card(&f).width);
-        // And at the left edge, the windows' left edge.
-        assert_eq!(menu_card(&f, 0.0, size).x, f.room.x + style::BAR_GAP);
+        // And at the left edge, the room's.
+        assert_eq!(menu_card(&f, 0.0, size).x, f.room.x);
     }
 
     #[test]

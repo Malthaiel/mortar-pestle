@@ -275,9 +275,10 @@ impl Tools {
     }
 }
 
-/// The date to the time on the bar: macOS 27's 8 (the Apple Sheet's `Menu Bar` `Date and
-/// Time` gap; Apple Look step 18). 10 from the macOS 15 picture at step 13.
-const DATE_GAP: f32 = 8.0;
+/// The date to the time on the bar: 7, so the letters stand his MacBook's 8.5 apart
+/// (macOS 27.2.1, measured 2026-12-12); macOS 27's file says 8 (the Apple Sheet's `Menu
+/// Bar` `Date and Time` gap; Apple Look step 18), 10 from the macOS 15 picture at step 13.
+const DATE_GAP: f32 = 7.0;
 
 /// The bar's words and pictures on a screen: macOS 27's menu bar ink (the Apple Sheet's
 /// `Menu Bar` Over Dark / Over Light), white over a dark wallpaper, black at 85% over a
@@ -286,33 +287,33 @@ fn bar_ink(dark: bool) -> Color {
     if dark { Color::WHITE } else { Color { a: 0.85, ..Color::BLACK } }
 }
 
-/// Whether the wallpaper under a bar `size` wide is dark, as the KDE Tahoe project picks
-/// its bar's words (`panelwallpaper.cpp` `updatePanelInk`, `glassink.h`): 15 points along
-/// the bar's middle row, each one's luminance (WCAG: sRGB made linear, 0.2126 / 0.7152 /
-/// 0.0722), their mean against the black-or-white split sqrt(0.05 x 1.05) - 0.05. Read
-/// from the picture mp-wallpaper shows (`~/Pictures/Wallpapers/wallpaper-<W>x<H>.xrgb`,
-/// 4 bytes a dot, blue green red); none there = dark. shortcut: scale 1 (logical size =
-/// the file's dots); read the output's scale if a screen ever runs scaled.
+/// Whether the wallpaper under a bar `size` wide is dark, by macOS 27.2.1's own menu bar
+/// rule (SkyLight's `DesktopEffectsDesktopHasDarkBackgroundInRect`, read off his MacBook
+/// 2026-12-12; it replaced the KDE Tahoe project's 15 dots against 0.179): the mean colour
+/// of the whole bar strip (full width, the bar's height), `dark_colour`. Read from the
+/// picture mp-wallpaper shows (`~/Pictures/Wallpapers/wallpaper-<W>x<H>.xrgb`, 4 bytes a
+/// dot, blue green red, rows from the top); none there = dark. shortcut: scale 1 (logical
+/// size = the file's dots); read the output's scale if a screen ever runs scaled.
 fn dark_ground(size: Size) -> bool {
-    use std::io::{Read, Seek, SeekFrom};
-    let (w, h) = (size.width as u64, size.height as u64);
+    use std::io::Read;
+    let (w, h) = (size.width as usize, size.height as usize);
     let path = mp_ui::desktop::home().join(format!("Pictures/Wallpapers/wallpaper-{w}x{h}.xrgb"));
-    let Ok(mut f) = std::fs::File::open(path) else { return true };
-    let row = (style::BAR as u64 / 2).min(h.saturating_sub(1));
-    let mut px = [0u8; 4];
-    let linear = |v: u8| {
-        let c = f64::from(v) / 255.0;
+    let mut strip = vec![0u8; w * (style::BAR as usize).min(h) * 4];
+    if strip.is_empty() || std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut strip)).is_err() {
+        return true;
+    }
+    let mean = |i: usize| strip.iter().skip(i).step_by(4).map(|&v| f64::from(v)).sum::<f64>() / (strip.len() / 4) as f64;
+    dark_colour([mean(2), mean(1), mean(0)])
+}
+
+/// The Mac's dark-or-light split for a mean colour (0..255 red, green, blue): each made
+/// linear (sRGB), weighted 0.2126 / 0.7152 / 0.0722, dark below 0.334 (macOS 27.2.1).
+fn dark_colour(rgb: [f64; 3]) -> bool {
+    let linear = |v: f64| {
+        let c = v / 255.0;
         if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
     };
-    let mut sum = 0.0;
-    for i in 0..15 {
-        let x = ((2 * i + 1) * w / 30).min(w.saturating_sub(1));
-        if f.seek(SeekFrom::Start((row * w + x) * 4)).and_then(|_| f.read_exact(&mut px)).is_err() {
-            return true;
-        }
-        sum += 0.2126 * linear(px[2]) + 0.7152 * linear(px[1]) + 0.0722 * linear(px[0]);
-    }
-    sum / 15.0 <= (0.05f64 * 1.05).sqrt() - 0.05
+    0.2126 * linear(rgb[0]) + 0.7152 * linear(rgb[1]) + 0.0722 * linear(rgb[2]) < 0.334
 }
 
 /// The bar's own pictures, painted in the colours: drawn on start and again when
@@ -330,14 +331,16 @@ struct Pictures {
     notices: popups::Pictures,
 }
 
-/// The logo's box: the Apple logo's 15 (the Apple Sheet's `_Menu Bar/Apple Menu`, its
-/// item 33 = 9 + 15 + 9).
-const LOGO: u32 = 15;
+/// The logo's box: his MacBook's Apple item, 34 wide (macOS 27.2.1, measured 2026-12-12:
+/// 9 + 16 + 9, its patch 42); the Apple Sheet's `_Menu Bar/Apple Menu` 15 (item 33) before.
+const LOGO: u32 = 16;
 
 /// The front window's program name: Apple's `App Name` (the Apple Sheet's `Menu Bar`:
-/// SF Pro Heavy 13 / 16, 11 in on its left, 9 on its right; Apple Look step 19).
+/// SF Pro Heavy 13 / 16, 11 in on its left, 9 on its right; Apple Look step 19), its left
+/// room 9: on his MacBook (macOS 27.2.1, measured 2026-12-12) the name's letters start 9.5
+/// after the Apple item's end (Apple 10 to 44, its items overlap 1).
 const NAME: style::Role = style::Role { weight: iced::font::Weight::ExtraBold, ..style::BAR_TEXT };
-const NAME_IN: [f32; 2] = [11.0, 9.0];
+const NAME_IN: [f32; 2] = [9.0, 9.0];
 
 /// The window menu's rows, in `window_rows`' order.
 const CLOSE: usize = 0;
@@ -2213,10 +2216,13 @@ impl Shell {
         // whose menu shows (`patch` below). macOS 27's numbers since step 18.
         let p = &self.pictures;
         let ink = bar_ink(s.dark);
+        // Words and symbols `BAR_LIFT` over the row's middle, as his MacBook's (a centred
+        // part `2 x BAR_LIFT` taller at its foot).
+        let lifted = |part: Element<'static, Message>| -> Element<'static, Message> { container(part).padding(iced::Padding { bottom: 2.0 * style::BAR_LIFT, ..Default::default() }).into() };
         // Apple's status symbols: SF Pro Semibold 13 / 16 in a 16 box (Apple Look step 19).
-        let pic = move |symbol: char| mp_ui::symbol::text(symbol, style::BAR_TEXT, style::BAR_ICON as f32).color(ink);
+        let pic = move |symbol: char| lifted(mp_ui::symbol::text(symbol, style::BAR_TEXT, style::BAR_ICON as f32).color(ink).into());
         let item = |content: Element<'static, Message>| -> Element<'static, Message> { container(content).padding([0.0, style::BAR_IN]).center_y(style::BAR_ROW).into() };
-        let words = move |s: String| text(s).size(style::BAR_TEXT.size).line_height(iced::Pixels(style::BAR_TEXT.line)).font(style::BAR_TEXT.font()).color(ink);
+        let words = move |s: String| lifted(text(s).size(style::BAR_TEXT.size).line_height(iced::Pixels(style::BAR_TEXT.line)).font(style::BAR_TEXT.font()).color(ink).into());
 
         // Left: the workspaces, this screen's in niri's order, each with its windows'
         // pictures (in opening order: niri's ids only grow).
@@ -2237,7 +2243,7 @@ impl Shell {
         // Full Screen, Float or Tile, Full Width); none with no window in front.
         let name = self.front(&d).map(|(_, name)| {
             let words = text(name).size(NAME.size).line_height(iced::Pixels(NAME.line)).font(NAME.font()).color(ink).wrapping(text::Wrapping::None);
-            button(container(words).padding(iced::Padding { left: NAME_IN[0], right: NAME_IN[1], ..Default::default() }).center_y(style::BAR_ROW).into(), Pop::Window)
+            button(container(words).padding(iced::Padding { left: NAME_IN[0], right: NAME_IN[1], bottom: 2.0 * style::BAR_LIFT, ..Default::default() }).center_y(style::BAR_ROW).into(), Pop::Window)
         });
         // The logo's item `BAR_END` from the screen's side (macOS 27's `Group - Leading`).
         let left = row![Space::new().width(style::BAR_END), measured(row![logo].push(name).push(left).align_y(Center), move |at| Message::GroupAt(id, Group::Left, at))].align_y(Center);
@@ -2551,5 +2557,13 @@ mod tests {
     fn bar_pictures() {
         assert_eq!([net::Net::Cable, net::Net::Off, net::Net::Wifi(0), net::Net::Wifi(100)].map(network), [None, Some(symbol::WIFI_SLASH), Some(symbol::WIFI), Some(symbol::WIFI)]);
         assert_eq!([(0.0, false), (0.5, true), (0.004, false), (0.39, false), (0.4, false), (1.5, false)].map(|(v, m)| speaker(v, m)), [0, 0, 0, 1, 2, 2]);
+    }
+
+    /// Measured 2026-12-12: the Mac's Tahoe wallpaper under its bar (68, 135, 178; Y 0.217)
+    /// gets white words on his MacBook, ours (117, 175, 210; Y 0.39) black; a grey at
+    /// either side of the 0.334 split.
+    #[test]
+    fn bar_ink_split() {
+        assert_eq!([[68.0, 135.0, 178.0], [117.0, 175.0, 210.0], [155.0; 3], [157.0; 3]].map(dark_colour), [true, false, true, false]);
     }
 }

@@ -287,20 +287,24 @@ pub const FADED: f32 = 0.4;
 /// Picked words in a typing field: the cursor's colour at this (Compose's
 /// `TextSelectionBackgroundOpacity`, Material Look step 10).
 pub const SELECTION: f32 = 0.4;
-/// The top bar as a MacBook's menu bar: 34, a notched MacBook's (an Apple developer
-/// forums reading, thread 779268: `NSStatusBar.system.thickness` 34 on one), the items'
-/// 24 row centred, so an open item's patch leaves room above it (his ask 2026-12-11:
-/// "the hover patch is touching the top of the screen when there should be a gap there",
-/// as on his MacBooks). macOS 27's kit draws 45 (`Menu Bar` 1512 x 45, "in 10/20/10/11"):
-/// built first, "icons/text are way too low now" (his words, same day). 24 before (the
-/// macOS 15 kit and the HIG's non-notched bar, step 13); 48 with 32 round boxes before
-/// that (Caelestia's sizes halved, his ask 2026-11-21).
-pub const BAR: f32 = 34.0;
+/// The top bar as his MacBook's menu bar: 30, measured on it over ssh (macOS 27.2.1,
+/// 2026-12-12, "Mac decides": every menu bar item 30 tall at y 0, a window pushed up
+/// stops at 30), the items' 24 row centred, so an open item's patch leaves 3 above and
+/// under it. 34 before (a notched MacBook's, Apple developer forums thread 779268, his
+/// ask 2026-12-11: "the hover patch is touching the top of the screen"); macOS 27's kit
+/// draws 45: built first, "icons/text are way too low now" (his words, same day). 24
+/// before (the macOS 15 kit and the HIG's non-notched bar, step 13); 48 with 32 round
+/// boxes before that (Caelestia's sizes halved, his ask 2026-11-21).
+pub const BAR: f32 = 30.0;
 /// The items' row inside the bar: macOS 27's 24 (`Menu Bar` `Group - Leading`, 24 tall).
 pub const BAR_ROW: f32 = 24.0;
-/// The row's top from the bar's top: centred, 5 above and under (the kit's 10 / 11 with
-/// its 45).
+/// The row's top from the bar's top: centred, 3 above and under (his MacBook's patch,
+/// y 3 to 27; 5 in the 34 bar, the kit's 10 / 11 with its 45).
 pub const BAR_TOP: f32 = (BAR - BAR_ROW) / 2.0;
+/// The bar's words and symbols sit this much over the row's middle: on his MacBook
+/// (macOS 27.2.1, 2026-12-12) the clock's letters stand on y 19 and the status symbols'
+/// middles at 14 in the 30 bar, while its patch and the Apple logo are centred on 15.
+pub const BAR_LIFT: f32 = 1.0;
 /// The bar's pictures: macOS 27's symbol box, 16 (the Apple Sheet's `Menu Bar`
 /// `Spotlight / Menu Label`, 16 x 16; Apple's symbols draw 12 to 15 of it on its picture,
 /// HIG `menu-bar-extras~dark@2x`, macOS 26); Apple Look step 18, his pick 2026-12-11.
@@ -313,12 +317,13 @@ pub const BAR_IN: f32 = 9.0;
 /// ask 2026-11-21, "cramped"; kept at step 18), Apple has no item of several pictures.
 pub const BAR_PAD: f32 = 6.0;
 /// The patch behind an open item (and the current workspace, his pick 2026-12-11):
-/// macOS 27's `Selection` on a selected menu bar item (`_Menu Bar/Menu Item`, `App Name`,
-/// `Apple Menu`): 4 past each side, 1 above the row, down to the row's foot (25 tall),
-/// corner 100 = round ends. 1 past each side and the bar's whole height from Apple's
-/// macOS 26 picture at step 18; 2 past and corner 4 from the macOS 15 picture at step 13.
+/// his MacBook's open Apple menu (macOS 27.2.1, photographed 2026-12-12): 4 past each
+/// side, the row exactly (24 tall, y 3 to 27), round ends. macOS 27's kit draws it 1
+/// above the row (25 tall), built till then; 1 past each side and the bar's whole height
+/// from Apple's macOS 26 picture at step 18; 2 past and corner 4 from the macOS 15
+/// picture at step 13.
 pub const BAR_PATCH_OUT: f32 = 4.0;
-pub const BAR_PATCH_UP: f32 = 1.0;
+pub const BAR_PATCH_UP: f32 = 0.0;
 pub const BAR_CORNER: f32 = (BAR_ROW + BAR_PATCH_UP) / 2.0;
 /// The patch's strength, the words' colour over the bar: macOS 27's white 8% (plus
 /// lighter) over dark, black 8% (plus darker) over light, under a background blur we

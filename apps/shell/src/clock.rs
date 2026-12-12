@@ -19,9 +19,11 @@ pub fn now() -> Now {
 
 impl Now {
     /// The top bar's time as a Mac's menu bar writes it (`7:33 PM`, the Apple Sheet's
-    /// `Menu Bar/x/Time`; Apple Look step 13): `mp_ui::time::hm`. `07:33PM` before.
+    /// `Menu Bar/x/Time`; Apple Look step 13): `mp_ui::time::hm`, with his MacBook's narrow
+    /// space (U+202F) before AM / PM (measured 2026-12-12: 2.5 between "44" and "AM"; 5 with
+    /// a plain space). `07:33PM` before. Here only: `hm` also names the recorder's files.
     pub fn time(&self) -> String {
-        mp_ui::time::hm(&self.0)
+        mp_ui::time::hm(&self.0).replace(' ', "\u{202F}")
     }
 
     /// The day before it (`Tue Dec 9`, `Menu Bar/x/Date`).
@@ -63,9 +65,9 @@ mod tests {
         // SAFETY: a tm is plain numbers (and a name pointer nothing here reads).
         let at = |hour, min| Now(libc::tm { tm_hour: hour, tm_min: min, ..unsafe { std::mem::zeroed() } });
         mp_ui::time::region::hold_hours24(false);
-        assert_eq!(at(0, 5).time(), "12:05 AM");
-        assert_eq!(at(9, 45).time(), "9:45 AM");
-        assert_eq!(at(12, 0).time(), "12:00 PM");
-        assert_eq!(at(19, 33).time(), "7:33 PM");
+        assert_eq!(at(0, 5).time(), "12:05\u{202F}AM");
+        assert_eq!(at(9, 45).time(), "9:45\u{202F}AM");
+        assert_eq!(at(12, 0).time(), "12:00\u{202F}PM");
+        assert_eq!(at(19, 33).time(), "7:33\u{202F}PM");
     }
 }

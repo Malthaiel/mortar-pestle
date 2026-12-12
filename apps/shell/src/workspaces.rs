@@ -155,15 +155,16 @@ impl<Message> Workspaces<'_, Message> {
             let Some(d) = s.slots.iter().find(|d| d.id == slot.id) else { continue };
             let opacity = d.dot.value(now).clamp(0.0, 1.0);
             if opacity > 0.0 {
-                let spot = Rectangle { x: b.x + x + (slot_width(0) - MARK_EMPTY) / 2.0, y: b.y + (TRACK - MARK_EMPTY) / 2.0, width: MARK_EMPTY, height: MARK_EMPTY };
+                let spot = Rectangle { x: b.x + x + (slot_width(0) - MARK_EMPTY) / 2.0, y: b.y + (TRACK - MARK_EMPTY) / 2.0 - style::BAR_LIFT, width: MARK_EMPTY, height: MARK_EMPTY };
                 let colour = Color { a: apple::TERTIARY_LABEL, ..self.ink };
                 renderer.fill_quad(renderer::Quad { bounds: spot, border: border::rounded(MARK_EMPTY / 2.0), ..Default::default() }, Color { a: colour.a * opacity, ..colour });
             }
             for p in &d.pictures {
                 let opacity = p.fade.value(now).clamp(0.0, 1.0);
                 if opacity > 0.0 {
-                    // Apple's symbol on the bar's words' line (`main.rs`' items, centred).
-                    let at = Point::new((b.x + x + p.x.value(now)).round(), b.y + (TRACK - style::BAR_TEXT.line) / 2.0);
+                    // Apple's symbol on the bar's words' line (`main.rs`' items, `BAR_LIFT` over
+                    // the row's middle).
+                    let at = Point::new((b.x + x + p.x.value(now)).round(), b.y + (TRACK - style::BAR_TEXT.line) / 2.0 - style::BAR_LIFT);
                     mp_ui::symbol::paint(renderer, p.picture, style::BAR_TEXT, PICTURE, at, self.ink.scale_alpha(opacity), b);
                 }
             }
