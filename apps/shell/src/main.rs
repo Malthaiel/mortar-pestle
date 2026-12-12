@@ -287,17 +287,25 @@ impl Tools {
     }
 }
 
-/// The date to the time on the bar: Apple's picture of its menu bar, 21 dots at 2x
-/// between "Jul 17" and "9:41" (HIG `menu-bar-extras`, Dec 2024).
-const DATE_GAP: f32 = 10.0;
+/// The date to the time on the bar: macOS 27's 8 (the Apple Sheet's `Menu Bar` `Date and
+/// Time` gap; Apple Look step 18). 10 from the macOS 15 picture at step 13.
+const DATE_GAP: f32 = 8.0;
+
+/// The bar's words and pictures: macOS 27's menu bar ink, white over a dark bar, black at
+/// 85% over a light one (the Apple Sheet's `Menu Bar` Over Dark / Over Light; Apple Look
+/// step 18, his pick 2026-12-11), white being the words' colour here. Apple's label grey
+/// (85%) in both at step 13.
+fn bar_ink(c: &Colours) -> Color {
+    if c.dark { c.on_surface } else { c.grey(mp_ui::colours::apple::LABEL) }
+}
 
 /// The bar's own pictures, painted in the colours: drawn on start and again when
 /// mp-theme changes them.
 struct Pictures {
-    /// The bar's, at the bar's `BAR_ICON`, all in Apple's label grey (a Mac's menu bar:
-    /// one colour, no hover look; Apple Look step 13, his pick 2026-12-09; `muted`, lit
-    /// while hovered or open, before): power, Settings' cog, the shortcuts' keyboard, the
-    /// bell, the network's, Bluetooth's, the speaker's, the weather's.
+    /// The bar's, at the bar's `BAR_ICON`, all in the bar's ink (`bar_ink`: a Mac's menu
+    /// bar, one colour, no hover look; Apple Look step 13, his pick 2026-12-09; `muted`,
+    /// lit while hovered or open, before): power, Settings' cog, the shortcuts' keyboard,
+    /// the bell, the network's, Bluetooth's, the speaker's, the weather's.
     power: image::Handle,
     cog: image::Handle,
     keys: image::Handle,
@@ -317,7 +325,7 @@ struct Pictures {
     /// The left panel's own (its tasks and their menu).
     calendar: calendar::Pictures,
     /// Each kind of program's picture on the bar's workspaces (`category::pictures`), in
-    /// the bar's grey.
+    /// the bar's ink.
     programs: Vec<image::Handle>,
     /// The notice cards' arrows, X and bell.
     notices: popups::Pictures,
@@ -325,7 +333,7 @@ struct Pictures {
 
 impl Pictures {
     fn new(colours: &Colours) -> Self {
-        let bare = |svg: &[u8]| icon::svg(svg, style::BAR_ICON, colours.grey(mp_ui::colours::apple::LABEL));
+        let bare = |svg: &[u8]| icon::svg(svg, style::BAR_ICON, bar_ink(colours));
         let power_buttons = power_pictures().iter().map(|svg| icon::svg(svg, style::ICON_XL, colours.on_surface)).collect();
         let plain = |svgs: &[&[u8]]| svgs.iter().map(|svg| bare(svg)).collect();
         let (network, bluetooth, speaker, weather, bt_devices) = (plain(&network_pictures()), plain(&bluetooth_pictures()), plain(&speaker_pictures()), plain(&weather_pictures()), plain(&bluetooth_menu::devices()));
@@ -405,6 +413,8 @@ struct Screen {
     /// under the music box is its zone (a click there opens the box, Apple Look step 11),
     /// and whether the box was opened so here: it holds the click catcher (`grab`).
     groups: [Rectangle; 2],
+    /// Whether the bar's right group was last laid out cut off (`Message::GroupAt`).
+    cut: bool,
     music: bool,
     /// The sheet the bar's menu and the side panel are drawn on, while either shows or
     /// closes (`popout.rs`), its width as last asked, and the pointer on the menu.
@@ -887,6 +897,7 @@ impl Shell {
                     buttons: [Pop::Clock, Pop::Power, Pop::Bluetooth, Pop::Sound, Pop::Bell].map(|pop| (pop, Button::default())).into(),
                     pinned: false,
                     groups: [Rectangle::default(); 2],
+                    cut: false,
                     music: false,
                     menu: None,
                     sheet_width: 0.0,
@@ -965,6 +976,17 @@ impl Shell {
             Message::GroupAt(id, group, at) => {
                 if let Some(s) = self.screen(id) {
                     s.groups[group as usize] = at;
+                    // Trap: on 2026-12-10 the right group vanished once on the small screen
+                    // and came back a minute later, cause unproven (the left group's laid-out
+                    // width passing what it draws would push it off). Log once each time the
+                    // right group is laid out past the bar's end or over the left group; a
+                    // vanish with no such line here means the painting, not the layout.
+                    let [l, r] = s.groups;
+                    let cut = r.width > 0.0 && s.strip_at.width > 0.0 && (r.x + r.width > s.strip_at.x + s.strip_at.width + 0.5 || r.x < l.x + l.width - 0.5);
+                    if cut && !s.cut {
+                        eprintln!("mp-shell: the bar's right group is cut off on {}: left {l:?}, right {r:?}, bar {:?}", s.output(), s.strip_at);
+                    }
+                    s.cut = cut;
                 }
             }
             Message::MusicPress(id) => return self.music_press(id),
@@ -2110,12 +2132,12 @@ impl Shell {
         };
         // A Mac's menu bar (Apple Look step 13, his picks 2026-12-09): no boxes, every item
         // bare on the bar, `BAR_IN` past what it holds, centred top to bottom; pictures
-        // and words in Apple's label grey, no hover look; a patch behind the item whose
-        // menu shows (`patch` below).
+        // and words in the bar's ink (`bar_ink`), no hover look; a patch behind the item
+        // whose menu shows (`patch` below). macOS 27's numbers since step 18.
         let p = &self.pictures;
         let pic = |h: &image::Handle| image(h.clone()).width(style::BAR_ICON).height(style::BAR_ICON);
         let item = |content: Element<'static, Message>| -> Element<'static, Message> { container(content).padding([0.0, style::BAR_IN]).center_y(style::BAR).into() };
-        let ink = c.grey(mp_ui::colours::apple::LABEL);
+        let ink = bar_ink(c);
         let words = move |s: String| text(s).size(style::BAR_TEXT.size).line_height(iced::Pixels(style::BAR_TEXT.line)).font(style::BAR_TEXT.font()).color(ink);
 
         // Left: the workspaces, this screen's in niri's order, each with its windows'
@@ -2130,8 +2152,9 @@ impl Shell {
             })
             .collect();
         let left = Workspaces { slots, colours: *c, on_click: Box::new(Message::Workspace) };
-        // Its patch's room (`BAR_PATCH_OUT`, inside the widget) `BAR_END` from the screen's side.
-        let left = row![Space::new().width(style::BAR_END), measured(left, move |at| Message::GroupAt(id, Group::Left, at))].align_y(Center);
+        // Its first cell `BAR_END` from the screen's side (the widget leaves its patch's
+        // `BAR_PATCH_OUT` before it).
+        let left = row![Space::new().width(style::BAR_END - style::BAR_PATCH_OUT), measured(left, move |at| Message::GroupAt(id, Group::Left, at))].align_y(Center);
 
         // Right, a Mac's menu bar extras in today's order (his pick): the shortcuts
         // (niri's own list), the weather (`weather.rs`: its sky picture, `SPACE_50`, the
@@ -2158,16 +2181,19 @@ impl Shell {
             .push(button(item(clock.into()), Pop::Clock))
             .align_y(Center);
         let right = measured(right, move |at| Message::GroupAt(id, Group::Right, at));
-        let right = row![right, Space::new().width(style::BAR_END + style::BAR_PATCH_OUT)].align_y(Center);
+        // The clock's words `BAR_END_RIGHT` from the screen's side; its item keeps `BAR_IN`
+        // after them so its patch stays even.
+        let right = row![right, Space::new().width(style::BAR_END_RIGHT - style::BAR_IN)].align_y(Center);
         let items = row![left, Space::new().width(Fill), right].height(Fill).align_y(Center);
 
         // The open item's patch, under the items (iced paints a later stack child on top,
         // so a patch over them would hide them): its button and `BAR_PATCH_OUT` past each
-        // side, the bar's whole height (Apple's picture of an open item).
+        // side, the bar's whole height, round ends (Apple's picture of an open item), the
+        // current workspace's patch (`workspaces::patch`).
         let open = s.buttons.iter().find(|(pop, _)| s.opened && s.menu.is_some() && s.shown == *pop).map(|(_, b)| b.at);
         let patch: Element<'_, Message> = match open {
             Some(at) => {
-                let face = mp_ui::rail::patch(c);
+                let face = workspaces::patch(c);
                 let block =
                     container(Space::new()).width(at.width + 2.0 * style::BAR_PATCH_OUT).height(Fill).style(move |_| container::Style { background: Some(face.into()), border: border::rounded(style::BAR_CORNER), ..Default::default() });
                 row![Space::new().width((at.x - style::BAR_PATCH_OUT).max(0.0)), block].into()

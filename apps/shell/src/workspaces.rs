@@ -1,14 +1,15 @@
 //! The top bar's left end: a cell per niri workspace on the screen, in niri's order, as a
 //! Mac's menu bar items (Apple Look step 13, his picks 2026-12-09): no boxes, the cells
-//! touching, each `BAR_IN` past what it holds (Apple's items, 7). A cell holds a picture
+//! touching, each `BAR_IN` past what it holds (macOS 27's items, 9, step 18). A cell holds a picture
 //! for each of its windows by what its program is (Caelestia's `getAppCategoryIcon`,
 //! `category.rs`; his ask 2026-11-21), up to `MAX_PICTURES`, `BAR_PAD` apart; an empty
 //! workspace holds Caelestia's small dot (`MARK_EMPTY`), fading out as its first window
 //! comes and in as its last goes. A new picture fades in, a closed one fades where it
 //! was, the rest glide, and the cell grows or shrinks (`motion::SPATIAL`). Pictures and
-//! dot in Apple's label greys. The current workspace sits on the quiet patch behind an
-//! open menu bar item (`style::BAR_PATCH_OUT` past its cell, `BAR_CORNER`, the side
-//! lists' `rail::patch`; his pick over the whole accent pill of 2026-11-22), which slides
+//! dot in the bar's ink and Apple's tertiary grey. The current workspace sits on the same
+//! patch as an open menu bar item (`patch`: `style::BAR_PATCH_OUT` past its cell, round
+//! ends, Apple's measured strength; step 18, his pick 2026-12-11; the side lists'
+//! `rail::patch` at step 13, the whole accent pill of 2026-11-22 before), which slides
 //! to the next current cell, both ends on Search's glide (his pick "plain slide"
 //! 2026-12-09). No hover look (a Mac's bar has none, his pick). Each cell is its own
 //! click room; a press goes to its workspace (on press, his pick 2026-12-03, the
@@ -41,9 +42,15 @@ const APART: f32 = style::BAR_PAD;
 const INSIDE: f32 = style::BAR_IN;
 /// Caelestia's `maxWindowIcons`.
 const MAX_PICTURES: usize = 5;
-/// An empty workspace's dot: a third of a picture, even so it sits centred on whole dots
-/// (6, the size it had in the 32 pills).
-const MARK_EMPTY: f32 = 2.0 * ((PICTURE / 6.0) as u32) as f32;
+/// An empty workspace's dot: 6, the size it had in the 32 pills (ours, Apple has no
+/// workspaces); even, so it sits centred on whole dots in the 34 cell and 24 bar.
+const MARK_EMPTY: f32 = 6.0;
+
+/// The patch behind the current workspace and an open menu bar item (`main.rs`): the
+/// words' colour at Apple's measured strength (`style::BAR_PATCH_DARK` / `_LIGHT`).
+pub fn patch(c: &Colours) -> Color {
+    c.grey(if c.dark { style::BAR_PATCH_DARK } else { style::BAR_PATCH_LIGHT })
+}
 
 /// One cell: its workspace's id, whether it is the current one, and its windows (each
 /// one's id and picture).
@@ -94,7 +101,7 @@ struct State {
 }
 
 /// A cell's width: its pictures and `INSIDE` at each end; empty, as wide as one picture's
-/// (Apple's 32 item).
+/// (macOS 27's 34 item).
 fn slot_width(windows: usize) -> f32 {
     match windows.min(MAX_PICTURES) {
         0 => PICTURE + 2.0 * INSIDE,
@@ -278,7 +285,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Workspaces<'_, Message> {
         if let Some((start, end, _)) = &s.pill {
             let (x0, x1) = ((b.x + start.value(now)).round(), (b.x + end.value(now)).round());
             let patch = Rectangle { x: x0, y: b.y, width: (x1 - x0).max(0.0), height: TRACK };
-            renderer.fill_quad(renderer::Quad { bounds: patch, border: border::rounded(style::BAR_CORNER), ..Default::default() }, mp_ui::rail::patch(&self.colours));
+            renderer.fill_quad(renderer::Quad { bounds: patch, border: border::rounded(style::BAR_CORNER), ..Default::default() }, self::patch(&self.colours));
         }
         self.draw_marks(renderer, s, now, b);
     }
@@ -300,8 +307,8 @@ mod tests {
 
     #[test]
     fn cells_touch_and_rooms_are_their_own() {
-        // Empty or one window: Apple's 32 item, the picture or dot centred.
-        assert_eq!((slot_width(0), slot_width(1)), (32.0, 32.0));
+        // Empty or one window: macOS 27's 34 item, the picture or dot centred.
+        assert_eq!((slot_width(0), slot_width(1)), (34.0, 34.0));
         assert_eq!(slot_width(2), 2.0 * INSIDE + 2.0 * PICTURE + APART);
         let spots = stack([slot_width(2), slot_width(0)].into_iter());
         assert_eq!(spots, vec![(OUT, slot_width(2)), (OUT + slot_width(2), slot_width(0))]);
@@ -312,7 +319,9 @@ mod tests {
         assert_eq!(hit(&spots, width, OUT + slot_width(2)), Some(1));
         assert_eq!(hit(&spots, width, 0.0), Some(0));
         assert_eq!(hit(&spots, width, width), None);
-        // The dot even, so it sits on whole dots.
-        assert_eq!(MARK_EMPTY % 2.0, 0.0);
+        // The dot and picture leave even room in the cell and bar, so both sit on whole dots.
+        for room in [slot_width(0) - MARK_EMPTY, TRACK - MARK_EMPTY, slot_width(1) - PICTURE, TRACK - PICTURE] {
+            assert_eq!(room % 2.0, 0.0);
+        }
     }
 }

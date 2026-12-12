@@ -194,11 +194,11 @@ pub const SMALL: f32 = BODY_SMALL.size;
 pub const BODY: f32 = BODY_MEDIUM.size;
 pub const TITLE: f32 = TITLE_MEDIUM.size;
 pub const HEADER: f32 = TITLE_LARGE.size;
-/// The top bar's words (the date and time, the weather): Apple's menu bar words, Medium
-/// 13.5 on a 16 line (the Apple Sheet's `Menu Bar/x/Time` and `Date`; Apple Look step 13,
-/// his pick 2026-12-09; Material's title medium 16 before; Apple's kerning -0.2 dropped
-/// with the font's own spacing, his pick 2026-12-11).
-pub const BAR_TEXT: Role = Role::new(13.5, 16.0, Weight::Medium);
+/// The top bar's words (the date and time, the weather): macOS 27's menu bar words,
+/// Semibold 13 on a 16 line (the Apple Sheet's `Menu Bar` `Menu Label`s; the clock's are
+/// 13.1, the menus' 13: Apple Look step 18, his pick 2026-12-11; Medium 13.5 from the
+/// macOS 15 kit at step 13, Material's title medium 16 before).
+pub const BAR_TEXT: Role = Role::new(13.0, 16.0, Weight::Semibold);
 /// Regular everywhere (Apple Look step 2, his pick 2026-12-09), each weight the font's
 /// own (Lexend's 400, 500, 600, 700, 800, as iced names them), nothing thickened (his
 /// picks 2026-12-11, Apple Look chat 20: clear letters on his 1x screens
@@ -291,25 +291,35 @@ pub const SELECTION: f32 = 0.4;
 /// no boxes, its items bare on it. 48 with 32 round boxes before (Caelestia's sizes
 /// halved, his ask 2026-11-21).
 pub const BAR: f32 = 24.0;
-/// The bar's pictures: Apple's symbol box, 18 x 16 in a 32 item (`Menu Bar/x/Item Icon`);
-/// Boxicons at 18 draw about 14.4 of it, SF's symbols about 15 on Apple's picture (HIG
-/// `menu-bar-extras`, pre-macOS-26). 20 before (Material's smallest icon button).
-pub const BAR_ICON: u32 = 18;
-/// An item's room past what it holds, each side: Apple's 7 (`Menu Bar/x/Item`'s label and
-/// `Item Icon`'s symbol both 7 in), so a picture item is 32 wide.
-pub const BAR_IN: f32 = 7.0;
+/// The bar's pictures: macOS 27's symbol box, 16 (the Apple Sheet's `Menu Bar`
+/// `Spotlight / Menu Label`, 16 x 16; Apple's symbols draw 12 to 15 of it on its picture,
+/// HIG `menu-bar-extras~dark@2x`, macOS 26); Apple Look step 18, his pick 2026-12-11.
+/// 18 from the macOS 15 kit at step 13, 20 before (Material's smallest icon button).
+pub const BAR_ICON: u32 = 16;
+/// An item's room past what it holds, each side: macOS 27's 9 (`Menu Bar` items' Layout
+/// "in 9/9"), so a picture item is 34 wide. 7 from the macOS 15 kit at step 13.
+pub const BAR_IN: f32 = 9.0;
 /// Pictures inside one item (a workspace's windows, Bluetooth's devices) apart: ours (his
-/// ask 2026-11-21, "cramped"), Apple has no item of several pictures.
+/// ask 2026-11-21, "cramped"; kept at step 18), Apple has no item of several pictures.
 pub const BAR_PAD: f32 = 6.0;
-/// The patch behind an open item (and the current workspace): its item and 2 past each
-/// side, the bar's whole height, corner 4, measured on Apple's picture of an open menu
-/// bar item (HIG `menu-bar-extras~dark@2x`, Dec 2024: 36 x 24 for a 32 item, its curve
-/// r = 8 dots at 2x).
-pub const BAR_PATCH_OUT: f32 = 2.0;
-pub const BAR_CORNER: f32 = 4.0;
-/// From the screen's sides to the end items' patches: Apple's Apple-menu patch at x 10
-/// (`Menu Bar/x/Apple Logo`'s `Selection Background`).
+/// The patch behind an open item (and the current workspace, his pick 2026-12-11): its
+/// item and 1 past each side, the bar's whole height, round ends, measured on Apple's
+/// own picture of an open menu bar item (HIG `menu-bar-extras~dark@2x`, macOS 26: 36 x 24
+/// round a 34 item, its ends half circles); Apple Look step 18. 2 past and corner 4 from
+/// the macOS 15 picture at step 13.
+pub const BAR_PATCH_OUT: f32 = 1.0;
+pub const BAR_CORNER: f32 = BAR / 2.0;
+/// The patch's strength, the words' colour over the bar: measured on the same picture,
+/// white about 35% over its dark ground, black about 30% over its light one (Apple's file
+/// draws 8% and lays its glass on top, which we leave out).
+pub const BAR_PATCH_DARK: f32 = 0.35;
+pub const BAR_PATCH_LIGHT: f32 = 0.30;
+/// From the screen's left side to the first item's edge: macOS 27's 10 (`Menu Bar`'s
+/// `Group - Leading` at x 10).
 pub const BAR_END: f32 = 10.0;
+/// From the screen's right side to the clock's words: macOS 27's 20 (`Menu Bar`'s Layout
+/// "in 10/20", its `Date and Time` item has no room after its words); Apple Look step 18.
+pub const BAR_END_RIGHT: f32 = 20.0;
 /// From the frame's inner line to the bar's end boxes, and every pop-up from the bar
 /// and the screen's edges: niri's `gaps`, so they line up with the windows (his picks
 /// 2026-11-09 and 2026-11-20). It was also the blank over and under the bar's boxes
