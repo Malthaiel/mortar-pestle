@@ -24,10 +24,11 @@ pub fn bare<'a, Message: Clone + 'a>(placeholder: &str, value: &str, c: &Colours
     line(placeholder, value, c.on_surface_variant, c.on_surface, c.primary)
 }
 
-/// The line in Apple's greys (Apple Look): the hint Text Tertiary, the words Label, the
-/// cursor and picked words `primary`: the search field's, the browser's address panel.
+/// The line in Apple's greys (Apple Look): the hint Apple's secondary grey (macOS 27's
+/// toolbar `Search` placeholder; Text Tertiary before his look at step 17), the words
+/// Label, the cursor and picked words `primary`: the search field's.
 pub fn apple<'a, Message: Clone + 'a>(placeholder: &str, value: &str, c: &Colours) -> TextInput<'a, Message> {
-    line(placeholder, value, c.grey(grey::TERTIARY_LABEL), c.grey(grey::LABEL), c.primary)
+    line(placeholder, value, c.secondary_label(), c.grey(grey::LABEL), c.primary)
 }
 
 /// A window's address panel: Search's omnibox (`Omnibox.swift`, his pick 2026-12-09, the

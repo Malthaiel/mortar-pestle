@@ -1,21 +1,27 @@
 //! The search field (Keybinds plan step 2: the music box's, moved here as Settings
 //! became its second user), Apple's toolbar search field since Apple Look step 4 (his pick
-//! 2026-12-09; macOS 27's `Search Field` since steps 15 and 17): 24 tall, corners 6, on
-//! the window's own ground (the kit's dark field is its `Window Background`, its light one
-//! white as its window), a 1 line of the words at 4% dark / 8% light (the kit's is outside;
-//! ours inside, so the field stays 24); the glass 8 in, the words 26 in, Apple's Body;
-//! typed words Apple's label grey, the hint its tertiary grey. It fills the width its spot
-//! gives. While it holds words Apple's clear button (a filled circle with an x) sits 8 from
-//! its end. While its typing box has the keys, the kit's `Focus Ring` shows round it (the
-//! accent at half strength, 3.5 outside, 1 inside; `Ring`). An `end` button is joined to it as a button
-//! bar's next button, as tall (his ask: the Start menu's cog, "a separate button thats
-//! connected"). Google's search bar (Material Look app step 6, 40 tall, fully round) is in
-//! git history before this.
+//! 2026-12-09), macOS 27's toolbar `Search` since his look at step 17 (2026-12-11: the
+//! content-area `Search Field` built first was "not good", "copy apple 1-1"): 24 tall,
+//! fully round ends (the kit's corner 100), 6 in at both ends, the glass's 16 box at 6, the
+//! words at 26 in Apple's Body drawn Medium (the kit's SF Pro Medium 13 / 16), the hint and
+//! the glass Apple's secondary grey, typed words its label grey. Apple draws Liquid Glass
+//! inside; ours is solid in its place (his pick 2026-12-11), as light as Apple's own picture
+//! shows it over its window (the HIG's `search-fields-toolbar-search-mac` pictures,
+//! measured: `GROUND_*`), no line round it. It fills the width its spot gives. While it
+//! holds words Apple's clear button (a filled circle with an x, the glass's grey, as on
+//! Apple's picture) sits 6 from its end. While its typing box has the keys, the ring Apple's
+//! picture shows lies on its edge (the accent at half strength, 2 thick, inside the field:
+//! `Ring`; the kit's 3.5 + 1 glow outside was "too thick" on his look). An `end` button is
+//! joined to it as a button bar's next button, as tall (his ask: the Start menu's cog, "a
+//! separate button thats connected"). The kit's content-area field (corner 6, the window's
+//! ground, a line) and Google's search bar (Material Look app step 6, 40 tall) are in git
+//! history before this.
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::operation::Focusable;
 use iced::advanced::widget::{Operation, Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
+use iced::font::Weight;
 use iced::widget::text::LineHeight;
 use iced::widget::{Id, container, image, row, stack};
 use iced::{Alignment, Color, Element, Event, Length, Padding, Rectangle, Renderer, Size, Theme, border};
@@ -27,38 +33,36 @@ use crate::icon::Pair;
 use crate::pic;
 use crate::press;
 use crate::style::apple::size;
-use crate::style::{SPACE_25, apple as text_style};
+use crate::style::{Role, SPACE_25, apple as text_style};
 
-/// The field's height and corners: the macOS 27 kit's `Search Field` (Apple Look step 15),
-/// the shared size list's (macOS 15's toolbar field 28 / 6 before).
+/// The field's height (the shared size list's) and its fully round ends.
 pub const TALL: f32 = size::HEIGHT;
-const CORNER: f32 = size::RADIUS;
-/// The glass's box and where it starts (`Magnifying Glass` 16 wide at the field's 8 in),
-/// where the words start (`Search` at 26, 2 after the glass).
-const GLASS_AT: f32 = size::FIELD_INSET;
+const CORNER: f32 = TALL / 2.0;
+/// The kit's toolbar `Search` (Medium): 6 in at both ends, the glass's box at 6, the words
+/// at 26 (16 + a 4 gap after the glass). Fixed in the kit, no shared variable.
+const GLASS_AT: f32 = 6.0;
 const GLASS_BOX: f32 = PICTURE as f32;
 const WORDS_AT: f32 = 26.0;
-/// The glass and the clear button: the kit's symbols are 16 tall.
+/// The glass and the clear button: the kit's symbol boxes are 16.
 pub const PICTURE: u32 = 16;
-/// The clear button's room from the end (`Clear`, 16 wide, the field's 8 in).
-const CLEAR_IN: f32 = size::FIELD_INSET;
-/// The glass's ink, #4D4D4D (Apple's vibrant label over white): black at this strength.
-const GLASS_INK: f32 = 1.0 - 0x4D as f32 / 255.0;
-/// The clear button's ink, #E6E6E6 (Apple's vibrant secondary fill): black at this strength.
-const CLEAR_INK: f32 = 1.0 - 0xE6 as f32 / 255.0;
-/// The field's line: the words at these strengths (`_Input Fields` Idle: white 4% dark, black
-/// 8% light).
-const EDGE_DARK: f32 = 0.04;
-const EDGE_LIGHT: f32 = 0.08;
-/// The typing ring (`_Input Fields` State=Focused `Focus Ring`): the accent at half
-/// strength, 3.5 outside the field and 1 inside its edge.
-const RING: f32 = 3.5;
-const RING_IN: f32 = 1.0;
+/// The clear button's room from the end: on Apple's picture its 16 box ends 6 in, as the
+/// glass's starts.
+const CLEAR_IN: f32 = 6.0;
+/// The inside, solid where Apple draws glass: the words' colour at these strengths over
+/// whatever is under. Measured on Apple's own pictures of a toolbar search field: dark, the
+/// inside #3B3B3B over its #1E1E1E window (white at 12%); light, #FBFBFB over white (black
+/// at about 3%, its glass a touch darker toward the foot).
+const GROUND_DARK: f32 = 0.12;
+const GROUND_LIGHT: f32 = 0.03;
+/// The typing ring on Apple's picture: 2 thick (4 dots at 2x) on the field's own edge, the
+/// accent at about half strength over the inside.
+const RING: f32 = 2.0;
 const RING_STRENGTH: f32 = 0.5;
 
-/// The glass, plain and lit alike (Apple's has no lit look): made once per colour change.
+/// The glass, plain and lit alike (Apple's has no lit look), Apple's secondary grey (the
+/// kit's `Symbol`): made once per colour change.
 pub fn glass(c: &Colours) -> Pair {
-    Pair::new(pic!("bx-search"), PICTURE, c.grey(GLASS_INK), c.grey(GLASS_INK))
+    Pair::new(pic!("bx-search"), PICTURE, c.secondary_label(), c.secondary_label())
 }
 
 /// The field: `placeholder` while empty, `typing` lighting the glass's `Pair`, `width` its
@@ -82,7 +86,7 @@ pub fn field<'a, Message: Clone + 'a>(
     let clear = (!value.is_empty()).then(|| on_input(String::new()));
     // The words stop short of the clear button, which lies over the line's end.
     let room = if clear.is_some() { PICTURE as f32 + CLEAR_IN } else { 0.0 };
-    let words = text_style::BODY;
+    let words = Role { weight: Weight::Medium, ..text_style::BODY };
     let input = field::apple(placeholder, value, &c)
         .id(id)
         .on_input(on_input)
@@ -104,14 +108,13 @@ pub fn field<'a, Message: Clone + 'a>(
     // find 2026-12-05: the calendar's tasks, the music search). Test below.
     let mut inside = stack![line];
     if let Some(cleared) = clear {
-        let x = Pair::kept(pic!("bx-x-circle"), PICTURE, c.grey(CLEAR_INK), c.grey(CLEAR_INK));
+        let x = Pair::kept(pic!("bx-x-circle"), PICTURE, c.secondary_label(), c.secondary_label());
         inside = inside.push(container(press::picture(&x, cleared)).align_right(Length::Fill).center_y(Length::Fill));
     }
-    let edge = c.grey(if c.dark { EDGE_DARK } else { EDGE_LIGHT });
-    let ground = c.surface;
+    let ground = c.grey(if c.dark { GROUND_DARK } else { GROUND_LIGHT });
     let face = container(inside).padding(Padding { left: GLASS_AT, right: CLEAR_IN, ..Padding::ZERO }).height(TALL).align_y(Alignment::Center).style(move |_| container::Style {
         background: Some(ground.into()),
-        border: border::rounded(CORNER).width(1.0).color(edge),
+        border: border::rounded(CORNER),
         ..Default::default()
     });
     let ring = c.primary.scale_alpha(RING_STRENGTH);
@@ -121,7 +124,7 @@ pub fn field<'a, Message: Clone + 'a>(
     }
 }
 
-/// The typing ring round `face`, shown while a typing box inside it has the keys: read off
+/// The typing ring on `face`'s edge, shown while a typing box inside it has the keys: read off
 /// the box itself at each event (iced hands every frame's redraw through `update` too), so
 /// a click, Tab, Esc or a task's focus all show at once.
 struct Ring<'a, M> {
@@ -186,15 +189,10 @@ impl<M> Widget<M, Theme, Renderer> for Ring<'_, M> {
 
     fn draw(&self, tree: &Tree, renderer: &mut Renderer, theme: &Theme, style: &renderer::Style, layout: Layout<'_>, cursor: mouse::Cursor, viewport: &Rectangle) {
         let face = layout.children().next().expect("face");
-        let on = tree.state.downcast_ref::<Keys>().0;
-        let b = face.bounds();
-        if on {
-            let out = Rectangle { x: b.x - RING, y: b.y - RING, width: b.width + 2.0 * RING, height: b.height + 2.0 * RING };
-            renderer.fill_quad(renderer::Quad { bounds: out, border: border::rounded(CORNER + RING).width(RING).color(self.ring), ..Default::default() }, Color::TRANSPARENT);
-        }
         self.face.as_widget().draw(&tree.children[0], renderer, theme, style, face, cursor, viewport);
-        if on {
-            renderer.fill_quad(renderer::Quad { bounds: b, border: border::rounded(CORNER).width(RING_IN).color(self.ring), ..Default::default() }, Color::TRANSPARENT);
+        // Inside the field's own bounds, so no parent's clip can cut it.
+        if tree.state.downcast_ref::<Keys>().0 {
+            renderer.fill_quad(renderer::Quad { bounds: face.bounds(), border: border::rounded(CORNER).width(RING).color(self.ring), ..Default::default() }, Color::TRANSPARENT);
         }
     }
 
