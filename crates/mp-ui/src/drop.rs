@@ -173,6 +173,8 @@ pub enum Item<'a, M> {
     Row(Row<'a, M>),
     /// A `Row` with its keys shown at its end (`keys`).
     Keyed(Row<'a, M>, &'a [&'a str]),
+    /// A `Plain` row with its keys at its end (`keys`: the Apple menu's Lock Screen).
+    PlainKeyed(Plain<'a, M>, &'a [&'a str]),
     /// A row out of reach: its picture and name greyed, its pick never sent.
     Greyed(Row<'a, M>),
     Plain(Plain<'a, M>),
@@ -181,17 +183,18 @@ pub enum Item<'a, M> {
 
 impl<'a, M> Item<'a, M> {
     /// The row's keyboard keys shown at its end, `Ctrl + V` (`&["Ctrl", "V"]`; Apple's
-    /// shortcut column, his pick 2026-12-09). Only a `Row` takes them; any other item, or
-    /// no keys, is handed back as it is.
+    /// shortcut column, his pick 2026-12-09). Only a `Row` or a `Plain` row takes them; any
+    /// other item, or no keys, is handed back as it is.
     pub fn keys(self, keys: &'a [&'a str]) -> Self {
         match self {
             Item::Row(r) if !keys.is_empty() => Item::Keyed(r, keys),
+            Item::Plain(p) if !keys.is_empty() => Item::PlainKeyed(p, keys),
             other => other,
         }
     }
 
     fn picked(&self) -> bool {
-        matches!(self, Item::Row(Row { picked: true, .. }) | Item::Keyed(Row { picked: true, .. }, _) | Item::Plain(Plain { picked: true, .. }))
+        matches!(self, Item::Row(Row { picked: true, .. }) | Item::Keyed(Row { picked: true, .. }, _) | Item::Plain(Plain { picked: true, .. }) | Item::PlainKeyed(Plain { picked: true, .. }, _))
     }
 }
 
@@ -241,6 +244,7 @@ fn pieces<'a, M>(items: Vec<Item<'a, M>>) -> Vec<Piece<'a, M>> {
             Item::Keyed(r, keys) => out.push(Piece::Line(line(r, Some(keys.join(keycap::JOIN)), true))),
             Item::Greyed(r) => out.push(Piece::Line(line(r, None, false))),
             Item::Plain(p) => out.push(Piece::Line(Line { icon: None, label: p.label, after: None, keys: None, picked: p.picked, pick: Some(p.pick) })),
+            Item::PlainKeyed(p, keys) => out.push(Piece::Line(Line { icon: None, label: p.label, after: None, keys: Some(keys.join(keycap::JOIN)), picked: p.picked, pick: Some(p.pick) })),
             Item::Letter(l) => out.push(Piece::Line(Line { icon: Some(Picture::Letter(l.letter, l.font)), label: l.label, after: None, keys: None, picked: false, pick: Some(l.pick) })),
         }
     }
@@ -291,6 +295,7 @@ pub fn width<M>(items: &[Item<'_, M>]) -> f32 {
             Item::Keyed(r, k) => around(&Line::<()> { icon: Some(Picture::Drawn(r.icon.clone())), label: "", after: r.after.clone(), keys: Some(k.join(keycap::JOIN)), picked: false, pick: None }, ticks) + name_width(r.label),
             Item::Letter(r) => lead(ticks) + SYMBOL + SYMBOL_GAP + name_width(r.label) + TRAIL,
             Item::Plain(p) => lead(ticks) + name_width(p.label) + TRAIL,
+            Item::PlainKeyed(p, k) => lead(ticks) + name_width(p.label) + KEYS_GAP + name_width(&k.join(keycap::JOIN)) + TRAIL,
             Item::Header(h) => header_lead(ticks) + header_width(h) + TRAIL,
             Item::Section => 0.0,
         })

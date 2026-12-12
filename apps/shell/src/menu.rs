@@ -7,15 +7,12 @@
 
 use std::any::Any;
 
-use iced::advanced::image::{self, Renderer as _};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Tree, Widget, tree};
-use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
+use iced::advanced::{Clipboard, Shell, mouse, renderer};
 use iced::time::Instant;
-use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector, border, window};
+use iced::{Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, window};
 
-use crate::colours::Colours;
-use crate::motion::{self, Tween};
 use crate::style;
 
 const PAD: f32 = style::MENU_PAD;
@@ -259,117 +256,5 @@ impl<B: Body, Message> Widget<Message, Theme, Renderer> for Embed<'_, B, Message
 impl<'a, B: Body + 'a, Message: 'a> From<Embed<'a, B, Message>> for Element<'a, Message> {
     fn from(e: Embed<'a, B, Message>) -> Self {
         Element::new(e)
-    }
-}
-
-/// The power menu's buttons (his ask 2026-11-21): Caelestia's session buttons
-/// (caelestia-dots/shell @0e6da61 `modules/session/Content.qml` `SessionButton`, a
-/// column of 80 squares there) side by side, pictures only (`style::ICON_XL`, drawn 33
-/// across as Caelestia's), filling the bar menu's width so the menu lines up with the
-/// side panel. On the menu's `ground` card, so each is a `wash` square (his pick: card
-/// kept; Caelestia's are `ground` straight on the panel), `PANEL_PAD` apart, the card's
-/// own padding, so every gap runs even (and the squares fall on whole dots). Corners 20
-/// (`largeIncreased`), 12 while held (`medium`), easing on DefaultEffects (`ButtonBase`'s
-/// `radiusAnim`); under the pointer a faint patch of the picture's colour (`StateLayer`:
-/// `onSurface` at 8%, his pick over its focused look); a button acts once let go over
-/// it, so dragging off lets it be (`onClicked`).
-pub struct Buttons {
-    pub pictures: Vec<image::Handle>,
-    pub colours: Colours,
-}
-
-/// Caelestia's `StateLayer` under the pointer.
-const PATCH: f32 = 0.08;
-
-pub struct ButtonsState {
-    hovered: Option<usize>,
-    held: Option<usize>,
-    /// Each button's patch (0..1) and corner.
-    patch: Vec<Tween>,
-    corner: Vec<Tween>,
-}
-
-impl Buttons {
-    /// A button's side: the width shared out, gaps taken off.
-    fn side(&self) -> f32 {
-        let n = self.pictures.len() as f32;
-        ((crate::audio::WIDTH - (n - 1.0) * style::PANEL_PAD) / n).floor()
-    }
-
-    /// Button `i`, from the content's top left.
-    fn button(&self, i: usize) -> Rectangle {
-        let side = self.side();
-        Rectangle { x: i as f32 * (side + style::PANEL_PAD), y: 0.0, width: side, height: side }
-    }
-}
-
-impl Body for Buttons {
-    type State = ButtonsState;
-
-    fn state(&self) -> ButtonsState {
-        let n = self.pictures.len();
-        ButtonsState { hovered: None, held: None, patch: vec![Tween::new(0.0, motion::EFFECTS); n], corner: vec![Tween::new(style::CORNER_LARGE_INCREASED, motion::EFFECTS); n] }
-    }
-
-    fn size(&self, _: &mut ButtonsState) -> Size {
-        let n = self.pictures.len() as f32;
-        Size::new(n * self.side() + (n - 1.0) * style::PANEL_PAD, self.side())
-    }
-
-    fn update(&self, s: &mut ButtonsState, event: &Event, at: Option<Point>, now: Instant) -> Reply {
-        let over = at.and_then(|p| (0..self.pictures.len()).find(|&i| self.button(i).contains(p)));
-        if over != s.hovered {
-            if let Some(i) = s.hovered {
-                s.patch[i].go(0.0, now);
-            }
-            if let Some(i) = over {
-                s.patch[i].go(1.0, now);
-            }
-            s.hovered = over;
-        }
-        match event {
-            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) if over.is_some() => {
-                s.held = over;
-                s.corner[over.unwrap_or_default()].go(style::CORNER_MEDIUM, now);
-                Reply::Used
-            }
-            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => match s.held.take() {
-                Some(i) => {
-                    s.corner[i].go(style::CORNER_LARGE_INCREASED, now);
-                    if over == Some(i) { Reply::Pick(i) } else { Reply::Used }
-                }
-                None => Reply::None,
-            },
-            _ => Reply::None,
-        }
-    }
-
-    fn draw(&self, s: &ButtonsState, renderer: &mut Renderer, c: Rectangle, alpha: f32, now: Instant) {
-        let full = Rectangle { x: c.x - PAD, y: c.y - PAD, width: c.width + 2.0 * PAD, height: c.height + 2.0 * PAD };
-        let side = style::ICON_XL as f32;
-        for (i, picture) in self.pictures.iter().enumerate() {
-            let b = self.button(i) + Vector::new(c.x, c.y);
-            let round = border::rounded(s.corner[i].value(now).max(0.0));
-            renderer.fill_quad(renderer::Quad { bounds: b, border: round, ..Default::default() }, Color { a: alpha, ..self.colours.secondary_container });
-            let patch = s.patch[i].value(now).clamp(0.0, 1.0) * PATCH * alpha;
-            if patch > 0.0 {
-                renderer.fill_quad(renderer::Quad { bounds: b, border: round, ..Default::default() }, Color { a: patch, ..self.colours.on_surface });
-            }
-            let spot = Rectangle { x: (b.center_x() - side / 2.0).round(), y: (b.center_y() - side / 2.0).round(), width: side, height: side };
-            renderer.draw_image(image::Image { opacity: alpha, ..image::Image::new(picture.clone()) }, spot, full);
-        }
-    }
-
-    fn moving(&self, s: &ButtonsState, now: Instant) -> bool {
-        s.patch.iter().chain(&s.corner).any(|t| t.moving(now))
-    }
-
-    fn clickable(&self, s: &ButtonsState) -> bool {
-        s.hovered.is_some()
-    }
-
-    /// Held: the menu stays and keeps the pointer till let go.
-    fn busy(&self, s: &ButtonsState) -> bool {
-        s.held.is_some()
     }
 }

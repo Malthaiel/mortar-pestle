@@ -59,14 +59,17 @@ fn main() -> iced::Result {
     }
     mp_ui::only_our_font();
     colours::hold();
-    // A second `mp-settings keybinds` asks the open one for the Keybinds page (below).
-    mp_ui::signals::hold(&[libc::SIGUSR1]);
+    // A second `mp-settings keybinds` / `about` asks the open one for that page (below).
+    mp_ui::signals::hold(&[libc::SIGUSR1, libc::SIGUSR2]);
     if let Some(open) = mp_ui::niri::focus(APP_ID) {
-        if start == Tab::Keybinds
-            && let Some(pid) = open["pid"].as_i64()
-        {
+        let signal = match start {
+            Tab::Keybinds => Some(libc::SIGUSR1),
+            Tab::About => Some(libc::SIGUSR2),
+            _ => None,
+        };
+        if let (Some(signal), Some(pid)) = (signal, open["pid"].as_i64()) {
             // SAFETY: a signal to the open Settings, which takes it (`mp_ui::signals`).
-            unsafe { libc::kill(pid as libc::pid_t, libc::SIGUSR1) };
+            unsafe { libc::kill(pid as libc::pid_t, signal) };
         }
         return Ok(());
     }
@@ -90,11 +93,12 @@ enum Tab {
     Panels,
     Voice,
     Region,
+    About,
 }
 
 /// The side list's pages by name (one line each since Apple Look step 4, his pick: Apple's
 /// and Search's rows have no note).
-const TABS: [(Tab, &str); 6] = [(Tab::Appearance, "Appearance"), (Tab::Keybinds, "Keybinds"), (Tab::Display, "Display"), (Tab::Panels, "Panels"), (Tab::Voice, "Voice"), (Tab::Region, "Language & region")];
+const TABS: [(Tab, &str); 7] = [(Tab::Appearance, "Appearance"), (Tab::Keybinds, "Keybinds"), (Tab::Display, "Display"), (Tab::Panels, "Panels"), (Tab::Voice, "Voice"), (Tab::Region, "Language & region"), (Tab::About, "About")];
 
 /// The Language & region page's picks (Caelestia's `LanguageAndRegion.qml` @0e6da61):
 /// each button's words and the word it saves (none = no file: Auto, or Decimal).
@@ -128,8 +132,45 @@ const SLIDER: f32 = 240.0;
 
 /// Each page's picture in the side list, in the accent on every row (Apple's sidebar
 /// symbols are tinted by it: `Item with Icon/x/Symbols/Active`; `apps/settings/assets/README.md`).
-fn page_pictures(c: &Colours) -> [Pair; 6] {
-    let svgs: [&'static [u8]; 6] = [pic!("bx-image"), pic!("bx-keyboard"), pic!("bx-desktop"), pic!("bx-sidebar"), pic!("bx-microphone"), pic!("bx-globe")];
+/// The About page's logo side (no Apple number: About This Mac's picture is the Mac's own).
+const ABOUT_LOGO: u32 = 96;
+
+/// CachyOS's logo for the About page, in the words' colour.
+fn logo(c: &Colours) -> image::Handle {
+    mp_ui::icon::svg(mp_ui::icon::CACHYOS, ABOUT_LOGO, c.grey(apple::LABEL))
+}
+
+/// What the About page says, read off this PC as it opens.
+#[derive(Default)]
+struct About {
+    /// `/etc/os-release`'s PRETTY_NAME ("CachyOS").
+    system: String,
+    /// "Linux 7.3.6": the kernel's release up to its first `-`.
+    kernel: String,
+    /// Name, Processor, Graphics, Memory: each only when found.
+    facts: Vec<(&'static str, String)>,
+}
+
+fn about_facts() -> About {
+    let read = |path: &str| std::fs::read_to_string(path).unwrap_or_default();
+    let field = |text: &str, key: &str| text.lines().find_map(|l| l.strip_prefix(key)).map(|v| v.trim_start_matches([' ', '\t', ':', '=']).trim().trim_matches('"').to_string());
+    let system = field(&read("/etc/os-release"), "PRETTY_NAME").unwrap_or_else(|| "Linux".into());
+    let kernel = format!("Linux {}", read("/proc/sys/kernel/osrelease").trim().split('-').next().unwrap_or_default());
+    // shortcut: NVIDIA's card only (its driver's own file); another maker's shows no row.
+    let graphics = std::fs::read_dir("/proc/driver/nvidia/gpus").ok().and_then(|mut d| d.next()).and_then(|e| e.ok()).and_then(|e| field(&read(&e.path().join("information").to_string_lossy()), "Model"));
+    let memory = field(&read("/proc/meminfo"), "MemTotal").and_then(|v| v.split_whitespace().next()?.parse::<u64>().ok()).map(|kb| format!("{} GB", memory_gb(kb)));
+    let facts = [("Name", Some(read("/etc/hostname").trim().to_string()).filter(|n| !n.is_empty())), ("Processor", field(&read("/proc/cpuinfo"), "model name")), ("Graphics", graphics), ("Memory", memory)];
+    About { system, kernel, facts: facts.into_iter().filter_map(|(n, v)| Some((n, v?))).collect() }
+}
+
+/// The memory a Mac names (what is fitted): the kernel's total (less what the firmware
+/// keeps) rounded up to whole pairs of GB, as memory comes.
+fn memory_gb(kb: u64) -> u64 {
+    kb.div_ceil(1 << 20).div_ceil(2) * 2
+}
+
+fn page_pictures(c: &Colours) -> [Pair; 7] {
+    let svgs: [&'static [u8]; 7] = [pic!("bx-image"), pic!("bx-keyboard"), pic!("bx-desktop"), pic!("bx-sidebar"), pic!("bx-microphone"), pic!("bx-globe"), pic!("bx-info-circle")];
     svgs.map(|d| Pair::new(d, rail::PICTURE, c.primary, c.primary))
 }
 
@@ -289,7 +330,10 @@ struct Settings {
     hold: Option<inhibit::Hold>,
     glass: Pair,
     reset: Pair,
-    pages: [Pair; 6],
+    pages: [Pair; 7],
+    /// The About page's logo and what it says (`about_facts`, read as it opens).
+    logo: image::Handle,
+    about: About,
     /// The Display page's screens and saved pick, read each time it is picked.
     screens: Vec<Screen>,
     main: Option<String>,
@@ -390,6 +434,8 @@ impl Settings {
             glass: search::glass(&c),
             reset: reset_arrow(&c),
             pages: page_pictures(&c),
+            logo: logo(&c),
+            about: About::default(),
             screens: Vec::new(),
             main: None,
             calendar: parts::on(parts::CALENDAR),
@@ -518,6 +564,9 @@ impl Settings {
                     self.voice = parts::on(parts::VOICE);
                     return mp_ui::off(models, |m| Message::Models(m.flatten()));
                 }
+                if tab == Tab::About {
+                    self.about = about_facts();
+                }
                 if tab == Tab::Region {
                     self.region = PICKS.map(region::saved);
                     self.place.read();
@@ -601,6 +650,7 @@ impl Settings {
                 self.glass = search::glass(&self.colours);
                 self.reset = reset_arrow(&self.colours);
                 self.pages = page_pictures(&self.colours);
+                self.logo = logo(&self.colours);
                 if self.recording.is_none() && self.asking.is_none() {
                     self.binds = keys::desktop();
                 }
@@ -720,6 +770,8 @@ impl Settings {
             colours::changes().map(|()| Message::Colours),
             // A second `mp-settings keybinds`: the Keybinds page.
             mp_ui::signals::taps(libc::SIGUSR1).map(|()| Message::Tab(Tab::Keybinds)),
+            // A second `mp-settings about` (the Apple menu's About This Computer): About.
+            mp_ui::signals::taps(libc::SIGUSR2).map(|()| Message::Tab(Tab::About)),
             keys,
         ];
         if let (Tab::Voice, Some(m)) = (self.tab, &self.models) {
@@ -745,6 +797,7 @@ impl Settings {
             Tab::Panels => ("Panels", self.panels()),
             Tab::Voice => ("Voice", self.voice()),
             Tab::Region => ("Language & region", self.region()),
+            Tab::About => ("About", self.about()),
         };
         let title = text(title).size(words::TITLE_3_EMPHASIZED.size).font(words::TITLE_3_EMPHASIZED.font()).line_height(text::LineHeight::Absolute(words::TITLE_3_EMPHASIZED.line.into())).color(c.grey(TITLE_INK));
         // Search's page card (his ask on seeing the plain window, 2026-12-09: "contained
@@ -768,6 +821,27 @@ impl Settings {
             rail::item(dot, rail::label(name, c.grey(apple::LABEL)), None, tab == self.tab, Some(Message::Tab(tab)), &c).into()
         });
         Column::with_children(rows).spacing(rail::APART).into()
+    }
+
+    /// The About page (Apple Look step 20, his picks 2026-12-12): a Mac's About window on
+    /// the page card: CachyOS's logo big, the system's name as the title (his pick: it
+    /// matches the logo; a Mac shows its model there) with Linux's version under it in the
+    /// secondary grey, then each fact, its name right-aligned before it as a Mac lays them.
+    fn about(&self) -> Element<'_, Message> {
+        let c = &self.colours;
+        let say = |words: String, role: mp_ui::style::Role, colour| text(words).size(role.size).font(role.font()).line_height(text::LineHeight::Absolute(role.line.into())).color(colour);
+        let a = &self.about;
+        let names = Column::with_children(a.facts.iter().map(|(name, _)| say(name.to_string(), words::BODY, c.grey(apple::LABEL)).into())).align_x(Alignment::End);
+        let values = Column::with_children(a.facts.iter().map(|(_, value)| say(value.clone(), words::BODY, c.secondary_label()).into()));
+        let top = column![
+            image(self.logo.clone()).width(ABOUT_LOGO as f32).height(ABOUT_LOGO as f32),
+            space().height(SPACE_150),
+            say(a.system.clone(), words::TITLE_1_EMPHASIZED, c.grey(apple::LABEL)),
+            say(a.kernel.clone(), words::BODY, c.secondary_label()),
+            space().height(SPACE_150),
+            row![names, values].spacing(SPACE_100),
+        ];
+        container(top.align_x(Alignment::Center)).center_x(Length::Fill).into()
     }
 
     /// The Appearance page: its groups in one scroll: the wallpaper (`wallpaper.rs`), the
@@ -1022,5 +1096,13 @@ mod tests {
             assert_eq!(solid_at(share_of(solid)), solid);
         }
         assert_eq!((solid_at(0.0), solid_at(1.0)), (50, 100));
+    }
+    /// This PC's 32 GB shows as 32 (the kernel counts 32,426,028 kB, the firmware keeping
+    /// the rest); a full pair stays itself.
+    #[test]
+    fn memory_rounds_up_to_what_is_fitted() {
+        assert_eq!(memory_gb(32_426_028), 32);
+        assert_eq!(memory_gb(16 << 20), 16);
+        assert_eq!(memory_gb(15_900_000), 16);
     }
 }

@@ -18,6 +18,10 @@ macro_rules! pic {
     };
 }
 
+/// CachyOS's logo (Simple Icons, CC0): the top bar's Apple-logo item and Settings' About
+/// page (Apple Look step 20: its second user moved it here from the shell's assets).
+pub const CACHYOS: &[u8] = include_bytes!("../assets/si-cachyos.svg");
+
 /// A one-colour icon (Boxicons, our logo): its shape, filled with `colour`.
 pub fn svg(data: &[u8], size: u32, colour: Color) -> image::Handle {
     let tree = usvg::Tree::from_data(data, &usvg::Options::default()).expect("bundled icon");

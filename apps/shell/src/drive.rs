@@ -113,7 +113,7 @@ impl Shell {
         let page = self.calendar.as_ref().and_then(|p| (0..60).flat_map(|n| [n, -n]).map(|n| calendar::plus(p.picked, n)).find_map(|day| self.calendar_file.on(day).first().map(|i| Message::Cal(calendar::Act::Open(i.at, day)))));
         let messages = match step {
             Clock | ClockAgain | ClockOverRight => return self.drive_menu(strip, Some(Pop::Clock)),
-            Power => return self.drive_menu(strip, Some(Pop::Power)),
+            Power => return self.drive_menu(strip, Some(Pop::Apple)),
             MenuShut | ClockOverRightOff => return self.drive_menu(strip, None),
             Music | MusicShut => vec![Message::MusicPress(strip)],
             Right => vec![Message::Zone(side, true)],

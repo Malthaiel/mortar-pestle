@@ -97,13 +97,6 @@ fn saved_panel() -> usize {
     PANELS.iter().position(|n| *n == name.trim()).unwrap_or(MUSIC_PANEL)
 }
 
-/// The power menu's buttons, left to right (M&P Shell plan, step 1; pictures only since
-/// 2026-11-21, `menu::Buttons`): lock, sleep, restart, shut down. `run` holds each
-/// one's command.
-fn power_pictures() -> [&'static [u8]; 4] {
-    [pic!("bx-lock-keyhole"), pic!("bx-moon-stars"), pic!("bx-refresh-cw"), pic!("bx-power")]
-}
-
 /// The network's Apple symbol, as Noctalia's `network_display.cpp` picks it, less the
 /// cable's: none for a cable in (a Mac's bar shows none; Apple's cable symbol drew as a
 /// drive, his pick 2026-12-11), no network, else the wifi. One wifi for every signal band:
@@ -216,6 +209,8 @@ struct Shell {
     /// Whether the front window was full screen when its menu opened (Enter or Exit Full
     /// Screen; niri tells no full-screen state, `niri::fullscreen` asks).
     front_full: bool,
+    /// Lock Screen's keys on the Apple menu (`bind_caps`), read as it opens.
+    lock_keys: Vec<&'static str>,
     /// The self-drive's next step while it plays the motions (`drive.rs`).
     drive: Option<usize>,
 }
@@ -327,7 +322,6 @@ struct Pictures {
     /// CachyOS's logo in the Apple logo's place, `LOGO` square, in each bar ink: white,
     /// black (`bar_ink`).
     logo: [image::Handle; 2],
-    power_buttons: Vec<image::Handle>,
     /// The month's arrows (the clock menu's and the left panel's): back, forward.
     arrows: [image::Handle; 2],
     /// The left panel's own (its tasks and their menu).
@@ -362,12 +356,47 @@ fn window_act(id: u64, row: usize) {
     });
 }
 
+/// The Apple menu's picks, in `apple_rows`' order (Apple Look step 20: Apple's Mac User
+/// Guide, "What's in the Apple menu on Mac?", macOS 27; the App Store left out, his pick:
+/// no store program here).
+const ABOUT: usize = 0;
+const SETTINGS: usize = 1;
+const SLEEP: usize = 2;
+const RESTART: usize = 3;
+const SHUT_DOWN: usize = 4;
+const LOCK: usize = 5;
+
+/// A bar menu's page holding only the room of `drop` rows laid over it (`menu::Bare`).
+fn bare_page<M>(rows: &[mp_ui::drop::Item<'_, M>]) -> menu::Bare {
+    menu::Bare(Size::new(mp_ui::drop::width(rows) - 2.0 * popout::INSET, mp_ui::drop::height(rows) - 2.0 * popout::INSET))
+}
+
+/// A desktop shortcut's keys by its name (`keys/desktop.kdl`'s titles, with his changes),
+/// as a menu row shows them at its end; none when it has no key. Read when the menu opens,
+/// so a key moved in Settings shows at once. Each key's word is kept once for good: a
+/// menu row borrows them (`drop::Item::keys`), and the words are few.
+fn bind_caps(name: &str) -> Vec<&'static str> {
+    static WORDS: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+    let Some(keys) = mp_ui::keys::desktop().into_iter().find(|b| b.name == name).and_then(|b| b.keys) else { return Vec::new() };
+    let mut words = WORDS.lock().unwrap();
+    keys.caps()
+        .into_iter()
+        .map(|w| match words.iter().find(|k| **k == w) {
+            Some(k) => *k,
+            None => {
+                let k: &'static str = Box::leak(w.into_boxed_str());
+                words.push(k);
+                k
+            }
+        })
+        .collect()
+}
+
 impl Pictures {
     fn new(colours: &Colours) -> Self {
-        let power_buttons = power_pictures().iter().map(|svg| icon::svg(svg, style::ICON_XL, colours.on_surface)).collect();
         // Material's icon button picture (24, `on_surface_variant`), Material Look app step 4.
         let arrows = [pic!("bx-chevron-left"), pic!("bx-chevron-right")].map(|svg| icon::svg(svg, mp_ui::bar::PICTURE, colours.on_surface_variant));
-        Self { logo: [true, false].map(|dark| icon::svg(pic!("si-cachyos"), LOGO, bar_ink(dark))), power_buttons, arrows, calendar: calendar::Pictures::new(colours), notices: popups::Pictures::new(colours) }
+        Self { logo: [true, false].map(|dark| icon::svg(mp_ui::icon::CACHYOS, LOGO, bar_ink(dark))), arrows, calendar: calendar::Pictures::new(colours), notices: popups::Pictures::new(colours) }
     }
 }
 
@@ -395,7 +424,8 @@ struct Start {
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Pop {
     Clock,
-    Power,
+    /// The logo's Apple menu (Apple Look step 20).
+    Apple,
     Window,
     /// The notices list: off the bar since Apple Look step 19 (his pick 2026-12-11), kept
     /// till it moves (a Mac opens its notices from the clock).
@@ -663,6 +693,7 @@ impl Shell {
             ungrab: Vec::new(),
             programs: HashMap::new(),
             front_full: false,
+            lock_keys: Vec::new(),
             drive: None,
         }
     }
@@ -831,6 +862,25 @@ impl Shell {
     /// The window menu's rows for the front window (none with none in front): Close
     /// Window, Enter or Exit Full Screen, Float or Tile Window, and Full Width while it
     /// tiles (niri widens only a column).
+    /// The Apple menu's rows, a Mac's order and lines: About This Computer; System
+    /// Settings; Sleep, Restart, Shut Down; Lock Screen with its keys. (Recent Items,
+    /// Force Quit and Log Out come with Apple Look step 20's pieces 2 and 3.)
+    fn apple_rows(&self, id: Id) -> Vec<mp_ui::drop::Item<'_, Message>> {
+        use mp_ui::drop::{Item, Plain};
+        let row = |label, i| Item::Plain(Plain { label, picked: false, pick: Message::Menu(id, MenuEvent::Pick(i)) });
+        vec![
+            row("About This Computer", ABOUT),
+            Item::Section,
+            row("System Settings\u{2026}", SETTINGS),
+            Item::Section,
+            row("Sleep", SLEEP),
+            row("Restart\u{2026}", RESTART),
+            row("Shut Down\u{2026}", SHUT_DOWN),
+            Item::Section,
+            row("Lock Screen", LOCK).keys(&self.lock_keys),
+        ]
+    }
+
     fn window_rows(&self, d: &niri::Desktop, id: Id) -> Vec<mp_ui::drop::Item<'static, Message>> {
         let Some((w, _)) = self.front(d) else { return Vec::new() };
         let row = |label, i| mp_ui::drop::Item::Plain(mp_ui::drop::Plain { label, picked: false, pick: Message::Menu(id, MenuEvent::Pick(i)) });
@@ -917,7 +967,7 @@ impl Shell {
                     strip: id,
                     dark: true,
                     strip_at: Rectangle::default(),
-                    buttons: [Pop::Clock, Pop::Power, Pop::Window].map(|pop| (pop, Button::default())).into(),
+                    buttons: [Pop::Clock, Pop::Apple, Pop::Window].map(|pop| (pop, Button::default())).into(),
                     pinned: false,
                     groups: [Rectangle::default(); 2],
                     cut: false,
@@ -1205,6 +1255,9 @@ impl Shell {
         if pop == Pop::Window {
             self.front_full = niri::desktop().focused.is_some_and(|w| niri::fullscreen(Some(w)));
         }
+        if pop == Pop::Apple {
+            self.lock_keys = bind_caps("Lock the screen");
+        }
         let Some(s) = self.screen(id) else { return Task::none() };
         if s.opened && s.shown == pop {
             (s.opened, s.pinned) = (false, false);
@@ -1311,8 +1364,8 @@ impl Shell {
                 {
                     window_act(front, row);
                 }
-                if s.shown == Pop::Power {
-                    self.run(row);
+                if s.shown == Pop::Apple {
+                    self.apple_act(row);
                 }
                 self.pop_shut();
                 if let Some(output) = clock {
@@ -1420,14 +1473,19 @@ impl Shell {
     /// A power button's command: one click, nothing asks first (Caelestia's session
     /// commands; the lock screen in the strip's colour). Started by niri like a
     /// launched program, so a shell restart (its service) can't stop the lock screen.
-    fn run(&self, row: usize) {
+    /// The Apple menu's pick `row` (its consts, `apple_rows`' order).
+    fn apple_act(&self, row: usize) {
         let [r, g, b, _] = self.colours.surface.into_rgba8();
         let colour = format!("{r:02x}{g:02x}{b:02x}");
         let command: &[&str] = match row {
-            0 => &["swaylock", "-f", "-c", &colour],
-            1 => &["systemctl", "suspend"],
-            2 => &["systemctl", "reboot"],
-            _ => &["systemctl", "poweroff"],
+            ABOUT => &["mp-settings", "about"],
+            SETTINGS => &["mp-settings"],
+            SLEEP => &["systemctl", "suspend"],
+            // shortcut: Restart and Shut Down act at once till the Mac's ask-first box lands
+            // (Apple Look step 20 piece 2), as the old power buttons did.
+            RESTART => &["systemctl", "reboot"],
+            SHUT_DOWN => &["systemctl", "poweroff"],
+            _ => &["swaylock", "-f", "-c", &colour],
         };
         niri::act(json!({ "Spawn": { "command": command } }));
     }
@@ -2077,14 +2135,15 @@ impl Shell {
             // Every button's page, so the menu fades one out as the next comes in.
             let [prev, next] = &self.pictures.arrows;
             let window_rows = self.window_rows(&d, id);
+            let apple_rows = self.apple_rows(id);
             let pages = s
                 .buttons
                 .iter()
                 .map(|(pop, b)| {
                     let body: Box<dyn menu::Page> = match pop {
                         Pop::Clock => Box::new(calendar::Calendar { today: self.now.date(), picked: None, month: None, width: None, marks: None, small: false, days: self.calendar_on, colours: *c, prev: prev.clone(), next: next.clone() }),
-                        Pop::Power => Box::new(menu::Buttons { pictures: self.pictures.power_buttons.clone(), colours: *c }),
-                        Pop::Window => Box::new(menu::Bare(Size::new(mp_ui::drop::width(&window_rows) - 2.0 * popout::INSET, mp_ui::drop::height(&window_rows) - 2.0 * popout::INSET))),
+                        Pop::Apple => Box::new(bare_page(&apple_rows)),
+                        Pop::Window => Box::new(bare_page(&window_rows)),
                         Pop::Bell => Box::new(notices_list::List { data: self.bell.as_ref(), pinned: s.pinned, tall: s.size().height / 2.0, colours: *c, cards: &self.pictures.notices, kept: &self.bell_kept }),
                     };
                     (b.at.x, body)
@@ -2095,14 +2154,19 @@ impl Shell {
             // (Caelestia Menus step 4).
             let cards = popups::Popups { cards: &self.popups, colours: *c, pictures: &self.pictures.notices };
             let popout = popout::Popout::new(pages, current, s.opened, s.size(), *c, move |e| Message::Menu(id, e)).notices(Box::new(cards), move |e| Message::NoticeBox(id, e));
-            // The window menu: `drop`'s rows on the sheet's top layer in its bare page's
-            // place (`menu::Bare`), the sheet's left edge and the bar its origin.
-            let popout = match s.buttons.iter().find(|(p, _)| *p == Pop::Window && s.opened && s.shown == *p) {
-                Some((_, b)) if !window_rows.is_empty() => {
-                    let size = Size::new(mp_ui::drop::width(&window_rows), mp_ui::drop::height(&window_rows));
+            // The Apple menu and the window menu: `drop`'s rows on the sheet's top layer in
+            // their bare page's place (`menu::Bare`), the sheet's left edge and the bar its origin.
+            let rows = match s.shown {
+                Pop::Apple => Some(apple_rows),
+                Pop::Window => Some(window_rows),
+                _ => None,
+            };
+            let popout = match (s.buttons.iter().find(|(p, _)| s.opened && s.shown == *p), rows) {
+                (Some((_, b)), Some(rows)) if !rows.is_empty() => {
+                    let size = Size::new(mp_ui::drop::width(&rows), mp_ui::drop::height(&rows));
                     let card = popout::menu_card(&mp_ui::shape::Frame::read(s.size()), b.at.x, size);
                     let at = iced::Point::new(card.x - (s.size().width - s.sheet_width), card.y - style::BAR);
-                    popout.over(mp_ui::drop::layer(window_rows, None, *c, at, Size::new(s.sheet_width, s.hole()), Message::Menu(id, MenuEvent::Dismiss)))
+                    popout.over(mp_ui::drop::layer(rows, None, *c, at, Size::new(s.sheet_width, s.hole()), Message::Menu(id, MenuEvent::Dismiss)))
                 }
                 _ => popout,
             };
@@ -2166,9 +2230,9 @@ impl Shell {
             })
             .collect();
         let left = Workspaces { slots, ink, on_click: Box::new(Message::Workspace) };
-        // CachyOS's logo first, in the Apple logo's place: it opens the power menu (Apple
-        // Look step 19, his pick); then the workspaces.
-        let logo: Element<'static, Message> = button(item(image(p.logo[usize::from(!s.dark)].clone()).width(LOGO as f32).height(LOGO as f32).into()), Pop::Power).into();
+        // CachyOS's logo first, in the Apple logo's place (Apple Look step 19, his pick): it
+        // opens the Apple menu (step 20); then the workspaces.
+        let logo: Element<'static, Message> = button(item(image(p.logo[usize::from(!s.dark)].clone()).width(LOGO as f32).height(LOGO as f32).into()), Pop::Apple).into();
         // The front window's program name after it, a Mac's front app (its menu: Close,
         // Full Screen, Float or Tile, Full Width); none with no window in front.
         let name = self.front(&d).map(|(_, name)| {
